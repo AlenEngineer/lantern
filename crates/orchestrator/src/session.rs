@@ -40,6 +40,8 @@ pub struct Session {
     /// The time of day, as time since midnight, for a repeat that ends
     /// at one. Unknown, such a repeat goes on.
     now: Option<Duration>,
+    /// How many times the plan has changed: [`revision`](Self::revision).
+    revision: u64,
 }
 
 /// A step still to come, as the service will reach it.
@@ -85,12 +87,22 @@ impl Session {
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(1, |since| since.as_nanos() as u64 | 1),
             now: None,
+            revision: 0,
         }
     }
 
     /// The plan.
     pub fn plan(&self) -> &Plan {
         &self.plan
+    }
+
+    /// A count that goes up each time the plan changes: by an edit that
+    /// changed something, a step put in, another plan swapped in, or a
+    /// live slot remembering what was shown in it. Moving through the
+    /// plan leaves it alone. Two readings the same say the plan is as it
+    /// was, so what was worked out from it still holds.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Edits the plan. If the current step is removed, the cursor moves to the
@@ -102,6 +114,7 @@ impl Session {
         let was = self.plan.clone();
         let kept = self.plan.keep_section_colors();
         let result = f(&mut self.plan);
+        let mut changed = self.plan != was;
         if !kept.is_empty() {
             let mut bare = self.plan.clone();
             for id in kept {
@@ -112,6 +125,7 @@ impl Session {
             }
             if bare == was {
                 self.plan = was;
+                changed = false;
             }
         }
         if let (Some(index), None) = (before, self.current_index()) {
@@ -122,12 +136,16 @@ impl Session {
                 .find(|s| !s.is_section())
                 .map(|s| s.id);
         }
+        if changed {
+            self.revision += 1;
+        }
         result
     }
 
     /// Swaps in a different plan and starts over. The log is kept.
     pub fn replace_plan(&mut self, plan: Plan) {
         self.plan = plan;
+        self.revision += 1;
         self.reset();
     }
 
@@ -183,6 +201,7 @@ impl Session {
             rounds: self.rounds.clone(),
             seed: self.seed,
             now: self.now,
+            revision: self.revision,
         };
         let base = self.now;
         let (mut start, mut after) = match self.cursor {
@@ -568,6 +587,7 @@ impl Session {
                 && !shown.iter().any(|r| r.id == resource.id)
             {
                 shown.push(resource.clone());
+                self.revision += 1;
             }
         }
         self.log.push(LogEntry {
@@ -590,6 +610,7 @@ impl Session {
         label: impl Into<String>,
         action: Action,
     ) -> StepId {
+        self.revision += 1;
         let Some(at) = after
             .and_then(|id| self.plan.position(id))
             .or(self.current_index())
@@ -672,6 +693,42 @@ mod tests {
         assert_eq!(s.plan(), &plan);
         s.edit(|plan| plan.show(resource("Reading")));
         assert_eq!(s.plan().get(word).and_then(Step::color), Some(1));
+    }
+
+    #[test]
+    fn the_revision_goes_up_when_the_plan_changes_and_only_then() {
+        let mut plan = Plan::new("Sunday");
+        // A section with no colour of its own: an edit gives it one for
+        // as long as it runs, which is no change.
+        plan.section("Music", None);
+        plan.show(resource("Welcome"));
+        let worship = plan.live("Worship", None);
+        let mut s = Session::new(plan);
+        let start = s.revision();
+
+        s.edit(|plan| plan.len());
+        s.tell_time(Duration::from_secs(3600));
+        s.next();
+        s.record(resource("Welcome"), true);
+        s.record(resource("Off plan"), false);
+        s.prev();
+        s.reset();
+        assert_eq!(s.revision(), start, "reading and moving change nothing");
+
+        s.edit(|plan| plan.push("Prayer", Action::Blank));
+        assert_eq!(s.revision(), start + 1);
+        s.insert_after(None, "Announcement", Action::Note);
+        assert_eq!(s.revision(), start + 2);
+
+        // A live slot remembers each thing shown in it once.
+        s.goto(worship);
+        s.record(resource("Song A"), false);
+        assert_eq!(s.revision(), start + 3);
+        s.record(resource("Song A"), false);
+        assert_eq!(s.revision(), start + 3);
+
+        s.replace_plan(Plan::new("Evening"));
+        assert_eq!(s.revision(), start + 4);
     }
 
     #[test]

@@ -210,15 +210,20 @@ impl App {
         }
     }
 
-    /// Reads what each deck in the plan plays or links to, for the plan
-    /// pane to show inside its step. Once a deck: opening it is a file
-    /// read, not something to do each time the pane is drawn.
     /// Flashes the step that was just added or that shows something else
     /// now, however it came about: a key, a drop, the Replace button. One
     /// step, in the plan that was open already: opening another plan or
     /// taking back several edits flashes nothing.
     pub(crate) fn sync_changed(&mut self) {
         let file = self.plan_files.plans.file().map(Path::to_path_buf);
+        // Asked before the steps are read: a change that lands between
+        // the two is looked at again next time, not missed.
+        let revision = Some(self.engine.0.plan_revision());
+        if revision == self.seen_at {
+            self.seen.0 = file;
+            return;
+        }
+        self.seen_at = revision;
         let steps: HashMap<StepId, Option<ResourceId>> = self.engine.0.edit_plan(|plan| {
             plan.steps()
                 .iter()
@@ -263,7 +268,16 @@ impl App {
         .then_some(path.as_path())
     }
 
+    /// Reads what each deck in the plan plays or links to, for the plan
+    /// pane to show inside its step. Once a deck: opening it is a file
+    /// read, not something to do each time the pane is drawn.
     pub(crate) fn sync_parts(&mut self) {
+        // Asked before the plan is read, as in `sync_changed`.
+        let revision = Some(self.engine.0.plan_revision());
+        if revision == self.parts_at {
+            return;
+        }
+        self.parts_at = revision;
         let decks: Vec<lantern_engine::Resource> = self.engine.0.edit_plan(|plan| {
             plan.steps()
                 .iter()

@@ -3695,7 +3695,11 @@ impl App {
             ));
         }
         // Rehearse it in the preview; while it is, the way to stop.
-        let rehearsing = self.service.rehearsal.as_ref().is_some_and(|r| r.of == of);
+        let rehearsing = self
+            .service
+            .rehearsal
+            .as_ref()
+            .is_some_and(|r| r.of() == of);
         if self.service.mode == crate::mode::Mode::Plan {
             buttons = buttons.push(hinted(
                 p,

@@ -13,6 +13,7 @@ use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::library::Library;
 use crate::library::shelf::{Carried, Held};
 use crate::media::youtube::Downloads;
+use crate::mode::ModeMsg;
 use crate::plan::edit::NewStep;
 use crate::plan::files::Store;
 use crate::{App, Message, Shared, config};
@@ -123,4 +124,53 @@ fn a_length_field_takes_only_what_a_length_is_made_of() {
         app.plan_edit.drafts.get(&step).map(String::as_str),
         Some("4:")
     );
+}
+
+#[test]
+fn the_plan_is_looked_at_again_only_when_it_has_changed() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let prayer = app.engine.0.add(None, "Prayer", Action::Blank);
+    app.sync_parts();
+    app.sync_changed();
+    let revision = Some(app.engine.0.plan_revision());
+    assert_eq!((app.parts_at, app.seen_at), (revision, revision));
+    assert!(app.seen.1.contains_key(&prayer));
+
+    // The same plan: what was seen is left as it is, not taken again.
+    app.seen.1.clear();
+    app.sync_changed();
+    assert!(app.seen.1.is_empty());
+
+    let hymn = app.engine.0.add(None, "Hymn", Action::Blank);
+    app.sync_changed();
+    assert!(app.seen.1.contains_key(&prayer) && app.seen.1.contains_key(&hymn));
+}
+
+#[test]
+fn a_rehearsal_walks_the_plan_with_the_selection_and_ends_after_the_last() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let prayer = app.engine.0.add(None, "Prayer", Action::Blank);
+    let hymn = app.engine.0.add(None, "Hymn", Action::Blank);
+    let mode = |message| Message::Mode(message);
+
+    let _ = app.update(mode(ModeMsg::Rehearse(None)));
+    assert_eq!(app.selected, Some(prayer));
+    assert!(app.rehearsed_part(prayer).is_some() && app.rehearsed_part(hymn).is_none());
+    let _ = app.update(mode(ModeMsg::RehearsePause));
+    let _ = app.update(mode(ModeMsg::RehearseSpeed));
+    let rehearsal = app.service.rehearsal.as_ref().unwrap();
+    assert!(rehearsal.paused() && rehearsal.speed() == 4);
+
+    let _ = app.update(mode(ModeMsg::RehearseNext));
+    assert_eq!(app.selected, Some(hymn));
+    let _ = app.update(mode(ModeMsg::RehearseNext));
+    assert!(app.service.rehearsal.is_none());
+    assert!(matches!(app.service.rehearsed, Some((None, _))));
+
+    // Asked for again while it runs, it stops.
+    let _ = app.update(mode(ModeMsg::Rehearse(None)));
+    let _ = app.update(mode(ModeMsg::Rehearse(None)));
+    assert!(app.service.rehearsal.is_none() && app.service.rehearsed.is_none());
 }

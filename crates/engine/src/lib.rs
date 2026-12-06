@@ -31,7 +31,8 @@ pub use lantern_orchestrator::timing::{
 pub use lantern_orchestrator::{
     Action, BracketError, COLORS, Carried, Carry, CarryError, Coming, DEEPEST, Drawn, Ending, Fade,
     Flow, FlowOf, Layout, LogEntry, Looped, Meets, Note, NoteId, NoteOn, Over, Picture, Place,
-    Plan, PlanError, Repeat, Session, Span, SpanError, SpanId, Step, StepId, StepSound,
+    Plan, PlanError, Rehearsal, Repeat, Session, Span, SpanError, SpanId, Step, StepId, StepSound,
+    fill,
 };
 pub use lantern_resource::{
     Capabilities, Hit, Kind, Location, Query, Resource, ResourceId, Source, SourceError, SourceId,
@@ -149,6 +150,13 @@ impl Engine {
     /// Whether the plan has no steps, asked without copying it.
     pub fn plan_is_empty(&self) -> bool {
         lock(&self.session).plan().is_empty()
+    }
+
+    /// A count that goes up each time the plan changes
+    /// ([`Session::revision`]): asked to see whether it has, without
+    /// copying it.
+    pub fn plan_revision(&self) -> u64 {
+        lock(&self.session).revision()
     }
 
     /// Edits the plan in place, even while running. See [`Session::edit`].
@@ -1105,5 +1113,36 @@ mod tests {
     fn engine_is_shareable_between_threads() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Engine>();
+    }
+
+    #[test]
+    fn the_plan_revision_goes_up_with_each_change_to_the_plan() {
+        let engine = Engine::new();
+        let start = engine.plan_revision();
+        engine.edit_plan(|plan| plan.len());
+        assert_eq!(engine.plan_revision(), start, "a look changes nothing");
+
+        let mut plan = Plan::new("Sunday");
+        plan.live("Worship", None);
+        engine.load_plan(plan);
+        assert_eq!(engine.plan_revision(), start + 1);
+        engine.add(None, "Prayer", Action::Blank);
+        assert_eq!(engine.plan_revision(), start + 2);
+        engine.edit_plan(|plan| plan.title = "Sabbath".into());
+        assert_eq!(engine.plan_revision(), start + 3);
+
+        // Moving leaves the plan alone; what is shown in a live slot is
+        // kept in it.
+        engine.next();
+        assert_eq!(engine.plan_revision(), start + 3);
+        let source = SourceId::new("test").unwrap();
+        let song = Resource::new(
+            ResourceId::new(&source, "song"),
+            "Song",
+            Kind::Image,
+            Location::Url("song".into()),
+        );
+        engine.show_now(Arc::new(song));
+        assert_eq!(engine.plan_revision(), start + 4);
     }
 }

@@ -228,6 +228,14 @@ The two working modes meet here:
 - **Detours.** Show anything at any time with `show_now`. The cursor
   doesn't move, and `resume` puts the current step back on stage.
 
+Two things the app shows are worked out here, with no screen in them:
+**`fill`** chooses, from lengths alone, the things that come to the time
+or the number asked for a section, and a **`Rehearsal`** walks a plan or
+one section on a clock of its own, with nothing put on stage. A session
+also counts its plan's changes (`Session::revision`, and
+`Engine::plan_revision`), so a caller can tell the plan is as it was
+without copying it.
+
 ### Showman (`crates/showman`)
 
 Showman is the model of the audience window. It doesn't draw anything.

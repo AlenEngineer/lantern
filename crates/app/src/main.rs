@@ -363,6 +363,11 @@ struct App {
     /// The plan's file and its steps with what each shows, as last looked
     /// at: a step that is new or shows something else flashes.
     seen: (Option<PathBuf>, HashMap<StepId, Option<ResourceId>>),
+    /// The plan's revision when `seen` was last taken: an update that
+    /// finds it the same has nothing in the plan to look at again.
+    seen_at: Option<u64>,
+    /// The plan's revision when `parts` was last read.
+    parts_at: Option<u64>,
     /// What is moving for a moment, to say something happened.
     pub(crate) motion: motion::Motion,
     pub(crate) plan_edit: edit::PlanEditState,
@@ -441,6 +446,8 @@ impl App {
             scrub: None,
             balk: None,
             seen: (None, HashMap::new()),
+            seen_at: None,
+            parts_at: None,
             motion: motion::Motion::new(),
             shelf: shelf::ShelfState::new(shelf_layouts),
             service: mode::ModeState::new(last_sound),
