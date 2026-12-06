@@ -151,6 +151,11 @@ const LEFT: f32 = 58.0;
 /// little room: the middle is kept this far in from the window's sides
 /// and from the strip.
 const REACH: f32 = LEFT + PETAL / 2.0 + 8.0;
+/// How wide the name beside a button is, and so how much more room the
+/// ring keeps from the window's sides for the names to be read.
+const NAME_WIDE: f32 = 62.0;
+const NAME_TALL: f32 = 22.0;
+const REACH_SIDE: f32 = REACH + NAME_WIDE + 6.0;
 /// How tall the pills are that say how often, and how far the card
 /// round the time stands off its pill.
 const PILL: f32 = 30.0;
@@ -368,7 +373,7 @@ impl App {
             Some((_, Some(ends))) => {
                 readout = readout
                     .push(said(format!("×{}", ends.rounds), p.primary, true))
-                    .push(said(format!("→ {}", ends.at), p.on_surface, false));
+                    .push(said(format!("ends {}", ends.at), p.on_surface, false));
                 if ends.over >= std::time::Duration::from_secs(1) {
                     readout = readout.push(said(
                         format!("+{}", crate::ui::length::clock(ends.over)),
@@ -457,7 +462,9 @@ impl App {
             false => under_strip + REACH,
         };
         let middle = Point::new(
-            ring.at.x.clamp(REACH, (wide - REACH).max(REACH)),
+            ring.at
+                .x
+                .clamp(REACH_SIDE, (wide - REACH_SIDE).max(REACH_SIDE)),
             ring.at.y.clamp(top, (tall - 120.0).max(top)),
         );
         let mut petals: Vec<Petal> = Vec::new();
@@ -484,39 +491,46 @@ impl App {
                 // Joined only to a step after it: the last has none.
                 let joins = crate::plan::edit::goes_on_when(step).is_some()
                     && (goes || plan.next_step(at).is_some());
-                petals.push(petal(
-                    -30.0,
-                    46.0,
-                    PETAL,
-                    goes,
-                    glyph(Icon::Joined, goes),
-                    if goes {
-                        "Goes straight on. Press to make it wait"
-                    } else {
-                        "Go straight on to the next"
-                    },
-                    joins.then_some(Message::Rail(Act::SetJoined(FlowOf::Step(id), !goes))),
-                ));
-                petals.push(petal(
-                    30.0,
-                    46.0,
-                    PETAL,
-                    again,
-                    glyph(Icon::Repeat, again),
-                    if again {
-                        "Comes again. Press for once"
-                    } else {
-                        "Come again"
-                    },
-                    Some(Message::Rail(Act::SetRepeat(
-                        FlowOf::Step(id),
-                        if again {
-                            Repeat::Once
+                petals.push(
+                    petal(
+                        -30.0,
+                        46.0,
+                        PETAL,
+                        goes,
+                        glyph(Icon::Joined, goes),
+                        if goes {
+                            "Goes straight on. Press to make it wait"
                         } else {
-                            Repeat::Times(2)
+                            "Go straight on to the next"
                         },
-                    ))),
-                ));
+                        joins.then_some(Message::Rail(Act::SetJoined(FlowOf::Step(id), !goes))),
+                    )
+                    .named("Goes on"),
+                );
+                petals.push(
+                    petal(
+                        30.0,
+                        46.0,
+                        PETAL,
+                        again,
+                        glyph(Icon::Repeat, again),
+                        if again {
+                            "Comes again. Press for once"
+                        } else {
+                            "Come again"
+                        },
+                        Some(Message::Rail(Act::SetRepeat(
+                            FlowOf::Step(id),
+                            if again {
+                                Repeat::Once
+                            } else {
+                                Repeat::Times(2)
+                            },
+                        ))),
+                    )
+                    // Once it comes again, its choices are beside it instead.
+                    .named(if again { "" } else { "Repeat" }),
+                );
                 if again {
                     again_at = Some((FlowOf::Step(id), step.flow, place(30.0, 46.0)));
                 }
@@ -552,24 +566,30 @@ impl App {
                     return Vec::new();
                 };
                 let goes = plan.goes_on(at);
-                petals.push(petal(
-                    -30.0,
-                    44.0,
-                    PETAL,
-                    goes,
-                    glyph(Icon::Joined, goes),
-                    "Goes straight on",
-                    Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), true))),
-                ));
-                petals.push(petal(
-                    30.0,
-                    44.0,
-                    PETAL,
-                    !goes,
-                    glyph(Icon::Pause, !goes),
-                    "Waits here",
-                    Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), false))),
-                ));
+                petals.push(
+                    petal(
+                        -30.0,
+                        44.0,
+                        PETAL,
+                        goes,
+                        glyph(Icon::Joined, goes),
+                        "Goes straight on",
+                        Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), true))),
+                    )
+                    .named("Goes on"),
+                );
+                petals.push(
+                    petal(
+                        30.0,
+                        44.0,
+                        PETAL,
+                        !goes,
+                        glyph(Icon::Pause, !goes),
+                        "Waits here",
+                        Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), false))),
+                    )
+                    .named("Waits"),
+                );
             }
             // A loop's line holds only how often it comes: there, by the
             // pointer, with no button of the ring to hang from.
@@ -592,15 +612,18 @@ impl App {
                 if !plan.flow_of(of).is_some_and(|flow| flow.shuffle) {
                     return Vec::new();
                 }
-                petals.push(petal(
-                    0.0,
-                    34.0,
-                    PETAL,
-                    true,
-                    glyph(Icon::Shuffle, true),
-                    "In a drawn order. Press for the plan's order",
-                    Some(Message::Rail(Act::Unshuffle(of))),
-                ));
+                petals.push(
+                    petal(
+                        0.0,
+                        34.0,
+                        PETAL,
+                        true,
+                        glyph(Icon::Shuffle, true),
+                        "In a drawn order. Press for the plan's order",
+                        Some(Message::Rail(Act::Unshuffle(of))),
+                    )
+                    .named("Shuffle"),
+                );
             }
             // A section: what holds for all of it, the span attached to
             // it. How often it comes again is its loop's line's.
@@ -610,51 +633,60 @@ impl App {
                 };
                 let of_flow = FlowOf::from(of);
                 let again = flow.repeat != Repeat::Once;
-                petals.push(petal(
-                    -48.0,
-                    50.0,
-                    PETAL,
-                    flow.joined,
-                    glyph(Icon::Joined, flow.joined),
-                    if flow.joined {
-                        "Every step in it goes straight on. Press to take that away"
-                    } else {
-                        "Every step in it goes straight on"
-                    },
-                    Some(Message::Rail(Act::SetJoined(of_flow, !flow.joined))),
-                ));
-                petals.push(petal(
-                    0.0,
-                    50.0,
-                    PETAL,
-                    again,
-                    glyph(Icon::Repeat, again),
-                    if again {
-                        "All of it comes again. Press for once"
-                    } else {
-                        "All of it comes again"
-                    },
-                    Some(match again {
-                        true => Message::Rail(Act::Unloop(of_flow)),
-                        false => Message::Rail(Act::SetRepeat(of_flow, Repeat::Times(2))),
-                    }),
-                ));
-                petals.push(petal(
-                    48.0,
-                    50.0,
-                    PETAL,
-                    flow.shuffle,
-                    glyph(Icon::Shuffle, flow.shuffle),
-                    if flow.shuffle {
-                        "All of it in a drawn order. Press for the plan's order"
-                    } else {
-                        "All of it in an order drawn afresh each time"
-                    },
-                    Some(match flow.shuffle {
-                        true => Message::Rail(Act::Unshuffle(of_flow)),
-                        false => Message::Rail(Act::SetShuffle(of_flow, true)),
-                    }),
-                ));
+                petals.push(
+                    petal(
+                        -48.0,
+                        50.0,
+                        PETAL,
+                        flow.joined,
+                        glyph(Icon::Joined, flow.joined),
+                        if flow.joined {
+                            "Every step in it goes straight on. Press to take that away"
+                        } else {
+                            "Every step in it goes straight on"
+                        },
+                        Some(Message::Rail(Act::SetJoined(of_flow, !flow.joined))),
+                    )
+                    .named("All go on"),
+                );
+                petals.push(
+                    petal(
+                        0.0,
+                        50.0,
+                        PETAL,
+                        again,
+                        glyph(Icon::Repeat, again),
+                        if again {
+                            "All of it comes again. Press for once"
+                        } else {
+                            "All of it comes again"
+                        },
+                        Some(match again {
+                            true => Message::Rail(Act::Unloop(of_flow)),
+                            false => Message::Rail(Act::SetRepeat(of_flow, Repeat::Times(2))),
+                        }),
+                    )
+                    .named("Repeat"),
+                );
+                petals.push(
+                    petal(
+                        48.0,
+                        50.0,
+                        PETAL,
+                        flow.shuffle,
+                        glyph(Icon::Shuffle, flow.shuffle),
+                        if flow.shuffle {
+                            "All of it in a drawn order. Press for the plan's order"
+                        } else {
+                            "All of it in an order drawn afresh each time"
+                        },
+                        Some(match flow.shuffle {
+                            true => Message::Rail(Act::Unshuffle(of_flow)),
+                            false => Message::Rail(Act::SetShuffle(of_flow, true)),
+                        }),
+                    )
+                    .named("Shuffle"),
+                );
             }
         }
         // A section's ring has its card under it: its name, its times,
@@ -696,17 +728,20 @@ impl App {
         if let RingOn::All(id) = ring.on
             && self.service.mode == crate::mode::Mode::Plan
         {
-            petals.push(petal(
-                90.0,
-                LEFT,
-                PETAL,
-                false,
-                glyph(Icon::Fill, false),
-                "Fill it from the library",
-                Some(Message::SidePanel(SidePanelMsg::Fill(
-                    crate::plan::fill::panel::FillEdit::Open(id),
-                ))),
-            ));
+            petals.push(
+                petal(
+                    90.0,
+                    LEFT,
+                    PETAL,
+                    false,
+                    glyph(Icon::Fill, false),
+                    "Fill it from the library",
+                    Some(Message::SidePanel(SidePanelMsg::Fill(
+                        crate::plan::fill::panel::FillEdit::Open(id),
+                    ))),
+                )
+                .named("Fill"),
+            );
         }
         // A deck or a PDF opens into its pages, while planning or in a
         // service, once its pages are known.
@@ -718,17 +753,20 @@ impl App {
                 Some(pages) => format!("Open it into its {pages} pages"),
                 None => "Its pages are still being read".to_string(),
             };
-            petals.push(petal(
-                90.0,
-                LEFT,
-                PETAL,
-                false,
-                glyph(Icon::Document, false),
-                &words,
-                pages
-                    .filter(|_| self.can_edit())
-                    .map(|_| Message::PlanEdit(PlanEditMsg::OpenPages(id))),
-            ));
+            petals.push(
+                petal(
+                    90.0,
+                    LEFT,
+                    PETAL,
+                    false,
+                    glyph(Icon::Document, false),
+                    &words,
+                    pages
+                        .filter(|_| self.can_edit())
+                        .map(|_| Message::PlanEdit(PlanEditMsg::OpenPages(id))),
+                )
+                .named("Pages"),
+            );
         }
         // A section's colour: its swatch, out past the inner row. Pressed,
         // the colours fan out round it, and one pressed is the section's.
@@ -748,7 +786,7 @@ impl App {
                 Some(Message::Rail(Act::Colors)),
             );
             swatch.fill = Some(p.section(slot));
-            petals.push(swatch);
+            petals.push(swatch.named("Colour"));
             if ring.colors {
                 let (sin, cos) = SWATCH_ANGLE.to_radians().sin_cos();
                 let swatch = Point::new(SWATCH_FAR * cos, SWATCH_FAR * sin);
@@ -781,10 +819,11 @@ impl App {
         // to it: renamed, copied, taken away. Its note is between.
         if let RingOn::Dot(id) | RingOn::All(id) = ring.on {
             let section = matches!(ring.on, RingOn::All(_));
-            for (angle, icon, words, op) in [
+            for (angle, icon, name, words, op) in [
                 (
                     -90.0,
                     Icon::Pencil,
+                    "Rename",
                     match section {
                         true => "Rename it",
                         false => "Rename it, set its length",
@@ -794,6 +833,7 @@ impl App {
                 (
                     -135.0,
                     Icon::Copy,
+                    "Copy",
                     match section {
                         true => "A copy of all of it, after it",
                         false => "A copy of it, after it",
@@ -803,6 +843,7 @@ impl App {
                 (
                     135.0,
                     Icon::Close,
+                    "Remove",
                     match section {
                         true => "Take the section away; its steps stay",
                         false => "Take it away",
@@ -818,15 +859,18 @@ impl App {
                     )),
                     _ => Message::Rail(Act::Do(id, op)),
                 };
-                petals.push(petal(
-                    angle,
-                    LEFT,
-                    PETAL,
-                    false,
-                    glyph(icon, false),
-                    words,
-                    Some(does),
-                ));
+                petals.push(
+                    petal(
+                        angle,
+                        LEFT,
+                        PETAL,
+                        false,
+                        glyph(icon, false),
+                        words,
+                        Some(does),
+                    )
+                    .named(name),
+                );
             }
         }
         // Every ring has a note's place, on the left: what is noted of
@@ -853,7 +897,7 @@ impl App {
                 Some(Message::PlanEdit(PlanEditMsg::NoteFor(vec![on]))),
             );
             note.seen = Some(crate::plan::track::Key::RingNote);
-            petals.push(note);
+            petals.push(note.named("Note"));
         }
         if let Some((of, flow, at)) = again_at {
             let clear = (at.x + PETAL / 2.0 + 8.0).max(middle.x + 50.0 + PETAL / 2.0 + 8.0);
@@ -896,6 +940,7 @@ impl App {
                 message,
                 fill,
                 seen,
+                name,
             } = petal;
             let (sin, cos) = angle.to_radians().sin_cos();
             let far = far * out * pop.max(0.0);
@@ -949,12 +994,44 @@ impl App {
                 Some(key) => crate::plan::track::seen(key, &self.rail.places, round),
                 None => round.into(),
             };
+            let (at_x, at_y) = (middle.x + far * cos, middle.y + far * sin);
             layers.push(
                 pin(hinted(p, round, about, tooltip::Position::Right))
-                    .x(middle.x + far * cos - size / 2.0)
-                    .y(middle.y + far * sin - size / 2.0)
+                    .x(at_x - size / 2.0)
+                    .y(at_y - size / 2.0)
                     .into(),
             );
+            // Its name, on the side away from the middle, once it is
+            // out: the right of the ring's buttons say theirs to the
+            // right, the left's to the left.
+            if let Some(name) = name.filter(|_| pop > 0.95) {
+                let leftwards = cos < -0.3;
+                let tag = container(
+                    container(text(name).size(META).font(BOLD).color(p.on_surface))
+                        .padding([2, 6])
+                        .style(look::tip(p)),
+                )
+                .width(NAME_WIDE)
+                .height(NAME_TALL)
+                .center_y(NAME_TALL)
+                .align_x(if leftwards {
+                    iced::alignment::Horizontal::Right
+                } else {
+                    iced::alignment::Horizontal::Left
+                });
+                let x = match leftwards {
+                    true => at_x - size / 2.0 - 4.0 - NAME_WIDE,
+                    false => at_x + size / 2.0 + 4.0,
+                };
+                // Straight under the ring, its name is let down clear of the
+                // button beside it.
+                let down = if cos.abs() <= 0.3 && sin > 0.0 {
+                    8.0
+                } else {
+                    0.0
+                };
+                layers.push(pin(tag).x(x).y(at_y - NAME_TALL / 2.0 + down).into());
+            }
         }
         layers
     }
@@ -975,6 +1052,16 @@ struct Petal {
     fill: Option<iced::Color>,
     /// The key it says its place under, for a script's pointer.
     seen: Option<crate::plan::track::Key>,
+    /// What it is called, said beside it: a ring of bare glyphs says
+    /// nothing until the pointer rests on one.
+    name: Option<&'static str>,
+}
+
+impl Petal {
+    fn named(mut self, name: &'static str) -> Self {
+        self.name = Some(name).filter(|name| !name.is_empty());
+        self
+    }
 }
 
 fn petal(
@@ -996,6 +1083,7 @@ fn petal(
         message,
         fill: None,
         seen: None,
+        name: None,
     }
 }
 

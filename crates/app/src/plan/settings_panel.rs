@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
+use iced::widget::{Space, button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Fill};
 
 use crate::handlers::SidePanelMsg;
@@ -39,6 +39,11 @@ pub enum PlanEdit {
 /// How wide the names of the fields are.
 const NAMES: f32 = 92.0;
 
+/// How wide the column is where a look's value says it is "default" or
+/// "set here ✕". Narrow, so a colour's seven characters, `#1c2b44`, fit
+/// in the box beside it.
+const LOOK_FROM: f32 = 54.0;
+
 /// The field of folder `at`, to put the cursor in.
 fn folder_box(at: usize) -> String {
     format!("plan-folder-{at}")
@@ -47,10 +52,18 @@ fn folder_box(at: usize) -> String {
 impl App {
     pub(crate) fn plan_edit(&mut self, edit: PlanEdit) -> iced::Task<Message> {
         match edit {
-            PlanEdit::Toggle if self.side_panel.plan_panel => {
+            PlanEdit::Toggle if self.plan_panel_open() => {
                 return self.plan_edit(PlanEdit::Close);
             }
             PlanEdit::Toggle => {
+                // The list of plans is covering the plan: the panel is for
+                // the plan, so it is back to it.
+                if matches!(
+                    self.plan_files.plans.mode,
+                    crate::plan::files::Mode::Browsing(_)
+                ) {
+                    self.plan_files.plans.browse();
+                }
                 self.side_panel.plan_panel = true;
                 // The panel has the side to itself.
                 self.side_panel.filling = None;
@@ -147,9 +160,20 @@ impl App {
         self.sync_library();
     }
 
+    /// Whether the panel is showing: open, and the plan it is about is
+    /// too. While the list of plans is up the panel steps aside, and is
+    /// there again when the list is put away.
+    pub(crate) fn plan_panel_open(&self) -> bool {
+        self.side_panel.plan_panel
+            && !matches!(
+                self.plan_files.plans.mode,
+                crate::plan::files::Mode::Browsing(_)
+            )
+    }
+
     /// The panel, while it is open.
     pub(crate) fn plan_card(&self) -> Option<Element<'_, Message>> {
-        if !self.side_panel.plan_panel {
+        if !self.plan_panel_open() {
             return None;
         }
         let p = self.palette;
@@ -314,7 +338,8 @@ impl App {
                 side::set_here(p, field, 11.0, "Back to the look for all plans")
             } else {
                 text("default")
-                    .size(11.0)
+                    .size(META)
+                    .font(look::UI)
                     .color(p.on_surface_variant)
                     .into()
             };
@@ -331,10 +356,10 @@ impl App {
                         .width(NAMES),
                     container(control).width(Fill),
                     container(from)
-                        .width(62)
+                        .width(LOOK_FROM)
                         .align_x(iced::alignment::Horizontal::Right),
                 ]
-                .spacing(8)
+                .spacing(6)
                 .align_y(Alignment::Center),
             );
         }
@@ -376,12 +401,7 @@ impl App {
         Some(
             column![
                 head,
-                // Room at the right for the bar that scrolls it.
-                scrollable(
-                    container(column![about, rule(), media, rule(), its_look].spacing(12))
-                        .padding(iced::Padding::default().right(10.0))
-                )
-                .height(Fill),
+                widgets::scrolling(column![about, rule(), media, rule(), its_look].spacing(12)),
                 foot,
             ]
             .spacing(12)

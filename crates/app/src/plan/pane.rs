@@ -22,7 +22,9 @@ use crate::keys::{self, Op};
 use crate::media::pixels::{Pixels, looks_soft};
 use crate::mode::ModeMsg;
 use crate::plan::drag::Half;
-use crate::plan::edit::{NewStep, Part, goes_on_when, insertion_mark};
+use crate::plan::edit::{
+    NewStep, Part, goes_on_when, insertion_gap, insertion_mark, insertion_words,
+};
 use crate::plan::files::{self, Entry, Notice, PlanFilesMsg, Switch, file_name};
 use crate::plan::rail;
 use crate::plan::sources::CardAt;
@@ -35,6 +37,13 @@ use crate::ui::look::{
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{self, Filled, hinted, pill, scrolling, single_line, wide};
 use crate::{App, Clicked, FadeEnd, Message};
+
+/// How wide the column of keys is in what an empty plan says.
+const KEY_WIDE: f32 = 92.0;
+
+/// How far a hint stands off what it describes, so it doesn't cover the
+/// row or the button under the pointer.
+pub(crate) const TIP_GAP: f32 = 12.0;
 
 /// The id of the pane's rows, to scroll them.
 pub const ROWS: &str = "plan-rows";
@@ -75,6 +84,9 @@ const PICTURE_ROOM: f32 = 5.0;
 const TALL_LINE: f32 = PICTURE * 9.0 / 16.0 + 2.0 * PICTURE_ROOM;
 /// How far a picture's badges sit in from its corners, and the room
 /// either side of a badge's words.
+/// How large a badge's words are on a picture that has room: big enough
+/// to read across a room, not so big they hide the picture.
+const BADGE_TEXT: f32 = BADGE + 1.5;
 const BADGE_INSET: f32 = 2.0;
 const BADGE_PAD: f32 = 3.0;
 /// How wide the column of the steps' times of day is.
@@ -376,6 +388,18 @@ struct PlanSums {
     filled: Duration,
     total: Duration,
     open: bool,
+    /// Whether something in its steps has only a guessed length, so its
+    /// sum is a guess too.
+    guessed: bool,
+}
+
+/// `length` as a clock, or `~` and a clock where it is only a guess: the
+/// same way a row says its own.
+fn said_length(length: Duration, guessed: bool) -> String {
+    match guessed {
+        true => length::rough(length),
+        false => length::clock(length),
+    }
 }
 
 impl PlanSums {
@@ -385,12 +409,14 @@ impl PlanSums {
         target.or((self.total != self.filled).then_some(self.total))
     }
 
-    /// What its steps come to, "Σ 7:48": at least that, "Σ 7:48+", where
-    /// something comes again with no end.
+    /// What its steps come to, "Total 7:48": at least that, "Total 7:48+",
+    /// where something comes again with no end, and "Total ~7:48" where
+    /// a length is guessed.
     fn said(&self) -> String {
+        let length = said_length(self.filled, self.guessed);
         match self.open {
-            true => format!("Σ {}+", length::clock(self.filled)),
-            false => format!("Σ {}", length::clock(self.filled)),
+            true => format!("Total {length}+"),
+            false => format!("Total {length}"),
         }
     }
 
@@ -415,7 +441,7 @@ fn plan_facts(
     let against = sums.against(target);
     let over = against.is_some_and(|against| sums.filled > against);
     let mut facts = vec![(count(steps, "step"), false), (sums.said(), over)];
-    facts.extend(against.map(|against| (format!("◎ {}", length::clock(against)), false)));
+    facts.extend(against.map(|against| (format!("Goal {}", length::clock(against)), false)));
     if let (Some(starts), Some(ends)) = (starts, sums.ends(starts, target)) {
         facts.push((format!("starts {starts}, ends {ends}"), false));
     }
@@ -472,7 +498,7 @@ impl App {
                 // With no goal of its own, what its sections' times come to.
                 if let Some(against) = sums.against(plan.target) {
                     line = line.push(
-                        text(format!("◎ {}", length::clock(against)))
+                        text(format!("Goal {}", length::clock(against)))
                             .size(META)
                             .color(p.on_surface_variant),
                     );
@@ -581,7 +607,7 @@ impl App {
                         vec![
                             (name, hue, BOLD),
                             (
-                                length::clock(planned),
+                                said_length(planned, self.section_guessed(plan, section.id)),
                                 if over > 0.0 {
                                     p.error
                                 } else {
@@ -706,6 +732,7 @@ fn words_said(wide: f32, words: &[&str]) -> usize {
 /// "empty", and one that is over in a service says it is `done`.
 fn time_words(
     taken: Duration,
+    guessed: bool,
     budget: Option<Duration>,
     by: Option<TimeOfDay>,
     empty: bool,
@@ -713,8 +740,14 @@ fn time_words(
 ) -> String {
     let mut words = vec![match (empty, budget) {
         (true, _) => "empty".to_string(),
-        (false, Some(budget)) => format!("{} of {}", length::clock(taken), length::clock(budget)),
-        (false, None) => length::clock(taken),
+        (false, Some(budget)) => {
+            format!(
+                "{} of {}",
+                said_length(taken, guessed),
+                length::clock(budget)
+            )
+        }
+        (false, None) => said_length(taken, guessed),
     }];
     if empty && let Some(budget) = budget {
         words.push(length::clock(budget));
@@ -986,18 +1019,18 @@ impl State {
         match self {
             State::Live => "● live".to_string(),
             State::Online => "☁ online".to_string(),
-            State::Coming(part) => format!("↓ {:.0}%", part * 100.0),
+            State::Coming(part) => format!("Loading {:.0}%", part * 100.0),
             State::Soft(_) => "⚠".to_string(),
         }
     }
 }
 
 /// How large a badge's `words` are set on a picture `width` wide:
-/// [`BADGE`], or smaller when they are too long for a narrow picture,
+/// [`BADGE_TEXT`], or smaller when they are too long for a narrow picture,
 /// such as a photo's pixels in the library, so they stay on it.
 fn badge_size(words: &str, width: f32) -> f32 {
     let room = width - 2.0 * (BADGE_INSET + BADGE_PAD);
-    BADGE.min(room / widgets::steady(words, 1.0))
+    BADGE_TEXT.min(room / widgets::steady(words, 1.0))
 }
 
 /// The line under a step's or a result's name.
@@ -1337,6 +1370,56 @@ fn length_words(estimate: Estimate) -> String {
 }
 
 impl App {
+    /// What an empty plan says where its steps will be: the three ways
+    /// to put something in it, each with its key.
+    fn start_of_plan(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let way = |key: String, words: String| {
+            row![
+                container(widgets::chip(p, &key, Tone::Plain)).width(KEY_WIDE),
+                text(words).size(BODY).color(p.on_surface_variant),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+        };
+        let ways = column![
+            way(
+                keys::label(Op::Search),
+                format!(
+                    "Search, then {} adds the result",
+                    keys::label(Op::AddToPlan)
+                ),
+            ),
+            way(
+                "Drag".to_string(),
+                "A file from the library into the plan".to_string(),
+            ),
+            way(
+                "+".to_string(),
+                "Add a section below, then fill it from the library".to_string(),
+            ),
+        ]
+        .spacing(8);
+        container(
+            column![
+                text("This plan is empty")
+                    .size(HEADING)
+                    .font(BOLD)
+                    .color(p.on_surface),
+                text("Three ways to start:")
+                    .size(BODY)
+                    .color(p.on_surface_variant),
+                ways,
+            ]
+            .spacing(10)
+            .align_x(Alignment::Start),
+        )
+        .width(Fill)
+        .center_x(Fill)
+        .padding([28, 8])
+        .into()
+    }
+
     /// The plan's pane, `width` wide.
     pub(crate) fn plan_pane(&self, width: f32, timing: &Timing) -> Element<'_, Message> {
         let p = self.palette;
@@ -1383,6 +1466,14 @@ impl App {
             .spacing(6)
             .align_y(Alignment::Center);
             pane = pane.push(container(hint).padding([0, 8]));
+        }
+        // The line between the rows is where Ctrl+Enter adds: it says so
+        // here, under the rows, so it moves none of them.
+        if self.searching.search.first().is_some()
+            && !plan.is_empty()
+            && matches!(self.plan_files.plans.mode, files::Mode::Steps)
+        {
+            status = status.push(text(insertion_words()).size(META).color(p.primary));
         }
         pane = pane.push(container(status).padding([0, 8]));
         // While planning the plan is the page, with a page's margins: at
@@ -1486,7 +1577,7 @@ impl App {
                 keys::with_key("Your plans", Op::Open),
                 tooltip::Position::Bottom,
             ));
-            let open = self.side_panel.plan_panel;
+            let open = self.plan_panel_open();
             header = header.push(
                 tooltip(
                     button(look::icon(
@@ -1511,10 +1602,11 @@ impl App {
                     .style(look::tip(p)),
                     tooltip::Position::Bottom,
                 )
-                .delay(look::TIP_DELAY),
+                .delay(look::TIP_DELAY)
+                .gap(TIP_GAP),
             );
         } else {
-            let open = self.side_panel.plan_panel;
+            let open = self.plan_panel_open();
             header = header.push(
                 tooltip(
                     button(row![name].spacing(8).align_y(Alignment::Center))
@@ -1528,7 +1620,8 @@ impl App {
                         .style(look::tip(p)),
                     tooltip::Position::Bottom,
                 )
-                .delay(look::TIP_DELAY),
+                .delay(look::TIP_DELAY)
+                .gap(TIP_GAP),
             );
             // Where the service is shows only once it's running.
             let at = self
@@ -2014,8 +2107,11 @@ impl App {
                         back: None,
                     });
                 }
-                if selected && adds {
-                    put!(insertion_mark(p, INDENT));
+                if selected {
+                    put!(match adds {
+                        true => insertion_mark(p, INDENT),
+                        false => insertion_gap(),
+                    });
                 }
                 continue;
             }
@@ -2081,8 +2177,11 @@ impl App {
             // selected after the current one.
             let after = selected
                 || (self.selected.is_none() && Some(step.id) == current && moving.is_none());
-            if after && adds {
-                row = row.push(insertion_mark(p, 0.0));
+            if after {
+                row = row.push(match adds {
+                    true => insertion_mark(p, 0.0),
+                    false => insertion_gap(),
+                });
             }
             // Inside the step: what its slides play or link to, and the
             // sound that plays with it.
@@ -2151,26 +2250,23 @@ impl App {
             put!(closing_gap(left));
         }
         rows = rows.push(list);
-        if adds
-            && self.selected.is_none()
-            && current.is_none()
-            && !plan.is_empty()
-            && moving.is_none()
-        {
-            rows = rows.push(insertion_mark(p, 0.0));
+        if self.selected.is_none() && current.is_none() && !plan.is_empty() && moving.is_none() {
+            rows = rows.push(match adds {
+                true => insertion_mark(p, 0.0),
+                false => insertion_gap(),
+            });
         }
         if plan.is_empty() {
-            rows = rows.push(
-                container(
-                    text(format!(
-                        "The plan is empty. Search, then {} adds the result here.",
-                        keys::label(Op::AddToPlan)
-                    ))
-                    .size(BODY)
-                    .color(p.on_surface_variant),
+            rows = rows.push(match tree && can {
+                true => self.start_of_plan(),
+                false => container(
+                    text("The plan is empty.")
+                        .size(BODY)
+                        .color(p.on_surface_variant),
                 )
-                .padding([4, 8]),
-            );
+                .padding([4, 8])
+                .into(),
+            });
         }
         // The last row adds a section. Steps come from the library and
         // its search; Live and Black screen are first in the library.
@@ -2813,29 +2909,21 @@ impl App {
                 false => "The file changed. Take it in",
             };
             parts.push(
-                button(
-                    row![
-                        look::icon(Icon::Warning, 12.0, p.tertiary),
-                        // Said in full, over two lines where the row is narrow.
-                        text(words).size(META).color(p.tertiary).width(Fill),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                )
-                .width(Fill)
-                .padding(
-                    iced::Padding::default()
-                        .left(indent)
-                        .right(8.0)
-                        .top(2.0)
-                        .bottom(3.0),
-                )
-                .on_press_maybe(
-                    (!reading && self.can_edit())
-                        .then(|| Message::PlanFiles(PlanFilesMsg::TakeIn(file.id.clone()))),
-                )
-                .style(look::row(p, Tone::Plain))
-                .into(),
+                button(widgets::warning(p, words))
+                    .width(Fill)
+                    .padding(
+                        iced::Padding::default()
+                            .left(indent)
+                            .right(8.0)
+                            .top(2.0)
+                            .bottom(3.0),
+                    )
+                    .on_press_maybe(
+                        (!reading && self.can_edit())
+                            .then(|| Message::PlanFiles(PlanFilesMsg::TakeIn(file.id.clone()))),
+                    )
+                    .style(look::row(p, Tone::Plain))
+                    .into(),
             );
         }
         // Where its picture comes from, when not from what it is.
@@ -3350,7 +3438,7 @@ impl App {
                 .color(p.on_surface)
                 .width(widgets::steady(&length::clock(elapsed), 22.0)),
             container(
-                text(format!("◎ {}", length::clock(against)))
+                text(format!("Goal {}", length::clock(against)))
                     .size(META)
                     .font(BOLD)
                     .color(p.primary)
@@ -3371,13 +3459,13 @@ impl App {
                 None => (elapsed + left).as_secs() as i64 - against.as_secs() as i64,
             };
             if late.abs() >= 30 {
-                let (sign, colour) = if late > 0 {
-                    ("↑", p.tertiary)
+                let (word, colour) = if late > 0 {
+                    ("late", p.tertiary)
                 } else {
-                    ("↓", p.primary)
+                    ("early", p.primary)
                 };
                 let late = format!(
-                    "{sign} {}",
+                    "{} {word}",
                     length::clock(Duration::from_secs(late.unsigned_abs()))
                 );
                 top = top.push(
@@ -3388,7 +3476,7 @@ impl App {
                         .width(widgets::steady(&late, META)),
                 );
             }
-            let ends = format!("→ {}", length::clock_of_day(length::now_of_day() + left));
+            let ends = format!("ends {}", length::clock_of_day(length::now_of_day() + left));
             top = top.push(
                 text(ends.clone())
                     .size(META)
@@ -3457,6 +3545,11 @@ impl App {
             filled: filled.total,
             total,
             open: filled.open,
+            guessed: plan
+                .steps()
+                .iter()
+                .filter(|step| !step.is_section())
+                .any(|step| self.guessed_length(step)),
         }
     }
 
@@ -3578,7 +3671,7 @@ impl App {
         };
         let mut starts = row![starts].spacing(8).align_y(Alignment::Center);
         if let Some(ends) = sums.ends(plan.starts, plan.target) {
-            starts = starts.push(text(format!("→ {ends}")).size(META).color(quiet));
+            starts = starts.push(text(format!("ends {ends}")).size(META).color(quiet));
         }
         [
             ("Name", name),
@@ -3605,6 +3698,23 @@ impl App {
                 if on { p.primary } else { p.on_surface_variant },
             )
         };
+        // In the plan's own settings each says what it is in words; on a
+        // row's ring it is a glyph, which its hint explains.
+        let named = |icon: Element<'a, Message>, on: bool, words: &str| -> Element<'a, Message> {
+            match all {
+                true => row![
+                    icon,
+                    text(words.to_string())
+                        .size(META)
+                        .font(if on { BOLD } else { MEDIUM })
+                        .color(if on { p.primary } else { p.on_surface_variant })
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center)
+                .into(),
+                false => icon,
+            }
+        };
         let small = |content: Element<'a, Message>, on: bool, about: &str, message: Message| {
             hinted(
                 p,
@@ -3619,7 +3729,11 @@ impl App {
         let mut buttons = row![].spacing(2).align_y(Alignment::Center);
         {
             buttons = buttons.push(small(
-                glyph(if goes { Icon::Joined } else { Icon::Pause }, goes).into(),
+                named(
+                    glyph(if goes { Icon::Joined } else { Icon::Pause }, goes).into(),
+                    goes,
+                    if goes { "Goes on" } else { "Waits" },
+                ),
                 goes,
                 if goes {
                     "Its steps go straight on. Click to make them wait"
@@ -3631,9 +3745,13 @@ impl App {
         }
         let repeats = flow.repeat != Repeat::Once;
         if repeats || all {
-            let mut content = row![glyph(Icon::Repeat, repeats)]
-                .spacing(4)
-                .align_y(Alignment::Center);
+            let mut content = row![named(
+                glyph(Icon::Repeat, repeats).into(),
+                repeats,
+                "Repeat"
+            )]
+            .spacing(4)
+            .align_y(Alignment::Center);
             // In a service, a number of times says which one this is.
             let words = match flow.repeat {
                 Repeat::Times(times) if self.service.mode == crate::mode::Mode::Run => {
@@ -3683,7 +3801,11 @@ impl App {
         }
         if flow.shuffle || all {
             buttons = buttons.push(small(
-                glyph(Icon::Shuffle, flow.shuffle).into(),
+                named(
+                    glyph(Icon::Shuffle, flow.shuffle).into(),
+                    flow.shuffle,
+                    "Shuffle",
+                ),
                 flow.shuffle,
                 if flow.shuffle {
                     "Its steps come in a drawn order. Click for the plan's order"
@@ -3702,15 +3824,30 @@ impl App {
         if self.service.mode == crate::mode::Mode::Plan {
             buttons = buttons.push(hinted(
                 p,
-                button(look::icon(
-                    if rehearsing { Icon::Stop } else { Icon::Play },
-                    14.0,
-                    if rehearsing {
-                        p.on_primary
-                    } else {
-                        p.on_surface
-                    },
-                ))
+                button(
+                    row![
+                        look::icon(
+                            if rehearsing { Icon::Stop } else { Icon::Play },
+                            14.0,
+                            if rehearsing {
+                                p.on_primary
+                            } else {
+                                p.on_surface
+                            },
+                        ),
+                        all.then(|| {
+                            text(if rehearsing { "Stop" } else { "Rehearse" })
+                                .size(META)
+                                .color(if rehearsing {
+                                    p.on_primary
+                                } else {
+                                    p.on_surface
+                                })
+                        }),
+                    ]
+                    .spacing(5)
+                    .align_y(Alignment::Center),
+                )
                 .padding([3, 6])
                 .on_press(Message::Mode(ModeMsg::Rehearse(of)))
                 .style(look::pill(
@@ -3725,7 +3862,10 @@ impl App {
                 tooltip::Position::Top,
             ));
         }
-        buttons.into()
+        match all {
+            true => buttons.wrap().into(),
+            false => buttons.into(),
+        }
     }
 
     /// The rail beside the step at `index`: its dot, the line down to
@@ -3900,6 +4040,7 @@ impl App {
                 tooltip::Position::Right,
             )
             .delay(look::TIP_DELAY)
+            .gap(TIP_GAP)
             .into()
         };
         let ahead = matches!(place, Place::Next | Place::Later);
@@ -3967,6 +4108,7 @@ impl App {
                 tooltip::Position::Right,
             )
             .delay(look::TIP_DELAY)
+            .gap(TIP_GAP)
             .into(),
         };
         let upper: Element<'a, Message> = container(above).center_x(RAIL).into();
@@ -4055,6 +4197,7 @@ impl App {
         let running = self.service.mode == crate::mode::Mode::Run;
         let words = time_words(
             taken,
+            matches!(phase, Phase::Coming { .. }) && self.section_guessed(plan, id),
             budget,
             step.done_by(),
             empty,
@@ -4074,14 +4217,13 @@ impl App {
             .filter(|_| running && !past && !empty)
             .map(|budget| Pace::of(expected, budget));
         let said: Element<'a, Message> = match (round, pace) {
-            (0, Some(pace @ (Pace::Tight | Pace::Over))) => {
-                let tone = pace_tone(pace);
-                let word = match pace {
-                    Pace::Over => "over",
-                    _ => "tight",
-                };
+            // Tight is a warning, in neutral colours: the stage's amber is
+            // for what is on the projector. Over is an error, in its tint.
+            (0, Some(Pace::Tight)) => widgets::warning(p, format!("tight · {words}")),
+            (0, Some(Pace::Over)) => {
+                let tone = pace_tone(Pace::Over);
                 container(
-                    single_line(format!("{word} · {words}"))
+                    single_line(format!("over · {words}"))
                         .size(META)
                         .font(BOLD)
                         .color(tone.text(p)),
@@ -4422,10 +4564,19 @@ impl App {
         };
         let over = budget.is_some_and(|budget| took > budget);
         let mut sum = row![
-            text(format!("Σ {}", length::clock(took)))
-                .size(META)
-                .font(BOLD)
-                .color(if over { p.error } else { p.on_surface })
+            text(format!(
+                "Total {}",
+                said_length(
+                    took,
+                    matches!(
+                        timing.map(|timing| timing.phase),
+                        None | Some(Phase::Coming { .. })
+                    ) && self.section_guessed(plan, id)
+                )
+            ))
+            .size(META)
+            .font(BOLD)
+            .color(if over { p.error } else { p.on_surface })
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -4609,7 +4760,8 @@ impl App {
                     tip(format!("Put “{}” here instead", pick.title)),
                     tooltip::Position::Top,
                 )
-                .delay(look::TIP_DELAY),
+                .delay(look::TIP_DELAY)
+                .gap(TIP_GAP),
             );
         }
         actions
@@ -4622,7 +4774,8 @@ impl App {
                     tip(keys::with_key("Remove", Op::RemoveStep)),
                     tooltip::Position::Top,
                 )
-                .delay(look::TIP_DELAY),
+                .delay(look::TIP_DELAY)
+                .gap(TIP_GAP),
             )
             .into()
     }
@@ -4661,7 +4814,8 @@ impl App {
                 .style(look::tip(p)),
             tooltip::Position::Top,
         )
-        .delay(look::TIP_DELAY);
+        .delay(look::TIP_DELAY)
+        .gap(TIP_GAP);
         let line = row![
             Space::new().width(16),
             container(label).width(Fill).clip(true),
@@ -5027,7 +5181,7 @@ pub(crate) fn fade_steppers<'a>(p: Palette, step: &Step, width: Length) -> Eleme
         p,
         apart.then_some(Icon::Image),
         step.fade,
-        ["Fades in", "Fades out"],
+        ["Fade in", "Fade out"],
         move |end, by| Message::PlanEdit(PlanEditMsg::SetFade(id, end, by)),
     );
     if apart {
@@ -5037,7 +5191,7 @@ pub(crate) fn fade_steppers<'a>(p: Palette, step: &Step, width: Length) -> Eleme
                 p,
                 Some(Icon::Music),
                 fade,
-                ["Its sound fades in", "Its sound fades out"],
+                ["Sound fade in", "Sound fade out"],
                 move |end, by| Message::SidePanel(SidePanelMsg::SoundFade(id, Some((end, by)))),
             ));
         }
@@ -5045,8 +5199,8 @@ pub(crate) fn fade_steppers<'a>(p: Palette, step: &Step, width: Length) -> Eleme
     steppers.into()
 }
 
-/// A fade's two ends, each with its ramp, its time, and − and + that
-/// make it shorter or longer.
+/// A fade's two ends, each with its ramp, its name, its time, and − and +
+/// that make it shorter or longer.
 fn fade_pair<'a>(
     p: Palette,
     mark: Option<Icon>,
@@ -5064,14 +5218,26 @@ fn fade_pair<'a>(
     let one = move |name: &'static str, end: FadeEnd, now: Option<FadeTime>| {
         let shown = now.map_or("—".to_string(), |time| format!("{} s", time.secs()));
         let ramp = look::ramp(end == FadeEnd::In, end == FadeEnd::Out, 10.0, p.primary);
+        let mark: Element<'a, Message> = match mark {
+            Some(mark) => look::icon(mark, 12.0, p.on_surface_variant).into(),
+            None => Space::new().width(12).into(),
+        };
         row![
-            mark.map(|mark| look::icon(mark, 12.0, p.on_surface_variant)),
-            hinted(p, ramp, name.to_string(), tooltip::Position::Left),
+            mark,
+            row![
+                text(name)
+                    .size(META)
+                    .color(p.on_surface_variant)
+                    .width(crate::plan::sources::LINE_NAME - 14.0),
+                ramp,
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center),
             small("−", now.map(|_| set(end, -1))),
-            container(text(shown).size(META).font(BOLD).color(p.on_surface)).center_x(28),
+            container(text(shown).size(META).font(BOLD).color(p.on_surface)).center_x(34),
             small("+", (now != Some(FadeTime::LONGEST)).then(|| set(end, 1))),
         ]
-        .spacing(3)
+        .spacing(5)
         .align_y(Alignment::Center)
     };
     column![
@@ -5235,9 +5401,10 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
             Message::PlanFiles(PlanFilesMsg::Open(path.clone()))
         }
     }))
-    .style(look::row(
+    .style(look::ringed(
         p,
-        if picked { Tone::Selected } else { Tone::Plain },
+        picked,
+        look::row(p, if picked { Tone::Selected } else { Tone::Plain }),
     ));
     let star = tooltip(
         button(
@@ -5265,7 +5432,8 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
         // Above the star: to its left it covered the Edit button.
         tooltip::Position::Top,
     )
-    .delay(look::TIP_DELAY);
+    .delay(look::TIP_DELAY)
+    .gap(TIP_GAP);
     let mut line = row![main].spacing(4).align_y(Alignment::Center);
     if template {
         line = line.push(pill(
@@ -5443,17 +5611,18 @@ mod tests {
             filled,
             total,
             open,
+            guessed: false,
         };
         let fact = |words: &str, over: bool| (words.to_string(), over);
         // Nothing set: how many steps, and what they come to.
         assert_eq!(
             plan_facts(5, None, None, &sums(40 * MIN, 40 * MIN, false)),
-            [fact("5 steps", false), fact("Σ 40:00", false)]
+            [fact("5 steps", false), fact("Total 40:00", false)]
         );
         // Something comes again with no end: at least that.
         assert_eq!(
             plan_facts(1, None, None, &sums(40 * MIN, 40 * MIN, true)),
-            [fact("1 step", false), fact("Σ 40:00+", false)]
+            [fact("1 step", false), fact("Total 40:00+", false)]
         );
         // Over its goal, the sum says so; it ends after its goal.
         let starts = TimeOfDay::parse("19:00");
@@ -5461,8 +5630,8 @@ mod tests {
             plan_facts(3, Some(45 * MIN), starts, &sums(50 * MIN, 50 * MIN, false)),
             [
                 fact("3 steps", false),
-                fact("Σ 50:00", true),
-                fact("◎ 45:00", false),
+                fact("Total 50:00", true),
+                fact("Goal 45:00", false),
                 fact("starts 19:00, ends 19:45", false),
             ]
         );
@@ -5473,11 +5642,24 @@ mod tests {
             plan_facts(3, None, starts, &sums(5 * MIN, 35 * MIN, false)),
             [
                 fact("3 steps", false),
-                fact("Σ 5:00", false),
-                fact("◎ 35:00", false),
+                fact("Total 5:00", false),
+                fact("Goal 35:00", false),
                 fact("starts 19:00, ends 19:35", false),
             ]
         );
+    }
+
+    #[test]
+    fn a_total_that_rests_on_a_guess_says_so() {
+        let sums = |guessed: bool, open: bool| PlanSums {
+            filled: 7 * MIN + 48 * SECOND,
+            total: 7 * MIN + 48 * SECOND,
+            open,
+            guessed,
+        };
+        assert_eq!(sums(false, false).said(), "Total 7:48");
+        assert_eq!(sums(true, false).said(), "Total ~7:48");
+        assert_eq!(sums(true, true).said(), "Total ~7:48+");
     }
 
     #[test]
@@ -5486,6 +5668,7 @@ mod tests {
             filled,
             total,
             open: false,
+            guessed: false,
         };
         assert_eq!(
             sums(20 * MIN, 60 * MIN).against(Some(45 * MIN)),
@@ -5834,7 +6017,7 @@ mod tests {
         let facts = RowFacts::of(step, Some(&coming), downloading, None, false);
         assert_eq!(
             facts.thumb.state.map(State::words).as_deref(),
-            Some("↓ 42%")
+            Some("Loading 42%")
         );
         assert_eq!(facts.under, Under::What("YouTube · video".to_string()));
     }
@@ -5934,7 +6117,7 @@ mod tests {
                 online(Reach::Online, Some(0.4)),
                 Some((Level::Waiting, "downloading 40%"))
             ),
-            (None, Some("↓ 40%".into()), what("YouTube · video")),
+            (None, Some("Loading 40%".into()), what("YouTube · video")),
             "a download says how far it has come, not that it isn't done"
         );
         assert_eq!(
@@ -6309,17 +6492,25 @@ mod tests {
     fn a_header_says_its_time_against_its_budget() {
         let at = TimeOfDay::parse("19:15");
         assert_eq!(
-            time_words(24 * SECOND, Some(5 * MIN), at, false, false),
+            time_words(24 * SECOND, false, Some(5 * MIN), at, false, false),
             "0:24 of 5:00 · by 19:15"
         );
-        assert_eq!(time_words(150 * SECOND, None, None, false, false), "2:30");
         assert_eq!(
-            time_words(Duration::ZERO, Some(10 * MIN), None, true, false),
+            time_words(150 * SECOND, false, None, None, false, false),
+            "2:30"
+        );
+        assert_eq!(
+            time_words(Duration::ZERO, false, Some(10 * MIN), None, true, false),
             "empty · 10:00"
         );
         assert_eq!(
-            time_words(292 * SECOND, Some(5 * MIN), None, false, true),
+            time_words(292 * SECOND, false, Some(5 * MIN), None, false, true),
             "4:52 of 5:00 · done"
+        );
+        // A guessed time says so; the time it is given is exact.
+        assert_eq!(
+            time_words(150 * SECOND, true, Some(5 * MIN), None, false, false),
+            "~2:30 of 5:00"
         );
     }
 
