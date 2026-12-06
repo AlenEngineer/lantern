@@ -1,0 +1,988 @@
+//! Plan files: the folder plans are saved in, which file the open plan
+//! belongs to, and whether it has changes that aren't on disk.
+//!
+//! Plans live in `plans/` under [`config::xdg_dir`](crate::config::xdg_dir)
+//! for `XDG_DATA_HOME` (`~/.local/share/lantern`), named after their title.
+//! `last-plan` next to it holds the path of the plan last opened or saved,
+//! which the app reopens at startup.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use lantern_engine::{Engine, Plan};
+
+/// The data folder: where plans are saved and the last one is remembered.
+#[derive(Debug, Clone)]
+pub struct Store {
+    dir: PathBuf,
+    last: PathBuf,
+    /// Where the side panes' widths are kept.
+    layout: PathBuf,
+    /// Where the media of imported plans is kept, a folder each.
+    bundles: PathBuf,
+    /// Where a running service's place is kept.
+    running: PathBuf,
+}
+
+/// Where a service is: kept while it runs, so that one cut short by a
+/// crash or a restart can be picked up.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Running {
+    /// The plan's file.
+    pub plan: PathBuf,
+    /// The step it is at, and the slide of that step.
+    pub step: lantern_engine::StepId,
+    pub frame: usize,
+}
+
+/// A saved plan, as the open list shows it.
+#[derive(Debug)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub modified: SystemTime,
+    /// What the plan is, or why the file can't be read.
+    pub summary: Result<Summary, String>,
+}
+
+/// A saved plan, as the list shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Summary {
+    pub title: String,
+    /// Its steps, not counting section headings: what the plan's header
+    /// counts once it's open.
+    pub steps: usize,
+    /// It's an order of service to start new plans from.
+    pub template: bool,
+    /// The plan itself, to tell how long it takes by what has been
+    /// measured of its media.
+    pub plan: Plan,
+}
+
+impl Store {
+    pub fn new(data: &Path) -> Store {
+        Store {
+            dir: data.join("plans"),
+            last: data.join("last-plan"),
+            layout: data.join("layout"),
+            bundles: data.join("bundles"),
+            running: data.join("running"),
+        }
+    }
+
+    /// The folder all of this is kept in.
+    pub fn data(&self) -> PathBuf {
+        self.layout
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default()
+    }
+
+    /// Where a service was, if one was running when Lantern last stopped.
+    pub fn running(&self) -> Option<Running> {
+        serde_json::from_str(&std::fs::read_to_string(&self.running).ok()?).ok()
+    }
+
+    /// Keeps where the service is, or with `None` forgets it: the service
+    /// ended.
+    pub fn set_running(&self, running: Option<&Running>) -> io::Result<()> {
+        match running {
+            Some(running) => {
+                if let Some(dir) = self.running.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                let text = serde_json::to_string(running).map_err(io::Error::other)?;
+                std::fs::write(&self.running, text)
+            }
+            None => match std::fs::remove_file(&self.running) {
+                Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// The side panes' widths as the operator dragged them, by the name
+    /// each pane keeps its width under. One left as it comes isn't there.
+    pub fn layout(&self) -> BTreeMap<String, f32> {
+        parse_layout(&std::fs::read_to_string(&self.layout).unwrap_or_default())
+    }
+
+    /// Keeps the side panes' widths for the next start.
+    pub fn set_layout(&self, widths: &BTreeMap<String, f32>) -> io::Result<()> {
+        if let Some(dir) = self.layout.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let lines: String = widths
+            .iter()
+            .map(|(name, width)| format!("{name}={}\n", width.round()))
+            .collect();
+        std::fs::write(&self.layout, lines)
+    }
+
+    /// Every `.json` file in the folder, newest first. A missing folder is empty.
+    pub fn list(&self) -> io::Result<Vec<Entry>> {
+        let files = match std::fs::read_dir(&self.dir) {
+            Ok(files) => files,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(err),
+        };
+        let mut entries = Vec::new();
+        for file in files {
+            let path = file?.path();
+            if path.extension().is_some_and(|ext| ext == "json") {
+                entries.push(Entry {
+                    modified: std::fs::metadata(&path)?.modified()?,
+                    summary: Plan::load(&path)
+                        .map(|plan| Summary {
+                            title: plan.title.clone(),
+                            steps: plan.steps().iter().filter(|s| !s.is_section()).count(),
+                            template: plan.template,
+                            plan,
+                        })
+                        .map_err(|err| err.to_string()),
+                    path,
+                });
+            }
+        }
+        entries.sort_by_key(|entry| std::cmp::Reverse(entry.modified));
+        Ok(entries)
+    }
+
+    /// Where the media of imported plans is kept, a folder each.
+    pub fn bundles(&self) -> &Path {
+        &self.bundles
+    }
+
+    /// Saves `plan`, which came from elsewhere, to a new file of its own.
+    /// With a saved plan of the same name already here, it's named apart
+    /// ("Domingo (imported)", then "Domingo (imported 2)"), so the two can
+    /// be told from each other in the list.
+    pub fn adopt(&self, mut plan: Plan) -> io::Result<PathBuf> {
+        let taken: Vec<String> = self
+            .list()?
+            .into_iter()
+            .filter_map(|entry| entry.summary.ok())
+            .map(|summary| summary.title.to_lowercase())
+            .collect();
+        let title = plan.title.clone();
+        plan.title = (0..)
+            .map(|n| match n {
+                0 => title.clone(),
+                1 => format!("{title} (imported)"),
+                n => format!("{title} (imported {n})"),
+            })
+            .find(|name| !taken.contains(&name.to_lowercase()))
+            .expect("some numbered name is free");
+        let path = self.free_path(&plan.title);
+        self.write(&path, &plan)?;
+        Ok(path)
+    }
+
+    /// Removes the media of imported plans that no saved plan uses any
+    /// more. Done when the app starts, not when a plan is deleted: the
+    /// delete can still be taken back, and an import may be copying.
+    fn sweep_media(&self) {
+        let Ok(folders) = std::fs::read_dir(&self.bundles) else {
+            return;
+        };
+        // A plan that can't be read may still use its media: leave it all.
+        let Ok(entries) = self.list() else {
+            return;
+        };
+        let mut used: Vec<PathBuf> = Vec::new();
+        for entry in &entries {
+            let Ok(plan) = Plan::load(&entry.path) else {
+                return;
+            };
+            used.extend(
+                crate::plan::bundle::media(&plan)
+                    .iter()
+                    .filter_map(|path| path.strip_prefix(&self.bundles).ok()?.components().next())
+                    .map(|folder| self.bundles.join(folder)),
+            );
+        }
+        for folder in folders.flatten().map(|entry| entry.path()) {
+            if folder.is_dir() && !used.contains(&folder) {
+                let _ = std::fs::remove_dir_all(&folder);
+            }
+        }
+    }
+
+    /// Makes the saved plan at `path` a template, or not.
+    pub fn set_template(&self, path: &Path, template: bool) -> io::Result<()> {
+        let mut plan = Plan::load(path).map_err(io::Error::other)?;
+        plan.template = template;
+        self.write(path, &plan)
+    }
+
+    /// A file for a new plan with this title that no other plan uses:
+    /// `slug.json`, else `slug-2.json`, `slug-3.json`...
+    fn free_path(&self, title: &str) -> PathBuf {
+        let slug = slug(title);
+        (1..)
+            .map(|n| match n {
+                1 => self.dir.join(format!("{slug}.json")),
+                n => self.dir.join(format!("{slug}-{n}.json")),
+            })
+            .find(|path| !path.exists())
+            .expect("some numbered name is free")
+    }
+
+    /// Writes beside the file and renames over it, so a crash mid-write
+    /// never leaves half a plan.
+    pub(crate) fn write(&self, path: &Path, plan: &Plan) -> io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let partial = path.with_extension("json.partial");
+        std::fs::write(&partial, plan.to_json())?;
+        std::fs::rename(&partial, path)
+    }
+
+    /// Only called for a file in the folder, so the data folder exists.
+    fn remember(&self, path: &Path) -> io::Result<()> {
+        std::fs::write(&self.last, path.as_os_str().as_encoded_bytes())
+    }
+
+    fn last(&self) -> Option<PathBuf> {
+        let path = std::fs::read_to_string(&self.last).ok()?;
+        Some(PathBuf::from(path.trim_end_matches('\n')))
+    }
+}
+
+/// `plan=320` lines, a pane's name and its width each; anything else is
+/// skipped.
+fn parse_layout(text: &str) -> BTreeMap<String, f32> {
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .filter_map(|(name, value)| {
+            let width = value.trim().parse::<f32>().ok()?;
+            let name = name.trim();
+            (!name.is_empty() && width.is_finite() && width > 0.0)
+                .then(|| (name.to_string(), width))
+        })
+        .collect()
+}
+
+/// Today's date, `2026-11-15`, in local time.
+pub fn today() -> String {
+    chrono::Local::now().format("%F").to_string()
+}
+
+/// A file name from a title: lowercase letters and digits, dashes between
+/// words. Accented letters stay.
+pub fn slug(title: &str) -> String {
+    let words: Vec<String> = title
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    if words.is_empty() {
+        "plan".into()
+    } else {
+        words.join("-")
+    }
+}
+
+/// What replaces the open plan.
+#[derive(Debug)]
+pub enum Switch {
+    New,
+    Open(PathBuf),
+    /// A new plan from the template saved at this path.
+    FromTemplate(PathBuf),
+}
+
+/// What the plan panel shows besides the steps.
+#[derive(Debug)]
+pub enum Mode {
+    Steps,
+    /// The name is being edited; the draft so far.
+    Renaming(String),
+    /// The list of saved plans to open.
+    Browsing(Vec<Entry>),
+    /// The plan has unsaved changes and no file; asks before discarding them.
+    Confirm(Switch),
+    /// The plan is running; asks before another takes its place.
+    Leaving(Switch),
+}
+
+/// The outcome of the last save, open or startup, for the operator.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Notice {
+    Done(String),
+    Failed(String),
+}
+
+impl Notice {
+    fn couldnt(verb: &str, path: &Path, err: impl std::fmt::Display) -> Notice {
+        Notice::Failed(format!("Couldn't {verb} {}: {err}", path.display()))
+    }
+}
+
+/// The open plan's file. The engine holds the plan itself.
+pub struct Plans {
+    store: Store,
+    file: Option<PathBuf>,
+    /// The plan as it is on disk, or as it started if it has no file.
+    saved: Plan,
+    pub mode: Mode,
+    pub notice: Option<Notice>,
+    /// The plan just deleted and the file it had, until another plan is
+    /// opened or saved: what Ctrl+Z brings back.
+    deleted: Option<(PathBuf, Plan)>,
+}
+
+impl Plans {
+    /// Reopens the plan last opened or saved. If it can't, the engine's
+    /// plan stays and the notice says why.
+    pub fn start(store: Store, engine: &Engine) -> Plans {
+        let mut plans = Plans {
+            store,
+            file: None,
+            saved: engine.plan(),
+            mode: Mode::Steps,
+            notice: None,
+            deleted: None,
+        };
+        // Media of imported plans that no saved plan uses any more: a
+        // deleted plan's, once the chance to bring it back has passed.
+        plans.store.sweep_media();
+        match plans.store.last() {
+            Some(path) => {
+                plans.load(engine, Switch::Open(path));
+            }
+            // Nothing to reopen: the pane starts on the list of plans.
+            None => plans.browse(),
+        }
+        plans
+    }
+
+    /// Whether there's a plan to go back to from the list: one with a file,
+    /// or with anything in it.
+    pub fn has_plan(&self, plan: &Plan) -> bool {
+        self.file.is_some() || !plan.is_empty()
+    }
+
+    /// The saved plans in the order the list shows them: templates, then
+    /// the rest, without the plan that's open (it has its own row).
+    pub fn listed<'a>(&self, entries: &'a [Entry]) -> Vec<&'a Entry> {
+        let template = |entry: &&Entry| entry.summary.as_ref().is_ok_and(|s| s.template);
+        let templates = entries.iter().filter(template);
+        let plans = entries
+            .iter()
+            .filter(|entry| !template(entry) && Some(entry.path.as_path()) != self.file());
+        templates.chain(plans).collect()
+    }
+
+    /// The open plan's file, once it has one.
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
+    /// Whether `plan` is a new one nobody has touched: it gets a name first.
+    pub fn is_blank(&self, plan: &Plan) -> bool {
+        self.file.is_none() && *plan == Plan::default()
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
+
+    /// Whether `plan`, the engine's plan, differs from what was last saved or opened.
+    pub fn is_dirty(&self, plan: &Plan) -> bool {
+        *plan != self.saved
+    }
+
+    /// Applies `edit`, a change nobody asked for that keeps what the plan
+    /// is (such as a video's title fetched again), to the open plan
+    /// without making it look edited: to what was saved as well, and to
+    /// its file when it had no other changes. Returns whether it changed.
+    pub fn amend(&mut self, engine: &Engine, edit: impl Fn(&mut Plan) -> bool) -> bool {
+        let clean = !self.is_dirty(&engine.plan());
+        if !engine.edit_plan(&edit) {
+            return false;
+        }
+        edit(&mut self.saved);
+        if clean && let Some(file) = &self.file {
+            let plan = engine.plan();
+            if self.store.write(file, &plan).is_ok() {
+                self.saved = plan;
+            }
+        }
+        true
+    }
+
+    /// Saves to the plan's file, or to a new one named after its title.
+    /// A name being edited is applied first. Returns whether it saved.
+    pub fn save(&mut self, engine: &Engine) -> bool {
+        self.submit_name(engine);
+        let plan = engine.plan();
+        let path = self
+            .file
+            .clone()
+            .unwrap_or_else(|| self.store.free_path(&plan.title));
+        if let Err(err) = self.store.write(&path, &plan) {
+            self.notice = Some(Notice::couldnt("save", &path, err));
+            return false;
+        }
+        // The plan's name, not its file's: errors are where a path helps.
+        self.notice = Some(self.remembered(&path, format!("Saved “{}”", plan.title)));
+        self.file = Some(path);
+        self.saved = plan;
+        self.deleted = None;
+        true
+    }
+
+    /// Reads the list of saved plans again, when it's showing.
+    pub fn refresh(&mut self) {
+        if matches!(self.mode, Mode::Browsing(_)) {
+            match self.store.list() {
+                Ok(entries) => self.mode = Mode::Browsing(entries),
+                Err(err) => self.notice = Some(Notice::couldnt("list", &self.store.dir, err)),
+            }
+        }
+    }
+
+    /// Shows the list of saved plans, or hides it.
+    pub fn browse(&mut self) {
+        if matches!(self.mode, Mode::Browsing(_)) {
+            self.mode = Mode::Steps;
+            return;
+        }
+        match self.store.list() {
+            Ok(entries) => self.mode = Mode::Browsing(entries),
+            Err(err) => self.notice = Some(Notice::couldnt("list", &self.store.dir, err)),
+        }
+    }
+
+    /// Replaces the plan. Unsaved changes are saved first if the plan has
+    /// a file, and otherwise need [`discard`](Self::discard). Returns
+    /// whether the engine got a new plan.
+    pub fn switch(&mut self, engine: &Engine, to: Switch) -> bool {
+        if self.is_dirty(&engine.plan()) {
+            if self.file.is_none() {
+                self.mode = Mode::Confirm(to);
+                return false;
+            }
+            if !self.save(engine) {
+                return false;
+            }
+        }
+        self.load(engine, to)
+    }
+
+    /// The saved plan with this title or file name.
+    pub fn find(&self, name: &str) -> Option<PathBuf> {
+        self.store.list().ok()?.into_iter().find_map(|entry| {
+            let named = entry.path.file_stem().is_some_and(|stem| stem == name)
+                || entry
+                    .summary
+                    .as_ref()
+                    .is_ok_and(|summary| summary.title.eq_ignore_ascii_case(name));
+            named.then_some(entry.path)
+        })
+    }
+
+    /// Opens the saved plan with this title or file name.
+    pub fn open_named(&mut self, engine: &Engine, name: &str) -> bool {
+        let found = self.store.list().ok().and_then(|entries| {
+            entries.into_iter().find(|entry| {
+                entry.path.file_stem().is_some_and(|stem| stem == name)
+                    || entry
+                        .summary
+                        .as_ref()
+                        .is_ok_and(|summary| summary.title.eq_ignore_ascii_case(name))
+            })
+        });
+        match found {
+            Some(entry) => self.switch(engine, Switch::Open(entry.path)),
+            None => {
+                self.notice = Some(Notice::Failed(format!("No saved plan named “{name}”")));
+                false
+            }
+        }
+    }
+
+    /// Makes the open plan a copy of itself: saved first if it has a file,
+    /// then given a new name and a file of its own. Returns whether the
+    /// copy was saved.
+    pub fn duplicate(&mut self, engine: &Engine) -> bool {
+        if self.file.is_some() && self.is_dirty(&engine.plan()) && !self.save(engine) {
+            return false;
+        }
+        self.file = None;
+        engine.edit_plan(|plan| {
+            plan.title = format!("{} copy", plan.title);
+            plan.template = false;
+        });
+        self.save(engine)
+    }
+
+    /// Deletes the open plan, file and all, and goes to the list of plans
+    /// with an empty plan open. Returns whether it's gone.
+    pub fn delete(&mut self, engine: &Engine) -> bool {
+        let gone = engine.plan();
+        let title = gone.title.clone();
+        if let Some(path) = self.file.clone() {
+            if let Err(err) = std::fs::remove_file(&path) {
+                self.notice = Some(Notice::couldnt("delete", &path, err));
+                return false;
+            }
+            // Nothing to reopen at the next start.
+            let _ = std::fs::remove_file(&self.store.last);
+        }
+        let file = self.file.clone();
+        self.load(engine, Switch::New);
+        self.browse();
+        // Kept until another plan is opened or saved; an imported plan's
+        // media stays until the next start, in case it comes back.
+        self.deleted = file.map(|path| (path, gone));
+        self.notice = Some(Notice::Done(match &self.deleted {
+            Some(_) => format!(
+                "Deleted “{title}”. {} brings it back.",
+                crate::keys::label(crate::keys::Op::Undo)
+            ),
+            None => format!("Deleted “{title}”"),
+        }));
+        true
+    }
+
+    /// Brings back the plan just deleted, to the file it had, and opens
+    /// it. False when there's none to bring back.
+    pub fn undelete(&mut self, engine: &Engine) -> bool {
+        let Some((path, plan)) = self.deleted.take() else {
+            return false;
+        };
+        // Its name may have been taken since.
+        let path = if path.exists() {
+            self.store.free_path(&plan.title)
+        } else {
+            path
+        };
+        if let Err(err) = self.store.write(&path, &plan) {
+            self.notice = Some(Notice::couldnt("bring back", &path, err));
+            self.deleted = Some((path, plan));
+            return false;
+        }
+        let title = plan.title.clone();
+        let opened = self.load(engine, Switch::Open(path));
+        if opened {
+            self.notice = Some(Notice::Done(format!("“{title}” is back")));
+        }
+        opened
+    }
+
+    /// Asks before `to` replaces a plan that's running: one key mid-service
+    /// would otherwise take the plan away.
+    pub fn ask_to_leave(&mut self, to: Switch) {
+        self.mode = Mode::Leaving(to);
+    }
+
+    /// Goes ahead with the switch that was waiting on [`Mode::Leaving`],
+    /// as [`switch`](Self::switch) does.
+    pub fn leave(&mut self, engine: &Engine) -> bool {
+        match std::mem::replace(&mut self.mode, Mode::Steps) {
+            Mode::Leaving(to) => self.switch(engine, to),
+            _ => false,
+        }
+    }
+
+    /// Goes ahead with the switch that was waiting on [`Mode::Confirm`].
+    pub fn discard(&mut self, engine: &Engine) -> bool {
+        match std::mem::replace(&mut self.mode, Mode::Steps) {
+            Mode::Confirm(to) => self.load(engine, to),
+            _ => false,
+        }
+    }
+
+    pub fn edit_name(&mut self, engine: &Engine) {
+        self.mode = Mode::Renaming(engine.plan().title);
+    }
+
+    pub fn type_name(&mut self, text: String) {
+        if let Mode::Renaming(draft) = &mut self.mode {
+            *draft = text;
+        }
+    }
+
+    /// Applies the name being edited, if any, and closes the editor.
+    pub fn submit_name(&mut self, engine: &Engine) {
+        if let Mode::Renaming(draft) = std::mem::replace(&mut self.mode, Mode::Steps) {
+            let name = draft.trim();
+            if !name.is_empty() {
+                engine.edit_plan(|plan| plan.title = name.to_string());
+            }
+        }
+    }
+
+    pub fn cancel(&mut self) {
+        self.mode = Mode::Steps;
+    }
+
+    fn load(&mut self, engine: &Engine, to: Switch) -> bool {
+        self.mode = Mode::Steps;
+        // Another plan is coming: the deleted one is past bringing back.
+        self.deleted = None;
+        let (file, plan, notice) = match to {
+            Switch::New => (None, Plan::default(), None),
+            // Unsaved, so it shows Save and asks before it's replaced.
+            Switch::FromTemplate(path) => match Plan::load(&path) {
+                Ok(template) => {
+                    let plan = template.from_template(format!("{} {}", template.title, today()));
+                    engine.load_plan(plan);
+                    self.file = None;
+                    self.saved = Plan::default();
+                    self.notice = Some(Notice::Done(format!("New plan from {}", template.title)));
+                    return true;
+                }
+                Err(err) => {
+                    self.notice = Some(Notice::couldnt("open", &path, err));
+                    return false;
+                }
+            },
+            Switch::Open(path) => match Plan::load(&path) {
+                Ok(plan) => {
+                    let notice = self.remembered(&path, format!("Opened “{}”", plan.title));
+                    (Some(path), plan, Some(notice))
+                }
+                Err(err) => {
+                    self.notice = Some(Notice::couldnt("open", &path, err));
+                    return false;
+                }
+            },
+        };
+        engine.load_plan(plan.clone());
+        self.file = file;
+        self.saved = plan;
+        self.notice = notice;
+        true
+    }
+
+    /// `done`, unless the path couldn't be remembered for the next start.
+    fn remembered(&self, path: &Path, done: String) -> Notice {
+        match self.store.remember(path) {
+            Ok(()) => Notice::Done(done),
+            Err(err) => Notice::Failed(format!("{done}, but couldn't remember it: {err}")),
+        }
+    }
+}
+
+pub fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use lantern_engine::Action;
+
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, Store, Engine) {
+        let data = tempfile::tempdir().unwrap();
+        let store = Store::new(data.path());
+        (data, store, Engine::new())
+    }
+
+    fn rename(plans: &mut Plans, engine: &Engine, name: &str) {
+        plans.edit_name(engine);
+        plans.type_name(name.into());
+        plans.submit_name(engine);
+    }
+
+    fn add_step(engine: &Engine) {
+        engine.edit_plan(|plan| plan.push("Prayer", Action::Blank));
+    }
+
+    #[test]
+    fn a_plan_is_copied_to_its_own_file_and_deleted_with_it() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        plans.load(&engine, Switch::New);
+        rename(&mut plans, &engine, "Domingo");
+        add_step(&engine);
+        assert!(plans.save(&engine));
+        let original = plans.file.clone().unwrap();
+
+        add_step(&engine);
+        assert!(plans.duplicate(&engine));
+        let copy = plans.file.clone().unwrap();
+        assert_ne!(copy, original);
+        assert_eq!(engine.plan().title, "Domingo copy");
+        assert_eq!(
+            Plan::load(&original).unwrap().len(),
+            2,
+            "saved before copying"
+        );
+        assert_eq!(Plan::load(&copy).unwrap().len(), 2);
+
+        assert!(plans.delete(&engine));
+        assert!(!copy.exists() && original.exists());
+        assert!(engine.plan().is_empty());
+        assert!(matches!(plans.mode, Mode::Browsing(_)));
+        assert!(store.last().is_none(), "nothing to reopen");
+    }
+
+    #[test]
+    fn an_imported_plans_media_goes_with_the_last_plan_that_uses_it() {
+        let (_data, store, engine) = setup();
+        let media = store.bundles().join("campaña");
+        std::fs::create_dir_all(media.join("folders/dia 1")).unwrap();
+        let other = store.bundles().join("otro");
+        std::fs::create_dir_all(&other).unwrap();
+        let mut plan = Plan::new("Campaña");
+        plan.folders = vec![media.join("folders/dia 1")];
+        let original = store.adopt(plan.clone()).unwrap();
+        assert_eq!(Plan::load(&original).unwrap(), plan);
+        // The same plan brought in again is named apart from the first.
+        let twin = store.adopt(plan.clone()).unwrap();
+        assert_eq!(Plan::load(&twin).unwrap().title, "Campaña (imported)");
+        let third = store.adopt(plan.clone()).unwrap();
+        assert_eq!(Plan::load(&third).unwrap().title, "Campaña (imported 2)");
+        std::fs::remove_file(twin).unwrap();
+        std::fs::remove_file(third).unwrap();
+
+        // Another saved plan uses the other folder.
+        let mut keeper = Plan::new("Otro");
+        keeper.folders = vec![other.clone()];
+        store.adopt(keeper).unwrap();
+
+        let mut plans = Plans::start(store.clone(), &engine);
+        assert!(media.is_dir() && other.is_dir(), "both are in use");
+        assert!(plans.switch(&engine, Switch::Open(original.clone())));
+        assert!(plans.duplicate(&engine));
+        // The copy goes; the plan it was copied from still shows the media.
+        assert!(plans.delete(&engine));
+        let mut plans = Plans::start(store.clone(), &engine);
+        assert!(media.is_dir());
+
+        // Deleted, the plan can come back, so its media waits.
+        assert!(plans.switch(&engine, Switch::Open(original.clone())));
+        assert!(plans.delete(&engine));
+        assert!(!original.exists() && media.is_dir());
+        assert!(plans.undelete(&engine));
+        assert_eq!(engine.plan(), plan);
+        assert!(original.exists(), "to the file it had");
+        assert!(!plans.undelete(&engine), "once");
+
+        // Deleted and left deleted, it goes at the next start.
+        assert!(plans.delete(&engine));
+        plans.load(&engine, Switch::New);
+        assert!(!plans.undelete(&engine), "another plan came since");
+        Plans::start(store.clone(), &engine);
+        assert!(!media.exists(), "nothing uses it now");
+        assert!(other.is_dir(), "another plan's media is left alone");
+    }
+
+    #[test]
+    fn dragged_pane_widths_are_kept_for_the_next_start() {
+        let (_data, store, _engine) = setup();
+        let widths = |kept: &[(&str, f32)]| -> BTreeMap<String, f32> {
+            kept.iter()
+                .map(|(name, w)| (name.to_string(), *w))
+                .collect()
+        };
+        assert_eq!(store.layout(), widths(&[]));
+        store.set_layout(&widths(&[("plan", 300.4)])).unwrap();
+        assert_eq!(store.layout(), widths(&[("plan", 300.0)]));
+        let each = widths(&[("library", 250.0), ("plan", 260.0), ("stage", 312.0)]);
+        store.set_layout(&each).unwrap();
+        assert_eq!(store.layout(), each, "each pane keeps its own");
+        assert_eq!(
+            parse_layout("stage = 280\nnonsense\nplan=-4\n=30"),
+            widths(&[("stage", 280.0)])
+        );
+    }
+
+    #[test]
+    fn slugs_keep_words_and_letters() {
+        assert_eq!(slug("Sunday service, March 3"), "sunday-service-march-3");
+        assert_eq!(slug("  Oración del Día "), "oración-del-día");
+        assert_eq!(slug("!!!"), "plan");
+    }
+
+    #[test]
+    fn a_template_starts_an_unsaved_plan_dated_today() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        rename(&mut plans, &engine, "Domingo");
+        engine.edit_plan(|plan| plan.section("Alabanza", None));
+        add_step(&engine);
+        assert!(plans.save(&engine));
+        let path = plans.file.clone().unwrap();
+
+        store.set_template(&path, true).unwrap();
+        let listed = store.list().unwrap();
+        assert!(listed[0].summary.as_ref().unwrap().template);
+        assert_eq!(
+            listed[0].summary.as_ref().unwrap().steps,
+            1,
+            "a section heading isn't a step, as in the plan's header"
+        );
+
+        assert!(plans.switch(&engine, Switch::FromTemplate(path.clone())));
+        let plan = engine.plan();
+        assert_eq!(plan.title, format!("Domingo {}", today()));
+        assert!(!plan.template);
+        assert_eq!(plan.len(), 2, "the section and the step");
+        assert!(plans.is_dirty(&plan), "unsaved, so it shows Save");
+        assert_eq!(
+            plans.file, None,
+            "saving makes a new file, never the template"
+        );
+        assert!(
+            Plan::load(&path).unwrap().template,
+            "the template is untouched"
+        );
+        assert_eq!(today().len(), 10);
+    }
+
+    #[test]
+    fn a_new_plan_never_overwrites_another_with_the_same_name() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        let mut saved = Vec::new();
+        for _ in 0..3 {
+            plans.load(&engine, Switch::New);
+            rename(&mut plans, &engine, "Sunday service");
+            add_step(&engine);
+            assert!(plans.save(&engine));
+            saved.push(plans.file.clone().unwrap());
+        }
+        let names: Vec<_> = saved.iter().map(|path| file_name(path)).collect();
+        assert_eq!(
+            names,
+            [
+                "sunday-service.json",
+                "sunday-service-2.json",
+                "sunday-service-3.json"
+            ]
+        );
+
+        add_step(&engine);
+        assert!(
+            plans.save(&engine),
+            "an opened plan saves over its own file"
+        );
+        assert_eq!(store.list().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn an_amend_leaves_a_saved_plan_saved_and_an_edited_one_edited() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        add_step(&engine);
+        plans.save(&engine);
+        let retitle = |plan: &mut Plan| {
+            let id = plan.steps()[0].id;
+            let step = plan.get_mut(id).unwrap();
+            let changed = step.label != "Prayer (fetched)";
+            step.label = "Prayer (fetched)".into();
+            changed
+        };
+        assert!(plans.amend(&engine, retitle));
+        assert!(!plans.is_dirty(&engine.plan()), "nobody edited it");
+        let file = plans.file().unwrap().to_path_buf();
+        assert_eq!(
+            Plan::load(&file).unwrap().steps()[0].label,
+            "Prayer (fetched)",
+            "its file has it too"
+        );
+        assert!(!plans.amend(&engine, retitle), "nothing more to change");
+
+        engine.edit_plan(|plan| plan.push("Offering", Action::Blank));
+        let back = |plan: &mut Plan| {
+            let id = plan.steps()[0].id;
+            plan.get_mut(id).unwrap().label = "Prayer".into();
+            true
+        };
+        plans.amend(&engine, back);
+        assert!(
+            plans.is_dirty(&engine.plan()),
+            "the operator's edit is still to save"
+        );
+        assert_eq!(
+            Plan::load(&file).unwrap().steps()[0].label,
+            "Prayer (fetched)",
+            "an edited plan's file waits for Save"
+        );
+        plans.save(&engine);
+        assert_eq!(Plan::load(&file).unwrap().steps()[0].label, "Prayer");
+    }
+
+    #[test]
+    fn edits_are_unsaved_until_saved() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store, &engine);
+        assert!(
+            !plans.is_dirty(&engine.plan()),
+            "a fresh plan has nothing to lose"
+        );
+        add_step(&engine);
+        assert!(plans.is_dirty(&engine.plan()));
+        plans.save(&engine);
+        assert!(!plans.is_dirty(&engine.plan()));
+        rename(&mut plans, &engine, "  ");
+        assert!(!plans.is_dirty(&engine.plan()), "a blank name is ignored");
+        rename(&mut plans, &engine, "Evening");
+        assert_eq!(engine.plan().title, "Evening");
+        assert!(plans.is_dirty(&engine.plan()));
+    }
+
+    #[test]
+    fn switching_from_an_unsaved_plan_asks_and_from_a_saved_one_saves() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store, &engine);
+        add_step(&engine);
+        assert!(!plans.switch(&engine, Switch::New));
+        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
+        plans.ask_to_leave(Switch::New);
+        assert!(!engine.plan().is_empty(), "asking replaces nothing");
+        plans.cancel();
+        assert!(!plans.leave(&engine), "nothing was waiting");
+        plans.ask_to_leave(Switch::New);
+        assert!(!plans.leave(&engine), "then the unsaved plan still asks");
+        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
+        assert!(plans.discard(&engine));
+        assert!(engine.plan().is_empty());
+
+        add_step(&engine);
+        plans.save(&engine);
+        let file = plans.file.clone().unwrap();
+        add_step(&engine);
+        assert!(plans.switch(&engine, Switch::New));
+        assert_eq!(
+            Plan::load(&file).unwrap().len(),
+            2,
+            "autosaved before switching"
+        );
+    }
+
+    #[test]
+    fn startup_reopens_the_last_plan_or_says_why_not() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        assert_eq!(plans.notice, None, "nothing to reopen the first time");
+        rename(&mut plans, &engine, "Sunday");
+        add_step(&engine);
+        plans.save(&engine);
+
+        let engine = Engine::new();
+        let mut plans = Plans::start(store.clone(), &engine);
+        assert_eq!(engine.plan().title, "Sunday");
+        assert!(!plans.is_dirty(&engine.plan()));
+        assert!(plans.open_named(&engine, "sunday"), "by file name");
+
+        std::fs::write(plans.file.as_ref().unwrap(), "{ not a plan").unwrap();
+        let engine = Engine::new();
+        let plans = Plans::start(store, &engine);
+        assert_eq!(engine.plan(), Plan::default());
+        assert!(
+            matches!(&plans.notice, Some(Notice::Failed(why)) if why.contains("invalid plan")),
+            "{:?}",
+            plans.notice
+        );
+    }
+}

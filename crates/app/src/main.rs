@@ -10,59 +10,20 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod before;
-mod bundle;
 mod config;
-mod cut;
 mod dashboard;
-mod deck;
-mod desktop;
-mod drag;
-mod drawn;
-mod fading;
-mod fill;
-mod fill_panel;
-mod fit;
-mod gallery;
 mod keys;
-mod length;
-mod lengths;
 mod library;
-mod look;
+mod media;
 mod mode;
-mod motion;
-mod notes;
-mod outputs;
-mod palette;
-mod paths;
+mod output;
 mod phone;
-mod pixels;
-mod plan_edit;
-mod plan_pane;
-mod plan_panel;
-mod plans;
-mod programs;
-mod rail;
-mod ready;
-mod rehearse;
-mod relay;
-mod road;
+mod plan;
+mod run;
 mod script;
-mod search;
 mod settings;
-mod settle;
-mod shelf;
-mod side;
-mod sources;
 mod stage;
-mod thumbs;
-mod titles;
-mod track;
-mod usage;
-mod watch;
-mod web_player;
-mod widgets;
-mod youtube;
+mod ui;
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
@@ -81,15 +42,22 @@ use lantern_engine::{
 
 use crate::config::Config;
 use crate::dashboard::{NAME_BOX, PREVIEW, RESULTS, SEARCH_BOX};
-use crate::drag::{Drag, Half};
 use crate::keys::Op;
 use crate::library::Library;
-use crate::palette::Palette;
-use crate::plans::{Plans, Store, Switch};
+use crate::library::search::{Live, Search};
+use crate::library::{lengths, shelf, side, thumbs};
+use crate::media::youtube::{Downloads, YoutubeVideo};
+use crate::media::{deck, pixels, programs, web_player, youtube, yt_titles};
+use crate::output::{desktop, fit, outputs};
+use crate::plan::drag::{Drag, Half};
+use crate::plan::files::{Plans, Store, Switch};
+use crate::plan::fill::{self, usage};
+use crate::plan::{bundle, drag, edit, files, notes, pane, rail, settings_panel, sources, track};
+use crate::run::{before, rehearse, road};
 use crate::script::{Script, Ui};
-use crate::search::{Live, Search};
 use crate::stage::{Content, Loaded, Stage};
-use crate::youtube::{Downloads, YoutubeVideo};
+use crate::ui::palette::Palette;
+use crate::ui::{length, look, motion, palette};
 
 /// How long typing must pause before the live sources are asked.
 const LIVE_SEARCH_PAUSE: Duration = Duration::from_millis(250);
@@ -298,7 +266,7 @@ enum Message {
     /// A video picked on YouTube's site, by id (from the picker, or a script).
     Picked(String),
     /// What YouTube says a picked video is called.
-    PickTitled(String, Result<titles::Title, String>),
+    PickTitled(String, Result<yt_titles::Title, String>),
     /// What checking this YouTube key found.
     KeyChecked(
         String,
@@ -402,10 +370,10 @@ enum Message {
     /// Takes this off the plan's standby shelf.
     Unstandby(ResourceId),
     /// Adds a section, live slot, black screen or note after the selection.
-    AddStep(plan_edit::NewStep),
+    AddStep(edit::NewStep),
     /// "Set a time" on a section: select it and focus its time field.
     /// Edits a part of a step in its row, or with `None` is done editing.
-    EditStep(Option<(StepId, plan_edit::Part)>),
+    EditStep(Option<(StepId, edit::Part)>),
     /// What a live slot searches when the service reaches it ("!yt", "!b").
     SlotSearch(StepId, String),
     /// A step's or section's new name.
@@ -424,7 +392,7 @@ enum Message {
     /// The rehearsal's clock ticked.
     RehearseTick,
     /// A change to the fill of a section from the library.
-    Fill(fill_panel::FillEdit),
+    Fill(fill::panel::FillEdit),
     /// Open a deck's or a PDF's step into a section of its pages, one
     /// step each.
     OpenPages(StepId),
@@ -448,7 +416,7 @@ enum Message {
     /// its own, one end longer or shorter by so many seconds.
     SoundFade(StepId, Option<(FadeEnd, i64)>),
     /// A change in the open plan's own panel.
-    PlanPanel(plan_panel::PlanEdit),
+    PlanPanel(settings_panel::PlanEdit),
     /// Something done on the rail beside the plan's steps.
     Rail(rail::Act),
     /// What the side panel shows.
@@ -663,7 +631,7 @@ struct App {
     /// Thumbnails for results and plan steps.
     thumbs: thumbs::Thumbs,
     /// YouTube titles being asked for, for the open plan.
-    titles: Arc<titles::Titles>,
+    titles: Arc<yt_titles::Titles>,
     /// The picker, YouTube's own site in a window, while it's open, and
     /// whether its window is on the dashboard's screen yet.
     picker: Option<web_player::WebPlayer>,
@@ -821,7 +789,7 @@ struct App {
     /// The rehearsal just over: of what, and how long it took.
     pub(crate) rehearsed: Option<(Option<StepId>, Duration)>,
     /// The fill of a section under way.
-    pub(crate) filling: Option<fill_panel::Filling>,
+    pub(crate) filling: Option<fill::panel::Filling>,
     /// The open plan's own settings are on show, in the side panel's place.
     pub(crate) plan_panel: bool,
     /// The folder typed there that isn't in the plan yet: which of its
@@ -838,7 +806,7 @@ struct App {
     /// Delete was pressed once in the plan's settings: again deletes.
     pub(crate) deleting_plan: bool,
     /// The part of a step being edited in its row.
-    editing: Option<(StepId, plan_edit::Part)>,
+    editing: Option<(StepId, edit::Part)>,
     /// The saved plan the arrows are on in the list of plans, for Enter.
     list_pick: Option<PathBuf>,
     /// The plan before each edit, newest last, for Ctrl+Z.
@@ -879,7 +847,7 @@ struct App {
     /// connected screens.
     pub(crate) last_sound: outputs::Memory,
     /// The place of the running service as it was last written down.
-    kept: Option<plans::Running>,
+    kept: Option<files::Running>,
     /// What the decks in the plan play or link to, a list for each slide,
     /// by the deck's resource: read once, when the deck joins the plan.
     pub(crate) parts: HashMap<ResourceId, Vec<Vec<Arc<lantern_engine::Resource>>>>,
@@ -967,7 +935,7 @@ impl App {
         // YouTube's titles in saved plans are kept no longer than YouTube
         // allows: the old ones are fetched again, off to the side.
         let (saved, open) = (plans.store().clone(), plans.file().map(Path::to_path_buf));
-        std::thread::spawn(move || titles::refresh_saved(&saved, open.as_deref()));
+        std::thread::spawn(move || yt_titles::refresh_saved(&saved, open.as_deref()));
         let mut app = App {
             media: Stage::new(downloads.0.clone()),
             plans,
@@ -1332,7 +1300,7 @@ impl App {
         // The gap is as far in as what is held would land, and the
         // section it would be a part of lights up.
         if let Some((_, level, section)) = self.carry_target(&self.engine.0.plan()) {
-            self.motion.gap_is_in(plan_pane::INDENT * f32::from(level));
+            self.motion.gap_is_in(pane::INDENT * f32::from(level));
             self.motion.hosted_by(section);
         }
         self.sync_parts();
@@ -1535,9 +1503,10 @@ impl App {
                 self.search.add_pick(video, &self.engine.0);
                 self.tell_picker(None);
                 let asked = id.clone();
-                return Task::perform(in_thread(move || Ok(titles::fetch(&asked))), move |found| {
-                    Message::PickTitled(id.clone(), found.and_then(|found| found))
-                });
+                return Task::perform(
+                    in_thread(move || Ok(yt_titles::fetch(&asked))),
+                    move |found| Message::PickTitled(id.clone(), found.and_then(|found| found)),
+                );
             }
             Message::PickTitled(id, Ok(title)) => {
                 let source = SourceId::new("youtube").expect("a valid source id");
@@ -1546,8 +1515,10 @@ impl App {
                 if let Some(channel) = &title.channel {
                     video.subtitle = Some(channel.clone());
                 }
-                let video =
-                    video.with_meta(lantern_source_youtube::FETCHED, titles::now().to_string());
+                let video = video.with_meta(
+                    lantern_source_youtube::FETCHED,
+                    yt_titles::now().to_string(),
+                );
                 if self.search.replace(Arc::new(video)) {
                     self.tell_picker(Some(&title.title));
                 }
@@ -1910,8 +1881,7 @@ impl App {
                         // A new step opens on its name, as pressing it does.
                         shelf::Held::New(_) => {
                             let id = self.selected.expect("one step was put in");
-                            return self
-                                .update(Message::EditStep(Some((id, plan_edit::Part::Name))));
+                            return self.update(Message::EditStep(Some((id, edit::Part::Name))));
                         }
                     }
                 }
@@ -2855,7 +2825,7 @@ impl App {
                         let named = self.update(Message::Select(section));
                         return Task::batch([
                             named,
-                            self.update(Message::EditStep(Some((section, plan_edit::Part::Name)))),
+                            self.update(Message::EditStep(Some((section, edit::Part::Name)))),
                         ]);
                     }
                     Err(why) => self.refuse(match why {
@@ -2958,7 +2928,7 @@ impl App {
                 self.remember(None);
                 let id = self.engine.0.add(self.selected, label, action);
                 // A new step opens on its name.
-                return self.update(Message::EditStep(Some((id, plan_edit::Part::Name))));
+                return self.update(Message::EditStep(Some((id, edit::Part::Name))));
             }
             Message::EditStep(None) => self.editing = None,
             Message::EditStep(Some((id, part))) => {
@@ -2968,7 +2938,7 @@ impl App {
                 }
                 self.editing = Some((id, part));
                 // The time of day starts from what it is.
-                if part == plan_edit::Part::DoneBy {
+                if part == edit::Part::DoneBy {
                     let now = self
                         .engine
                         .0
@@ -2979,7 +2949,7 @@ impl App {
                         .unwrap_or_default();
                     self.done_typed = Some((id, now));
                 }
-                let field = plan_edit::part_id(id, part);
+                let field = edit::part_id(id, part);
                 return Task::batch([
                     operation::focus(field.clone()),
                     operation::select_all(field),
@@ -2999,7 +2969,7 @@ impl App {
             }
             Message::PlanSettings => {
                 self.ring = None;
-                return self.plan_edit(plan_panel::PlanEdit::Toggle);
+                return self.plan_edit(settings_panel::PlanEdit::Toggle);
             }
             Message::PlanTemplate(template) => {
                 self.engine.0.edit_plan(|plan| plan.template = template);
@@ -3008,7 +2978,7 @@ impl App {
                 let starts = self.engine.0.plan().starts;
                 self.starts_typed =
                     Some(starts.map(|starts| starts.to_string()).unwrap_or_default());
-                return operation::focus(plan_pane::STARTS_BOX);
+                return operation::focus(pane::STARTS_BOX);
             }
             Message::StartsDone => self.starts_typed = None,
             Message::PlanStarts(text) => {
@@ -3056,7 +3026,7 @@ impl App {
                     })
                     .collect();
                 self.copying = true;
-                self.plans.notice = Some(plans::Notice::Done("Exporting…".into()));
+                self.plans.notice = Some(files::Notice::Done("Exporting…".into()));
                 return Task::perform(
                     in_thread(move || {
                         let dir = file.parent().unwrap_or(std::path::Path::new("."));
@@ -3071,8 +3041,8 @@ impl App {
             Message::Exported(result) => {
                 self.copying = false;
                 self.plans.notice = Some(match result {
-                    Ok(said) => plans::Notice::Done(said),
-                    Err(why) => plans::Notice::Failed(why),
+                    Ok(said) => files::Notice::Done(said),
+                    Err(why) => files::Notice::Failed(why),
                 });
             }
             Message::ToggleImport => {
@@ -3113,7 +3083,7 @@ impl App {
                 let store = self.plans.store().clone();
                 let videos = stage::cache_dir().join("youtube");
                 self.copying = true;
-                self.plans.notice = Some(plans::Notice::Done("Importing…".into()));
+                self.plans.notice = Some(files::Notice::Done("Importing…".into()));
                 return Task::perform(
                     in_thread(move || {
                         let plan = bundle::import(&from, store.bundles(), &videos)?;
@@ -3135,7 +3105,7 @@ impl App {
                         // name it got here; or, while a question waits,
                         // that it's in the list.
                         let title = self.engine.0.plan().title;
-                        self.plans.notice = Some(plans::Notice::Done(
+                        self.plans.notice = Some(files::Notice::Done(
                             if self.plans.file() == Some(path.as_path()) {
                                 format!("Imported “{title}”")
                             } else {
@@ -3144,7 +3114,7 @@ impl App {
                         ));
                         return opening;
                     }
-                    Err(why) => self.plans.notice = Some(plans::Notice::Failed(why)),
+                    Err(why) => self.plans.notice = Some(files::Notice::Failed(why)),
                 }
             }
             Message::DeletePlan if !self.deleting_plan => self.deleting_plan = true,
@@ -3181,7 +3151,7 @@ impl App {
                     .bundles()
                     .join(bundle::file_safe(&plan.title));
                 self.copying = true;
-                self.plans.notice = Some(plans::Notice::Done("Copying…".into()));
+                self.plans.notice = Some(files::Notice::Done("Copying…".into()));
                 return Task::perform(
                     in_thread(move || {
                         bundle::keep(&file, &dir)
@@ -3215,13 +3185,13 @@ impl App {
                                 "plan: kept a copy of {title} at {}",
                                 copy.display()
                             ));
-                            self.plans.notice = Some(plans::Notice::Done(format!(
+                            self.plans.notice = Some(files::Notice::Done(format!(
                                 "“{title}” is kept with the plan now"
                             )));
                         }
                         return self.preload();
                     }
-                    Err(why) => self.plans.notice = Some(plans::Notice::Failed(why)),
+                    Err(why) => self.plans.notice = Some(files::Notice::Failed(why)),
                 }
             }
             Message::StepSound(id, sound) => {
@@ -3300,7 +3270,7 @@ impl App {
             Message::EditTarget => {
                 let target = self.engine.0.plan().target;
                 self.target_typed = Some(target.map(length::typed).unwrap_or_default());
-                return operation::focus(plan_pane::TARGET_BOX);
+                return operation::focus(pane::TARGET_BOX);
             }
             Message::PlanTarget(text) => {
                 // Kept as typed until it reads as a length. Emptied, the
@@ -3648,7 +3618,7 @@ impl App {
             Op::In | Op::Out => {
                 let plan = engine.plan();
                 let steps = plan.steps();
-                let in_plan = !matches!(self.plans.mode, plans::Mode::Browsing(_));
+                let in_plan = !matches!(self.plans.mode, files::Mode::Browsing(_));
                 let at = self
                     .selected
                     .filter(|_| in_plan && !self.searching())
@@ -3705,13 +3675,13 @@ impl App {
             Op::Enter
                 if !self.searching()
                     && self.list_pick.is_some()
-                    && matches!(self.plans.mode, plans::Mode::Browsing(_)) =>
+                    && matches!(self.plans.mode, files::Mode::Browsing(_)) =>
             {
                 let Some(path) = self.list_pick.take() else {
                     return Task::none();
                 };
                 let template = match &self.plans.mode {
-                    plans::Mode::Browsing(entries) => entries
+                    files::Mode::Browsing(entries) => entries
                         .iter()
                         .find(|entry| entry.path == path)
                         .is_some_and(|entry| entry.summary.as_ref().is_ok_and(|s| s.template)),
@@ -3888,14 +3858,14 @@ impl App {
                 // Home and End bring their end of the pane into sight.
                 let ends = match go {
                     shelf::Go::First => {
-                        operation::snap_to(plan_pane::ROWS, scrollable::RelativeOffset::START)
+                        operation::snap_to(pane::ROWS, scrollable::RelativeOffset::START)
                     }
                     shelf::Go::Last => {
-                        operation::snap_to(plan_pane::ROWS, scrollable::RelativeOffset::END)
+                        operation::snap_to(pane::ROWS, scrollable::RelativeOffset::END)
                     }
                     _ => Task::none(),
                 };
-                if let plans::Mode::Browsing(entries) = &self.plans.mode {
+                if let files::Mode::Browsing(entries) = &self.plans.mode {
                     let order = self.plans.listed(entries);
                     let at = self
                         .list_pick
@@ -3965,16 +3935,16 @@ impl App {
             }
             Op::ClearSearch => {
                 // Esc also lets go of a name being typed, and of Add step.
-                if matches!(self.plans.mode, plans::Mode::Renaming(_)) {
+                if matches!(self.plans.mode, files::Mode::Renaming(_)) {
                     self.plans.cancel();
                 }
                 // With nothing else to let go of, Esc leaves the list of
                 // plans for the plan that's open.
                 let idle = self.importing.is_none()
                     && !self.searching()
-                    && !matches!(self.plans.mode, plans::Mode::Renaming(_));
+                    && !matches!(self.plans.mode, files::Mode::Renaming(_));
                 if idle
-                    && matches!(self.plans.mode, plans::Mode::Browsing(_))
+                    && matches!(self.plans.mode, files::Mode::Browsing(_))
                     && self.plans.has_plan(&engine.plan())
                 {
                     self.plans.cancel();
@@ -4044,10 +4014,10 @@ impl App {
                 ]);
             }
             Op::Rename
-                if self.searching() || matches!(self.plans.mode, plans::Mode::Browsing(_)) => {}
+                if self.searching() || matches!(self.plans.mode, files::Mode::Browsing(_)) => {}
             Op::Rename => match self.selected {
                 Some(step) => {
-                    return self.update(Message::EditStep(Some((step, plan_edit::Part::Name))));
+                    return self.update(Message::EditStep(Some((step, edit::Part::Name))));
                 }
                 // With nothing selected, the plan's own name.
                 None if self.mode == mode::Mode::Plan => return self.name_plan(),
@@ -4159,10 +4129,10 @@ impl App {
                 self.plans.browse();
             }
             // In the list of plans it's a new plan; in a plan, a new step.
-            Op::New if matches!(self.plans.mode, plans::Mode::Browsing(_)) => {
+            Op::New if matches!(self.plans.mode, files::Mode::Browsing(_)) => {
                 return self.switch_plan(Switch::New);
             }
-            Op::New => return self.update(Message::AddStep(plan_edit::NewStep::Section)),
+            Op::New => return self.update(Message::AddStep(edit::NewStep::Section)),
             Op::MoveUp | Op::MoveDown => {
                 if let Some(step) = self.selected {
                     let by = if op == Op::MoveUp { -1 } else { 1 };
@@ -4664,7 +4634,7 @@ impl App {
                 .map_or(0, lantern_engine::Scene::frame),
             _ => 0,
         };
-        let now = plans::Running {
+        let now = files::Running {
             plan,
             step: step.id,
             frame,
@@ -4862,7 +4832,7 @@ impl App {
     /// pages. Not the one on the projector: its pages would start over.
     fn open_pages(&mut self, step: StepId) -> Task<Message> {
         let plan = self.engine.0.plan();
-        let Some(pages) = plan_edit::paged(&plan, step)
+        let Some(pages) = edit::paged(&plan, step)
             .and_then(|resource| self.media.pages(&resource.id))
             .filter(|_| self.can_edit())
         else {
@@ -5131,13 +5101,13 @@ impl App {
 
     /// Puts the YouTube titles that came into the open plan.
     fn take_titles(&mut self) {
-        let now = titles::now();
+        let now = yt_titles::now();
         for (id, answer) in self.titles.take() {
             if let Err(err) = &answer {
                 log(format!("titles: {err}"));
             }
             self.plans.amend(&self.engine.0, |plan| {
-                titles::apply(plan, &id, &answer, now)
+                yt_titles::apply(plan, &id, &answer, now)
             });
         }
     }
@@ -5259,7 +5229,8 @@ impl App {
                 self.downloads.0.fetch(video);
             }
         }
-        self.titles.ask(titles::due(&plan, titles::now(), true));
+        self.titles
+            .ask(yt_titles::due(&plan, yt_titles::now(), true));
         self.media.set_youtube(self.config.youtube);
         self.media.plan_videos(
             planned.into_iter().map(|video| video.id).collect(),
@@ -5550,7 +5521,7 @@ impl App {
         if self.fill_measuring() {
             subscriptions.push(
                 iced::time::every(Duration::from_secs(1))
-                    .map(|_| Message::Fill(fill_panel::FillEdit::Measured)),
+                    .map(|_| Message::Fill(fill::panel::FillEdit::Measured)),
             );
         }
         // A rehearsal's clock.

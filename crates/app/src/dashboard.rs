@@ -17,19 +17,21 @@ use lantern_engine::{
 };
 
 use crate::keys::{self, Op};
-use crate::length;
-use crate::look::{self, BODY, BOLD, Edge, HEADING, Icon, MEDIUM, META, PILL, PILL_SMALL, Tone};
-use crate::palette::Palette;
-use crate::plan_pane::{
+use crate::library::search::{Group, Live, supported};
+use crate::media::youtube::YoutubeVideo;
+use crate::plan::pane::{
     Facts, Says, Under, item_facts, section_hue, section_status, step_facts, under_name,
 };
-use crate::ready::{self, Issue, Level};
-use crate::search::{Group, Live, supported};
-use crate::sources::CardAt;
+use crate::plan::sources::CardAt;
+use crate::run::ready::{self, Issue, Level};
 use crate::stage;
 use crate::stage::Content;
-use crate::widgets::{caption, chip, hinted, pill, rule, scrolling, single_line, wide};
-use crate::youtube::YoutubeVideo;
+use crate::ui::length;
+use crate::ui::look::{
+    self, BODY, BOLD, Edge, HEADING, Icon, MEDIUM, META, PILL, PILL_SMALL, Tone,
+};
+use crate::ui::palette::Palette;
+use crate::ui::widgets::{caption, chip, hinted, pill, rule, scrolling, single_line, wide};
 use crate::{App, Clicked, Message};
 
 pub const SEARCH_BOX: &str = "search";
@@ -535,7 +537,7 @@ impl App {
             && let Some(row) = self
                 .places
                 .borrow()
-                .get(&crate::track::Key::Whole(step))
+                .get(&crate::plan::track::Key::Whole(step))
                 .copied()
         {
             let to = iced::Point::new(row.x + 30.0, row.y + 4.0);
@@ -565,7 +567,7 @@ impl App {
             // It rises as it is picked up: fainter and a little lower at
             // first, then held.
             let lift = self.motion.lift();
-            let ground = crate::motion::blend(p.surface_container_highest, p.primary, 0.2);
+            let ground = crate::ui::motion::blend(p.surface_container_highest, p.primary, 0.2);
             // Where letting go would cut a loop or a drawn order, it says
             // so, and which keys would let it.
             let plan = self.engine.0.plan();
@@ -576,7 +578,7 @@ impl App {
             // What it is: a section is in its colour, as on its header;
             // steps that bring a loop or a drawn order whole have its mark.
             let ink = match drag.is_section() {
-                true => crate::plan_pane::section_hue(p, &plan.section_colors(), drag.step),
+                true => crate::plan::pane::section_hue(p, &plan.section_colors(), drag.step),
                 false => p.primary,
             };
             let mut said = row![
@@ -665,7 +667,7 @@ impl App {
         if let Some(pull) = self.pull.as_ref().filter(|pull| pull.moving)
             && let Some(would) = pull.would
         {
-            use crate::rail::Would;
+            use crate::plan::rail::Would;
             let (ink, mark): (Color, Element<'_, Message>) = match would {
                 Would::Loop { .. } => (
                     p.primary,
@@ -687,7 +689,7 @@ impl App {
                     row![
                         look::icon(
                             match pull.side {
-                                crate::rail::Side::Right => Icon::Shuffle,
+                                crate::plan::rail::Side::Right => Icon::Shuffle,
                                 _ => Icon::Repeat,
                             },
                             14.0,
@@ -704,7 +706,7 @@ impl App {
                     p.error,
                     row![
                         look::icon(Icon::Warning, 14.0, p.error),
-                        text(crate::rail::why_not(why, pull.side))
+                        text(crate::plan::rail::why_not(why, pull.side))
                             .size(META)
                             .font(BOLD)
                             .color(p.error)
@@ -714,7 +716,7 @@ impl App {
                     .into(),
                 ),
             };
-            let ground = crate::motion::blend(p.surface_container_highest, ink, 0.2);
+            let ground = crate::ui::motion::blend(p.surface_container_highest, ink, 0.2);
             let chip = container(mark)
                 .padding([4, 10])
                 .style(move |_| container::Style {
@@ -741,7 +743,7 @@ impl App {
         self.engine.0.timing(&|step| self.loaded_length(step))
     }
 
-    /// What in `plan` isn't ready to show (see [`ready`](crate::ready)).
+    /// What in `plan` isn't ready to show (see [`ready`](crate::run::ready)).
     pub(crate) fn issues(&self, plan: &lantern_engine::Plan) -> Vec<Issue> {
         ready::check(
             plan,
@@ -849,7 +851,7 @@ impl App {
         // Each as wide as its widest figures, so nothing beside it moves
         // as it counts.
         let said = |words: String| {
-            let wide = crate::widgets::steady(&words, BODY);
+            let wide = crate::ui::widgets::steady(&words, BODY);
             text(words)
                 .size(BODY)
                 .color(p.on_surface)
@@ -868,15 +870,15 @@ impl App {
                 let whole = plan
                     .target
                     .map(|target| (plan.title.as_str(), target, so_far, expected));
-                crate::plan_pane::goal_of(timing, whole).map(|goal| {
+                crate::plan::pane::goal_of(timing, whole).map(|goal| {
                     let hue = goal
                         .section
-                        .map(|id| crate::plan_pane::section_hue(p, &colors, id));
+                        .map(|id| crate::plan::pane::section_hue(p, &colors, id));
                     (goal, hue)
                 })
             })
         });
-        let goal_chip = |(goal, hue): (crate::plan_pane::Goal, Option<iced::Color>)| {
+        let goal_chip = |(goal, hue): (crate::plan::pane::Goal, Option<iced::Color>)| {
             let against = format!(
                 "{} / {}",
                 length::clock(goal.so_far),
@@ -893,13 +895,13 @@ impl App {
                     .width(Length::FillPortion((1000 - filled).max(1)))
                     .style(move |_| {
                         container::Style::default()
-                            .background(crate::palette::Palette::tint(ink, 0.25))
+                            .background(crate::ui::palette::Palette::tint(ink, 0.25))
                     }),
             ];
             // A section's colour beside its name, as on its rows.
             let mark = hue.map(|hue| {
                 container(Space::new().width(3).height(12)).style(move |_| container::Style {
-                    background: Some(crate::palette::Palette::tint(hue, 0.8).into()),
+                    background: Some(crate::ui::palette::Palette::tint(hue, 0.8).into()),
                     border: iced::Border {
                         radius: 1.5.into(),
                         ..iced::Border::default()
@@ -921,7 +923,7 @@ impl App {
                             .size(META)
                             .font(BOLD)
                             .wrapping(text::Wrapping::None)
-                            .width(crate::widgets::steady(&against, META)),
+                            .width(crate::ui::widgets::steady(&against, META)),
                     ]
                     .align_y(Alignment::Center),
                     bar,
@@ -943,7 +945,7 @@ impl App {
                                 .size(META)
                                 .font(BOLD)
                                 .wrapping(text::Wrapping::None)
-                                .width(crate::widgets::steady(&status, META)),
+                                .width(crate::ui::widgets::steady(&status, META)),
                         )
                         .padding([3, 10])
                         .style(look::chip(p, tone))
@@ -988,7 +990,7 @@ impl App {
             strip = strip.push(
                 container({
                     let clock = length::clock_of_day(length::now_of_day());
-                    let wide = crate::widgets::steady(&clock, BODY);
+                    let wide = crate::ui::widgets::steady(&clock, BODY);
                     text(clock)
                         .size(BODY)
                         .font(BOLD)
@@ -1106,7 +1108,7 @@ impl App {
                 let starts = self.op_in_mode(Op::Mode(crate::mode::Mode::Run)).is_ok();
                 let ink = match starts {
                     true => p.tertiary,
-                    false => crate::palette::Palette::tint(p.tertiary, 0.38),
+                    false => crate::ui::palette::Palette::tint(p.tertiary, 0.38),
                 };
                 hinted(
                     p,
@@ -1187,12 +1189,12 @@ impl App {
         let header_room = match layout.strip {
             Strip::Planning => {
                 let clock = match clock_shown {
-                    true => crate::widgets::steady("00:00", BODY) + 24.0,
+                    true => crate::ui::widgets::steady("00:00", BODY) + 24.0,
                     false => 0.0,
                 };
                 let unnamed = match search_named {
                     true => 0.0,
-                    false => crate::widgets::steady("Search", BODY) + 8.0,
+                    false => crate::ui::widgets::steady("Search", BODY) + 8.0,
                 };
                 let beside = crate::mode::SWITCH
                     + 12.0
@@ -1410,7 +1412,7 @@ impl App {
             }
             return rows
                 .push(
-                    container(crate::widgets::pill(
+                    container(crate::ui::widgets::pill(
                         p,
                         "+ Pick more on YouTube",
                         Tone::Plain,
@@ -1565,7 +1567,7 @@ impl App {
         height: f32,
     ) -> Element<'a, Message> {
         let look = &self.look;
-        let colour = crate::fit::color(look.background);
+        let colour = crate::output::fit::color(look.background);
         let mut layers = stack![];
         if let Some(path) = &look.image {
             layers = layers.push(
@@ -2319,7 +2321,7 @@ impl App {
             // it begins.
             let plan = self.engine.0.plan();
             let reached = |id| self.engine.0.reached(id);
-            let mut noted = crate::notes::on_step(&plan, step.id, true, &reached);
+            let mut noted = crate::plan::notes::on_step(&plan, step.id, true, &reached);
             noted.retain(|(note, ..)| {
                 plan.note(*note).is_some_and(|note| {
                     note.on
@@ -2328,7 +2330,7 @@ impl App {
                 })
             });
             for (_, n, words) in noted {
-                section.push(crate::notes::said(p, n, words));
+                section.push(crate::plan::notes::said(p, n, words));
             }
         }
         let (label, moves) = self.next_label(next.is_some());
@@ -2373,7 +2375,7 @@ impl App {
     /// it plays apart from the program, its own or kept going.
     pub(crate) fn apart_played(&self, id: StepId) -> Option<f32> {
         let scene = self.apart_of(id)?;
-        crate::plan_pane::progress(&scene.media, &scene.resource).map(|(_, done)| done)
+        crate::plan::pane::progress(&scene.media, &scene.resource).map(|(_, done)| done)
     }
 
     /// The sounds playing apart from the program that the plan put on,
@@ -2417,7 +2419,7 @@ impl App {
             if track && self.stage.lowered {
                 how.push("lowered".to_string());
             }
-            let progress = crate::plan_pane::progress(&scene.media, &scene.resource);
+            let progress = crate::plan::pane::progress(&scene.media, &scene.resource);
             let mut line = row![
                 look::icon(Icon::Music, 14.0, p.on_surface_variant),
                 single_line(scene.resource.title.clone())
@@ -2435,7 +2437,7 @@ impl App {
                 lines = lines.push(text(how.join(" · ")).size(META).color(p.on_surface_variant));
             }
             if let Some((_, done)) = progress {
-                lines = lines.push(crate::plan_pane::bar(p, done, p.tertiary, 0.0));
+                lines = lines.push(crate::plan::pane::bar(p, done, p.tertiary, 0.0));
             }
             all = all.push(lines);
         }
@@ -2712,8 +2714,8 @@ impl App {
     pub(crate) fn download_part(&self, resource: &Resource) -> Option<f32> {
         let video = YoutubeVideo::of(resource)?;
         match self.downloads.0.state(&video.id)? {
-            crate::youtube::Download::Queued => Some(0.0),
-            crate::youtube::Download::Running(percent) => Some(percent / 100.0),
+            crate::media::youtube::Download::Queued => Some(0.0),
+            crate::media::youtube::Download::Running(percent) => Some(percent / 100.0),
             _ => None,
         }
     }
@@ -2723,7 +2725,7 @@ impl App {
         self.downloads
             .0
             .state(&video.id)
-            .filter(|state| !matches!(state, crate::youtube::Download::Ready(_)))
+            .filter(|state| !matches!(state, crate::media::youtube::Download::Ready(_)))
             .map(|state| state.to_string())
     }
 

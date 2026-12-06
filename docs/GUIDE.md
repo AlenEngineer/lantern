@@ -833,8 +833,9 @@ phone needs no app, only a browser.
   but what it shows and what it can do need the token, which is part of the
   address in the QR code. Share that address only with people you trust.
 
-The phone does what a key does: it runs a service or shows in Live, and
-does nothing while planning. The design is in the `lantern-remote` crate
+The phone does what a key does: it runs a service or shows in Live. While
+planning it refuses stage actions (it says the phone waits until the service
+starts); it can still say hello and search. The design is in the `lantern-remote` crate
 docs (`crates/remote/src/lib.rs`).
 
 ## Progress
@@ -855,3 +856,32 @@ docs (`crates/remote/src/lib.rs`).
 - [x] Choose the stage's output from the app (Hyprland)
 - [ ] Sources: online Bible API
 - [ ] Multiple outputs (stage + stage-display/confidence monitor + stream)
+
+## What you show, and the services it comes from
+
+lantern is a tool: what goes on the screen, and the right to show it, is up
+to whoever runs it. In particular:
+
+- **Showing something to an audience is a public performance.** Songs,
+  lyrics, videos, pictures and Bible translations are usually copyrighted.
+  Make sure you have the right to show them, for instance through a
+  licence like CCLI for worship songs, or the owner's permission.
+- **YouTube** videos play in YouTube's own player, as YouTube's terms
+  allow; it shows YouTube's own controls for a moment after a jump or
+  while paused, and any ads YouTube plays. `!yt` searches with your own
+  YouTube Data API key, under YouTube's API terms: Settings → YouTube
+  walks you through making one (free, about 100 searches a day) and
+  checks it. Lantern ships no key of its own and never signs you in. In Settings → YouTube
+  you can choose [yt-dlp](https://github.com/yt-dlp/yt-dlp) instead,
+  which downloads videos ahead and plays them without YouTube's player:
+  YouTube's [Terms of Service](https://www.youtube.com/t/terms) don't
+  allow that, so it is off unless you choose it, and then it's your
+  choice and your agreement with YouTube.
+- **Image search** (`!gi`) uses your own key for the
+  [Brave Search API](https://brave.com/search/api/) and is bound by
+  Brave's terms for it. The images it finds belong to their owners.
+- **The Windows download** carries GStreamer and poppler, which are under
+  the GNU LGPL and GPL. `THIRD-PARTY-NOTICES.txt` in it says what each is,
+  its licence, and where its source is.
+
+This isn't legal advice; the rules differ by country.
