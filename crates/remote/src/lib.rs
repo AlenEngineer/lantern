@@ -466,6 +466,27 @@ mod tests {
     }
 
     #[test]
+    fn the_page_can_be_zoomed_and_says_in_words_when_it_is_cut_off() {
+        let viewport = PAGE
+            .lines()
+            .find(|line| line.contains(r#"name="viewport""#))
+            .expect("the page has a viewport");
+        assert!(!viewport.contains("user-scalable"), "{viewport}");
+        assert!(!viewport.contains("maximum-scale"), "{viewport}");
+        assert!(
+            PAGE.contains(
+                r#"<span id="link" class="chip danger" role="status"><i></i>Reconnecting…</span>"#
+            ),
+            "a lost connection is a word, not only a dot"
+        );
+        assert!(
+            CSS.contains("#link.up { display: none; }"),
+            "a live connection shows nothing"
+        );
+        assert!(JS.contains(r#"$("link").classList.toggle("up", up)"#));
+    }
+
+    #[test]
     fn a_phone_reaches_it_over_ipv6_too() {
         if TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).is_err() {
             eprintln!("skipped: this machine has no IPv6 loopback");
