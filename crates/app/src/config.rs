@@ -5,7 +5,7 @@
 //! brave_api_key = "…"   # optional, for !gi image search
 //! youtube = "official"  # optional: or "yt-dlp-first", "official-first"
 //! youtube_api_key = "…" # optional, for !yt search without yt-dlp
-//! colors = "~/.config/amane/colors.json"  # optional, see crate::palette
+//! colors = "~/.config/amane/colors.json"  # optional, see crate::ui::palette
 //! stage_output = "Epson EB-X41"  # optional: the screen the stage prefers
 //!
 //! [[folders]]

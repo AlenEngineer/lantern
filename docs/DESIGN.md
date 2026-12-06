@@ -2,13 +2,13 @@
 
 The dashboard follows a small set of rules so that every pane reads the same
 way and so it can take its colours from a desktop theme. The code for each
-rule lives in `crates/app/src/look.rs`; this page says what the rules are.
+rule lives in `crates/app/src/ui/look.rs`; this page says what the rules are.
 
 ## Colours are roles
 
 Every colour is a Material colour role, read from the `colors` file in the
 config (see the README) or from Material's baseline dark palette. Code never
-names a hex value outside `palette.rs`.
+names a hex value outside `ui/palette.rs`.
 
 | Role | Used for |
 | --- | --- |

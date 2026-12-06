@@ -14,11 +14,11 @@ use lantern_engine::{
 };
 use lantern_source_link::LinkSource;
 
-use crate::drag::Half;
 use crate::keys::{self, Op};
 use crate::library::Library;
 use crate::log;
-use crate::youtube::{Downloads, YoutubeVideo};
+use crate::media::youtube::{Downloads, YoutubeVideo};
+use crate::plan::drag::Half;
 
 /// What `show`, `preview` and `add` put on stage.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -147,7 +147,7 @@ pub enum Command {
     Library(String),
     /// `library-layout list|grid|shapes`: lay out the library's open
     /// folder so, as the icons on its heading do.
-    LibraryLayout(crate::shelf::Layout),
+    LibraryLayout(crate::library::shelf::Layout),
     /// `drag N M above|below`: press on plan entry N and hold it over the
     /// upper or lower half of entry M, as the mouse would, counted from 1.
     /// `drop` lets go.
@@ -409,7 +409,11 @@ impl Command {
                 let (budget, title) = rest.split_once(' ').ok_or_else(usage)?;
                 let budget = match budget {
                     "none" => None,
-                    budget => Some(crate::length::parse(budget).flatten().ok_or_else(usage)?),
+                    budget => Some(
+                        crate::ui::length::parse(budget)
+                            .flatten()
+                            .ok_or_else(usage)?,
+                    ),
                 };
                 Command::Section(budget, title.trim().to_string())
             }
@@ -456,7 +460,7 @@ impl Command {
             },
             "library" if !rest.is_empty() => Command::Library(rest.to_string()),
             "library" => return Err("library needs a row's name".into()),
-            "library-layout" => match crate::shelf::Layout::named(rest) {
+            "library-layout" => match crate::library::shelf::Layout::named(rest) {
                 Some(layout) => Command::LibraryLayout(layout),
                 None => {
                     return Err(format!(
@@ -654,7 +658,7 @@ pub enum Ui {
     Step(usize),
     Fold(usize),
     Library(String),
-    LibraryLayout(crate::shelf::Layout),
+    LibraryLayout(crate::library::shelf::Layout),
     Path(String),
     CheckKey,
     PickOnYoutube,
@@ -906,7 +910,7 @@ impl Script {
             ));
             return;
         };
-        match crate::programs::quiet(std::process::Command::new(shooter))
+        match crate::media::programs::quiet(std::process::Command::new(shooter))
             .arg(name)
             .status()
         {
@@ -1330,7 +1334,7 @@ mod tests {
                 Ui::Drop,
                 Ui::Fold(1),
                 Ui::Library("Black screen".into()),
-                Ui::LibraryLayout(crate::shelf::Layout::Shapes),
+                Ui::LibraryLayout(crate::library::shelf::Layout::Shapes),
                 Ui::Film(2),
                 Ui::Press(Op::Next),
                 Ui::Press(Op::Save),

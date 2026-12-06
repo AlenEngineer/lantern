@@ -1,7 +1,7 @@
 //! The settings view (Ctrl+,): what `config.toml` holds, as fields. Save
 //! writes the file and applies it at once: the library swaps its sources
 //! and reindexes, and the colours reload. Path fields suggest what's on
-//! disk as they're typed (see [`crate::paths`]).
+//! disk as they're typed (see [`crate::library::paths`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,13 +12,13 @@ use iced::{Alignment, Element, Fill};
 use lantern_engine::{Look, Rgb, fold};
 
 use crate::config::{self, BibleEntry, Config, FolderEntry, Lang, YoutubeMode};
-use crate::fit;
 use crate::keys::{self, Keymap, Op};
-use crate::look::{self, BODY, BOLD, HEADING, Icon, MEDIUM, META, PILL, Tone};
-use crate::outputs::Output;
-use crate::palette::Palette;
-use crate::paths::{self, Suggestion, Want};
-use crate::widgets::{self, chip, hinted, pill, scrolling, wide};
+use crate::library::paths::{self, Suggestion, Want};
+use crate::output::fit;
+use crate::output::outputs::Output;
+use crate::ui::look::{self, BODY, BOLD, HEADING, Icon, MEDIUM, META, PILL, Tone};
+use crate::ui::palette::Palette;
+use crate::ui::widgets::{self, chip, hinted, pill, scrolling, wide};
 use crate::{App, Message};
 use lantern_source_youtube::key::{self as yt_key, KeyCheck};
 
@@ -836,7 +836,7 @@ impl App {
                         iced::widget::container(self.monitor(
                             scene,
                             self.media.content(scene.id),
-                            crate::look::Edge::None,
+                            crate::ui::look::Edge::None,
                         ))
                         .width(LIVE_HEIGHT * 16.0 / 9.0)
                         .height(LIVE_HEIGHT),

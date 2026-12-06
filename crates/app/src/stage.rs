@@ -35,9 +35,9 @@ use lantern_engine::{
 };
 
 use crate::config::YoutubeMode;
-use crate::fading::{Fades, Levels, loudness};
-use crate::web_player::{Command as WebCommand, Event as WebEvent, WebPlayer};
-use crate::youtube::{Download, Downloads, Stream, YoutubeVideo};
+use crate::media::web_player::{Command as WebCommand, Event as WebEvent, WebPlayer};
+use crate::media::youtube::{Download, Downloads, Stream, YoutubeVideo};
+use crate::output::fading::{Fades, Levels, loudness};
 
 /// What the stage has loaded for one resource.
 pub enum Content {
@@ -233,7 +233,7 @@ impl Loader {
             Kind::Video => Ok(Some(Loader::Video(path))),
             Kind::Audio => Ok(Some(Loader::Audio(path))),
             Kind::Document if is_pdf => Ok(Some(Loader::Pdf(path, resource.page_of()))),
-            Kind::Presentation if crate::deck::is_deck(&path) => {
+            Kind::Presentation if crate::media::deck::is_deck(&path) => {
                 Ok(Some(Loader::Deck(path, resource.page_of())))
             }
             kind => Err(format!("the stage can't show {} files", kind.name())),
@@ -286,12 +286,12 @@ impl Loader {
                 .map(Content::Pages),
             Loader::Deck(path, page) => {
                 let decks = cache_dir().join("decks");
-                let pdf = crate::deck::to_pdf(existing(path)?, &decks)?;
+                let pdf = crate::media::deck::to_pdf(existing(path)?, &decks)?;
                 // Its videos come out now, so one plays the moment it is
                 // asked for. One that won't come out is said when it is.
-                for attachment in crate::deck::attachments(path).into_iter().flatten() {
-                    if let crate::deck::Attachment::Inside(entry) = attachment
-                        && let Err(err) = crate::deck::take_out(path, &entry, &decks)
+                for attachment in crate::media::deck::attachments(path).into_iter().flatten() {
+                    if let crate::media::deck::Attachment::Inside(entry) = attachment
+                        && let Err(err) = crate::media::deck::take_out(path, &entry, &decks)
                     {
                         crate::log(format!("stage: {err}"));
                     }
@@ -334,7 +334,7 @@ fn through_yt_dlp(
 
 /// A player for `video` straight from YouTube.
 fn streamed(video: &YoutubeVideo) -> Result<Content, String> {
-    let player = crate::youtube::stream(video).and_then(|stream| open_stream(&stream))?;
+    let player = crate::media::youtube::stream(video).and_then(|stream| open_stream(&stream))?;
     crate::log(format!("stage: streaming {}", video.id));
     Ok(Content::Video {
         player,
@@ -410,7 +410,7 @@ fn open_stream(stream: &Stream) -> Result<Video, String> {
             seconds,
         } => {
             let files = vec![video.url.clone(), audio.url.clone()];
-            let Some(manifest) = crate::relay::manifest(video, audio, *seconds) else {
+            let Some(manifest) = crate::media::yt_relay::manifest(video, audio, *seconds) else {
                 return open_stream(&Stream::Files(files));
             };
             return open_indexed(&manifest).or_else(|err| {
@@ -424,7 +424,7 @@ fn open_stream(stream: &Stream) -> Result<Video, String> {
     // read in one go, YouTube slows a file to twice the speed it plays.
     let urls: Vec<String> = urls
         .iter()
-        .map(|url| crate::relay::through(url).unwrap_or_else(|| url.clone()))
+        .map(|url| crate::media::yt_relay::through(url).unwrap_or_else(|| url.clone()))
         .collect();
     let (video, audio) = match urls.as_slice() {
         [both] => {
@@ -1863,8 +1863,8 @@ impl Stage {
                 .map(|at| {
                     format!(
                         "it ended at {} of {}",
-                        crate::length::clock(at),
-                        crate::length::clock(player.duration())
+                        crate::ui::length::clock(at),
+                        crate::ui::length::clock(player.duration())
                     )
                 }),
             _ => None,
@@ -2264,7 +2264,7 @@ pub fn count_pages(resource: &Resource) -> Result<usize, String> {
     let pdf = match Loader::for_resource(resource)? {
         Some(Loader::Pdf(path, None)) => existing(&path)?.to_path_buf(),
         Some(Loader::Deck(path, None)) => {
-            crate::deck::to_pdf(existing(&path)?, &cache_dir().join("decks"))?
+            crate::media::deck::to_pdf(existing(&path)?, &cache_dir().join("decks"))?
         }
         _ => return Err("it is not a PDF or a presentation".to_string()),
     };
@@ -2321,7 +2321,7 @@ fn render_pdf(path: &Path, cache: &Path) -> Result<Vec<Handle>, String> {
     if !done.exists() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|err| fail(&err))?;
-        let output = crate::programs::command("pdftoppm")
+        let output = crate::media::programs::command("pdftoppm")
             .args(["-png", "-scale-to", "1920"])
             .arg(path)
             .arg(dir.join("page"))
