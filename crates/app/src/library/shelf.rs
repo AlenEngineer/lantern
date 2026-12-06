@@ -24,6 +24,7 @@ use lantern_engine::{Action, Bang, Location, Query, Resource, ResourceId};
 
 use crate::dashboard::bang_about;
 use crate::library::gallery;
+use crate::library::search::SearchMsg;
 use crate::own::OWN_SOURCES;
 use crate::plan::edit::NewStep;
 use crate::plan::pane::{Known, Thumb, kind_word};
@@ -32,6 +33,97 @@ use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, Tone};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{caption, hinted, scrolling, single_line};
 use crate::{App, Clicked, Message};
+
+/// The library pane's own state: its tree, what is typed in its filter,
+/// what is picked, held and under the pointer, and how far it is scrolled.
+pub(crate) struct ShelfState {
+    /// The library's folders and their files, for its tree, and the
+    /// state of the index they were read at.
+    pub(crate) folders: Vec<Folder>,
+    pub(crate) read: Option<u64>,
+    /// The folders of the tree that are open.
+    pub(crate) open: HashSet<String>,
+    /// What is typed in the library's filter.
+    pub(crate) filter: String,
+    /// What of the library is under the pointer, and the one it holds.
+    pub(crate) hover: Option<Grip>,
+    /// The folder of the library the keyboard is on, when it is on one
+    /// and not on a file.
+    pub(crate) folder: Option<String>,
+    /// The arrows are the library's, not the plan's.
+    pub(crate) in_library: bool,
+    pub(crate) carried: Option<Carried>,
+    /// The file being looked at.
+    pub(crate) pick: Option<ResourceId>,
+    /// Files of the library picked together, in its order.
+    pub(crate) many: Vec<ResourceId>,
+    /// The library's files whose rows have come near sight: only theirs
+    /// have their pictures and lengths asked for.
+    pub(crate) seen: HashSet<ResourceId>,
+    /// How each folder of the library lays out its files.
+    pub(crate) layouts: Layouts,
+    /// How far down the library's rows are scrolled.
+    pub(crate) scrolled: f32,
+}
+
+/// What is done to the library pane.
+#[derive(Debug, Clone)]
+pub(crate) enum ShelfMsg {
+    /// The library's rows were scrolled this far down.
+    Scrolled(f32),
+    /// Opens a folder of the library tree, or closes it.
+    Fold(String),
+    /// What is typed in the library's filter.
+    Filter(String),
+    /// The pointer came onto this of the library.
+    Hover(Grip),
+    /// The pointer left this of the library. When it has come onto
+    /// another already, that one stays.
+    Left(Grip),
+    /// Lays out the library's open folder ([`App::shelf_here`]) so.
+    Layout(Layout),
+    /// A file's row of the library came near sight.
+    Seen(ResourceId),
+}
+
+impl ShelfState {
+    pub(crate) fn new(layouts: Layouts) -> Self {
+        ShelfState {
+            folders: Vec::new(),
+            read: None,
+            open: HashSet::new(),
+            filter: String::new(),
+            hover: None,
+            folder: None,
+            in_library: false,
+            carried: None,
+            pick: None,
+            many: Vec::new(),
+            seen: HashSet::new(),
+            layouts,
+            scrolled: 0.0,
+        }
+    }
+
+    /// Opens a folder of the tree, or closes it. The arrows go on from
+    /// where the click was: the keyboard is on that folder, in the library.
+    pub(crate) fn fold(&mut self, folder: String) {
+        if !self.open.remove(&folder) {
+            self.open.insert(folder.clone());
+        }
+        self.folder = Some(folder);
+        self.pick = None;
+        self.in_library = true;
+    }
+
+    /// The pointer left `grip`. When it has come onto another already,
+    /// that one stays.
+    pub(crate) fn left(&mut self, grip: &Grip) {
+        if self.hover.as_ref() == Some(grip) {
+            self.hover = None;
+        }
+    }
+}
 
 /// The most rows the tree draws at once. A folder of six hundred hymns
 /// is all there, a filter away; past this many, the filter is the way.
@@ -183,7 +275,7 @@ pub(crate) enum Does {
 impl Own {
     fn press(&self) -> Message {
         match &self.does {
-            Does::Search(bang) => Message::Bang(bang.clone()),
+            Does::Search(bang) => Message::Search(SearchMsg::Bang(bang.clone())),
             Does::Add(new) => Message::AddStep(*new),
         }
     }
@@ -264,7 +356,7 @@ impl ShelfRow {
     /// looked at.
     fn press(&self) -> Message {
         match self {
-            ShelfRow::Folder { key, .. } => Message::ShelfFold(key.clone()),
+            ShelfRow::Folder { key, .. } => Message::Shelf(ShelfMsg::Fold(key.clone())),
             ShelfRow::File { file, .. } => Message::Click(Clicked::Shelf(file.id.clone())),
         }
     }
@@ -467,14 +559,14 @@ impl App {
     /// Reads the folders again when the index has changed, while they
     /// are in sight.
     pub(crate) fn sync_shelf(&mut self) {
-        if self.mode != crate::mode::Mode::Plan {
+        if self.service.mode != crate::mode::Mode::Plan {
             return;
         }
         let changes = self.library.0.changes();
-        if self.shelf_read == Some(changes) {
+        if self.shelf.read == Some(changes) {
             return;
         }
-        self.shelf_read = Some(changes);
+        self.shelf.read = Some(changes);
         // Everything on disk, by the folder it is in: a file's first tag
         // is its folder's label.
         let mut folders: Vec<Folder> = Vec::new();
@@ -496,12 +588,13 @@ impl App {
             }
         }
         folders.sort_by_key(|folder| folder.label.to_lowercase());
-        self.shelf = folders;
+        self.shelf.folders = folders;
     }
 
     /// The file of the library with this id.
     pub(crate) fn shelf_file(&self, id: &lantern_engine::ResourceId) -> Option<Arc<Resource>> {
         self.shelf
+            .folders
             .iter()
             .flat_map(|folder| &folder.files)
             .find(|file| &file.id == id)
@@ -513,7 +606,7 @@ impl App {
     /// something typed in the filter, the files whose name or folder has
     /// it, flat under their folder.
     pub(crate) fn shelf_rows(&self) -> (Vec<ShelfRow>, usize) {
-        let filter = lantern_engine::fold(self.shelf_filter.trim());
+        let filter = lantern_engine::fold(self.shelf.filter.trim());
         let mut rows = Vec::new();
         let mut drawn = 0;
         let mut left_out = 0;
@@ -529,7 +622,7 @@ impl App {
                 note,
             });
         };
-        for folder in &self.shelf {
+        for folder in &self.shelf.folders {
             // Filtering: the files that have it, flat under their folder,
             // each saying where in it they are.
             if !filter.is_empty() {
@@ -556,7 +649,7 @@ impl App {
                 }
                 continue;
             }
-            let open = self.shelf_open.contains(&folder.label);
+            let open = self.shelf.open.contains(&folder.label);
             rows.push(ShelfRow::Folder {
                 label: folder.label.clone(),
                 key: folder.label.clone(),
@@ -609,7 +702,7 @@ impl App {
                             at.push('/');
                         }
                         at.push_str(part);
-                        self.shelf_open.contains(&format!("{}/{at}", folder.label))
+                        self.shelf.open.contains(&format!("{}/{at}", folder.label))
                     })
                 });
                 if !parent_open {
@@ -624,7 +717,7 @@ impl App {
                         at == *path || at.starts_with(&format!("{path}/"))
                     })
                     .count();
-                let open = self.shelf_open.contains(&key);
+                let open = self.shelf.open.contains(&key);
                 let name = path.rsplit('/').next().unwrap_or(path).to_string();
                 rows.push(ShelfRow::Folder {
                     label: name,
@@ -650,28 +743,28 @@ impl App {
     /// Whether the arrows are the library's: it was gone to, and it is
     /// in sight.
     pub(crate) fn keys_in_library(&self) -> bool {
-        self.in_library && self.mode == crate::mode::Mode::Plan
+        self.shelf.in_library && self.service.mode == crate::mode::Mode::Plan
     }
 
     /// Where the keyboard is in the library: a folder, or the file that
     /// is picked.
     fn shelf_at(&self) -> Option<ShelfAt> {
-        match &self.shelf_folder {
+        match &self.shelf.folder {
             Some(folder) => Some(ShelfAt::Folder(folder.clone())),
-            None => self.shelf_pick.clone().map(ShelfAt::File),
+            None => self.shelf.pick.clone().map(ShelfAt::File),
         }
     }
 
     /// Gives the arrows to the library, or back to the plan. Coming in
     /// with nothing picked, they start on its first row.
     pub(crate) fn switch_pane(&mut self) -> Task<Message> {
-        self.in_library = !self.in_library;
+        self.shelf.in_library = !self.shelf.in_library;
         // The library is one lens of the side panel: the arrows can only
         // go to it while it is the one in sight.
-        if self.in_library {
+        if self.shelf.in_library {
             self.lens = crate::library::side::Lens::Add;
         }
-        if self.in_library && self.shelf_at().is_none() {
+        if self.shelf.in_library && self.shelf_at().is_none() {
             return self.shelf_move(Go::First);
         }
         Task::none()
@@ -700,14 +793,14 @@ impl App {
             return self.shelf_move(Go::First);
         };
         // Filtered, every folder is open and stays so.
-        let folds = self.shelf_filter.trim().is_empty();
+        let folds = self.shelf.filter.trim().is_empty();
         let above = rows[..at]
             .iter()
             .rposition(|row| row.depth() < rows[at].depth());
         match &rows[at] {
             ShelfRow::Folder { key, open, .. } if into != *open && folds => {
-                if !self.shelf_open.remove(key) {
-                    self.shelf_open.insert(key.clone());
+                if !self.shelf.open.remove(key) {
+                    self.shelf.open.insert(key.clone());
                 }
                 Task::none()
             }
@@ -728,7 +821,7 @@ impl App {
     /// one picked to it; with neither, they are let go.
     pub(crate) fn shelf_pick_many(&mut self, id: &ResourceId, ctrl: bool, shift: bool) {
         if !ctrl && !shift {
-            self.shelf_many.clear();
+            self.shelf.many.clear();
             return;
         }
         let (rows, _) = self.shelf_rows();
@@ -741,33 +834,34 @@ impl App {
             .collect();
         if shift {
             let at = |want: &ResourceId| order.iter().position(|id| id == want);
-            if let (Some(from), Some(to)) = (self.shelf_pick.as_ref().and_then(at), at(id)) {
-                self.shelf_many = order[from.min(to)..=from.max(to)].to_vec();
+            if let (Some(from), Some(to)) = (self.shelf.pick.as_ref().and_then(at), at(id)) {
+                self.shelf.many = order[from.min(to)..=from.max(to)].to_vec();
             }
         } else {
-            if self.shelf_many.is_empty()
-                && let Some(first) = self.shelf_pick.clone()
+            if self.shelf.many.is_empty()
+                && let Some(first) = self.shelf.pick.clone()
             {
-                self.shelf_many.push(first);
+                self.shelf.many.push(first);
             }
-            match self.shelf_many.iter().position(|picked| picked == id) {
+            match self.shelf.many.iter().position(|picked| picked == id) {
                 Some(at) => {
-                    self.shelf_many.remove(at);
+                    self.shelf.many.remove(at);
                 }
-                None => self.shelf_many.push(id.clone()),
+                None => self.shelf.many.push(id.clone()),
             }
-            self.shelf_many
+            self.shelf
+                .many
                 .sort_by_key(|picked| order.iter().position(|id| id == picked));
         }
     }
 
     /// Enter on a folder of the library opens or closes it.
     pub(crate) fn shelf_enter(&mut self) -> bool {
-        let Some(folder) = self.shelf_folder.clone() else {
+        let Some(folder) = self.shelf.folder.clone() else {
             return false;
         };
-        if !self.shelf_open.remove(&folder) {
-            self.shelf_open.insert(folder);
+        if !self.shelf.open.remove(&folder) {
+            self.shelf.open.insert(folder);
         }
         true
     }
@@ -778,14 +872,14 @@ impl App {
     fn shelf_go(&mut self, rows: &[ShelfRow], to: usize) -> Task<Message> {
         let looked = match &rows[to] {
             ShelfRow::Folder { key, .. } => {
-                self.shelf_folder = Some(key.clone());
-                self.shelf_pick = None;
+                self.shelf.folder = Some(key.clone());
+                self.shelf.pick = None;
                 Task::none()
             }
             ShelfRow::File { file, .. } => {
-                self.shelf_folder = None;
-                self.search.unpick();
-                self.shelf_pick = Some(file.id.clone());
+                self.shelf.folder = None;
+                self.searching.search.unpick();
+                self.shelf.pick = Some(file.id.clone());
                 self.engine.0.preview(file.clone());
                 self.preload()
             }
@@ -827,7 +921,7 @@ impl App {
             rows = rows.push(self.own_row(own));
         }
         let folders = group("YOUR FOLDERS", 14.0, keys).width(Fill);
-        if self.shelf.is_empty() {
+        if self.shelf.folders.is_empty() {
             rows = rows.push(folders);
             rows = rows.push(
                 container(
@@ -874,7 +968,7 @@ impl App {
                     open,
                     ..
                 } => {
-                    let at = keys && self.shelf_folder.as_ref() == Some(key);
+                    let at = keys && self.shelf.folder.as_ref() == Some(key);
                     let fill = match (at, open) {
                         (true, _) => look::row_fill(p, Tone::Selected),
                         (false, true) => look::pill_colours(p, Tone::Plain).0,
@@ -948,7 +1042,7 @@ impl App {
             if let ShelfRow::Folder { depth: 0, key, .. } = &tree[at] {
                 library = Some(key.as_str());
             }
-            let layout = library.map_or(Layout::List, |folder| self.shelf_layouts.of(folder));
+            let layout = library.map_or(Layout::List, |folder| self.shelf.layouts.of(folder));
             let run = tree[at..]
                 .iter()
                 .take_while(|row| matches!(row, ShelfRow::File { .. }))
@@ -956,7 +1050,7 @@ impl App {
             let tiles = || self.tiles(&tree, at..at + run, &planned);
             let (drawn, next) = match (layout, run) {
                 (Layout::List, _) | (_, 0) => (
-                    track::seen(Key::Shelf(at), &self.places, tree_row(&tree[at])),
+                    track::seen(Key::Shelf(at), &self.rail.places, tree_row(&tree[at])),
                     at + 1,
                 ),
                 (Layout::Grid, _) => (self.grid(tiles(), tree[at].depth()), at + run),
@@ -965,12 +1059,12 @@ impl App {
             rows = rows.push(drawn);
             at = next;
         }
-        if !self.shelf_filter.trim().is_empty() && files == 0 && !self.shelf.is_empty() {
+        if !self.shelf.filter.trim().is_empty() && files == 0 && !self.shelf.folders.is_empty() {
             rows = rows.push(
                 container(
                     text(format!(
                         "Nothing in the library has “{}”.",
-                        self.shelf_filter.trim()
+                        self.shelf.filter.trim()
                     ))
                     .size(BODY)
                     .color(p.on_surface_variant),
@@ -988,11 +1082,11 @@ impl App {
                 .padding([4, 8]),
             );
         }
-        let rows = scrolling(track::seen(Key::ShelfRows, &self.places, rows))
+        let rows = scrolling(track::seen(Key::ShelfRows, &self.rail.places, rows))
             .id(ROWS)
-            .on_scroll(|seen| Message::ShelfScrolled(seen.absolute_offset().y));
+            .on_scroll(|seen| Message::Shelf(ShelfMsg::Scrolled(seen.absolute_offset().y)));
         column![
-            track::seen(Key::ShelfView, &self.places, rows),
+            track::seen(Key::ShelfView, &self.rail.places, rows),
             Space::new().height(4)
         ]
         .spacing(8)
@@ -1015,7 +1109,7 @@ impl App {
         let p = self.palette;
         let lit = folder
             .as_deref()
-            .map(|folder| self.shelf_layouts.of(folder));
+            .map(|folder| self.shelf.layouts.of(folder));
         row(Layout::ALL.map(|layout| {
             let on = lit == Some(layout);
             let ink = match (on, &folder) {
@@ -1032,7 +1126,11 @@ impl App {
             .width(22)
             .height(20)
             .padding(0)
-            .on_press_maybe(folder.as_ref().map(|_| Message::ShelfLayout(layout)))
+            .on_press_maybe(
+                folder
+                    .as_ref()
+                    .map(|_| Message::Shelf(ShelfMsg::Layout(layout))),
+            )
             .style(move |theme, status| {
                 let mut style = look::row(p, tone)(theme, status);
                 style.border.radius = look::THUMB_RADIUS.into();
@@ -1051,9 +1149,10 @@ impl App {
     /// What `file`, at `note` in its folder, says of itself.
     fn facts(&self, file: &Resource, note: &str, planned: &HashSet<&Path>) -> Facts {
         let picked =
-            self.shelf_pick.as_ref() == Some(&file.id) || self.shelf_many.contains(&file.id);
+            self.shelf.pick.as_ref() == Some(&file.id) || self.shelf.many.contains(&file.id);
         let known = self
-            .shelf_seen
+            .shelf
+            .seen
             .contains(&file.id)
             .then(|| self.known_of(file));
         let in_plan = matches!(
@@ -1092,14 +1191,14 @@ impl App {
         file: &Resource,
         picture: Element<'a, Message>,
     ) -> Element<'a, Message> {
-        if self.shelf_seen.contains(&file.id) {
+        if self.shelf.seen.contains(&file.id) {
             return picture;
         }
         let id = file.id.clone();
         sensor(picture)
             .key(file.id.clone())
             .anticipate(SIGHT)
-            .on_show(move |_| Message::ShelfSeen(id.clone()))
+            .on_show(move |_| Message::Shelf(ShelfMsg::Seen(id.clone())))
             .into()
     }
 
@@ -1111,8 +1210,8 @@ impl App {
         pressed: button::Button<'a, Message>,
     ) -> Element<'a, Message> {
         mouse_area(pressed)
-            .on_enter(Message::ShelfHover(Grip::File(file.id.clone())))
-            .on_exit(Message::ShelfLeft(Grip::File(file.id.clone())))
+            .on_enter(Message::Shelf(ShelfMsg::Hover(Grip::File(file.id.clone()))))
+            .on_exit(Message::Shelf(ShelfMsg::Left(Grip::File(file.id.clone()))))
             .interaction(iced::mouse::Interaction::Grab)
             .into()
     }
@@ -1169,7 +1268,7 @@ impl App {
                     .padding(TILE_ROOM)
                     .on_press(Message::Click(Clicked::Shelf(file.id.clone())))
                     .style(look::row(p, picked_tone(facts.picked)));
-                    track::seen(Key::Shelf(*at), &self.places, self.held(file, pressed))
+                    track::seen(Key::Shelf(*at), &self.rail.places, self.held(file, pressed))
                 }))
                 .spacing(GRID_GAP)
                 .into()
@@ -1213,7 +1312,7 @@ impl App {
                         let picture =
                             self.tile_picture(&facts.thumb(file), size, &file.title, facts.in_plan);
                         let hovered = matches!(
-                            &self.shelf_hover,
+                            &self.shelf.hover,
                             Some(Grip::File(id)) if *id == file.id
                         );
                         let ring = match (facts.picked, hovered) {
@@ -1245,7 +1344,7 @@ impl App {
                             .padding(0)
                             .on_press(Message::Click(Clicked::Shelf(file.id.clone())))
                             .style(|_, _| button::Style::default());
-                        track::seen(Key::Shelf(*at), &self.places, self.held(file, pressed))
+                        track::seen(Key::Shelf(*at), &self.rail.places, self.held(file, pressed))
                     }))
                     .spacing(SHAPES_GAP)
                     .into()
@@ -1283,9 +1382,9 @@ impl App {
             false => "Find something…",
         };
         iced::widget::stack![
-            text_input(hint, &self.shelf_filter)
+            text_input(hint, &self.shelf.filter)
                 .id(FILTER)
-                .on_input(Message::ShelfFilter)
+                .on_input(|typed| Message::Shelf(ShelfMsg::Filter(typed)))
                 .size(META)
                 .padding(Padding::from([8, 12]).left(36.0))
                 .style(look::find(p)),
@@ -1377,8 +1476,8 @@ impl App {
             return tipped;
         };
         let held = mouse_area(tipped)
-            .on_enter(Message::ShelfHover(Grip::New(new)))
-            .on_exit(Message::ShelfLeft(Grip::New(new)));
+            .on_enter(Message::Shelf(ShelfMsg::Hover(Grip::New(new))))
+            .on_exit(Message::Shelf(ShelfMsg::Left(Grip::New(new))));
         match can {
             true => held.interaction(iced::mouse::Interaction::Grab).into(),
             false => held.into(),
@@ -1392,8 +1491,11 @@ mod tests {
 
     use lantern_engine::{Action, Bang, Kind, Location, Resource, ResourceId, SourceId};
 
-    use super::{Carried, Go, Held, Layout, Layouts, ShelfAt, ShelfRow, here, own_sources};
+    use super::{
+        Carried, Go, Grip, Held, Layout, Layouts, ShelfAt, ShelfRow, ShelfState, here, own_sources,
+    };
     use crate::Message;
+    use crate::library::search::SearchMsg;
     use crate::plan::edit::NewStep;
 
     fn file(title: &str) -> Arc<Resource> {
@@ -1460,7 +1562,7 @@ mod tests {
             "the others are named for what they are"
         );
         assert!(
-            matches!(rows[0].press(), Message::Bang(b) if b == "b"),
+            matches!(rows[0].press(), Message::Search(SearchMsg::Bang(b)) if b == "b"),
             "it opens the search on its bang"
         );
         let without_a_bible = own_sources(&bangs[1..]);
@@ -1555,5 +1657,41 @@ mod tests {
         assert_eq!(Go::First.from(Some(2), 3), Some(0));
         assert_eq!(Go::Last.from(Some(0), 3), Some(2));
         assert_eq!(Go::Last.from(None, 0), None, "nothing to be on");
+    }
+
+    #[test]
+    fn a_folder_clicked_opens_or_closes_and_takes_the_arrows() {
+        let data = tempfile::tempdir().unwrap();
+        let mut shelf = ShelfState::new(Layouts::read(data.path()));
+        shelf.pick = Some(file("a.jpg").id.clone());
+        shelf.fold("Hymns".into());
+        assert!(shelf.open.contains("Hymns"), "a closed folder opens");
+        assert_eq!(shelf.folder.as_deref(), Some("Hymns"));
+        assert_eq!(
+            shelf.pick, None,
+            "the keyboard leaves the file for the folder"
+        );
+        assert!(shelf.in_library, "the arrows are the library's");
+        shelf.in_library = false;
+        shelf.fold("Hymns".into());
+        assert!(!shelf.open.contains("Hymns"), "an open folder closes");
+        assert_eq!(shelf.folder.as_deref(), Some("Hymns"));
+        assert!(shelf.in_library);
+    }
+
+    #[test]
+    fn leaving_a_row_keeps_the_hover_the_next_row_took() {
+        let data = tempfile::tempdir().unwrap();
+        let mut shelf = ShelfState::new(Layouts::read(data.path()));
+        let (first, next) = (Grip::New(NewStep::Section), Grip::New(NewStep::BlackScreen));
+        shelf.hover = Some(next.clone());
+        shelf.left(&first);
+        assert_eq!(
+            shelf.hover,
+            Some(next.clone()),
+            "entering the next came first"
+        );
+        shelf.left(&next);
+        assert_eq!(shelf.hover, None);
     }
 }

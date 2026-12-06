@@ -13,6 +13,7 @@ use iced::widget::{Space, button, container, mouse_area, pin, text, tooltip};
 use iced::{Element, Fill, Length, Point};
 use lantern_engine::{FlowOf, Plan, Repeat, StepId};
 
+use crate::plan::track;
 use crate::ui::look::{self, BOLD, Icon, META};
 use crate::ui::widgets::hinted;
 use crate::{App, Message};
@@ -52,6 +53,19 @@ pub enum Act {
     Unshuffle(FlowOf),
     /// How something that comes again until a time ends when it comes.
     Ends(FlowOf, lantern_engine::Ending),
+    /// Whether a step goes on by itself into the next, joined to it; or
+    /// whether every step of a section or of the plan goes on.
+    SetJoined(FlowOf, bool),
+    /// How many times a step, a section, a span or the plan comes.
+    SetRepeat(FlowOf, Repeat),
+    /// Whether a section's steps, a span's or the plan's come in a drawn
+    /// order.
+    SetShuffle(FlowOf, bool),
+    /// Gives a section the colour it is told apart by.
+    SectionColor(StepId, u8),
+    /// The time of day a repeat ends at, as typed in the ring that is
+    /// open: it holds as soon as it reads as one.
+    RepeatUntil(String),
 }
 
 /// Which way a pull has gone from the dot it began on, sideways: it
@@ -93,6 +107,30 @@ pub struct Ring {
     pub at: Point,
     /// A section's colours are fanned out to pick from.
     pub colors: bool,
+}
+
+/// The rail's own state: the pull and ring under way, the line picked,
+/// and where its dots were drawn.
+#[derive(Default)]
+pub(crate) struct RailState {
+    /// A step's dot held down on the rail.
+    pub(crate) pull: Option<Pull>,
+    /// The step whose rail the pointer is on.
+    pub(crate) over: Option<StepId>,
+    /// The ring open on the rail.
+    pub(crate) ring: Option<Ring>,
+    /// The time a repeat ends at, as typed so far.
+    pub(crate) repeat_until: String,
+    /// The loop or drawn order whose line was pressed last: Delete takes
+    /// it away, its steps staying.
+    pub(crate) line_picked: Option<lantern_engine::SpanId>,
+    /// The line that was pulled where none can be: which side it was on,
+    /// and from which row to which. It shakes and flashes while the
+    /// refusal is said.
+    pub(crate) alarm_pull: Option<(Side, usize, usize)>,
+    /// Where the plan's dots and rows were when last drawn: what is
+    /// laid over the list beside one of them is put there.
+    pub(crate) places: track::Places,
 }
 
 /// Where a section's swatch sits on its ring, out past the inner row,
@@ -183,7 +221,7 @@ impl App {
             Repeat::Times(times) => (times, true),
             _ => (2, false),
         };
-        let set = |times: u16| Message::SetRepeat(of, Repeat::Times(times));
+        let set = |times: u16| Message::Rail(Act::SetRepeat(of, Repeat::Times(times)));
         let stepper = hinted(
             p,
             container(
@@ -222,7 +260,7 @@ impl App {
                 "∞".into(),
                 PILL,
                 look::HEADING,
-                Message::SetRepeat(of, Repeat::Forever),
+                Message::Rail(Act::SetRepeat(of, Repeat::Forever)),
             ))
             .style(pill(forever)),
             "Until you move on".to_string(),
@@ -233,14 +271,14 @@ impl App {
             Repeat::Until(time) => Some(time),
             _ => None,
         };
-        let shown = match (&self.repeat_until, time) {
+        let shown = match (&self.rail.repeat_until, time) {
             (typed, _) if !typed.is_empty() => typed.clone(),
             (_, Some(time)) => time.to_string(),
             _ => String::new(),
         };
         let timed = time.is_some();
         let field = iced::widget::text_input("10:30", &shown)
-            .on_input(Message::RepeatUntil)
+            .on_input(|typed| Message::Rail(Act::RepeatUntil(typed)))
             .size(META)
             .font(BOLD)
             .padding(0)
@@ -380,7 +418,7 @@ impl App {
     /// behind it to press to close it, then each of its buttons where it
     /// goes. Empty when none is open, or what it was about is gone.
     pub(crate) fn ring_layers(&self) -> Vec<Element<'_, Message>> {
-        let Some(ring) = self.ring else {
+        let Some(ring) = self.rail.ring else {
             return Vec::new();
         };
         // The ring keeps its colours while all under it goes dim. A
@@ -407,7 +445,10 @@ impl App {
         ];
         // Kept on the window and under the strip: near an edge the ring
         // moves in, all of its buttons in sight.
-        let (wide, tall) = (self.dashboard_size.width, self.dashboard_size.height);
+        let (wide, tall) = (
+            self.windows.dashboard_size.width,
+            self.windows.dashboard_size.height,
+        );
         let under_strip = crate::dashboard::EDGE + crate::dashboard::STRIP;
         // A section's colours fan out above it: further in from the top.
         let top = match ring.colors {
@@ -453,7 +494,7 @@ impl App {
                     } else {
                         "Go straight on to the next"
                     },
-                    joins.then_some(Message::SetJoined(FlowOf::Step(id), !goes)),
+                    joins.then_some(Message::Rail(Act::SetJoined(FlowOf::Step(id), !goes))),
                 ));
                 petals.push(petal(
                     30.0,
@@ -466,14 +507,14 @@ impl App {
                     } else {
                         "Come again"
                     },
-                    Some(Message::SetRepeat(
+                    Some(Message::Rail(Act::SetRepeat(
                         FlowOf::Step(id),
                         if again {
                             Repeat::Once
                         } else {
                             Repeat::Times(2)
                         },
-                    )),
+                    ))),
                 ));
                 if again {
                     again_at = Some((FlowOf::Step(id), step.flow, place(30.0, 46.0)));
@@ -517,7 +558,7 @@ impl App {
                     goes,
                     glyph(Icon::Joined, goes),
                     "Goes straight on",
-                    Some(Message::SetJoined(FlowOf::Step(id), true)),
+                    Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), true))),
                 ));
                 petals.push(petal(
                     30.0,
@@ -526,7 +567,7 @@ impl App {
                     !goes,
                     glyph(Icon::Pause, !goes),
                     "Waits here",
-                    Some(Message::SetJoined(FlowOf::Step(id), false)),
+                    Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), false))),
                 ));
             }
             // A loop's line holds only how often it comes: there, by the
@@ -579,7 +620,7 @@ impl App {
                     } else {
                         "Every step in it goes straight on"
                     },
-                    Some(Message::SetJoined(of_flow, !flow.joined)),
+                    Some(Message::Rail(Act::SetJoined(of_flow, !flow.joined))),
                 ));
                 petals.push(petal(
                     0.0,
@@ -594,7 +635,7 @@ impl App {
                     },
                     Some(match again {
                         true => Message::Rail(Act::Unloop(of_flow)),
-                        false => Message::SetRepeat(of_flow, Repeat::Times(2)),
+                        false => Message::Rail(Act::SetRepeat(of_flow, Repeat::Times(2))),
                     }),
                 ));
                 petals.push(petal(
@@ -610,7 +651,7 @@ impl App {
                     },
                     Some(match flow.shuffle {
                         true => Message::Rail(Act::Unshuffle(of_flow)),
-                        false => Message::SetShuffle(of_flow, true),
+                        false => Message::Rail(Act::SetShuffle(of_flow, true)),
                     }),
                 ));
             }
@@ -652,7 +693,7 @@ impl App {
             );
         }
         if let RingOn::All(id) = ring.on
-            && self.mode == crate::mode::Mode::Plan
+            && self.service.mode == crate::mode::Mode::Plan
         {
             petals.push(petal(
                 90.0,
@@ -726,7 +767,7 @@ impl App {
                         false,
                         face,
                         "This colour",
-                        Some(Message::SectionColor(id, n)),
+                        Some(Message::Rail(Act::SectionColor(id, n))),
                     );
                     color.fill = Some(p.section(n));
                     petals.push(color);
@@ -902,7 +943,7 @@ impl App {
                     ..button::Style::default()
                 });
             let round: Element<'_, Message> = match seen {
-                Some(key) => crate::plan::track::seen(key, &self.places, round),
+                Some(key) => crate::plan::track::seen(key, &self.rail.places, round),
                 None => round.into(),
             };
             layers.push(

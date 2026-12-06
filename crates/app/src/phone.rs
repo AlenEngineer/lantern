@@ -32,6 +32,7 @@ use crate::config::FolderEntry;
 use crate::keys::Op;
 use crate::library::search;
 use crate::mode::Mode;
+use crate::mode::ShowMsg;
 use crate::own::OWN_SOURCES;
 use crate::plan::pane::{State, Under, section_status, slot_detail, soft_words, what_of};
 use crate::run::before::{self, SoundChange};
@@ -529,8 +530,8 @@ impl App {
             Command::PlayPause => self.op(Op::PlayPause),
             Command::Blackout => self.op(Op::Blackout),
             Command::Clear => self.op(Op::Clear),
-            Command::Resume => self.update(Message::Resume),
-            Command::Attachment { n } => self.update(Message::Attachment(n)),
+            Command::Resume => self.update(Message::Show(ShowMsg::Resume)),
+            Command::Attachment { n } => self.update(Message::Show(ShowMsg::Attachment(n))),
             Command::Seek { seconds } if seconds.is_finite() && seconds >= 0.0 => {
                 self.engine.0.seek(Duration::from_secs_f64(seconds));
                 Task::none()
@@ -567,7 +568,7 @@ impl App {
                     return Task::none();
                 };
                 self.engine.0.show_now(resource);
-                self.stepping = true;
+                self.searching.stepping = true;
                 self.preload()
             }
             Command::LineUp { id } => {
@@ -577,7 +578,7 @@ impl App {
                 // As lining one up from the dashboard's shelf does.
                 self.selected = None;
                 self.editing = None;
-                self.search.unpick();
+                self.searching.search.unpick();
                 self.engine.0.preview(resource);
                 self.preload()
             }
@@ -586,7 +587,7 @@ impl App {
                     return Task::none();
                 };
                 self.engine.0.show_now(Arc::new(entry.resource));
-                self.stepping = true;
+                self.searching.stepping = true;
                 self.preload()
             }
             Command::Browse { folder, filter } => {
@@ -724,7 +725,7 @@ impl App {
             .log()
             .into_iter()
             .enumerate()
-            .skip(self.live_from)
+            .skip(self.service.live_from)
             .map(|(n, entry)| Shown {
                 n,
                 at: chrono::DateTime::<chrono::Local>::from(entry.at)
@@ -832,7 +833,7 @@ impl App {
             },
             detail: self.remote_detail(&step),
         });
-        let in_live = self.mode == Mode::Live;
+        let in_live = self.service.mode == Mode::Live;
         let starts = plan.starts.map(|at| Starts {
             at: at.to_string(),
             in_seconds: at
@@ -852,7 +853,7 @@ impl App {
                 live: hex(p.tertiary),
                 danger: hex(p.error),
             },
-            mode: match self.mode {
+            mode: match self.service.mode {
                 Mode::Plan => lantern_remote::Mode::Plan,
                 Mode::Run => lantern_remote::Mode::Run,
                 Mode::Live => lantern_remote::Mode::Live,

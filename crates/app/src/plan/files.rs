@@ -13,6 +13,93 @@ use std::time::SystemTime;
 
 use lantern_engine::{Engine, Plan};
 
+/// The open plan's file and the plans around it: the list and its pick,
+/// an import or export under way, a delete asked once, and the files the
+/// plan opened into pages that changed.
+pub(crate) struct PlanFilesState {
+    pub(crate) plans: Plans,
+    /// The saved plan the arrows are on in the list of plans, for Enter.
+    pub(crate) list_pick: Option<PathBuf>,
+    /// "Import a plan" is open in the list of plans: the path typed, and
+    /// the exported plans found lying about.
+    pub(crate) importing: Option<(String, Vec<PathBuf>)>,
+    /// An export or import is copying files.
+    pub(crate) copying: bool,
+    /// Delete was pressed once in the plan's settings: again deletes.
+    pub(crate) deleting_plan: bool,
+    /// The files the plan opened into pages that changed since: each as
+    /// it is now, with its new stamp ([`crate::stage::STAMP`]).
+    pub(crate) files_changed: Vec<lantern_engine::Resource>,
+    /// The changed file being read again, to take it in.
+    pub(crate) taking_in: Option<lantern_engine::ResourceId>,
+}
+
+/// What is done to plan files: opening, naming, templates, copies,
+/// export and import, delete, and the files the plan opened into pages.
+#[derive(Debug, Clone)]
+pub(crate) enum PlanFilesMsg {
+    /// A saved plan in the open list was clicked.
+    Open(PathBuf),
+    /// The operator agreed to lose the unsaved plan.
+    Discard,
+    /// Yes, replace the plan that's running.
+    Leave,
+    /// Start a new plan from the template saved here.
+    FromTemplate(PathBuf),
+    /// Make the saved plan here a template, or a plan again.
+    SetTemplate(PathBuf, bool),
+    /// Back to the steps from the name editor, the open list or the question.
+    Close,
+    EditName,
+    Name(String),
+    SubmitName,
+    /// Open the settings on this plan: its name, look, template, copy, delete.
+    Settings,
+    /// Makes the open plan a template, or a plan again.
+    Template(bool),
+    /// Saves the open plan as a copy with its own file, and opens the copy.
+    Duplicate,
+    /// Writes the open plan and its media to one file to take along.
+    Export,
+    /// The export finished: where it went, or why it didn't.
+    Exported(Result<String, String>),
+    /// Opens or closes "Import a plan" in the list of plans.
+    ToggleImport,
+    /// The path typed for the plan to import.
+    ImportPath(String),
+    /// Imports the exported plan in this file; `None` for the one typed.
+    Import(Option<PathBuf>),
+    /// The import finished: the new plan's file, or why there's none.
+    Imported(Result<PathBuf, String>),
+    /// Deletes the open plan; the first press asks, the second does.
+    Delete,
+    /// Copies what a step shows, a file outside the media folders, to
+    /// where Lantern keeps plans' media, so the plan has it from then on.
+    KeepCopy(lantern_engine::StepId),
+    /// The copy is made, and where; or why it couldn't be.
+    KeptCopy(lantern_engine::StepId, Result<PathBuf, String>),
+    /// Time to see whether a file the plan opened into pages changed.
+    CheckFiles,
+    /// The file with this id, opened into pages, is taken in as it is now.
+    TakeIn(lantern_engine::ResourceId),
+    /// It was read again: how many pages it has now, or why it can't be.
+    TookIn(lantern_engine::ResourceId, Result<usize, String>),
+}
+
+impl PlanFilesState {
+    pub(crate) fn new(plans: Plans) -> Self {
+        PlanFilesState {
+            plans,
+            list_pick: None,
+            importing: None,
+            copying: false,
+            deleting_plan: false,
+            files_changed: Vec::new(),
+            taking_in: None,
+        }
+    }
+}
+
 /// The data folder: where plans are saved and the last one is remembered.
 #[derive(Debug, Clone)]
 pub struct Store {

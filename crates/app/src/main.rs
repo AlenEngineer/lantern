@@ -25,8 +25,9 @@ mod script;
 mod settings;
 mod stage;
 mod ui;
+mod windows;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -38,27 +39,31 @@ use iced::widget::{Space, container, image, operation, scrollable, stack};
 use iced::{Color, ContentFit, Element, Fill, Subscription, Task, window};
 use lantern_engine::{
     Action, Engine, Look, Media, MediaReport, Plan, Playback, Query, ResourceId, SceneId,
-    SearchEvent, SearchStream, SourceId, StageEvent, StageFeed, StageState, Step, StepId,
+    SearchStream, SourceId, StageEvent, StageFeed, StageState, Step, StepId,
 };
 
 use crate::config::Config;
 use crate::dashboard::{NAME_BOX, PREVIEW, RESULTS, SEARCH_BOX};
 use crate::keys::Op;
 use crate::library::Library;
-use crate::library::search::{Live, Search};
+use crate::library::search::SearchMsg;
+use crate::library::search::{Live, Search, SearchState};
+use crate::library::shelf::ShelfMsg;
 use crate::library::{lengths, shelf, side, thumbs};
 use crate::media::youtube::{Downloads, YoutubeVideo};
-use crate::media::{deck, pixels, programs, web_player, youtube, yt_titles};
+use crate::media::{deck, programs, web_player, youtube, yt_titles};
+use crate::mode::{ModeMsg, ShowMsg};
 use crate::output::{desktop, fit, outputs};
 use crate::plan::drag::{Drag, Half};
-use crate::plan::files::{Plans, Store, Switch};
+use crate::plan::files::{PlanFilesMsg, Plans, Store, Switch};
 use crate::plan::fill::{self, usage};
-use crate::plan::{bundle, drag, edit, files, notes, pane, rail, settings_panel, sources, track};
-use crate::run::{before, rehearse, road};
+use crate::plan::{bundle, drag, edit, files, notes, pane, rail, settings_panel, sources};
+use crate::run::before;
 use crate::script::{Script, Ui};
 use crate::stage::{Content, Loaded, Stage};
 use crate::ui::palette::Palette;
 use crate::ui::{length, look, motion, palette};
+use crate::windows::WindowMsg;
 
 /// How long typing must pause before the live sources are asked.
 const LIVE_SEARCH_PAUSE: Duration = Duration::from_millis(250);
@@ -257,36 +262,13 @@ enum Message {
     PlaceOf(script::Aim, std::sync::mpsc::Sender<Option<iced::Point>>),
     /// The plan's rows were scrolled this far down.
     PlanScrolled(f32),
-    /// The library's rows were scrolled this far down.
-    ShelfScrolled(f32),
-    Closed(window::Id),
     /// Open this page in the operator's browser.
     OpenLink(String),
-    /// Open the picker on YouTube's search for what's typed.
-    PickOnYoutube,
-    /// A video picked on YouTube's site, by id (from the picker, or a script).
-    Picked(String),
-    /// What YouTube says a picked video is called.
-    PickTitled(String, Result<yt_titles::Title, String>),
     /// What checking this YouTube key found.
     KeyChecked(
         String,
         Result<lantern_source_youtube::key::KeyCheck, String>,
     ),
-    /// A window was put here, as it says (not on Wayland).
-    Placed(window::Id, iced::Point),
-    /// A window was asked to close: by its button, or by the desktop.
-    CloseAsked(window::Id),
-    /// A window's size, at the start and on every resize.
-    Resized(window::Id, iced::Size),
-    /// The search box changed.
-    Query(String),
-    /// The pause after this edit of the query is over.
-    Paused(u64),
-    /// An event from the live search with this ticket.
-    Searched(u64, Arc<SearchEvent>),
-    /// Every source answered the live search with this ticket.
-    SearchDone(u64),
     /// A result or plan step was clicked: a single click lines it up, a
     /// double click also shows it.
     Click(Clicked),
@@ -302,32 +284,14 @@ enum Message {
     Pointer(Option<window::Id>, bool),
     /// The pointer moved in a window, while a row is held.
     Cursor(Option<window::Id>, iced::Point),
-    /// A result was picked, which previews it.
-    Pick(ResourceId),
-    /// A bang was clicked: start a query with it.
-    Bang(String),
     /// A key, button or script press. `only_if_empty`: it only counts while
     /// the search box is empty (the arrows, which otherwise move the cursor).
     Key {
         op: Op,
         only_if_empty: bool,
     },
-    /// A key that types while the search is open and acts once it is
-    /// closed: Space, which goes on to what is next.
-    KeyIfClosed {
-        op: Op,
-        typed: String,
-    },
-    /// Text typed while the search box didn't have focus: it goes there.
-    Type(String),
     /// Time to see whether the colours file changed.
     CheckPalette,
-    /// Time to see whether a file the plan opened into pages changed.
-    CheckFiles,
-    /// The file with this id, opened into pages, is taken in as it is now.
-    TakeIn(ResourceId),
-    /// It was read again: how many pages it has now, or why it can't be.
-    TookIn(ResourceId, Result<usize, String>),
     /// A plan step was picked: it becomes the selection, where new steps
     /// go, and is lined up in the preview.
     Select(StepId),
@@ -379,19 +343,6 @@ enum Message {
     SlotSearch(StepId, String),
     /// A step's or section's new name.
     Rename(StepId, String),
-    /// Whether a step goes on by itself into the next, joined to it; or
-    /// whether every step of a section or of the plan goes on.
-    SetJoined(lantern_engine::FlowOf, bool),
-    /// Rehearse a section, or the plan (`None`), in the preview; or stop.
-    Rehearse(Option<StepId>),
-    /// The rehearsal goes on to its next step now.
-    RehearseNext,
-    /// The rehearsal's clock stops, or runs again.
-    RehearsePause,
-    /// The rehearsal's clock runs at its next speed.
-    RehearseSpeed,
-    /// The rehearsal's clock ticked.
-    RehearseTick,
     /// A change to the fill of a section from the library.
     Fill(fill::panel::FillEdit),
     /// Open a deck's or a PDF's step into a section of its pages, one
@@ -420,6 +371,18 @@ enum Message {
     PlanPanel(settings_panel::PlanEdit),
     /// Something done on the rail beside the plan's steps.
     Rail(rail::Act),
+    /// Something done to the library pane.
+    Shelf(ShelfMsg),
+    /// The mode switch, the service's start and end, and the rehearsal.
+    Mode(ModeMsg),
+    /// A move through what is on stage.
+    Show(ShowMsg),
+    /// The search and the YouTube picker.
+    Search(SearchMsg),
+    /// Something that happened to a window or the dashboard's panes.
+    Window(WindowMsg),
+    /// Something done to plan files.
+    PlanFiles(PlanFilesMsg),
     /// What the side panel shows.
     Lens(side::Lens),
     /// A value of the selected thing's look, as typed.
@@ -434,100 +397,27 @@ enum Message {
     PlanTarget(String),
     /// The target is typed.
     TargetDone,
-    /// How many times a step, a section, a span or the plan comes.
-    SetRepeat(lantern_engine::FlowOf, lantern_engine::Repeat),
-    /// Whether a section's steps, a span's or the plan's come in a drawn
-    /// order.
-    SetShuffle(lantern_engine::FlowOf, bool),
-    /// Gives a section the colour it is told apart by.
-    SectionColor(StepId, u8),
-    /// The time of day a repeat ends at, as typed in the ring that is
-    /// open: it holds as soon as it reads as one.
-    RepeatUntil(String),
     /// Gives a step a sound to play with it, or takes it away.
     StepSound(StepId, Option<Arc<lantern_engine::Resource>>),
-    /// Copies what a step shows, a file outside the media folders, to
-    /// where Lantern keeps plans' media, so the plan has it from then on.
-    KeepCopy(StepId),
-    /// The copy is made, and where; or why it couldn't be.
-    KeptCopy(StepId, Result<PathBuf, String>),
     /// The slide a step's sound starts from, as typed: counted from 1.
     SoundFrom(StepId, String),
-    /// Open the settings on this plan: its name, look, template, copy, delete.
-    PlanSettings,
-    /// Makes the open plan a template, or a plan again.
-    PlanTemplate(bool),
     /// The plan's start time is to be typed.
     EditStarts,
     /// When the open plan's service starts, as typed.
     PlanStarts(String),
     /// The start time is typed.
     StartsDone,
-    /// Saves the open plan as a copy with its own file, and opens the copy.
-    DuplicatePlan,
-    /// Writes the open plan and its media to one file to take along.
-    ExportPlan,
-    /// The export finished: where it went, or why it didn't.
-    Exported(Result<String, String>),
-    /// Opens or closes "Import a plan" in the list of plans.
-    ToggleImport,
-    /// The path typed for the plan to import.
-    ImportPath(String),
-    /// Imports the exported plan in this file; `None` for the one typed.
-    Import(Option<PathBuf>),
-    /// The import finished: the new plan's file, or why there's none.
-    Imported(Result<PathBuf, String>),
-    /// Deletes the open plan; the first press asks, the second does.
-    DeletePlan,
     /// What was typed in a step's length or a section's budget.
     Length(StepId, String),
     /// Moves a step up (-1) or down (1).
     Move(StepId, isize),
     /// A change in the settings view.
     Settings(settings::Edit),
-    /// Time to see whether the stage should move to its screen.
-    CheckOutputs,
-    /// Time to see whether a watched folder changed the index.
-    CheckIndex,
-    /// Show slide (verse, stanza, page) N of what's on stage.
-    GotoFrame(usize),
-    /// Back to the plan: shows its current step again.
-    Resume,
-    /// Shows what the slide on stage plays or links to: the Nth of them.
-    Attachment(usize),
-    /// Back to the deck that was left for one of its attachments: at the
-    /// slide after the one it was left at, or at that one.
-    BackToSlides {
-        next: bool,
-    },
     /// Writes the settings to the config file and applies them.
     SaveSettings,
-    /// A saved plan in the open list was clicked.
-    /// Start a new plan from the template saved here.
-    FromTemplate(std::path::PathBuf),
-    /// Make the saved plan here a template, or a plan again.
-    SetTemplate(std::path::PathBuf, bool),
-    OpenPlan(PathBuf),
-    /// The operator agreed to lose the unsaved plan.
-    DiscardPlan,
-    /// Yes, replace the plan that's running.
-    LeavePlan,
-    /// The line between two panes was pressed: drag sizes the side pane,
-    /// a double click lets it size itself.
-    ResizePane(dashboard::Side),
     /// The key pressed while the settings waited for one, as the config
     /// writes it; `None` for Escape, which gives up.
     KeyRecorded(Option<String>),
-    /// Opens or closes the plan's "Add step" row.
-    /// Back to the steps from the name editor, the open list or the question.
-    ClosePlanMode,
-    EditPlanName,
-    PlanName(String),
-    SubmitPlanName,
-    /// The timeline is being dragged to this many seconds.
-    Scrub(f64),
-    /// The timeline was let go.
-    Scrubbed,
     /// Puts what is picked in a step's place.
     ReplaceStep(StepId),
     /// Opens how a step looks and fades under the preview, or closes it.
@@ -539,32 +429,9 @@ enum Message {
     Fold(StepId),
     /// The section goes into the one before it (`true`), or out a level.
     Nest(StepId, bool),
-    /// Opens a folder of the library tree, or closes it.
-    ShelfFold(String),
-    /// What is typed in the library's filter.
-    ShelfFilter(String),
-    /// The pointer came onto this of the library.
-    ShelfHover(shelf::Grip),
-    /// The pointer left this of the library. When it has come onto
-    /// another already, that one stays.
-    ShelfLeft(shelf::Grip),
-    /// Lays out the library's open folder ([`App::shelf_here`]) so.
-    ShelfLayout(shelf::Layout),
-    /// A file's row of the library came near sight.
-    ShelfSeen(ResourceId),
     /// Goes to this slide or page of what the preview holds, on this
     /// screen.
     PreviewFrame(usize),
-    /// The Plan or Live button of the mode switch.
-    SetMode(mode::Mode),
-    /// From planning to running the plan.
-    StartService,
-    /// The look round said something, and the service is not started.
-    NotYet,
-    /// From running back to planning: asked twice.
-    EndService,
-    /// Makes a plan of what was shown in Live.
-    SaveSession,
 }
 
 /// A deck left for something one of its slides plays or links to.
@@ -593,7 +460,12 @@ struct App {
     remote_failed: Option<String>,
     home: Option<PathBuf>,
     downloads: Shared<Downloads>,
-    plans: Plans,
+    pub(crate) shelf: shelf::ShelfState,
+    pub(crate) service: mode::ModeState,
+    pub(crate) rail: rail::RailState,
+    pub(crate) windows: windows::WindowState,
+    pub(crate) searching: SearchState,
+    pub(crate) plan_files: files::PlanFilesState,
     /// The colours things are drawn in: `bright`, or dimmed while a ring
     /// is open over them.
     palette: Palette,
@@ -603,54 +475,20 @@ struct App {
     slides: fit::Splitter,
     /// The stage's look now: the open plan's own, or else the default.
     look: Look,
-    /// Whether the desktop was last told to blur behind the dashboard;
-    /// `None` until its window is open, or once telling it failed.
-    blur_told: Option<bool>,
-    /// The dashboard's window is open, so the desktop can be told.
-    dashboard_open: bool,
     /// Another plan was opened with something on stage: what's there keeps
     /// the look it went up with, until something else goes on.
     look_held: bool,
-    /// What the stage's screen was last seen as, to move it only on change.
-    output_watch: outputs::Watch,
-    /// Where the stage was last put by hand, for each set of screens.
-    screens: outputs::Memory,
-    /// Where the stage goes with the screens connected now; `None` until
-    /// they have been listed, or where they can't be.
-    place: Option<outputs::Place>,
-    /// The size of the screen the stage shows on, which pictures are
-    /// judged against.
-    stage_screen: pixels::Pixels,
-    /// The screens connected at the last look, as one name.
-    setup: String,
-    /// The screen the stage window was on at the last look.
-    stage_seen_on: Option<String>,
-    /// The stage's screen went away with a service or Live going.
-    pub(crate) stage_lost: bool,
-    /// The library's change count the search last followed.
-    index_changes: u64,
     /// Thumbnails for results and plan steps.
     thumbs: thumbs::Thumbs,
     /// YouTube titles being asked for, for the open plan.
     titles: Arc<yt_titles::Titles>,
-    /// The picker, YouTube's own site in a window, while it's open, and
-    /// whether its window is on the dashboard's screen yet.
-    picker: Option<web_player::WebPlayer>,
-    picker_placed: bool,
     /// How long each library file plays, measured once and kept.
     pub(crate) lengths: lengths::Lengths,
     /// What has been shown in services and in Live, and when.
     pub(crate) usage: usage::Usage,
-    /// Where the plan's dots and rows were when last drawn: what is
-    /// laid over the list beside one of them is put there.
-    pub(crate) places: track::Places,
     /// How far down the plan's rows are scrolled: the places are where
     /// the rows would be at the top.
     pub(crate) plan_scrolled: f32,
-    /// How far down the library's rows are scrolled.
-    shelf_scrolled: f32,
-    /// Run's rail's rows, as they move while the service goes on.
-    pub(crate) road_rows: road::Rows,
     /// The steps picked together, with the selected one: Ctrl and a
     /// click adds or drops one, Shift and a click takes all from the
     /// selected step to there. Empty when only one is selected.
@@ -665,18 +503,12 @@ struct App {
     /// How many edits have been kept for undo: one more says the plan
     /// was just edited.
     edits: u64,
-    /// The loop or drawn order whose line was pressed last: Delete takes
-    /// it away, its steps staying.
-    pub(crate) line_picked: Option<lantern_engine::SpanId>,
     /// The keys held that change what a press does.
     pub(crate) mods: iced::keyboard::Modifiers,
     /// The steps that were not let go where they were carried, and the
     /// loops and drawn orders that would have been cut: they shake and
     /// flash while the refusal is said.
     pub(crate) alarm: (Vec<StepId>, Vec<lantern_engine::SpanId>),
-    /// The line that was pulled where none can be, the same way: which
-    /// side it was on, and from which row to which.
-    pub(crate) alarm_pull: Option<(rail::Side, usize, usize)>,
     /// The foot of a section held: the section, and the row it
     /// would end at if let go now.
     pub(crate) foot: Option<(StepId, Option<StepId>)>,
@@ -702,28 +534,9 @@ struct App {
     /// Why the roles file couldn't be read, while it can't.
     palette_error: Option<String>,
     script: Option<Script>,
-    dashboard_window: window::Id,
-    /// The stage window, while it is open: with a service or in Live, or
-    /// opened by hand.
-    pub(crate) stage_window: Option<window::Id>,
-    /// The operator opened or closed the stage by hand: it stays so until
-    /// the mode changes, whatever the mode would have it be.
-    stage_wish: Option<bool>,
-    /// The mode the stage window was last matched to.
-    stage_mode: mode::Mode,
-    /// When the dashboard was asked to close with the projector in use:
-    /// asked again soon after, it closes.
-    quitting: Option<Instant>,
-    /// What is held from the desktop: the screens on, notifications off.
-    desktop: desktop::Desktop,
-    /// Lantern is closing.
-    leaving: bool,
-    /// The dashboard window's size, to lay out for the room there is.
-    dashboard_size: iced::Size,
     /// The stage window's mirror, built only from the engine's feed.
     stage: StageState,
     media: Stage,
-    search: Search,
     /// The search a phone asked for through the remote: its own, so it
     /// neither shows in the dashboard's box nor disturbs what is typed
     /// there. What it was sent is kept to say back with the results.
@@ -745,50 +558,15 @@ struct App {
     hovered: Option<(StepId, Half)>,
     /// The plan row the button went down on, while it's held.
     drag: Option<Drag>,
-    /// A step's dot held down on the rail, and the step whose rail the
-    /// pointer is on.
-    pub(crate) pull: Option<rail::Pull>,
-    rail_over: Option<StepId>,
-    /// The ring open on the rail.
-    pub(crate) ring: Option<rail::Ring>,
-    /// Something just went on stage and nothing's been typed since: the
-    /// arrows step its slides even with text in the search box.
-    stepping: bool,
-    /// When a letter was last typed with the search closed, where it goes
-    /// nowhere.
-    stray: Option<Instant>,
-    /// A search result just went on stage: what's typed next starts a new
-    /// search instead of adding to the old one.
-    spent: bool,
-    /// The search is open in the middle pane. Closed, the middle shows
-    /// the keys, and the arrows and Enter are the plan pane's.
-    search_open: bool,
     /// What the open plan asked of the library when it was last given it
     /// (its own folders, its Bibles), to notice when another plan or an
     /// edit asks for something else.
     plan_needs: library::PlanNeeds,
-    /// The side panes' widths as dragged, by the name each pane keeps its
-    /// width under. A pane not here sizes itself for the window.
-    pub(crate) dragged: BTreeMap<String, f32>,
-    /// The side pane whose edge is held, and when it was last pressed, to
-    /// tell a double click.
-    pub(crate) resizing: Option<dashboard::Side>,
-    seam_pressed: Option<(dashboard::Side, Instant)>,
-    /// An export or import is copying files.
-    pub(crate) copying: bool,
-    /// "Import a plan" is open in the list of plans: the path typed, and
-    /// the exported plans found lying about.
-    pub(crate) importing: Option<(String, Vec<PathBuf>)>,
     /// The plan's start time as typed, while its field is open: it may
     /// not read as one yet ("10:").
     pub(crate) starts_typed: Option<String>,
     /// The plan's target time as typed, while its field is open.
     pub(crate) target_typed: Option<String>,
-    /// What the side panel shows while planning.
-    /// The rehearsal under way.
-    pub(crate) rehearsal: Option<rehearse::Rehearsal>,
-    /// The rehearsal just over: of what, and how long it took.
-    pub(crate) rehearsed: Option<(Option<StepId>, Duration)>,
     /// The fill of a section under way.
     pub(crate) filling: Option<fill::panel::Filling>,
     /// The open plan's own settings are on show, in the side panel's place.
@@ -804,12 +582,8 @@ struct App {
     /// The computer's sound as the phones are shown it, asked again every
     /// few seconds while one looks.
     pub(crate) phone_sound: Option<before::Sound>,
-    /// Delete was pressed once in the plan's settings: again deletes.
-    pub(crate) deleting_plan: bool,
     /// The part of a step being edited in its row.
     editing: Option<(StepId, edit::Part)>,
-    /// The saved plan the arrows are on in the list of plans, for Enter.
-    list_pick: Option<PathBuf>,
     /// The plan before each edit, newest last, for Ctrl+Z.
     undo: Vec<Plan>,
     /// The plans Ctrl+Z took back from, newest last, for doing again.
@@ -818,79 +592,19 @@ struct App {
     /// The step whose fields are being typed in, so its keystrokes undo as
     /// one edit.
     typing: Option<StepId>,
-    /// The plan step the service was at, to notice arriving at a new one.
-    arrived_at: Option<StepId>,
-    /// What's on stage (scene and frame) and since when, to move a still
-    /// step that goes on by itself after its length.
-    shown_since: Option<(Option<SceneId>, usize, Instant)>,
     /// Lengths being typed that don't read as one yet ("4:"), by step.
     drafts: HashMap<StepId, String>,
-    /// The time a repeat ends at, as typed so far.
-    pub(crate) repeat_until: String,
     /// The slide a step's sound starts at, as it is being typed: it may
     /// be empty for a moment, on the way from one number to another.
     pub(crate) from_typed: Option<(StepId, String)>,
-    /// What Lantern is being used for: planning, running a plan, or
-    /// showing with none.
-    pub(crate) mode: mode::Mode,
-    /// The running plan is unlocked for a change, and the step the service
-    /// was at when it was: it locks again when the service moves on.
-    pub(crate) unlocked: Option<Option<StepId>>,
-    /// "End the service" was pressed once, and when.
-    pub(crate) ending: Option<Instant>,
-    /// A service was running when Lantern last stopped: the step and the
-    /// slide it was at, until it is picked up there or ended.
-    pub(crate) resuming: Option<(StepId, usize)>,
-    /// What the look round found as the service was asked to start: it
-    /// starts on the next ask, or not at all.
-    pub(crate) starting: Option<Vec<String>>,
-    /// Where sound went as the last service started, for each set of
-    /// connected screens.
-    pub(crate) last_sound: outputs::Memory,
-    /// The place of the running service as it was last written down.
-    kept: Option<files::Running>,
     /// What the decks in the plan play or link to, a list for each slide,
     /// by the deck's resource: read once, when the deck joins the plan.
     pub(crate) parts: HashMap<ResourceId, Vec<Vec<Arc<lantern_engine::Resource>>>>,
-    /// The library's folders and their files, for its tree, and the
-    /// state of the index they were read at.
-    pub(crate) shelf: Vec<shelf::Folder>,
-    pub(crate) shelf_read: Option<u64>,
-    /// The folder of the tree that is open, and the file being looked at.
-    pub(crate) shelf_open: std::collections::HashSet<String>,
-    /// What is typed in the library's filter.
-    pub(crate) shelf_filter: String,
-    /// What of the library is under the pointer, and the one it holds.
-    shelf_hover: Option<shelf::Grip>,
-    /// The folder of the library the keyboard is on, when it is on one
-    /// and not on a file.
-    pub(crate) shelf_folder: Option<String>,
-    /// The arrows are the library's, not the plan's.
-    pub(crate) in_library: bool,
-    pub(crate) carried: Option<shelf::Carried>,
-    pub(crate) shelf_pick: Option<ResourceId>,
     /// A quote being typed into a picked step's card, to lay out with
     /// what it shows.
     pub(crate) layout_typed: Option<(StepId, String)>,
-    /// The files the plan opened into pages that changed since: each as
-    /// it is now, with its new stamp ([`stage::STAMP`]).
-    pub(crate) files_changed: Vec<lantern_engine::Resource>,
-    /// The changed file being read again, to take it in.
-    pub(crate) taking_in: Option<ResourceId>,
-    /// Files of the library picked together, in its order.
-    pub(crate) shelf_many: Vec<ResourceId>,
-    /// The library's files whose rows have come near sight: only theirs
-    /// have their pictures and lengths asked for.
-    pub(crate) shelf_seen: std::collections::HashSet<ResourceId>,
-    /// How each folder of the library lays out its files.
-    pub(crate) shelf_layouts: shelf::Layouts,
     /// The sections of the plan that are folded away.
     pub(crate) folded: std::collections::HashSet<StepId>,
-    /// Sections over in this service that the operator opened again.
-    pub(crate) opened: std::collections::HashSet<StepId>,
-    /// How much had been shown when Live was entered: its session is what
-    /// was shown since.
-    pub(crate) live_from: usize,
     /// Where the timeline is being dragged, until it is let go.
     scrub: Option<f64>,
     /// A row was pressed that the running plan won't let move: where,
@@ -939,7 +653,6 @@ impl App {
         std::thread::spawn(move || yt_titles::refresh_saved(&saved, open.as_deref()));
         let mut app = App {
             media: Stage::new(downloads.0.clone()),
-            plans,
             engine,
             library,
             config_status,
@@ -949,38 +662,21 @@ impl App {
             slides: fit::Splitter::new(&config.stage),
             look: config.stage.clone(),
             look_held: false,
-            blur_told: None,
             remote: None,
             remote_failed: None,
-            dashboard_open: false,
-            output_watch: outputs::Watch::default(),
-            screens,
-            place: None,
-            stage_screen: outputs::stage_screen(&[], None),
-            setup: String::new(),
-            stage_seen_on: None,
-            stage_lost: false,
-            index_changes: 0,
             thumbs: thumbs::Thumbs::start(),
             titles: Arc::default(),
-            picker: None,
-            picker_placed: false,
             lengths,
             usage,
-            places: track::Places::default(),
             plan_scrolled: 0.0,
-            shelf_scrolled: 0.0,
-            road_rows: road::Rows::default(),
             picked: Vec::new(),
             note_open: None,
             note_text: iced::widget::text_editor::Content::new(),
             note_kept: false,
             done_typed: None,
             edits: 0,
-            line_picked: None,
             mods: iced::keyboard::Modifiers::default(),
             alarm: (Vec::new(), Vec::new()),
-            alarm_pull: None,
             foot: None,
             sound_end: None,
             head: None,
@@ -992,16 +688,7 @@ impl App {
             palette_error: None,
             downloads,
             script,
-            dashboard_window,
-            stage_window: None,
-            stage_wish: None,
-            stage_mode: mode::Mode::Plan,
-            quitting: None,
-            desktop: desktop::Desktop::default(),
-            leaving: false,
-            dashboard_size: iced::Size::new(1280.0, 720.0),
             stage: StageState::default(),
-            search: Search::default(),
             phone_search: Search::default(),
             phone_asked: String::new(),
             phone_listed: None,
@@ -1010,23 +697,9 @@ impl App {
             last_click: None,
             hovered: None,
             drag: None,
-            pull: None,
-            rail_over: None,
-            ring: None,
-            stepping: false,
-            stray: None,
-            spent: false,
-            search_open: false,
             plan_needs: library::PlanNeeds::default(),
-            dragged: layout,
-            resizing: None,
-            seam_pressed: None,
-            copying: false,
-            importing: None,
             starts_typed: None,
             target_typed: None,
-            rehearsal: None,
-            rehearsed: None,
             filling: None,
             plan_panel: false,
             plan_typed: None,
@@ -1034,47 +707,25 @@ impl App {
             look_typed: None,
             sound_now: None,
             phone_sound: None,
-            deleting_plan: false,
             editing: None,
-            list_pick: None,
             undo: Vec::new(),
             redo: Vec::new(),
             typing: None,
-            arrived_at: None,
-            shown_since: None,
             drafts: HashMap::new(),
-            repeat_until: String::new(),
             from_typed: None,
-            mode: mode::Mode::Plan,
-            unlocked: None,
-            ending: None,
-            resuming: None,
-            starting: None,
-            last_sound,
-            kept: None,
-            live_from: 0,
             folded: std::collections::HashSet::new(),
-            opened: std::collections::HashSet::new(),
             parts: HashMap::new(),
-            shelf: Vec::new(),
-            shelf_read: None,
-            shelf_open: std::collections::HashSet::new(),
-            shelf_filter: String::new(),
-            shelf_hover: None,
-            shelf_folder: None,
-            in_library: false,
-            carried: None,
-            shelf_pick: None,
             layout_typed: None,
-            files_changed: Vec::new(),
-            taking_in: None,
-            shelf_many: Vec::new(),
-            shelf_seen: std::collections::HashSet::new(),
-            shelf_layouts,
             scrub: None,
             balk: None,
             seen: (None, HashMap::new()),
             motion: motion::Motion::new(),
+            shelf: shelf::ShelfState::new(shelf_layouts),
+            service: mode::ModeState::new(last_sound),
+            rail: rail::RailState::default(),
+            windows: windows::WindowState::new(dashboard_window, screens, layout),
+            searching: SearchState::default(),
+            plan_files: files::PlanFilesState::new(plans),
         };
         app.motion.still = app.config.no_motion;
         app.check_palette();
@@ -1084,7 +735,7 @@ impl App {
         app.sync_library();
         // Only the dashboard: the stage opens when something can reach
         // it. A service picked up from before this start is one already.
-        app.stage_mode = app.mode;
+        app.windows.stage_mode = app.service.mode;
         app.check_outputs();
         app.sync_desktop();
         let stage = app.sync_stage();
@@ -1095,7 +746,7 @@ impl App {
             .chain(operation::focus(SEARCH_BOX))
             .chain(
                 window::size(dashboard_window)
-                    .map(move |size| Message::Resized(dashboard_window, size)),
+                    .map(move |size| Message::Window(WindowMsg::Resized(dashboard_window, size))),
             );
         (app, open)
     }
@@ -1107,13 +758,14 @@ impl App {
     fn sync_desktop(&mut self) {
         // Closing, with the service still running: what was taken back
         // is not asked for again.
-        if self.leaving {
+        if self.windows.leaving {
             return;
         }
-        let running = self.mode == mode::Mode::Run;
-        self.desktop
+        let running = self.service.mode == mode::Mode::Run;
+        self.windows
+            .desktop
             .keep_awake(!self.config.no_keep_awake && (running || self.stage.program.is_some()));
-        if self.desktop.keep_quiet(running) {
+        if self.windows.desktop.keep_quiet(running) {
             let command = match running {
                 true => &self.config.on_service_start,
                 false => &self.config.on_service_end,
@@ -1128,9 +780,9 @@ impl App {
     /// by a command is taken back by its other command. What was asked
     /// over the bus ends with the connection.
     fn leave(&mut self) -> Task<Message> {
-        self.leaving = true;
-        self.desktop.keep_awake(false);
-        if self.desktop.keep_quiet(false)
+        self.windows.leaving = true;
+        self.windows.desktop.keep_awake(false);
+        if self.windows.desktop.keep_quiet(false)
             && let Some(command) = &self.config.on_service_end
         {
             desktop::run(command);
@@ -1142,13 +794,13 @@ impl App {
     /// service or in Live, closed while planning. What the operator did
     /// by hand holds until the mode changes.
     fn sync_stage(&mut self) -> Task<Message> {
-        if self.mode != self.stage_mode {
-            self.stage_mode = self.mode;
-            self.stage_wish = None;
-            self.stage_lost = false;
+        if self.service.mode != self.windows.stage_mode {
+            self.windows.stage_mode = self.service.mode;
+            self.windows.stage_wish = None;
+            self.windows.stage_lost = false;
         }
-        let wanted = self.stage_wish.unwrap_or(self.stage_expected());
-        match (wanted, self.stage_window) {
+        let wanted = self.windows.stage_wish.unwrap_or(self.stage_expected());
+        match (wanted, self.windows.stage) {
             (true, None) => {
                 // The dashboard is mapped first: on a single monitor,
                 // Hyprland drops a fullscreen window back to tiled when
@@ -1160,23 +812,27 @@ impl App {
                     platform_specific: platform(STAGE_APP_ID),
                     ..window::Settings::default()
                 });
-                self.stage_window = Some(stage);
-                self.stage_lost = false;
+                self.windows.stage = Some(stage);
+                self.windows.stage_lost = false;
                 self.media.set_stage_open(true);
                 log("stage: the window opens");
                 // Once it is there, it is put on its screen at once, not
                 // at the next look round.
                 open.discard()
-                    .chain(window::gain_focus(self.dashboard_window))
-                    .chain(window::size(stage).map(move |size| Message::Resized(stage, size)))
-                    .chain(Task::done(Message::CheckOutputs))
+                    .chain(window::gain_focus(self.windows.dashboard))
+                    .chain(
+                        window::size(stage)
+                            .map(move |size| Message::Window(WindowMsg::Resized(stage, size))),
+                    )
+                    .chain(Task::done(Message::Window(WindowMsg::CheckOutputs)))
             }
             (false, Some(stage)) => {
-                self.stage_window = None;
+                self.windows.stage = None;
                 self.media.set_stage_open(false);
                 // Closed because its screen went, mid-service: that is
                 // worth an alarm, where closing it for planning is not.
-                self.stage_lost = self.stage_wish.is_none() && self.mode != mode::Mode::Plan;
+                self.windows.stage_lost =
+                    self.windows.stage_wish.is_none() && self.service.mode != mode::Mode::Plan;
                 log("stage: the window closes");
                 window::close(stage)
             }
@@ -1190,8 +846,8 @@ impl App {
     /// nowhere to put it. Where the screens can't be listed, the mode
     /// alone decides.
     pub(crate) fn stage_expected(&self) -> bool {
-        let showing = self.mode != mode::Mode::Plan;
-        match &self.place {
+        let showing = self.service.mode != mode::Mode::Plan;
+        match &self.windows.place {
             Some(outputs::Place::Preferred(_)) => true,
             Some(outputs::Place::Remembered(_) | outputs::Place::Spare(_)) => showing,
             Some(outputs::Place::Nowhere) => false,
@@ -1200,7 +856,7 @@ impl App {
     }
 
     fn title(&self, window: window::Id) -> String {
-        if Some(window) == self.stage_window {
+        if Some(window) == self.windows.stage {
             "lantern stage".into()
         } else {
             "lantern".into()
@@ -1213,7 +869,7 @@ impl App {
         self.engine.0.tell_time(length::now_of_day());
         // Under an open ring, what is written and drawn goes dim, as the
         // ring opens: the grounds stay, so the ring is what is read.
-        self.palette = match self.ring {
+        self.palette = match self.rail.ring {
             Some(_) => self.bright.dimmed(self.motion.lift()),
             None => self.bright,
         };
@@ -1273,16 +929,16 @@ impl App {
                 self.motion.went_round(of);
             }
             self.motion.went_on(was_at);
-            self.road_rows.went_on();
+            self.service.road_rows.went_on();
         }
         // Whatever put it there: something new on the projector rings.
         self.motion
             .stage_shows(self.stage.program.as_ref().map(|scene| scene.id));
         self.sync_lock();
-        self.motion.mode_is(self.mode);
+        self.motion.mode_is(self.service.mode);
         self.motion.empty_plan(self.engine.0.plan_is_empty());
         // The gap opens where what is held would land, as that moves.
-        match (&self.drag, &self.carried) {
+        match (&self.drag, &self.shelf.carried) {
             // Just picked up: its gap is where it was, open already.
             (Some(drag), _) if drag.moving && self.motion.no_gap() => {
                 match drag.landing == Some(drag.home) {
@@ -1322,7 +978,7 @@ impl App {
     /// window asks for blur itself when it opens, which is enough on
     /// the others that can).
     fn sync_blur(&mut self) {
-        if !self.dashboard_open || !outputs::supported() {
+        if !self.windows.dashboard_open || !outputs::supported() {
             return;
         }
         let wanted = match &self.settings {
@@ -1330,16 +986,16 @@ impl App {
             None => !self.config.no_blur,
         };
         // Blurred is how a window starts: nothing to say until it isn't.
-        if self.blur_told.unwrap_or(true) == wanted {
+        if self.windows.blur_told.unwrap_or(true) == wanted {
             return;
         }
         match outputs::blur_dashboard(wanted) {
-            Ok(true) => self.blur_told = Some(wanted),
+            Ok(true) => self.windows.blur_told = Some(wanted),
             Ok(false) => {}
             Err(err) => {
                 log(format!("blur: {err}"));
                 // Not asked again on every message.
-                self.blur_told = Some(wanted);
+                self.windows.blur_told = Some(wanted);
             }
         }
     }
@@ -1403,7 +1059,7 @@ impl App {
             Message::Remote(command) => return self.remote_command(command),
             Message::Snap => {
                 // With the stage closed there is no picture to send.
-                let Some(stage) = self.stage_window else {
+                let Some(stage) = self.windows.stage else {
                     return Task::none();
                 };
                 return window::screenshot(stage).then(|shot| {
@@ -1480,36 +1136,43 @@ impl App {
                 let picks = self.take_picks();
                 return Task::batch([picks, self.go_on()]);
             }
-            Message::PickOnYoutube => {
+            Message::Search(SearchMsg::PickOnYoutube) => {
                 if self
+                    .searching
                     .picker
                     .as_mut()
                     .is_some_and(web_player::WebPlayer::alive)
                 {
                     return Task::none();
                 }
-                let address = lantern_source_youtube::key::browser_search(self.search.text());
+                let address =
+                    lantern_source_youtube::key::browser_search(self.searching.search.text());
                 let profile = stage::cache_dir().join("youtube-picker");
                 match web_player::WebPlayer::pick(&address, &profile) {
                     Ok(picker) => {
-                        self.picker = Some(picker);
-                        self.picker_placed = false;
+                        self.searching.picker = Some(picker);
+                        self.searching.picker_placed = false;
                     }
                     Err(err) => log(format!("picker: {err}")),
                 }
             }
-            Message::Picked(id) => {
+            Message::Search(SearchMsg::Picked(id)) => {
                 let source = SourceId::new("youtube").expect("a valid source id");
                 let video = Arc::new(lantern_source_link::youtube_video(&source, &id));
-                self.search.add_pick(video, &self.engine.0);
+                self.searching.search.add_pick(video, &self.engine.0);
                 self.tell_picker(None);
                 let asked = id.clone();
                 return Task::perform(
                     in_thread(move || Ok(yt_titles::fetch(&asked))),
-                    move |found| Message::PickTitled(id.clone(), found.and_then(|found| found)),
+                    move |found| {
+                        Message::Search(SearchMsg::PickTitled(
+                            id.clone(),
+                            found.and_then(|found| found),
+                        ))
+                    },
                 );
             }
-            Message::PickTitled(id, Ok(title)) => {
+            Message::Search(SearchMsg::PickTitled(id, Ok(title))) => {
                 let source = SourceId::new("youtube").expect("a valid source id");
                 let mut video = lantern_source_link::youtube_video(&source, &id);
                 video.title = title.title.clone();
@@ -1520,11 +1183,11 @@ impl App {
                     lantern_source_youtube::FETCHED,
                     yt_titles::now().to_string(),
                 );
-                if self.search.replace(Arc::new(video)) {
+                if self.searching.search.replace(Arc::new(video)) {
                     self.tell_picker(Some(&title.title));
                 }
             }
-            Message::PickTitled(_, Err(err)) => log(format!("picker: {err}")),
+            Message::Search(SearchMsg::PickTitled(_, Err(err))) => log(format!("picker: {err}")),
             Message::Frame => {}
             Message::Fading => {
                 // What faded out has gone, and the plan with it.
@@ -1537,7 +1200,7 @@ impl App {
                 let _ = reply.send(self.place_of(aim));
             }
             Message::PlanScrolled(down) => self.plan_scrolled = down,
-            Message::ShelfScrolled(down) => self.shelf_scrolled = down,
+            Message::Shelf(ShelfMsg::Scrolled(down)) => self.shelf.scrolled = down,
             Message::ScriptDone => {
                 log("script finished, exiting");
                 return self.leave();
@@ -1547,10 +1210,10 @@ impl App {
                 return match ui {
                     Ui::Type(query) => {
                         // A script types a whole new search, chip and all.
-                        self.search.clear(&self.engine.0);
+                        self.searching.search.clear(&self.engine.0);
                         self.query(query)
                     }
-                    Ui::Select(n) => match self.search.pick_nth(n) {
+                    Ui::Select(n) => match self.searching.search.pick_nth(n) {
                         Some(resource) => {
                             self.engine.0.preview(resource);
                             self.scroll_to_pick()
@@ -1560,7 +1223,7 @@ impl App {
                             Task::none()
                         }
                     },
-                    Ui::Click(n) => match self.search.pick_nth(n) {
+                    Ui::Click(n) => match self.searching.search.pick_nth(n) {
                         Some(resource) => {
                             self.update(Message::Click(Clicked::Result(resource.id.clone())))
                         }
@@ -1598,21 +1261,21 @@ impl App {
                         // Starting asks twice when the look round has
                         // something to say.
                         ("start", _) => {
-                            let started = self.update(Message::StartService);
-                            match self.starting {
-                                Some(_) => self.update(Message::StartService),
+                            let started = self.update(Message::Mode(ModeMsg::Start));
+                            match self.service.starting {
+                                Some(_) => self.update(Message::Mode(ModeMsg::Start)),
                                 None => started,
                             }
                         }
                         // Ending asks twice.
                         ("end", _) => {
-                            let _ = self.update(Message::EndService);
-                            self.update(Message::EndService)
+                            let _ = self.update(Message::Mode(ModeMsg::End));
+                            self.update(Message::Mode(ModeMsg::End))
                         }
-                        (_, Some(to)) => self.update(Message::SetMode(to)),
+                        (_, Some(to)) => self.update(Message::Mode(ModeMsg::Set(to))),
                         _ => Task::none(),
                     },
-                    Ui::Slide(n) => self.update(Message::GotoFrame(n)),
+                    Ui::Slide(n) => self.update(Message::Show(ShowMsg::GotoFrame(n))),
                     Ui::Film(n) => self.update(Message::PreviewFrame(n)),
                     Ui::Output(name) => {
                         let output = (name != "automatic").then_some(name);
@@ -1623,10 +1286,10 @@ impl App {
                         None => Task::none(),
                     },
                     Ui::GoOn(n) => match self.engine.0.plan().steps().get(n) {
-                        Some(step) => self.update(Message::SetJoined(
+                        Some(step) => self.update(Message::Rail(rail::Act::SetJoined(
                             lantern_engine::FlowOf::Step(step.id),
                             true,
-                        )),
+                        ))),
                         None => Task::none(),
                     },
                     Ui::PlanLook(colour) => {
@@ -1654,9 +1317,11 @@ impl App {
                             Task::none()
                         }
                     },
-                    Ui::LibraryLayout(layout) => self.update(Message::ShelfLayout(layout)),
-                    Ui::PickOnYoutube => self.update(Message::PickOnYoutube),
-                    Ui::Picked(id) => self.update(Message::Picked(id)),
+                    Ui::LibraryLayout(layout) => {
+                        self.update(Message::Shelf(ShelfMsg::Layout(layout)))
+                    }
+                    Ui::PickOnYoutube => self.update(Message::Search(SearchMsg::PickOnYoutube)),
+                    Ui::Picked(id) => self.update(Message::Search(SearchMsg::Picked(id))),
                     Ui::CheckKey => {
                         if self.settings.is_none() {
                             let _ = self.op(Op::Settings);
@@ -1679,44 +1344,46 @@ impl App {
                     ]),
                     Ui::Press(op) => self.op(op),
                     Ui::Template(name) | Ui::FromTemplate(name)
-                        if self.plans.find(&name).is_none() =>
+                        if self.plan_files.plans.find(&name).is_none() =>
                     {
                         log(format!("dashboard: no saved plan named {name}"));
                         Task::none()
                     }
                     Ui::Template(name) => {
-                        let path = self.plans.find(&name).expect("checked above");
-                        self.update(Message::SetTemplate(path, true))
+                        let path = self.plan_files.plans.find(&name).expect("checked above");
+                        self.update(Message::PlanFiles(PlanFilesMsg::SetTemplate(path, true)))
                     }
                     Ui::FromTemplate(name) => {
-                        let path = self.plans.find(&name).expect("checked above");
-                        self.update(Message::FromTemplate(path))
+                        let path = self.plan_files.plans.find(&name).expect("checked above");
+                        self.update(Message::PlanFiles(PlanFilesMsg::FromTemplate(path)))
                     }
                     Ui::Open(name) => {
-                        let opened = self.plans.open_named(&self.engine.0, &name);
+                        let opened = self.plan_files.plans.open_named(&self.engine.0, &name);
                         self.preload_if(opened)
                     }
                     Ui::Mods(mods) => self.update(Message::Mods(mods)),
                     Ui::Rename(name) => Task::batch([
-                        self.update(Message::EditPlanName),
-                        self.update(Message::PlanName(name)),
-                        self.update(Message::SubmitPlanName),
+                        self.update(Message::PlanFiles(PlanFilesMsg::EditName)),
+                        self.update(Message::PlanFiles(PlanFilesMsg::Name(name))),
+                        self.update(Message::PlanFiles(PlanFilesMsg::SubmitName)),
                     ]),
                 };
             }
-            Message::Query(query) => return self.query(query),
-            Message::Paused(edit) => {
-                if let Some(stream) = self.search.start_live(edit, &self.engine.0) {
+            Message::Search(SearchMsg::Query(query)) => return self.query(query),
+            Message::Search(SearchMsg::Paused(edit)) => {
+                if let Some(stream) = self.searching.search.start_live(edit, &self.engine.0) {
                     return live_search(stream);
                 }
             }
-            Message::Searched(ticket, event) => {
+            Message::Search(SearchMsg::Searched(ticket, event)) => {
                 // Each search hears only the ticket it is waiting on.
-                self.search.live_event(ticket, &event, &self.engine.0);
+                self.searching
+                    .search
+                    .live_event(ticket, &event, &self.engine.0);
                 self.phone_search.live_event(ticket, &event, &self.engine.0);
             }
-            Message::SearchDone(ticket) => {
-                self.search.live_done(ticket);
+            Message::Search(SearchMsg::Done(ticket)) => {
+                self.searching.search.live_done(ticket);
                 self.phone_search.live_done(ticket);
             }
             Message::Hover(row) => {
@@ -1751,7 +1418,7 @@ impl App {
                 }
                 // What is carried in lands by the last row it was over.
                 let plan = self.engine.0.plan();
-                if let Some(carried) = self.carried.as_mut().filter(|carried| carried.moving)
+                if let Some(carried) = self.shelf.carried.as_mut().filter(|carried| carried.moving)
                     && let Some((over, half)) = row
                     && let Some(at) = plan.position(over)
                 {
@@ -1769,15 +1436,15 @@ impl App {
                 if let Some(drag) = &mut self.drag {
                     drag.landing = None;
                 }
-                if let Some(carried) = &mut self.carried {
+                if let Some(carried) = &mut self.shelf.carried {
                     carried.landing = None;
                 }
             }
             Message::Pointer(window, _) | Message::Cursor(window, _)
-                if window.is_some() && window == self.stage_window => {}
-            Message::ResizePane(side) => {
+                if window.is_some() && window == self.windows.stage => {}
+            Message::Window(WindowMsg::ResizePane(side)) => {
                 let now = Instant::now();
-                let double = self.seam_pressed.take().is_some_and(|(last, at)| {
+                let double = self.windows.seam_pressed.take().is_some_and(|(last, at)| {
                     last == side && now.duration_since(at) < DOUBLE_CLICK
                 });
                 if double {
@@ -1785,16 +1452,16 @@ impl App {
                     self.drag_side(side, None);
                     self.keep_layout();
                 } else {
-                    self.seam_pressed = Some((side, now));
-                    self.resizing = Some(side);
+                    self.windows.seam_pressed = Some((side, now));
+                    self.windows.resizing = Some(side);
                 }
             }
-            Message::Cursor(_, at) if self.resizing.is_some() => {
-                let side = self.resizing.expect("checked above");
+            Message::Cursor(_, at) if self.windows.resizing.is_some() => {
+                let side = self.windows.resizing.expect("checked above");
                 self.drag_side(side, Some(at.x));
             }
-            Message::Pointer(_, false) if self.resizing.is_some() => {
-                self.resizing = None;
+            Message::Pointer(_, false) if self.windows.resizing.is_some() => {
+                self.windows.resizing = None;
                 self.drag = None;
                 self.keep_layout();
             }
@@ -1805,19 +1472,19 @@ impl App {
                     let from = *from.get_or_insert(at);
                     if !*pulled && from.distance(at) > 6.0 {
                         *pulled = true;
-                        self.refuse(match self.unlocked {
+                        self.refuse(match self.service.unlocked {
                             Some(_) => "only what is still ahead can change",
                             None => "the plan is locked while it runs",
                         });
                     }
                 }
-                if let Some(carried) = &mut self.carried {
+                if let Some(carried) = &mut self.shelf.carried {
                     carried.to(at);
                 }
                 if let Some(drag) = &mut self.drag {
                     drag.to(at);
                 }
-                if let Some(pull) = &mut self.pull {
+                if let Some(pull) = &mut self.rail.pull {
                     pull.to(at);
                 }
                 self.aim();
@@ -1825,8 +1492,8 @@ impl App {
             }
             // Pressed on a file of the library, or on a step it always
             // has: it may be carried into the plan.
-            Message::Pointer(_, true) if self.shelf_hover.is_some() && self.can_edit() => {
-                self.carried = match &self.shelf_hover {
+            Message::Pointer(_, true) if self.shelf.hover.is_some() && self.can_edit() => {
+                self.shelf.carried = match &self.shelf.hover {
                     Some(shelf::Grip::File(id)) => self.shelf_file(id).map(shelf::Held::File),
                     Some(shelf::Grip::New(new)) => Some(shelf::Held::New(*new)),
                     None => None,
@@ -1835,11 +1502,12 @@ impl App {
                 // One of the files picked together carries them all, in
                 // their order.
                 let together: Vec<_> = self
-                    .shelf_many
+                    .shelf
+                    .many
                     .iter()
                     .filter_map(|id| self.shelf_file(id))
                     .collect();
-                if let Some(carried) = self.carried.as_mut()
+                if let Some(carried) = self.shelf.carried.as_mut()
                     && let Some(held) = carried.file()
                     && together.len() > 1
                     && together.iter().any(|file| file.id == held.id)
@@ -1852,11 +1520,11 @@ impl App {
                 }
             }
             // Let go over the plan: it goes in where the gap showed.
-            Message::Pointer(_, false) if self.carried.is_some() => {
+            Message::Pointer(_, false) if self.shelf.carried.is_some() => {
                 // Where it would land, asked while it is still held.
                 let plan = self.engine.0.plan();
                 let landing = self.carry_landing(&plan);
-                let carried = self.carried.take().filter(|carried| carried.moving);
+                let carried = self.shelf.carried.take().filter(|carried| carried.moving);
                 if let Some((carried, at)) = carried.zip(landing) {
                     self.remember(None);
                     let steps = carried.steps();
@@ -1874,8 +1542,8 @@ impl App {
                     };
                     match carried.what {
                         shelf::Held::File(file) => {
-                            self.shelf_pick = None;
-                            self.shelf_many.clear();
+                            self.shelf.pick = None;
+                            self.shelf.many.clear();
                             self.engine.0.preview(file);
                             return self.preload();
                         }
@@ -1889,43 +1557,43 @@ impl App {
             }
             Message::Rail(rail::Act::Press { step, toggle }) => {
                 self.drag = None;
-                self.pull = Some(rail::Pull::new(step, toggle));
+                self.rail.pull = Some(rail::Pull::new(step, toggle));
             }
             Message::Rail(rail::Act::PressOrder(step, line)) => {
                 self.drag = None;
-                self.pull = Some(rail::Pull::on_order(step, line));
+                self.rail.pull = Some(rail::Pull::on_order(step, line));
             }
             Message::Rail(rail::Act::PressLoop(step, line)) => {
                 self.drag = None;
-                self.pull = Some(rail::Pull::on_loop(step, line));
+                self.rail.pull = Some(rail::Pull::on_loop(step, line));
             }
             Message::Rail(rail::Act::Ring(on)) => {
-                self.pull = None;
+                self.rail.pull = None;
                 self.drag = None;
-                self.ring = Some(rail::Ring {
+                self.rail.ring = Some(rail::Ring {
                     on,
                     at: pointer_at(),
                     colors: false,
                 });
-                self.repeat_until.clear();
+                self.rail.repeat_until.clear();
                 self.motion.picked_up();
                 self.motion.ring_opens();
             }
             Message::Rail(rail::Act::Colors) => {
-                if let Some(ring) = &mut self.ring {
+                if let Some(ring) = &mut self.rail.ring {
                     ring.colors = !ring.colors;
                 }
             }
             Message::Rail(rail::Act::RingClose) => {
-                self.ring = None;
-                self.repeat_until.clear();
+                self.rail.ring = None;
+                self.rail.repeat_until.clear();
             }
             Message::Rail(rail::Act::Do(id, op)) => {
-                self.ring = None;
-                self.repeat_until.clear();
+                self.rail.ring = None;
+                self.rail.repeat_until.clear();
                 self.selected = Some(id);
                 self.picked.clear();
-                self.line_picked = None;
+                self.rail.line_picked = None;
                 return self.op(op);
             }
             Message::Rail(rail::Act::Ends(of, ending)) => {
@@ -1941,8 +1609,8 @@ impl App {
                 // Its line was pressed twice: the steps the first press
                 // picked are let go.
                 self.picked.clear();
-                self.ring = None;
-                self.repeat_until.clear();
+                self.rail.ring = None;
+                self.rail.repeat_until.clear();
                 self.remember(None);
                 self.engine.0.edit_plan(|plan| plan.unloop(of));
                 return self.preload();
@@ -1951,18 +1619,18 @@ impl App {
                 // Its line was pressed twice: the steps the first press
                 // picked are let go.
                 self.picked.clear();
-                self.ring = None;
+                self.rail.ring = None;
                 self.remember(None);
                 self.engine.0.edit_plan(|plan| plan.unshuffle(of));
                 return self.preload();
             }
             Message::Rail(rail::Act::Over(step)) => {
-                self.rail_over = Some(step);
+                self.rail.over = Some(step);
                 self.aim_pull();
             }
             Message::Rail(rail::Act::Left(step)) => {
-                if self.rail_over == Some(step) {
-                    self.rail_over = None;
+                if self.rail.over == Some(step) {
+                    self.rail.over = None;
                 }
                 self.aim_pull();
             }
@@ -2028,12 +1696,12 @@ impl App {
                     return self.preload();
                 }
             }
-            Message::Pointer(_, false) if self.pull.is_some() => {
-                let pull = self.pull.take().expect("checked above");
+            Message::Pointer(_, false) if self.rail.pull.is_some() => {
+                let pull = self.rail.pull.take().expect("checked above");
                 match (pull.moving, pull.would, pull.toggle) {
                     (false, _, Some(on)) => {
                         let step = lantern_engine::FlowOf::Step(pull.from);
-                        return self.update(Message::SetJoined(step, on));
+                        return self.update(Message::Rail(rail::Act::SetJoined(step, on)));
                     }
                     // A line let go where it was pressed: the steps it holds
                     // are picked together, to be carried as one.
@@ -2047,7 +1715,7 @@ impl App {
                             self.picked = steps;
                         }
                         // The line itself is what Delete would take away.
-                        self.line_picked = pull.line;
+                        self.rail.line_picked = pull.line;
                     }
                     // Out of the loop whose line it began on.
                     (true, Some(rail::Would::Rub { first, last }), _) if pull.rubs => {
@@ -2100,7 +1768,7 @@ impl App {
                     // was pulled, while why is said.
                     (true, Some(rail::Would::Not { why, first, last }), _) => {
                         self.refuse(rail::why_not(why, pull.side));
-                        self.alarm_pull = Some((pull.side, first, last));
+                        self.rail.alarm_pull = Some((pull.side, first, last));
                     }
                     _ => {}
                 }
@@ -2110,7 +1778,7 @@ impl App {
                 // Only a step the mode lets change is picked up: in a run,
                 // one still ahead, once the plan is unlocked. A section, by
                 // its header, only while planning.
-                let running = self.mode == mode::Mode::Run;
+                let running = self.service.mode == mode::Mode::Run;
                 let section = |step: StepId| plan.get(step).is_some_and(Step::is_section);
                 // Not from the rail: a dot pressed there is its own thing.
                 // With Shift held a press on a row begins a box, not a
@@ -2122,7 +1790,7 @@ impl App {
                 {
                     self.drag = self
                         .hovered
-                        .filter(|_| self.rail_over.is_none() && self.pull.is_none())
+                        .filter(|_| self.rail.over.is_none() && self.rail.pull.is_none())
                         .filter(|(step, _)| {
                             self.can_edit()
                                 && (!running || (self.ahead(&plan, *step) && !section(*step)))
@@ -2131,13 +1799,14 @@ impl App {
                 }
                 // A section's loop or drawn order picked by its line is
                 // the section's: one of its steps carries the section.
-                if let Some(section) =
-                    self.line_picked
-                        .and_then(|line| plan.span(line))
-                        .and_then(|span| match span.over {
-                            lantern_engine::Over::Section(id) => Some(id),
-                            _ => None,
-                        })
+                if let Some(section) = self
+                    .rail
+                    .line_picked
+                    .and_then(|line| plan.span(line))
+                    .and_then(|span| match span.over {
+                        lantern_engine::Over::Section(id) => Some(id),
+                        _ => None,
+                    })
                     && self
                         .drag
                         .as_ref()
@@ -2167,7 +1836,7 @@ impl App {
                 let dropped = self.drag.take().filter(|drag| drag.moving);
                 // In a run it lands after the step the service is at, or
                 // not at all.
-                let reached = (self.mode == mode::Mode::Run)
+                let reached = (self.service.mode == mode::Mode::Run)
                     .then(|| self.engine.0.current_step())
                     .flatten()
                     .and_then(|step| self.engine.0.plan().position(step.id));
@@ -2249,12 +1918,12 @@ impl App {
                 let lined_up = match target {
                     Clicked::Result(id) => {
                         let (ctrl, shift) = (self.mods.control(), self.mods.shift());
-                        let anchored = shift && self.search.picked().is_some();
-                        self.search.pick_many(&id, ctrl, shift);
+                        let anchored = shift && self.searching.search.picked().is_some();
+                        self.searching.search.pick_many(&id, ctrl, shift);
                         // Shift keeps where it was taken from.
                         match anchored {
                             true => Task::none(),
-                            false => self.update(Message::Pick(id)),
+                            false => self.update(Message::Search(SearchMsg::Pick(id))),
                         }
                     }
                     Clicked::Step(step) => self.update(Message::Select(step)),
@@ -2265,13 +1934,13 @@ impl App {
                         let (ctrl, shift) = (self.mods.control(), self.mods.shift());
                         self.shelf_pick_many(&id, ctrl, shift);
                         if let Some(file) = self.shelf_file(&id) {
-                            self.search.unpick();
+                            self.searching.search.unpick();
                             // Shift keeps where it was taken from.
-                            if !shift || self.shelf_pick.is_none() {
-                                self.shelf_pick = Some(id);
+                            if !shift || self.shelf.pick.is_none() {
+                                self.shelf.pick = Some(id);
                             }
-                            self.shelf_folder = None;
-                            self.in_library = true;
+                            self.shelf.folder = None;
+                            self.shelf.in_library = true;
                             self.engine.0.preview(file);
                         }
                         self.preload()
@@ -2280,52 +1949,56 @@ impl App {
                 if double && let Some(section) = section {
                     return Task::batch([lined_up, self.update(Message::Fold(section))]);
                 }
-                if double && self.shelf_many.len() < 2 && self.search.together().is_empty() {
+                if double
+                    && self.shelf.many.len() < 2
+                    && self.searching.search.together().is_empty()
+                {
                     return Task::batch([lined_up, self.op(Op::Take)]);
                 }
                 return lined_up;
             }
-            Message::Pick(id) => {
-                if let Some(resource) = self.search.pick(&id) {
+            Message::Search(SearchMsg::Pick(id)) => {
+                if let Some(resource) = self.searching.search.pick(&id) {
                     self.engine.0.preview(resource);
                 }
             }
-            Message::Bang(bang) => return self.complete(format!("!{bang} ")),
+            Message::Search(SearchMsg::Bang(bang)) => return self.complete(format!("!{bang} ")),
             Message::Key { op, only_if_empty } => {
-                if !only_if_empty || self.search.query.is_empty() || self.stepping {
+                if !only_if_empty
+                    || self.searching.search.query.is_empty()
+                    || self.searching.stepping
+                {
                     return self.op(op);
                 }
             }
             // Typing goes to the search box, which settings cover.
-            Message::Type(_) if self.settings.is_some() => {}
-            Message::KeyIfClosed { .. } if self.settings.is_some() => {}
-            Message::KeyIfClosed { typed, .. } if self.search_open => {
-                return self.update(Message::Type(typed));
+            Message::Search(SearchMsg::Type(_)) if self.settings.is_some() => {}
+            Message::Search(SearchMsg::KeyIfClosed { .. }) if self.settings.is_some() => {}
+            Message::Search(SearchMsg::KeyIfClosed { typed, .. }) if self.searching.open => {
+                return self.update(Message::Search(SearchMsg::Type(typed)));
             }
             // Someone typing a search into a closed box hasn't asked for
             // the next step: the Space between their words is let go.
-            Message::KeyIfClosed { op, .. } => {
-                if self.stray.is_some_and(|at| at.elapsed() < STRAY) {
-                    self.stray = Some(Instant::now());
+            Message::Search(SearchMsg::KeyIfClosed { op, .. }) => {
+                if self.searching.stray.is_some_and(|at| at.elapsed() < STRAY) {
+                    self.searching.stray = Some(Instant::now());
                 } else {
                     return self.op(op);
                 }
             }
             // With the search closed there's nowhere to type.
-            Message::Type(_) if !self.search_open => self.stray = Some(Instant::now()),
-            Message::Type(typed) => {
-                self.stepping = false;
-                let query = if std::mem::take(&mut self.spent) {
-                    typed
-                } else {
-                    format!("{}{typed}", self.search.query)
-                };
+            Message::Search(SearchMsg::Type(_)) if !self.searching.open => {
+                self.searching.stray = Some(Instant::now())
+            }
+            Message::Search(SearchMsg::Type(typed)) => {
+                let query = self.searching.typed_query(typed);
                 return self.complete(query);
             }
             Message::CheckPalette => self.check_palette(),
-            Message::CheckFiles => self.check_files(),
-            Message::TakeIn(id) => {
+            Message::PlanFiles(PlanFilesMsg::CheckFiles) => self.check_files(),
+            Message::PlanFiles(PlanFilesMsg::TakeIn(id)) => {
                 let Some(file) = self
+                    .plan_files
                     .files_changed
                     .iter()
                     .find(|file| file.id == id)
@@ -2336,14 +2009,15 @@ impl App {
                 if !self.can_edit() {
                     return Task::none();
                 }
-                self.taking_in = Some(id.clone());
+                self.plan_files.taking_in = Some(id.clone());
                 return Task::perform(in_thread(move || stage::count_pages(&file)), move |pages| {
-                    Message::TookIn(id.clone(), pages)
+                    Message::PlanFiles(PlanFilesMsg::TookIn(id.clone(), pages))
                 });
             }
-            Message::TookIn(id, pages) => {
-                self.taking_in = None;
+            Message::PlanFiles(PlanFilesMsg::TookIn(id, pages)) => {
+                self.plan_files.taking_in = None;
                 let Some(file) = self
+                    .plan_files
                     .files_changed
                     .iter()
                     .find(|file| file.id == id)
@@ -2356,7 +2030,9 @@ impl App {
                         self.remember(None);
                         self.engine.0.edit_plan(|plan| plan.repage(&file, pages));
                         self.media.forget_pages(&file);
-                        self.files_changed.retain(|changed| changed.id != id);
+                        self.plan_files
+                            .files_changed
+                            .retain(|changed| changed.id != id);
                         log(format!("plan: took in {} with {pages} pages", file.title));
                         return self.preload();
                     }
@@ -2437,14 +2113,14 @@ impl App {
                 }
             }
             Message::SaveSettings => self.save_settings(),
-            Message::CheckOutputs => self.check_outputs(),
-            Message::Resume => {
+            Message::Window(WindowMsg::CheckOutputs) => self.check_outputs(),
+            Message::Show(ShowMsg::Resume) => {
                 self.engine.0.resume();
                 self.engine.0.clear_preview();
                 self.selected = None;
                 return Task::batch([self.preload(), self.arrive()]);
             }
-            Message::Attachment(n) => {
+            Message::Show(ShowMsg::Attachment(n)) => {
                 let Some(scene) = self.stage.program.clone() else {
                     return Task::none();
                 };
@@ -2470,40 +2146,28 @@ impl App {
                     more: scene.has_next_frame(),
                 });
                 self.engine.0.show_now(resource);
-                self.stepping = true;
+                self.searching.stepping = true;
             }
-            Message::BackToSlides { next } => {
+            Message::Show(ShowMsg::BackToSlides { next }) => {
                 if let Some(left) = self.left.take() {
                     self.engine
                         .0
                         .show_now_at(left.deck, left.frame + usize::from(next));
-                    self.stepping = true;
+                    self.searching.stepping = true;
                 }
             }
-            Message::ShelfFold(folder) => {
-                if !self.shelf_open.remove(&folder) {
-                    self.shelf_open.insert(folder.clone());
-                }
-                // The arrows go on from where the click was.
-                self.shelf_folder = Some(folder);
-                self.shelf_pick = None;
-                self.in_library = true;
-            }
-            Message::ShelfHover(grip) => self.shelf_hover = Some(grip),
-            Message::ShelfLeft(grip) => {
-                if self.shelf_hover.as_ref() == Some(&grip) {
-                    self.shelf_hover = None;
-                }
-            }
-            Message::ShelfLayout(layout) => {
+            Message::Shelf(ShelfMsg::Fold(folder)) => self.shelf.fold(folder),
+            Message::Shelf(ShelfMsg::Hover(grip)) => self.shelf.hover = Some(grip),
+            Message::Shelf(ShelfMsg::Left(grip)) => self.shelf.left(&grip),
+            Message::Shelf(ShelfMsg::Layout(layout)) => {
                 if let Some(folder) = self.shelf_here()
-                    && let Err(err) = self.shelf_layouts.set(&folder, layout)
+                    && let Err(err) = self.shelf.layouts.set(&folder, layout)
                 {
                     log(format!("library: keeping {folder}'s layout: {err}"));
                 }
             }
-            Message::ShelfSeen(file) => {
-                self.shelf_seen.insert(file);
+            Message::Shelf(ShelfMsg::Seen(file)) => {
+                self.shelf.seen.insert(file);
             }
             Message::PreviewFrame(frame) => {
                 if let Some(scene) = &self.stage.preview {
@@ -2511,8 +2175,8 @@ impl App {
                 }
                 return self.preload();
             }
-            Message::ShelfFilter(typed) => {
-                self.shelf_filter = typed;
+            Message::Shelf(ShelfMsg::Filter(typed)) => {
+                self.shelf.filter = typed;
                 if self.lens != side::Lens::Add {
                     return self.update(Message::Lens(side::Lens::Add));
                 }
@@ -2552,8 +2216,8 @@ impl App {
                     };
                 });
                 log(format!("plan: {} replaced with {}", step.label, pick.title));
-                self.search.unpick();
-                self.shelf_pick = None;
+                self.searching.search.unpick();
+                self.shelf.pick = None;
                 self.engine.0.preview(pick);
                 return self.preload();
             }
@@ -2569,17 +2233,17 @@ impl App {
                     .picture()
                     .is_some_and(|scene| scene.resource.id == resource.id)
                     && self.engine.0.current_step().is_some_and(|at| at.id == id);
-                match self.mode {
+                match self.service.mode {
                     // The step is on the projector: its slide goes on.
                     mode::Mode::Run if on_stage => {
                         self.engine.0.goto_frame(slide);
-                        self.stepping = true;
+                        self.searching.stepping = true;
                     }
                     // Looked at, at that slide, on this screen.
                     _ => {
                         self.selected = Some(id);
-                        self.shelf_pick = None;
-                        self.search.unpick();
+                        self.shelf.pick = None;
+                        self.searching.search.unpick();
                         self.engine.0.preview_at(Arc::new(resource.clone()), slide);
                     }
                 }
@@ -2589,7 +2253,7 @@ impl App {
                 // One over folds by itself; pressed, it stays open.
                 let over = self.over(&self.timing(), section);
                 let marked = match over {
-                    true => &mut self.opened,
+                    true => &mut self.service.opened,
                     false => &mut self.folded,
                 };
                 let added = marked.insert(section);
@@ -2620,20 +2284,20 @@ impl App {
                     }
                 }
             }
-            Message::SetMode(to) => return self.set_mode(to),
-            Message::StartService => return self.start_service(),
-            Message::EndService => return self.end_service(),
-            Message::NotYet => self.starting = None,
-            Message::SaveSession => return self.save_session(),
-            Message::GotoFrame(frame) => {
+            Message::Mode(ModeMsg::Set(to)) => return self.set_mode(to),
+            Message::Mode(ModeMsg::Start) => return self.start_service(),
+            Message::Mode(ModeMsg::End) => return self.end_service(),
+            Message::Mode(ModeMsg::NotYet) => self.service.starting = None,
+            Message::Mode(ModeMsg::SaveSession) => return self.save_session(),
+            Message::Show(ShowMsg::GotoFrame(frame)) => {
                 self.engine.0.goto_frame(frame);
-                self.stepping = true;
+                self.searching.stepping = true;
             }
-            Message::CheckIndex => {
+            Message::Search(SearchMsg::CheckIndex) => {
                 let changes = self.library.0.changes();
-                if changes != self.index_changes {
-                    self.index_changes = changes;
-                    self.search.refresh_index(&self.engine.0);
+                if changes != self.searching.index_changes {
+                    self.searching.index_changes = changes;
+                    self.searching.search.refresh_index(&self.engine.0);
                 }
             }
             Message::Mods(mods) => self.mods = mods,
@@ -2672,7 +2336,7 @@ impl App {
                 self.note_text = iced::widget::text_editor::Content::with_text(&text);
                 self.note_open = Some(id);
                 self.note_kept = false;
-                self.ring = None;
+                self.rail.ring = None;
                 return iced::widget::operation::focus(notes::NOTE_FIELD);
             }
             Message::NoteFor(on) => {
@@ -2794,7 +2458,7 @@ impl App {
                     self.close_note();
                     self.filling = None;
                 }
-                self.line_picked = None;
+                self.rail.line_picked = None;
                 self.editing = None;
                 self.selected = steps.first().copied();
                 self.picked = match steps.len() {
@@ -2844,20 +2508,21 @@ impl App {
             // Ctrl on a section's header picks the section, as on its line.
             Message::Select(step)
                 if self.mods.control()
-                    && self.mode == mode::Mode::Plan
+                    && self.service.mode == mode::Mode::Plan
                     && self.can_edit()
                     && self.engine.0.plan().get(step).is_some_and(Step::is_section) =>
             {
                 return self.update(Message::Grab(step));
             }
             Message::Select(step) => {
-                self.line_picked = None;
+                self.rail.line_picked = None;
                 // Ctrl adds a step to those picked, or drops it; Shift takes
                 // all from the selected step to this one; a plain click
                 // picks this one alone.
                 let plan = self.engine.0.plan();
                 let plain = |id: StepId| plan.get(id).is_some_and(|step| !step.is_section());
-                let together = self.mode == mode::Mode::Plan && self.can_edit() && plain(step);
+                let together =
+                    self.service.mode == mode::Mode::Plan && self.can_edit() && plain(step);
                 match (together, self.mods.control(), self.mods.shift()) {
                     (true, true, _) => {
                         if self.picked.is_empty()
@@ -2892,11 +2557,11 @@ impl App {
                     self.from_typed = None;
                 }
                 self.selected = Some(step);
-                self.shelf_pick = None;
-                self.shelf_folder = None;
-                self.in_library = false;
+                self.shelf.pick = None;
+                self.shelf.folder = None;
+                self.shelf.in_library = false;
                 if let Some(Action::Show { resource }) = self.cued().map(|s| s.action) {
-                    self.search.unpick();
+                    self.searching.search.unpick();
                     self.engine.0.preview(Arc::new(resource));
                 } else {
                     self.engine.0.clear_preview();
@@ -2968,11 +2633,11 @@ impl App {
                     }
                 })
             }
-            Message::PlanSettings => {
-                self.ring = None;
+            Message::PlanFiles(PlanFilesMsg::Settings) => {
+                self.rail.ring = None;
                 return self.plan_edit(settings_panel::PlanEdit::Toggle);
             }
-            Message::PlanTemplate(template) => {
+            Message::PlanFiles(PlanFilesMsg::Template(template)) => {
                 self.engine.0.edit_plan(|plan| plan.template = template);
             }
             Message::EditStarts => {
@@ -2993,16 +2658,16 @@ impl App {
                     self.starts_typed = Some(text);
                 }
             }
-            Message::DuplicatePlan => {
-                self.ring = None;
-                self.deleting_plan = false;
-                if self.plans.duplicate(&self.engine.0) {
+            Message::PlanFiles(PlanFilesMsg::Duplicate) => {
+                self.rail.ring = None;
+                self.plan_files.deleting_plan = false;
+                if self.plan_files.plans.duplicate(&self.engine.0) {
                     self.settings = None;
                     return operation::focus(SEARCH_BOX);
                 }
             }
-            Message::ExportPlan if self.copying => {}
-            Message::ExportPlan => {
+            Message::PlanFiles(PlanFilesMsg::Export) if self.plan_files.copying => {}
+            Message::PlanFiles(PlanFilesMsg::Export) => {
                 let plan = self.engine.0.plan();
                 let home = self.home.clone();
                 // Beside the user's documents, where it's easy to find.
@@ -3026,8 +2691,8 @@ impl App {
                         _ => None,
                     })
                     .collect();
-                self.copying = true;
-                self.plans.notice = Some(files::Notice::Done("Exporting…".into()));
+                self.plan_files.copying = true;
+                self.plan_files.plans.notice = Some(files::Notice::Done("Exporting…".into()));
                 return Task::perform(
                     in_thread(move || {
                         let dir = file.parent().unwrap_or(std::path::Path::new("."));
@@ -3036,18 +2701,18 @@ impl App {
                         bundle::export(&plan, &into, &resolve, &videos)
                             .map(|exported| exported.said(home.as_deref()))
                     }),
-                    Message::Exported,
+                    |result| Message::PlanFiles(PlanFilesMsg::Exported(result)),
                 );
             }
-            Message::Exported(result) => {
-                self.copying = false;
-                self.plans.notice = Some(match result {
+            Message::PlanFiles(PlanFilesMsg::Exported(result)) => {
+                self.plan_files.copying = false;
+                self.plan_files.plans.notice = Some(match result {
                     Ok(said) => files::Notice::Done(said),
                     Err(why) => files::Notice::Failed(why),
                 });
             }
-            Message::ToggleImport => {
-                self.importing = match self.importing {
+            Message::PlanFiles(PlanFilesMsg::ToggleImport) => {
+                self.plan_files.importing = match self.plan_files.importing {
                     Some(_) => None,
                     None => {
                         let user = config::env("USER");
@@ -3055,18 +2720,19 @@ impl App {
                         Some((String::new(), bundle::find(&places)))
                     }
                 };
-                if self.importing.is_some() {
+                if self.plan_files.importing.is_some() {
                     return operation::focus(dashboard::IMPORT_BOX);
                 }
             }
-            Message::ImportPath(text) => {
-                if let Some((path, _)) = &mut self.importing {
+            Message::PlanFiles(PlanFilesMsg::ImportPath(text)) => {
+                if let Some((path, _)) = &mut self.plan_files.importing {
                     *path = text;
                 }
             }
-            Message::Import(_) if self.copying => {}
-            Message::Import(picked) => {
+            Message::PlanFiles(PlanFilesMsg::Import(_)) if self.plan_files.copying => {}
+            Message::PlanFiles(PlanFilesMsg::Import(picked)) => {
                 let typed = self
+                    .plan_files
                     .importing
                     .as_ref()
                     .map(|(path, _)| path.trim().to_string());
@@ -3081,10 +2747,10 @@ impl App {
                         None => return Task::none(),
                     },
                 };
-                let store = self.plans.store().clone();
+                let store = self.plan_files.plans.store().clone();
                 let videos = stage::cache_dir().join("youtube");
-                self.copying = true;
-                self.plans.notice = Some(files::Notice::Done("Importing…".into()));
+                self.plan_files.copying = true;
+                self.plan_files.plans.notice = Some(files::Notice::Done("Importing…".into()));
                 return Task::perform(
                     in_thread(move || {
                         let plan = bundle::import(&from, store.bundles(), &videos)?;
@@ -3092,22 +2758,22 @@ impl App {
                             .adopt(plan.clone())
                             .map_err(|err| format!("Couldn't save “{}”: {err}", plan.title))
                     }),
-                    Message::Imported,
+                    |result| Message::PlanFiles(PlanFilesMsg::Imported(result)),
                 );
             }
-            Message::Imported(result) => {
-                self.copying = false;
+            Message::PlanFiles(PlanFilesMsg::Imported(result)) => {
+                self.plan_files.copying = false;
                 match result {
                     Ok(path) => {
-                        self.importing = None;
-                        self.plans.notice = None;
+                        self.plan_files.importing = None;
+                        self.plan_files.plans.notice = None;
                         let opening = self.switch_plan(Switch::Open(path.clone()));
                         // Says it's the imported one that's open, by the
                         // name it got here; or, while a question waits,
                         // that it's in the list.
                         let title = self.engine.0.plan().title;
-                        self.plans.notice = Some(files::Notice::Done(
-                            if self.plans.file() == Some(path.as_path()) {
+                        self.plan_files.plans.notice = Some(files::Notice::Done(
+                            if self.plan_files.plans.file() == Some(path.as_path()) {
                                 format!("Imported “{title}”")
                             } else {
                                 "Imported: it's in your plans".into()
@@ -3115,14 +2781,16 @@ impl App {
                         ));
                         return opening;
                     }
-                    Err(why) => self.plans.notice = Some(files::Notice::Failed(why)),
+                    Err(why) => self.plan_files.plans.notice = Some(files::Notice::Failed(why)),
                 }
             }
-            Message::DeletePlan if !self.deleting_plan => self.deleting_plan = true,
-            Message::DeletePlan => {
-                self.ring = None;
-                self.deleting_plan = false;
-                if self.plans.delete(&self.engine.0) {
+            Message::PlanFiles(PlanFilesMsg::Delete) if !self.plan_files.deleting_plan => {
+                self.plan_files.deleting_plan = true
+            }
+            Message::PlanFiles(PlanFilesMsg::Delete) => {
+                self.rail.ring = None;
+                self.plan_files.deleting_plan = false;
+                if self.plan_files.plans.delete(&self.engine.0) {
                     self.settings = None;
                     self.selected = None;
                     self.engine.0.clear_preview();
@@ -3137,7 +2805,7 @@ impl App {
                     }
                 })
             }
-            Message::KeepCopy(id) => {
+            Message::PlanFiles(PlanFilesMsg::KeepCopy(id)) => {
                 let plan = self.engine.0.plan();
                 let Some(file) = plan
                     .get(id)
@@ -3147,22 +2815,23 @@ impl App {
                     return Task::none();
                 };
                 let dir = self
+                    .plan_files
                     .plans
                     .store()
                     .bundles()
                     .join(bundle::file_safe(&plan.title));
-                self.copying = true;
-                self.plans.notice = Some(files::Notice::Done("Copying…".into()));
+                self.plan_files.copying = true;
+                self.plan_files.plans.notice = Some(files::Notice::Done("Copying…".into()));
                 return Task::perform(
                     in_thread(move || {
                         bundle::keep(&file, &dir)
                             .map_err(|err| format!("Couldn't copy {}: {err}", file.display()))
                     }),
-                    move |kept| Message::KeptCopy(id, kept),
+                    move |kept| Message::PlanFiles(PlanFilesMsg::KeptCopy(id, kept)),
                 );
             }
-            Message::KeptCopy(id, kept) => {
-                self.copying = false;
+            Message::PlanFiles(PlanFilesMsg::KeptCopy(id, kept)) => {
+                self.plan_files.copying = false;
                 match kept {
                     Ok(copy) => {
                         self.remember(None);
@@ -3186,13 +2855,13 @@ impl App {
                                 "plan: kept a copy of {title} at {}",
                                 copy.display()
                             ));
-                            self.plans.notice = Some(files::Notice::Done(format!(
+                            self.plan_files.plans.notice = Some(files::Notice::Done(format!(
                                 "“{title}” is kept with the plan now"
                             )));
                         }
                         return self.preload();
                     }
-                    Err(why) => self.plans.notice = Some(files::Notice::Failed(why)),
+                    Err(why) => self.plan_files.plans.notice = Some(files::Notice::Failed(why)),
                 }
             }
             Message::StepSound(id, sound) => {
@@ -3221,11 +2890,11 @@ impl App {
                 });
                 self.from_typed = Some((id, typed));
             }
-            Message::Rehearse(of) => return self.rehearse(of),
-            Message::RehearseNext => return self.rehearse_next(),
-            Message::RehearsePause => self.rehearse_pause(),
-            Message::RehearseSpeed => self.rehearse_speed(),
-            Message::RehearseTick => return self.rehearse_tick(),
+            Message::Mode(ModeMsg::Rehearse(of)) => return self.rehearse(of),
+            Message::Mode(ModeMsg::RehearseNext) => return self.rehearse_next(),
+            Message::Mode(ModeMsg::RehearsePause) => self.rehearse_pause(),
+            Message::Mode(ModeMsg::RehearseSpeed) => self.rehearse_speed(),
+            Message::Mode(ModeMsg::RehearseTick) => return self.rehearse_tick(),
             Message::Fill(edit) => self.fill_edit(edit),
             Message::OpenPages(step) => return self.open_pages(step),
             Message::StepPicture(step, choice) => {
@@ -3255,7 +2924,7 @@ impl App {
                 self.look_typed = None;
                 // The arrows are the library's only while it is in sight.
                 if lens != side::Lens::Add {
-                    self.in_library = false;
+                    self.shelf.in_library = false;
                 }
                 if lens == side::Lens::Check {
                     self.sound_now = before::sound();
@@ -3284,7 +2953,7 @@ impl App {
                 }
             }
             Message::TargetDone => self.target_typed = None,
-            Message::SetRepeat(of, repeat) => {
+            Message::Rail(rail::Act::SetRepeat(of, repeat)) => {
                 self.remember(None);
                 self.engine.0.edit_plan(|plan| {
                     if let Some(mut flow) = plan.flow_of(of) {
@@ -3293,7 +2962,7 @@ impl App {
                     }
                 });
             }
-            Message::SetShuffle(of, on) => {
+            Message::Rail(rail::Act::SetShuffle(of, on)) => {
                 self.remember(None);
                 let drawn = self.engine.0.edit_plan(|plan| {
                     let mut flow = plan.flow_of(of).unwrap_or_default();
@@ -3304,37 +2973,39 @@ impl App {
                     self.refuse("a drawn order takes three steps or more, in one section");
                 }
             }
-            Message::SectionColor(id, slot) => {
+            Message::Rail(rail::Act::SectionColor(id, slot)) => {
                 self.remember(None);
                 self.engine
                     .0
                     .edit_plan(|plan| plan.set_section_color(id, slot));
-                if let Some(ring) = &mut self.ring {
+                if let Some(ring) = &mut self.rail.ring {
                     ring.colors = false;
                 }
             }
-            Message::RepeatUntil(typed) => {
-                self.repeat_until = typed
+            Message::Rail(rail::Act::RepeatUntil(typed)) => {
+                self.rail.repeat_until = typed
                     .chars()
                     .filter(|c| c.is_ascii_digit() || *c == ':')
                     .take(5)
                     .collect();
                 // Whose it is: what the open ring is about.
-                let of = match self.ring.map(|ring| ring.on) {
+                let of = match self.rail.ring.map(|ring| ring.on) {
                     Some(rail::RingOn::Dot(id)) => Some(lantern_engine::FlowOf::Step(id)),
                     Some(rail::RingOn::Loop(of)) => Some(of),
                     _ => None,
                 };
                 // A whole time of day, hour and minutes: 10:3 is not yet.
-                let time = Some(self.repeat_until.as_str())
+                let time = Some(self.rail.repeat_until.as_str())
                     .filter(|typed| typed.contains(':'))
                     .and_then(lantern_engine::TimeOfDay::parse);
                 if let (Some(of), Some(time)) = (of, time) {
-                    return self
-                        .update(Message::SetRepeat(of, lantern_engine::Repeat::Until(time)));
+                    return self.update(Message::Rail(rail::Act::SetRepeat(
+                        of,
+                        lantern_engine::Repeat::Until(time),
+                    )));
                 }
             }
-            Message::SetJoined(of, on) => {
+            Message::Rail(rail::Act::SetJoined(of, on)) => {
                 self.remember(None);
                 self.engine.0.edit_plan(|plan| {
                     if let Some(mut flow) = plan.flow_of(of) {
@@ -3354,7 +3025,7 @@ impl App {
             }
             Message::Move(id, by) => {
                 // In a run, never up past the step the service is at.
-                let reached = (self.mode == mode::Mode::Run)
+                let reached = (self.service.mode == mode::Mode::Run)
                     .then(|| self.engine.0.current_step())
                     .flatten();
                 self.remember(None);
@@ -3386,59 +3057,64 @@ impl App {
                     });
                 }
             }
-            Message::FromTemplate(path) => return self.switch_plan(Switch::FromTemplate(path)),
-            Message::SetTemplate(path, template) => {
-                if let Err(err) = self.plans.store().set_template(&path, template) {
+            Message::PlanFiles(PlanFilesMsg::FromTemplate(path)) => {
+                return self.switch_plan(Switch::FromTemplate(path));
+            }
+            Message::PlanFiles(PlanFilesMsg::SetTemplate(path, template)) => {
+                if let Err(err) = self.plan_files.plans.store().set_template(&path, template) {
                     log(format!("plans: {}: {err}", path.display()));
                 }
                 // The list shows it in its new group.
-                self.plans.refresh();
+                self.plan_files.plans.refresh();
             }
-            Message::OpenPlan(path) => return self.switch_plan(Switch::Open(path)),
-            Message::LeavePlan => {
-                let replaced = self.plans.leave(&self.engine.0);
+            Message::PlanFiles(PlanFilesMsg::Open(path)) => {
+                return self.switch_plan(Switch::Open(path));
+            }
+            Message::PlanFiles(PlanFilesMsg::Leave) => {
+                let replaced = self.plan_files.plans.leave(&self.engine.0);
                 return self.switched(replaced);
             }
-            Message::DiscardPlan => {
-                let replaced = self.plans.discard(&self.engine.0);
+            Message::PlanFiles(PlanFilesMsg::Discard) => {
+                let replaced = self.plan_files.plans.discard(&self.engine.0);
                 return self.switched(replaced);
             }
-            Message::ClosePlanMode => {
-                self.plans.cancel();
+            Message::PlanFiles(PlanFilesMsg::Close) => {
+                self.plan_files.plans.cancel();
                 return operation::focus(SEARCH_BOX);
             }
             // The name is typed in the plan's settings.
-            Message::EditPlanName => {
+            Message::PlanFiles(PlanFilesMsg::EditName) => {
                 self.selected = None;
                 self.picked.clear();
-                self.line_picked = None;
-                self.plans.edit_name(&self.engine.0);
+                self.rail.line_picked = None;
+                self.plan_files.plans.edit_name(&self.engine.0);
                 return Task::batch([operation::focus(NAME_BOX), operation::select_all(NAME_BOX)]);
             }
-            Message::PlanName(text) => self.plans.type_name(text),
-            Message::SubmitPlanName => {
-                self.plans.submit_name(&self.engine.0);
+            Message::PlanFiles(PlanFilesMsg::Name(text)) => self.plan_files.plans.type_name(text),
+            Message::PlanFiles(PlanFilesMsg::SubmitName) => {
+                self.plan_files.plans.submit_name(&self.engine.0);
                 return operation::focus(SEARCH_BOX);
             }
-            Message::Scrub(seconds) => self.scrub = Some(seconds),
-            Message::Scrubbed => {
+            Message::Show(ShowMsg::Scrub(seconds)) => self.scrub = Some(seconds),
+            Message::Show(ShowMsg::Scrubbed) => {
                 if let Some(seconds) = self.scrub.take() {
                     self.engine.0.seek(Duration::from_secs_f64(seconds));
                 }
             }
             // Closing the dashboard ends Lantern, and with it whatever is
             // on the projector: with something there, it is asked twice.
-            Message::CloseAsked(window) if window == self.dashboard_window => {
-                let showing = match self.mode {
+            Message::Window(WindowMsg::CloseAsked(window)) if window == self.windows.dashboard => {
+                let showing = match self.service.mode {
                     mode::Mode::Run => true,
                     mode::Mode::Live => self.stage.program.is_some(),
                     mode::Mode::Plan => false,
                 };
                 let sure = self
+                    .windows
                     .quitting
                     .is_some_and(|asked| asked.elapsed() < SURE_QUIT);
                 if showing && !sure {
-                    self.quitting = Some(Instant::now());
+                    self.windows.quitting = Some(Instant::now());
                     self.refuse("close again to quit");
                     log("the dashboard was asked to close mid-service: asking again");
                 } else {
@@ -3446,33 +3122,35 @@ impl App {
                     return self.leave();
                 }
             }
-            Message::CloseAsked(window) => return window::close(window),
+            Message::Window(WindowMsg::CloseAsked(window)) => return window::close(window),
             // The dashboard closing ends Lantern. The stage closing ends
             // only the stage: closed from outside, it stays closed until
             // it is opened again, like one closed by hand.
-            Message::Placed(window, at) => {
-                if Some(window) == self.stage_window {
+            Message::Window(WindowMsg::Placed(window, at)) => {
+                if Some(window) == self.windows.stage {
                     self.media
                         .set_stage_seen(Some((at.x as i32 + 1, at.y as i32 + 1)));
                 }
             }
-            Message::Closed(window) if window == self.dashboard_window => {
+            Message::Window(WindowMsg::Closed(window)) if window == self.windows.dashboard => {
                 log("the dashboard closed, exiting");
                 return self.leave();
             }
-            Message::Closed(window) => {
-                if Some(window) == self.stage_window {
+            Message::Window(WindowMsg::Closed(window)) => {
+                if Some(window) == self.windows.stage {
                     log("stage: the window was closed");
-                    self.stage_window = None;
+                    self.windows.stage = None;
                     self.media.set_stage_open(false);
-                    self.stage_wish = Some(false);
+                    self.windows.stage_wish = Some(false);
                 }
             }
-            Message::Resized(window, size) if Some(window) != self.stage_window => {
-                self.dashboard_open = true;
-                self.dashboard_size = size;
+            Message::Window(WindowMsg::Resized(window, size))
+                if Some(window) != self.windows.stage =>
+            {
+                self.windows.dashboard_open = true;
+                self.windows.dashboard_size = size;
             }
-            Message::Resized(_, size) => {
+            Message::Window(WindowMsg::Resized(_, size)) => {
                 if self.slides.set_stage(size) {
                     self.report_slides();
                 }
@@ -3484,21 +3162,24 @@ impl App {
     /// Index results now, the live sources once typing pauses.
     fn query(&mut self, query: String) -> Task<Message> {
         // A search from anywhere (a bang row, a live slot, a script) opens it.
-        self.search_open = true;
-        self.stepping = false;
+        self.searching.open = true;
+        self.searching.stepping = false;
         // What was searched is on stage: typing starts the next search.
-        let fresh = std::mem::take(&mut self.spent)
-            .then(|| typed_into(&self.search.query, &query))
+        let fresh = std::mem::take(&mut self.searching.spent)
+            .then(|| typed_into(&self.searching.search.query, &query))
             .flatten();
         let restarted = fresh.is_some();
-        let had_bang = self.search.bang().is_some();
-        let edit = self.search.edit(fresh.unwrap_or(query), &self.engine.0);
+        let had_bang = self.searching.search.bang().is_some();
+        let edit = self
+            .searching
+            .search
+            .edit(fresh.unwrap_or(query), &self.engine.0);
         let searched = self.searched(edit);
         if restarted {
             return Task::batch([searched, operation::move_cursor_to_end(SEARCH_BOX)]);
         }
         // A bang just became the chip: the box got shorter under the cursor.
-        if !had_bang && self.search.bang().is_some() {
+        if !had_bang && self.searching.search.bang().is_some() {
             return Task::batch([searched, operation::move_cursor_to_end(SEARCH_BOX)]);
         }
         searched
@@ -3510,7 +3191,9 @@ impl App {
         let Some(edit) = edit else {
             return Task::none();
         };
-        let pause = Task::perform(after(LIVE_SEARCH_PAUSE), move |()| Message::Paused(edit));
+        let pause = Task::perform(after(LIVE_SEARCH_PAUSE), move |()| {
+            Message::Search(SearchMsg::Paused(edit))
+        });
         Task::batch([
             pause,
             operation::snap_to(RESULTS, scrollable::RelativeOffset::START),
@@ -3564,7 +3247,7 @@ impl App {
     fn op_now(&mut self, op: Op) -> Task<Message> {
         let engine = self.engine.0.clone();
         // In a rehearsal, Space moves it on as it would the service.
-        if op == Op::Next && self.rehearsal.is_some() {
+        if op == Op::Next && self.service.rehearsal.is_some() {
             return self.rehearse_next();
         }
         let op = match self.op_in_mode(op) {
@@ -3579,7 +3262,7 @@ impl App {
             // Behind the settings nothing of the switch is in sight.
             Op::Mode(_) if self.settings.is_some() => {}
             Op::Mode(to) => {
-                return match (self.mode, to) {
+                return match (self.service.mode, to) {
                     (mode::Mode::Plan, mode::Mode::Run) => self.start_service(),
                     (mode::Mode::Run, mode::Mode::Plan) => self.end_service(),
                     (_, to) => self.set_mode(to),
@@ -3587,7 +3270,7 @@ impl App {
             }
             Op::Unlock => self.toggle_unlock(),
             // By hand: it holds until the mode changes.
-            Op::Stage => self.stage_wish = Some(self.stage_window.is_none()),
+            Op::Stage => self.windows.stage_wish = Some(self.windows.stage.is_none()),
             Op::Pane => return self.switch_pane(),
             // While a section is carried, → and ← take it a level in or
             // out, even with the keys in the library: a header carried
@@ -3619,7 +3302,7 @@ impl App {
             Op::In | Op::Out => {
                 let plan = engine.plan();
                 let steps = plan.steps();
-                let in_plan = !matches!(self.plans.mode, files::Mode::Browsing(_));
+                let in_plan = !matches!(self.plan_files.plans.mode, files::Mode::Browsing(_));
                 let at = self
                     .selected
                     .filter(|_| in_plan && !self.searching())
@@ -3648,18 +3331,20 @@ impl App {
             }
             // A service cut short is picked up where it was: its step
             // goes on, at its slide.
-            Op::Next if self.resuming.is_some() => {
-                if let Some((step, frame)) = self.resuming.take()
+            Op::Next if self.service.resuming.is_some() => {
+                if let Some((step, frame)) = self.service.resuming.take()
                     && let Err(err) = engine.go_to_at(step, frame)
                 {
                     log(format!("mode: can't pick the service up: {err}"));
                 }
-                self.stepping = true;
+                self.searching.stepping = true;
                 return Task::batch([self.preload(), self.arrive()]);
             }
             // In Live there is no plan to step through: Next and Prev
             // turn the slides of what is on stage, and no more.
-            Op::Next | Op::Prev if self.mode == mode::Mode::Live && !self.left_for_program() => {
+            Op::Next | Op::Prev
+                if self.service.mode == mode::Mode::Live && !self.left_for_program() =>
+            {
                 let at = self.stage.picture().map(lantern_engine::Scene::frame);
                 let to = match (at, op == Op::Next) {
                     (Some(at), true) => Some(at + 1),
@@ -3668,20 +3353,20 @@ impl App {
                 };
                 if let Some(to) = to {
                     engine.goto_frame(to);
-                    self.stepping = true;
+                    self.searching.stepping = true;
                 }
             }
             // Without a search, Enter takes what the arrows are on in the
             // plan pane: a saved plan.
             Op::Enter
                 if !self.searching()
-                    && self.list_pick.is_some()
-                    && matches!(self.plans.mode, files::Mode::Browsing(_)) =>
+                    && self.plan_files.list_pick.is_some()
+                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) =>
             {
-                let Some(path) = self.list_pick.take() else {
+                let Some(path) = self.plan_files.list_pick.take() else {
                     return Task::none();
                 };
-                let template = match &self.plans.mode {
+                let template = match &self.plan_files.plans.mode {
                     files::Mode::Browsing(entries) => entries
                         .iter()
                         .find(|entry| entry.path == path)
@@ -3695,25 +3380,27 @@ impl App {
                 });
             }
             Op::Enter => {
-                if self.search.completion(&engine).is_some() {
+                if self.searching.search.completion(&engine).is_some() {
                     return self.op(Op::Complete);
                 }
-                if let Some(stream) = self.search.start_on_enter(&engine) {
+                if let Some(stream) = self.searching.search.start_on_enter(&engine) {
                     return live_search(stream);
                 }
                 // With nothing searched, Enter shows the selected plan step;
                 // while searching, the result.
-                if self.search.text().is_empty() && self.cued().is_some() {
+                if self.searching.search.text().is_empty() && self.cued().is_some() {
                     return self.op(Op::Take);
                 }
-                if self.search.picked().is_none() {
-                    if let Some(first) = self.search.pick_nth(0) {
+                if self.searching.search.picked().is_none() {
+                    if let Some(first) = self.searching.search.pick_nth(0) {
                         engine.preview(first);
                         return self.scroll_to_pick();
                     }
                     // Nothing found, or still searching: Enter has nothing
                     // to show, and must not show what was looked at before.
-                    if self.search.live != Live::Idle || !self.search.query.trim().is_empty() {
+                    if self.searching.search.live != Live::Idle
+                        || !self.searching.search.query.trim().is_empty()
+                    {
                         return Task::none();
                     }
                 }
@@ -3730,7 +3417,7 @@ impl App {
                 });
                 if let Some(step) = cued {
                     self.selected = None;
-                    self.spent = !self.search.query.is_empty();
+                    self.searching.spent = !self.searching.search.query.is_empty();
                     if let Err(err) = engine.go_to(step.id) {
                         log(format!("dashboard: {err}"));
                     }
@@ -3740,18 +3427,18 @@ impl App {
                     return Task::batch([self.preload(), self.arrive()]);
                 }
                 if engine.take() {
-                    self.search.unpick();
-                    self.stepping = true;
-                    self.spent = !self.search.query.is_empty();
+                    self.searching.search.unpick();
+                    self.searching.stepping = true;
+                    self.searching.spent = !self.searching.search.query.is_empty();
                 }
             }
             // Results picked together go in together, in their order,
             // after the selected step.
-            Op::AddToPlan if self.searching() && !self.search.together().is_empty() => {
+            Op::AddToPlan if self.searching() && !self.searching.search.together().is_empty() => {
                 self.remember(None);
                 let mut after = self.selected;
                 let mut ids = Vec::new();
-                for resource in self.search.together() {
+                for resource in self.searching.search.together() {
                     let id = engine.add_resource(after, &resource);
                     after = Some(id);
                     ids.push(id);
@@ -3759,19 +3446,20 @@ impl App {
                 self.motion.rows_came(ids.clone());
                 self.selected = ids.first().copied();
                 self.picked = ids;
-                self.search.unpick();
+                self.searching.search.unpick();
                 return self.preload();
             }
             Op::AddToPlan => {
                 // While searching, the result picked or else the first;
                 // otherwise what's in preview.
-                let resource = if self.search.text().is_empty() {
+                let resource = if self.searching.search.text().is_empty() {
                     engine.stage().preview.map(|scene| scene.resource.clone())
                 } else {
-                    self.search
+                    self.searching
+                        .search
                         .picked()
                         .cloned()
-                        .or_else(|| self.search.first())
+                        .or_else(|| self.searching.search.first())
                 };
                 if let Some(resource) = resource {
                     self.remember(None);
@@ -3781,12 +3469,12 @@ impl App {
                     // its row.
                     let from = match self.searching() {
                         true => iced::Point::new(
-                            self.dashboard_size.width * 0.8,
-                            self.dashboard_size.height * 0.2,
+                            self.windows.dashboard_size.width * 0.8,
+                            self.windows.dashboard_size.height * 0.2,
                         ),
                         false => iced::Point::new(
-                            self.dashboard_size.width * 0.45,
-                            self.dashboard_size.height * 0.3,
+                            self.windows.dashboard_size.width * 0.45,
+                            self.windows.dashboard_size.height * 0.3,
                         ),
                     };
                     self.motion.flies(id, resource.title.clone(), from);
@@ -3797,11 +3485,12 @@ impl App {
                 // While searching, the result picked or else the first;
                 // otherwise what's lined up, such as the selected step's.
                 let found = self
+                    .searching
                     .search
                     .picked()
                     .cloned()
-                    .or_else(|| self.search.first())
-                    .filter(|_| self.searching() && !self.search.query.trim().is_empty());
+                    .or_else(|| self.searching.search.first())
+                    .filter(|_| self.searching() && !self.searching.search.query.trim().is_empty());
                 let resource =
                     found.or_else(|| engine.stage().preview.map(|scene| scene.resource.clone()));
                 if let Some(resource) = resource {
@@ -3818,9 +3507,9 @@ impl App {
             // From what a slide played, Next and Prev go back to the
             // slides: on to the one after, or back to the one it was on.
             Op::Next | Op::Prev if self.left_for_program() => {
-                return self.update(Message::BackToSlides {
+                return self.update(Message::Show(ShowMsg::BackToSlides {
                     next: op == Op::Next,
-                });
+                }));
             }
             Op::Next | Op::Prev => {
                 let moved = if op == Op::Next {
@@ -3837,7 +3526,7 @@ impl App {
                     moved,
                     lantern_engine::Moved::Step(_) | lantern_engine::Moved::FadingOut(_)
                 ) && self.selected.take().is_some()
-                    && self.search.picked().is_none()
+                    && self.searching.search.picked().is_none()
                 {
                     engine.clear_preview();
                 }
@@ -3866,13 +3555,15 @@ impl App {
                     }
                     _ => Task::none(),
                 };
-                if let files::Mode::Browsing(entries) = &self.plans.mode {
-                    let order = self.plans.listed(entries);
+                if let files::Mode::Browsing(entries) = &self.plan_files.plans.mode {
+                    let order = self.plan_files.plans.listed(entries);
                     let at = self
+                        .plan_files
                         .list_pick
                         .as_ref()
                         .and_then(|pick| order.iter().position(|entry| &entry.path == pick));
-                    self.list_pick = around(at, order.len()).map(|at| order[at].path.clone());
+                    self.plan_files.list_pick =
+                        around(at, order.len()).map(|at| order[at].path.clone());
                 } else {
                     // The steps in sight, then what's on standby under
                     // them. A folded section's steps are passed over.
@@ -3919,7 +3610,7 @@ impl App {
                 }
             }
             Op::PickNext | Op::PickPrev => {
-                if let Some(resource) = self.search.step(op == Op::PickNext) {
+                if let Some(resource) = self.searching.search.step(op == Op::PickNext) {
                     engine.preview(resource);
                     return self.scroll_to_pick();
                 }
@@ -3929,43 +3620,43 @@ impl App {
             Op::ClearSearch if self.settings.is_some() => return self.op(Op::Settings),
             // Esc lets go of a drag without moving anything.
             Op::ClearSearch if self.drag.is_some() => self.drag = None,
-            Op::ClearSearch if self.pull.is_some() => self.pull = None,
-            Op::ClearSearch if self.ring.is_some() => {
-                self.ring = None;
-                self.repeat_until.clear();
+            Op::ClearSearch if self.rail.pull.is_some() => self.rail.pull = None,
+            Op::ClearSearch if self.rail.ring.is_some() => {
+                self.rail.ring = None;
+                self.rail.repeat_until.clear();
             }
             Op::ClearSearch => {
                 // Esc also lets go of a name being typed, and of Add step.
-                if matches!(self.plans.mode, files::Mode::Renaming(_)) {
-                    self.plans.cancel();
+                if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
+                    self.plan_files.plans.cancel();
                 }
                 // With nothing else to let go of, Esc leaves the list of
                 // plans for the plan that's open.
-                let idle = self.importing.is_none()
+                let idle = self.plan_files.importing.is_none()
                     && !self.searching()
-                    && !matches!(self.plans.mode, files::Mode::Renaming(_));
+                    && !matches!(self.plan_files.plans.mode, files::Mode::Renaming(_));
                 if idle
-                    && matches!(self.plans.mode, files::Mode::Browsing(_))
-                    && self.plans.has_plan(&engine.plan())
+                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
+                    && self.plan_files.plans.has_plan(&engine.plan())
                 {
-                    self.plans.cancel();
+                    self.plan_files.plans.cancel();
                 }
                 // Esc empties the search and keeps its bang, for the next
                 // search of the same source; on an empty box it closes
                 // the search, and the bang goes with it.
-                let closing = !self.search_open || self.search.query.is_empty();
+                let closing = !self.searching.open || self.searching.search.query.is_empty();
                 if closing {
-                    self.search_open = false;
+                    self.searching.open = false;
                 }
                 self.editing = None;
                 self.target_typed = None;
                 self.starts_typed = None;
-                self.list_pick = None;
-                self.importing = None;
+                self.plan_files.list_pick = None;
+                self.plan_files.importing = None;
                 if closing {
-                    self.search.clear(&engine);
+                    self.searching.search.clear(&engine);
                 } else {
-                    self.search.empty(&engine);
+                    self.searching.search.empty(&engine);
                 }
                 return operation::focus(SEARCH_BOX);
             }
@@ -3990,7 +3681,7 @@ impl App {
             Op::Settings => {
                 keys::record(false);
                 self.starts_typed = None;
-                self.deleting_plan = false;
+                self.plan_files.deleting_plan = false;
                 self.settings = match self.settings {
                     Some(_) => None,
                     None => Some(self.settings_draft()),
@@ -4000,28 +3691,29 @@ impl App {
                 }
             }
             Op::DropBang => {
-                let edit = self.search.drop_bang(&engine);
+                let edit = self.searching.search.drop_bang(&engine);
                 return self.searched(edit);
             }
             Op::Save => {
-                self.plans.save(&engine);
+                self.plan_files.plans.save(&engine);
                 self.motion.saved();
             }
             Op::Search => {
-                self.search_open = true;
+                self.searching.open = true;
                 return Task::batch([
                     operation::focus(SEARCH_BOX),
                     operation::move_cursor_to_end(SEARCH_BOX),
                 ]);
             }
             Op::Rename
-                if self.searching() || matches!(self.plans.mode, files::Mode::Browsing(_)) => {}
+                if self.searching()
+                    || matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) => {}
             Op::Rename => match self.selected {
                 Some(step) => {
                     return self.update(Message::EditStep(Some((step, edit::Part::Name))));
                 }
                 // With nothing selected, the plan's own name.
-                None if self.mode == mode::Mode::Plan => return self.name_plan(),
+                None if self.service.mode == mode::Mode::Plan => return self.name_plan(),
                 None => {}
             },
             // A copy of what is selected, right after it: the steps picked
@@ -4053,7 +3745,7 @@ impl App {
             // steps stay, and with Shift they go too). One undo brings it
             // all back.
             Op::RemoveStep if !self.searching() => {
-                if let Some(line) = self.line_picked.take() {
+                if let Some(line) = self.rail.line_picked.take() {
                     self.remember(None);
                     // A section's join is on the same span, and stays.
                     engine.edit_plan(|plan| {
@@ -4110,7 +3802,7 @@ impl App {
             }
             // With no edit to take back, a plan just deleted comes back.
             Op::RemoveStep => {}
-            Op::Undo if self.undo.is_empty() && self.plans.undelete(&engine) => {
+            Op::Undo if self.undo.is_empty() && self.plan_files.plans.undelete(&engine) => {
                 return self.switched(true);
             }
             Op::Undo => {
@@ -4126,11 +3818,11 @@ impl App {
                 }
             }
             Op::Open => {
-                self.list_pick = None;
-                self.plans.browse();
+                self.plan_files.list_pick = None;
+                self.plan_files.plans.browse();
             }
             // In the list of plans it's a new plan; in a plan, a new step.
-            Op::New if matches!(self.plans.mode, files::Mode::Browsing(_)) => {
+            Op::New if matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) => {
                 return self.switch_plan(Switch::New);
             }
             Op::New => return self.update(Message::AddStep(edit::NewStep::Section)),
@@ -4149,7 +3841,7 @@ impl App {
                 return self.update(Message::Settings(settings::Edit::ChooseFirst));
             }
             Op::Complete => {
-                if let Some(text) = self.search.completion(&engine) {
+                if let Some(text) = self.searching.search.completion(&engine) {
                     return self.complete(text);
                 }
             }
@@ -4163,22 +3855,22 @@ impl App {
     fn arrive(&mut self) -> Task<Message> {
         let current = self.engine.0.current_step();
         let id = current.as_ref().map(|step| step.id);
-        if id == self.arrived_at {
-            self.stepping = true;
+        if id == self.service.arrived_at {
+            self.searching.stepping = true;
             return Task::none();
         }
-        self.arrived_at = id;
+        self.service.arrived_at = id;
         let Some(Step {
             action: Action::Live { hint, .. },
             ..
         }) = current
         else {
-            self.stepping = true;
+            self.searching.stepping = true;
             return Task::none();
         };
-        self.search.clear(&self.engine.0);
+        self.searching.search.clear(&self.engine.0);
         // A live slot is the time to search.
-        self.search_open = true;
+        self.searching.open = true;
         let text = hint.map(|query| query.text).unwrap_or_default();
         if text.is_empty() {
             return operation::focus(SEARCH_BOX);
@@ -4204,28 +3896,28 @@ impl App {
             return;
         };
         let setup = outputs::setup(&connected);
-        if setup != self.setup {
+        if setup != self.windows.setup {
             log(format!("outputs: connected: {setup}"));
             // Other screens: what was done by hand was for the old ones.
-            self.stage_wish = None;
-            self.stage_seen_on = None;
-            self.setup = setup;
+            self.windows.stage_wish = None;
+            self.windows.stage_seen_on = None;
+            self.windows.setup = setup;
         }
         // Seen on one screen and now on another, with nothing here having
         // moved it: the operator did, and that is where it goes from now
         // on with these screens.
-        if let (Some(before), Some(now)) = (&self.stage_seen_on, &stage)
+        if let (Some(before), Some(now)) = (&self.windows.stage_seen_on, &stage)
             && before != now
             && let Some(screen) = connected.iter().find(|output| &output.name == now)
         {
             log(format!("outputs: the stage was moved to {now}: remembered"));
-            if let Err(err) = self.screens.keep(&self.setup, screen.id()) {
+            if let Err(err) = self.windows.screens.keep(&self.windows.setup, screen.id()) {
                 log(format!("outputs: can't remember it: {err}"));
             }
         }
-        self.stage_seen_on = stage.clone();
+        self.windows.stage_seen_on = stage.clone();
         self.media.set_web_at(outputs::stage_point().ok().flatten());
-        let remembered = self.screens.of(&self.setup);
+        let remembered = self.windows.screens.of(&self.windows.setup);
         let dashboard = outputs::dashboard_on().ok().flatten();
         let place = outputs::choose(
             &connected,
@@ -4233,14 +3925,15 @@ impl App {
             remembered.as_deref(),
             dashboard.as_deref(),
         );
-        if self.place.as_ref() != Some(&place) {
+        if self.windows.place.as_ref() != Some(&place) {
             log(format!("outputs: the stage goes {place:?}"));
         }
         let wanted = place.output().map(str::to_string);
-        self.stage_screen = outputs::stage_screen(&connected, Some(&place));
-        self.place = Some(place);
+        self.windows.stage_screen = outputs::stage_screen(&connected, Some(&place));
+        self.windows.place = Some(place);
         let names = connected.into_iter().map(|o| o.name);
         if self
+            .windows
             .output_watch
             .check(names, wanted.as_deref(), stage.is_some())
             && let Some(output) = wanted.as_deref()
@@ -4248,7 +3941,7 @@ impl App {
         {
             move_stage(output);
             // Moved from here: the next look is not a move by hand.
-            self.stage_seen_on = None;
+            self.windows.stage_seen_on = None;
         }
     }
 
@@ -4374,10 +4067,10 @@ impl App {
     /// Replaces the plan with `to`, asking first while the plan is running.
     fn switch_plan(&mut self, to: Switch) -> Task<Message> {
         if self.engine.0.current_step().is_some() {
-            self.plans.ask_to_leave(to);
+            self.plan_files.plans.ask_to_leave(to);
             return Task::none();
         }
-        let replaced = self.plans.switch(&self.engine.0, to);
+        let replaced = self.plan_files.plans.switch(&self.engine.0, to);
         self.switched(replaced)
     }
 
@@ -4387,10 +4080,10 @@ impl App {
         // Another plan's sections are folded or not on their own account.
         if replaced {
             self.folded.clear();
-            self.opened.clear();
+            self.service.opened.clear();
         }
         let preload = self.preload_if(replaced);
-        if replaced && self.plans.is_blank(&self.engine.0.plan()) {
+        if replaced && self.plan_files.plans.is_blank(&self.engine.0.plan()) {
             return Task::batch([preload, self.name_plan()]);
         }
         preload
@@ -4400,14 +4093,21 @@ impl App {
     fn name_plan(&mut self) -> Task<Message> {
         let open = match self.plan_panel {
             true => Task::none(),
-            false => self.update(Message::PlanSettings),
+            false => self.update(Message::PlanFiles(PlanFilesMsg::Settings)),
         };
-        Task::batch([open, self.update(Message::EditPlanName)])
+        Task::batch([
+            open,
+            self.update(Message::PlanFiles(PlanFilesMsg::EditName)),
+        ])
     }
 
     /// Keeps the side panes' widths for the next start.
     fn keep_layout(&self) {
-        let kept = self.plans.store().set_layout(&self.dragged);
+        let kept = self
+            .plan_files
+            .plans
+            .store()
+            .set_layout(&self.windows.dragged);
         if let Err(err) = kept {
             log(format!("layout: {err}"));
         }
@@ -4416,7 +4116,7 @@ impl App {
     /// Whether a search is under way: the arrows and Enter are its, and
     /// otherwise the plan pane's.
     pub(crate) fn searching(&self) -> bool {
-        self.search_open
+        self.searching.open
     }
 
     /// Preloads for a plan that replaced the last one.
@@ -4437,7 +4137,7 @@ impl App {
     }
 
     fn scroll_to_pick(&self) -> Task<Message> {
-        match self.search.picked_offset() {
+        match self.searching.search.picked_offset() {
             Some(y) => operation::snap_to(
                 RESULTS,
                 scrollable::RelativeOffset {
@@ -4527,7 +4227,7 @@ impl App {
     /// step, in the plan that was open already: opening another plan or
     /// taking back several edits flashes nothing.
     fn sync_changed(&mut self) {
-        let file = self.plans.file().map(Path::to_path_buf);
+        let file = self.plan_files.plans.file().map(Path::to_path_buf);
         let steps: HashMap<StepId, Option<ResourceId>> = self.engine.0.edit_plan(|plan| {
             plan.steps()
                 .iter()
@@ -4567,8 +4267,9 @@ impl App {
         let lantern_engine::Location::File(path) = &resource.location else {
             return None;
         };
-        (resource.id.source() == "link" && !path.starts_with(self.plans.store().bundles()))
-            .then_some(path.as_path())
+        (resource.id.source() == "link"
+            && !path.starts_with(self.plan_files.plans.store().bundles()))
+        .then_some(path.as_path())
     }
 
     fn sync_parts(&mut self) {
@@ -4597,12 +4298,13 @@ impl App {
     /// one, or isn't being carried.
     pub(crate) fn carry_landing(&self, plan: &Plan) -> Option<usize> {
         let at = self
+            .shelf
             .carried
             .as_ref()
             .filter(|carried| carried.moving)?
             .landing?;
         // In a run, only after the step the service is at.
-        let reached = (self.mode == mode::Mode::Run)
+        let reached = (self.service.mode == mode::Mode::Run)
             .then(|| self.engine.0.current_step())
             .flatten()
             .and_then(|step| plan.position(step.id));
@@ -4613,9 +4315,9 @@ impl App {
     /// forgets it once the service has ended. A service cut short by a
     /// crash or a restart is found here at the next start.
     fn keep_running(&mut self) {
-        if self.mode != mode::Mode::Run {
-            if self.kept.take().is_some() {
-                let _ = self.plans.store().set_running(None);
+        if self.service.mode != mode::Mode::Run {
+            if self.service.kept.take().is_some() {
+                let _ = self.plan_files.plans.store().set_running(None);
             }
             return;
         }
@@ -4623,8 +4325,13 @@ impl App {
         let Some(step) = self.engine.0.current_step() else {
             return;
         };
-        self.resuming = None;
-        let Some(plan) = self.plans.file().map(std::path::Path::to_path_buf) else {
+        self.service.resuming = None;
+        let Some(plan) = self
+            .plan_files
+            .plans
+            .file()
+            .map(std::path::Path::to_path_buf)
+        else {
             return;
         };
         let frame = match &step.action {
@@ -4640,11 +4347,11 @@ impl App {
             step: step.id,
             frame,
         };
-        if self.kept.as_ref() != Some(&now) {
-            if let Err(err) = self.plans.store().set_running(Some(&now)) {
+        if self.service.kept.as_ref() != Some(&now) {
+            if let Err(err) = self.plan_files.plans.store().set_running(Some(&now)) {
                 log(format!("mode: can't keep the service's place: {err}"));
             }
-            self.kept = Some(now);
+            self.service.kept = Some(now);
         }
     }
 
@@ -4652,21 +4359,23 @@ impl App {
     /// its plan is the one open, Lantern comes back in Run with the plan
     /// waiting at that step. Nothing is shown until the operator says so.
     fn find_running(&mut self) {
-        let Some(running) = self.plans.store().running() else {
+        let Some(running) = self.plan_files.plans.store().running() else {
             return;
         };
         let plan = self.engine.0.plan();
-        if self.plans.file() == Some(running.plan.as_path()) && plan.get(running.step).is_some() {
-            self.mode = mode::Mode::Run;
-            self.resuming = Some((running.step, running.frame));
+        if self.plan_files.plans.file() == Some(running.plan.as_path())
+            && plan.get(running.step).is_some()
+        {
+            self.service.mode = mode::Mode::Run;
+            self.service.resuming = Some((running.step, running.frame));
             self.selected = Some(running.step);
             log(format!(
                 "mode: a service was running, at step {}",
                 running.step
             ));
-            self.kept = Some(running);
+            self.service.kept = Some(running);
         } else {
-            let _ = self.plans.store().set_running(None);
+            let _ = self.plan_files.plans.store().set_running(None);
         }
     }
 
@@ -4790,7 +4499,7 @@ impl App {
     /// lines says which after this.
     pub(crate) fn refuse(&mut self, why: &'static str) {
         self.alarm = (Vec::new(), Vec::new());
-        self.alarm_pull = None;
+        self.rail.alarm_pull = None;
         self.motion.refuse(why);
     }
 
@@ -4824,8 +4533,8 @@ impl App {
                 changed.push(file);
             }
         }
-        if changed != self.files_changed {
-            self.files_changed = changed;
+        if changed != self.plan_files.files_changed {
+            self.plan_files.files_changed = changed;
         }
     }
 
@@ -4864,7 +4573,7 @@ impl App {
             plan.open_pages(step, pages, each)
         }) {
             Ok(section) => {
-                self.ring = None;
+                self.rail.ring = None;
                 let plan = self.engine.0.plan();
                 let came: Vec<StepId> = plan
                     .position(section)
@@ -4921,7 +4630,7 @@ impl App {
                         if resource.id == scene.resource.id
                 )
         });
-        if self.mode != mode::Mode::Plan
+        if self.service.mode != mode::Mode::Plan
             && !filled
             && let Some(scene) = &self.stage.program
         {
@@ -4974,7 +4683,7 @@ impl App {
             Some(scene) => (Some(scene.id), scene.frame(), frame_count(scene)),
             None => (None, 0, 1),
         };
-        let since = match self.shown_since {
+        let since = match self.service.shown_since {
             Some((s, f, since)) if (s, f) == (scene, frame) => since,
             _ => Instant::now(),
         };
@@ -4996,7 +4705,7 @@ impl App {
         let Some(clock) = lantern_source_clock::Clock::of(&scene.resource) else {
             return self.slides.slide(scene);
         };
-        let on_stage = match (&self.stage.program, self.shown_since) {
+        let on_stage = match (&self.stage.program, self.service.shown_since) {
             (Some(program), Some((Some(shown), _, since)))
                 if program.id == scene.id && shown == scene.id =>
             {
@@ -5048,8 +4757,12 @@ impl App {
             program.as_ref().map(|s| s.id),
             program.as_ref().map_or(0, |s| s.frame()),
         );
-        if self.shown_since.is_none_or(|(s, f, _)| (s, f) != shown) {
-            self.shown_since = Some((shown.0, shown.1, Instant::now()));
+        if self
+            .service
+            .shown_since
+            .is_none_or(|(s, f, _)| (s, f) != shown)
+        {
+            self.service.shown_since = Some((shown.0, shown.1, Instant::now()));
         }
     }
 
@@ -5057,25 +4770,28 @@ impl App {
     /// by itself once its time is up.
     /// Takes in what the picker said: a video picked, or that it's done.
     fn take_picks(&mut self) -> Task<Message> {
-        let Some(picker) = &mut self.picker else {
+        let Some(picker) = &mut self.searching.picker else {
             return Task::none();
         };
         let alive = picker.alive();
         // On the operator's screen, by the dashboard, once it appears. A
         // desktop that can't be asked places it itself.
-        if !self.picker_placed {
-            self.picker_placed = outputs::put_beside_dashboard(picker.pid()).unwrap_or(true);
+        if !self.searching.picker_placed {
+            self.searching.picker_placed =
+                outputs::put_beside_dashboard(picker.pid()).unwrap_or(true);
         }
         let mut tasks = Vec::new();
         for event in picker.events() {
             match event {
-                web_player::Event::Picked { id } => tasks.push(Task::done(Message::Picked(id))),
-                web_player::Event::Done => self.picker = None,
+                web_player::Event::Picked { id } => {
+                    tasks.push(Task::done(Message::Search(SearchMsg::Picked(id))))
+                }
+                web_player::Event::Done => self.searching.picker = None,
                 _ => {}
             }
         }
         if !alive {
-            self.picker = None;
+            self.searching.picker = None;
         }
         Task::batch(tasks)
     }
@@ -5083,10 +4799,11 @@ impl App {
     /// Says in the picker's strip how many videos are picked, and the one
     /// just named.
     fn tell_picker(&mut self, added: Option<&str>) {
-        let Some(picker) = &mut self.picker else {
+        let Some(picker) = &mut self.searching.picker else {
             return;
         };
         let picked = self
+            .searching
             .search
             .groups()
             .iter()
@@ -5107,7 +4824,7 @@ impl App {
             if let Err(err) = &answer {
                 log(format!("titles: {err}"));
             }
-            self.plans.amend(&self.engine.0, |plan| {
+            self.plan_files.plans.amend(&self.engine.0, |plan| {
                 yt_titles::apply(plan, &id, &answer, now)
             });
         }
@@ -5117,7 +4834,7 @@ impl App {
         self.mark_shown();
         // What comes again until a time and ends there and then is cut
         // off when the time comes.
-        let cut = self.mode == mode::Mode::Run && self.engine.0.cut_now();
+        let cut = self.service.mode == mode::Mode::Run && self.engine.0.cut_now();
         if cut || self.goes_on_in().is_some_and(|left| left.is_zero()) {
             return self.op(Op::Next);
         }
@@ -5127,9 +4844,9 @@ impl App {
     /// Works out what a dot held down would do, let go where the
     /// pointer is: over a step's rail, or over its row.
     fn aim_pull(&mut self) {
-        let over = self.rail_over.or(self.hovered.map(|(step, _)| step));
+        let over = self.rail.over.or(self.hovered.map(|(step, _)| step));
         let plan = self.engine.0.plan();
-        if let Some(pull) = &mut self.pull {
+        if let Some(pull) = &mut self.rail.pull {
             pull.aim(&plan, over);
         }
     }
@@ -5163,7 +4880,7 @@ impl App {
         if let Some(resource) = resource {
             self.selected = None;
             self.editing = None;
-            self.search.unpick();
+            self.searching.search.unpick();
             self.engine.0.preview(Arc::new(resource));
         }
         self.preload()
@@ -5275,7 +4992,7 @@ impl App {
     }
 
     fn view(&self, window: window::Id) -> Element<'_, Message> {
-        if Some(window) == self.stage_window {
+        if Some(window) == self.windows.stage {
             self.stage_view()
         } else {
             self.dashboard_view()
@@ -5449,9 +5166,10 @@ impl App {
     fn subscription(&self) -> Subscription<Message> {
         let mut subscriptions = vec![
             Subscription::run_with(self.engine.clone(), stage_feed),
-            window::close_events().map(Message::Closed),
-            window::close_requests().map(Message::CloseAsked),
-            window::resize_events().map(|(window, size)| Message::Resized(window, size)),
+            window::close_events().map(|id| Message::Window(WindowMsg::Closed(id))),
+            window::close_requests().map(|id| Message::Window(WindowMsg::CloseAsked(id))),
+            window::resize_events()
+                .map(|(window, size)| Message::Window(WindowMsg::Resized(window, size))),
             iced::event::listen_with(keys::key_event),
             iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(mods)) => {
@@ -5465,7 +5183,7 @@ impl App {
                     position: Some(at), ..
                 })
                 | iced::Event::Window(window::Event::Moved(at)) => {
-                    Some(Message::Placed(window, at))
+                    Some(Message::Window(WindowMsg::Placed(window, at)))
                 }
                 _ => None,
             }),
@@ -5473,32 +5191,39 @@ impl App {
         // The pointer is followed only while it holds a row, a dot of the
         // rail or a pane's edge.
         if self.drag.is_some()
-            || self.pull.is_some()
+            || self.rail.pull.is_some()
             || self.foot.is_some()
             || self.sound_end.is_some()
             || self.head.is_some()
-            || self.resizing.is_some()
-            || self.carried.is_some()
+            || self.windows.resizing.is_some()
+            || self.shelf.carried.is_some()
             || self.balk.is_some()
         {
             subscriptions.push(iced::event::listen_with(cursor_event));
         }
         // A search on screen follows files added to or removed from a folder.
-        if !self.search.query.is_empty() {
-            subscriptions
-                .push(iced::time::every(Duration::from_secs(1)).map(|_| Message::CheckIndex));
+        if !self.searching.search.query.is_empty() {
+            subscriptions.push(
+                iced::time::every(Duration::from_secs(1))
+                    .map(|_| Message::Search(SearchMsg::CheckIndex)),
+            );
         }
         // The stage's screen, when one is asked for: at startup, and when
         // it's plugged in later.
         if outputs::supported() {
-            subscriptions
-                .push(iced::time::every(Duration::from_secs(2)).map(|_| Message::CheckOutputs));
+            subscriptions.push(
+                iced::time::every(Duration::from_secs(2))
+                    .map(|_| Message::Window(WindowMsg::CheckOutputs)),
+            );
         }
         if self.colors.is_some() {
             subscriptions
                 .push(iced::time::every(Duration::from_secs(2)).map(|_| Message::CheckPalette));
         }
-        subscriptions.push(iced::time::every(Duration::from_secs(3)).map(|_| Message::CheckFiles));
+        subscriptions.push(
+            iced::time::every(Duration::from_secs(3))
+                .map(|_| Message::PlanFiles(PlanFilesMsg::CheckFiles)),
+        );
         let playing = self
             .stage
             .program
@@ -5526,9 +5251,11 @@ impl App {
             );
         }
         // A rehearsal's clock.
-        if self.rehearsal.is_some() {
-            subscriptions
-                .push(iced::time::every(Duration::from_millis(200)).map(|_| Message::RehearseTick));
+        if self.service.rehearsal.is_some() {
+            subscriptions.push(
+                iced::time::every(Duration::from_millis(200))
+                    .map(|_| Message::Mode(ModeMsg::RehearseTick)),
+            );
         }
         // Section clocks tick while the service runs.
         if self.engine.0.current_step().is_some() {
@@ -5542,7 +5269,7 @@ impl App {
         }
         // In a service the tube to what is next fills as the step that
         // is on goes, whether or not it goes on by itself.
-        if self.mode == mode::Mode::Run && self.engine.0.current_step().is_some() {
+        if self.service.mode == mode::Mode::Run && self.engine.0.current_step().is_some() {
             subscriptions
                 .push(iced::time::every(Duration::from_millis(500)).map(|_| Message::Progress));
         }
@@ -5561,7 +5288,7 @@ impl App {
             || self.library.0.indexing()
             || self.thumbs.busy()
             || self.titles.busy()
-            || self.picker.is_some()
+            || self.searching.picker.is_some()
         {
             subscriptions
                 .push(iced::time::every(Duration::from_millis(250)).map(|_| Message::Progress));
@@ -5983,13 +5710,16 @@ fn live_search(stream: SearchStream) -> Task<Message> {
     std::thread::spawn(move || {
         for event in stream {
             if send
-                .unbounded_send(Message::Searched(ticket, Arc::new(event)))
+                .unbounded_send(Message::Search(SearchMsg::Searched(
+                    ticket,
+                    Arc::new(event),
+                )))
                 .is_err()
             {
                 return;
             }
         }
-        let _ = send.unbounded_send(Message::SearchDone(ticket));
+        let _ = send.unbounded_send(Message::Search(SearchMsg::Done(ticket)));
     });
     Task::run(events, |message| message)
 }

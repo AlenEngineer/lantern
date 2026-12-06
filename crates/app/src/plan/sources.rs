@@ -151,7 +151,7 @@ impl App {
         if !self.can_edit() {
             return None;
         }
-        let (id, at) = match self.mode {
+        let (id, at) = match self.service.mode {
             Mode::Plan => (self.look_and_timing?, CardAt::Preview),
             Mode::Run => (self.selected?, CardAt::Row),
             Mode::Live => return None,
@@ -161,7 +161,7 @@ impl App {
             .get(id)
             .is_some_and(|step| matches!(step.action, Action::Show { .. }));
         // In a run, only a step still ahead can change.
-        let changes = self.mode != Mode::Run || self.ahead(&plan, id);
+        let changes = self.service.mode != Mode::Run || self.ahead(&plan, id);
         (shows && changes).then_some((id, at))
     }
 
@@ -198,10 +198,11 @@ impl App {
 
     /// The file picked in search or in the library, if one is.
     fn picked_file(&self) -> Option<Arc<Resource>> {
-        self.search
+        self.searching
+            .search
             .picked()
             .cloned()
-            .or_else(|| self.shelf_pick.as_ref().and_then(|id| self.shelf_file(id)))
+            .or_else(|| self.shelf.pick.as_ref().and_then(|id| self.shelf_file(id)))
     }
 
     /// The picked file, when it can be a picture.

@@ -19,9 +19,11 @@ use lantern_engine::{
 use crate::dashboard::{NAME_BOX, level_tone, op, unit};
 use crate::keys::{self, Op};
 use crate::media::pixels::{Pixels, looks_soft};
+use crate::mode::ModeMsg;
 use crate::plan::drag::Half;
 use crate::plan::edit::{NewStep, Part, goes_on_when, insertion_mark};
-use crate::plan::files::{self, Entry, Notice, Switch, file_name};
+use crate::plan::files::{self, Entry, Notice, PlanFilesMsg, Switch, file_name};
+use crate::plan::rail;
 use crate::plan::sources::CardAt;
 use crate::plan::track;
 use crate::run::ready::{Issue, Level, Reach};
@@ -428,7 +430,7 @@ impl App {
     fn plan_head(&self, plan: &Plan, timing: &Timing) -> Element<'_, Message> {
         let p = self.palette;
         let sums = self.plan_sums(plan);
-        let (line, apart): (Element<'_, Message>, f32) = match self.mode {
+        let (line, apart): (Element<'_, Message>, f32) = match self.service.mode {
             crate::mode::Mode::Plan => {
                 let steps = plan.steps().iter().filter(|s| !s.is_section()).count();
                 let facts = plan_facts(steps, plan.target, plan.starts, &sums);
@@ -452,7 +454,10 @@ impl App {
                 ]
                 .spacing(12)
                 .align_y(Alignment::End);
-                (track::seen(track::Key::Title, &self.places, title), 14.0)
+                (
+                    track::seen(track::Key::Title, &self.rail.places, title),
+                    14.0,
+                )
             }
             _ => {
                 let mut line = row![
@@ -487,7 +492,7 @@ impl App {
     /// its middle.
     pub(crate) fn place_of(&self, aim: crate::script::Aim) -> Option<iced::Point> {
         use crate::script::{Aim, Spot};
-        let places = self.places.borrow();
+        let places = self.rail.places.borrow();
         let middle = |key: track::Key, scrolled: f32| {
             let seen = places.get(&key)?;
             Some(iced::Point::new(
@@ -507,7 +512,7 @@ impl App {
                 let most = tall(track::Key::ShelfRows)
                     .zip(tall(track::Key::ShelfView))
                     .map_or(0.0, |(rows, view)| (rows - view).max(0.0));
-                return middle(track::Key::Shelf(n), self.shelf_scrolled.min(most));
+                return middle(track::Key::Shelf(n), self.shelf.scrolled.min(most));
             }
         };
         let id = self.engine.0.plan().steps().get(entry)?.id;
@@ -765,7 +770,7 @@ impl App {
     /// How tall the rows of `steps` were last drawn, together; one never
     /// drawn as tall as a row usually is.
     pub(crate) fn rows_tall(&self, steps: &[StepId]) -> f32 {
-        let places = self.places.borrow();
+        let places = self.rail.places.borrow();
         steps
             .iter()
             .map(|id| {
@@ -1344,7 +1349,7 @@ impl App {
         // field has focus, by its place among its siblings.
         // The plan's name and its buttons are in the strip, over the pane.
         let mut pane = column![self.mode_note()].spacing(8);
-        pane = pane.push(match &self.plans.mode {
+        pane = pane.push(match &self.plan_files.plans.mode {
             files::Mode::Steps | files::Mode::Renaming(_) => self.steps(&plan, timing, &issues),
             files::Mode::Browsing(entries) => self.saved_plans(entries),
             files::Mode::Confirm(switch) => confirm(p, &plan, switch, false),
@@ -1362,10 +1367,10 @@ impl App {
         }
         // While planning, a section carried says at the foot how to set
         // how far in it goes, past what the row under the pointer says.
-        if self.mode == crate::mode::Mode::Plan
+        if self.service.mode == crate::mode::Mode::Plan
             && self.carrying_section()
             && matches!(
-                self.plans.mode,
+                self.plan_files.plans.mode,
                 files::Mode::Steps | files::Mode::Renaming(_)
             )
         {
@@ -1383,7 +1388,7 @@ impl App {
         // While planning the plan is the page, with a page's margins: at
         // its sides about a nineteenth of its width, 36 at a laptop's,
         // never less than in a run.
-        let padding = match self.mode {
+        let padding = match self.service.mode {
             crate::mode::Mode::Plan => {
                 let side = (width * 0.053).round().clamp(12.0, 36.0);
                 iced::Padding::from([20.0, side]).bottom(16.0)
@@ -1419,7 +1424,7 @@ impl App {
         )
         .clip(true);
         let items: Vec<&Step> = plan.steps().iter().filter(|s| !s.is_section()).collect();
-        let save: Option<Element<'_, Message>> = if self.plans.is_dirty(plan) {
+        let save: Option<Element<'_, Message>> = if self.plan_files.plans.is_dirty(plan) {
             Some(hinted(
                 p,
                 pill(p, "Save", Tone::Selected, PILL_SMALL, Some(op(Op::Save))),
@@ -1443,11 +1448,11 @@ impl App {
         };
         let mut header = row![].spacing(6).align_y(Alignment::Center);
         if planning {
-            let browsing = matches!(self.plans.mode, files::Mode::Browsing(_));
+            let browsing = matches!(self.plan_files.plans.mode, files::Mode::Browsing(_));
             // The sliders' button, and Save or its tick: the name keeps
             // them their room.
             const TUNE: f32 = 35.0;
-            let saving = match (self.plans.is_dirty(plan), save.is_some()) {
+            let saving = match (self.plan_files.plans.is_dirty(plan), save.is_some()) {
                 (true, _) => widgets::steady("Save", BODY) + 32.0,
                 (false, true) => 34.0,
                 (false, false) => 0.0,
@@ -1494,7 +1499,7 @@ impl App {
                         },
                     ))
                     .padding([9, 10])
-                    .on_press(Message::PlanSettings)
+                    .on_press(Message::PlanFiles(PlanFilesMsg::Settings))
                     .style(look::strip_item(
                         p,
                         if open { Tone::Selected } else { Tone::Plain },
@@ -1546,9 +1551,9 @@ impl App {
     /// has changed since.
     fn plan_notice(&self, plan: &Plan) -> Option<Element<'_, Message>> {
         let p = self.palette;
-        let (message, color) = match self.plans.notice.as_ref()? {
+        let (message, color) = match self.plan_files.plans.notice.as_ref()? {
             Notice::Failed(why) => (why, p.error),
-            Notice::Done(_) if self.plans.is_dirty(plan) => return None,
+            Notice::Done(_) if self.plan_files.plans.is_dirty(plan) => return None,
             Notice::Done(what) => (what, p.on_surface_variant),
         };
         // On as many lines as it takes: an export's result or an error's
@@ -1564,7 +1569,7 @@ impl App {
 
     fn steps(&self, plan: &Plan, timing: &Timing, issues: &[Issue]) -> Element<'_, Message> {
         let p = self.palette;
-        let step_rows = Rows::of(self.mode);
+        let step_rows = Rows::of(self.service.mode);
         let current = self.engine.0.current_step().map(|step| step.id);
         let next = self.engine.0.up_next().map(|step| step.id);
         let at = current.and_then(|id| plan.position(id));
@@ -1589,7 +1594,7 @@ impl App {
         let moving = self.drag.as_ref().filter(|drag| drag.moving);
         let carried = moving.map_or(&[][..], |drag| drag.carried.as_slice());
         // What is carried in from the library opens the same gap.
-        let held = self.carried.as_ref().filter(|held| held.moving);
+        let held = self.shelf.carried.as_ref().filter(|held| held.moving);
         // Where it would land, as the plan has it: before which of the
         // rows that stay, how far in, and in which section.
         let target = self.carry_target(plan);
@@ -1680,7 +1685,7 @@ impl App {
                         Space::new().height(down),
                         track::seen(
                             track::Key::Dot(id),
-                            &self.places,
+                            &self.rail.places,
                             Space::new().width(RAIL_DOT).height(RAIL_DOT)
                         ),
                     ],
@@ -1690,7 +1695,7 @@ impl App {
                     Space::new().width(lanes.left()),
                     track::seen(
                         track::Key::Row(id),
-                        &self.places,
+                        &self.rail.places,
                         mark.width(RAIL).height(Fill).align_x(Alignment::Center)
                     ),
                     Space::new().width(lanes.drawn)
@@ -1771,7 +1776,7 @@ impl App {
         };
         // The pink line is there only while a search has a result for
         // Ctrl+Enter to add.
-        let adds = self.search.first().is_some();
+        let adds = self.searching.search.first().is_some();
         let mut rows = column![].spacing(2);
         // What was just refused shakes and flashes, the wrong colour and
         // white by turns, while the refusal is said: how far aside it is.
@@ -1782,7 +1787,7 @@ impl App {
         };
         // Where the dots are, said by the rows as they are laid out, and
         // what one drawing over the list makes of them.
-        let places = self.places.clone();
+        let places = self.rail.places.clone();
         // Folded by hand, or over in a service: its header stands for all
         // it holds.
         let shut = |id: StepId| self.shut(timing, id);
@@ -1807,13 +1812,15 @@ impl App {
         let mut shown: Vec<usize> = Vec::new();
         // While planning, the pane is a tree: the plan's sections and
         // their steps.
-        let tree = self.mode == crate::mode::Mode::Plan;
-        let running = self.mode == crate::mode::Mode::Run;
+        let tree = self.service.mode == crate::mode::Mode::Plan;
+        let running = self.service.mode == crate::mode::Mode::Run;
         let can = self.can_edit();
         // Its head is over its rows while planning, and in a service where
         // it can change.
-        let headed = matches!(self.mode, crate::mode::Mode::Plan | crate::mode::Mode::Run)
-            && can
+        let headed = matches!(
+            self.service.mode,
+            crate::mode::Mode::Plan | crate::mode::Mode::Run
+        ) && can
             && !plan.is_empty();
         // While planning, where the plan can change, a section's head and
         // foot are pulled to start or end it somewhere else.
@@ -2011,6 +2018,7 @@ impl App {
                 continue;
             }
             let place = if self
+                .service
                 .rehearsal
                 .as_ref()
                 .is_some_and(|rehearsal| rehearsal.seen(step.id))
@@ -2369,7 +2377,7 @@ impl App {
         // A line being pulled is drawn already, one lane out from what
         // it would hold; one that can't be, in the colour of what is
         // wrong.
-        if let Some(pull) = &self.pull {
+        if let Some(pull) = &self.rail.pull {
             use crate::plan::rail::{Side, Would};
             let would = |first: usize, last: usize, among: &[Laid]| Laid {
                 of: FlowOf::Plan,
@@ -2515,7 +2523,7 @@ impl App {
             .collect();
         // A line that was pulled where none can be stays a moment, where
         // it was, shaking and flashing while why is said.
-        if let (Some(aside), Some((pulled_to, first, last))) = (alarm, self.alarm_pull) {
+        if let (Some(aside), Some((pulled_to, first, last))) = (alarm, self.rail.alarm_pull) {
             let refused = Laid {
                 of: FlowOf::Plan,
                 first,
@@ -2784,11 +2792,12 @@ impl App {
         if resource.page_of() == Some(0)
             && let Some(file) = resource.file_of_page()
             && self
+                .plan_files
                 .files_changed
                 .iter()
                 .any(|changed| changed.id == file.id)
         {
-            let reading = self.taking_in.as_ref() == Some(&file.id);
+            let reading = self.plan_files.taking_in.as_ref() == Some(&file.id);
             let words = match reading {
                 true => "The file changed. Reading it again…",
                 false => "The file changed. Take it in",
@@ -2812,7 +2821,8 @@ impl App {
                         .bottom(3.0),
                 )
                 .on_press_maybe(
-                    (!reading && self.can_edit()).then(|| Message::TakeIn(file.id.clone())),
+                    (!reading && self.can_edit())
+                        .then(|| Message::PlanFiles(PlanFilesMsg::TakeIn(file.id.clone()))),
                 )
                 .style(look::row(p, Tone::Plain))
                 .into(),
@@ -2988,7 +2998,7 @@ impl App {
         let has_length = !matches!(step.action, Action::Live { .. });
         // In a service the step that is on says what there is to say under
         // its name, so its name keeps the row's width.
-        let on_now = place == Place::Current && self.mode == crate::mode::Mode::Run;
+        let on_now = place == Place::Current && self.service.mode == crate::mode::Mode::Run;
         let end: Element<'_, Message> = if self.editing(step.id, Part::Length) {
             self.step_length_field(step)
         } else if on_now && said.is_some() {
@@ -3440,11 +3450,11 @@ impl App {
         let p = self.palette;
         let quiet = p.on_surface_variant;
         let can = self.can_edit();
-        let name: Element<'_, Message> = match &self.plans.mode {
+        let name: Element<'_, Message> = match &self.plan_files.plans.mode {
             files::Mode::Renaming(draft) => text_input("Plan name", draft)
                 .id(NAME_BOX)
-                .on_input(Message::PlanName)
-                .on_submit(Message::SubmitPlanName)
+                .on_input(|text| Message::PlanFiles(PlanFilesMsg::Name(text)))
+                .on_submit(Message::PlanFiles(PlanFilesMsg::SubmitName))
                 .size(META)
                 .padding([5, 9])
                 .style(look::input(p))
@@ -3457,7 +3467,7 @@ impl App {
             )
             .width(Fill)
             .padding([5, 9])
-            .on_press_maybe(can.then_some(Message::EditPlanName))
+            .on_press_maybe(can.then_some(Message::PlanFiles(PlanFilesMsg::EditName)))
             .style(look::pill(p, Tone::Plain))
             .into(),
         };
@@ -3598,7 +3608,7 @@ impl App {
                 } else {
                     "Its steps wait for you. Click to make them go straight on"
                 },
-                Message::SetJoined(FlowOf::from(of), !goes),
+                Message::Rail(rail::Act::SetJoined(FlowOf::from(of), !goes)),
             ));
         }
         let repeats = flow.repeat != Repeat::Once;
@@ -3608,7 +3618,7 @@ impl App {
                 .align_y(Alignment::Center);
             // In a service, a number of times says which one this is.
             let words = match flow.repeat {
-                Repeat::Times(times) if self.mode == crate::mode::Mode::Run => {
+                Repeat::Times(times) if self.service.mode == crate::mode::Mode::Run => {
                     let round = self.engine.0.round_of(of).saturating_add(1).min(times);
                     Some(format!("{round} / {times}"))
                 }
@@ -3643,14 +3653,14 @@ impl App {
                 } else {
                     "It comes once. Click to make it come again"
                 },
-                Message::SetRepeat(
+                Message::Rail(rail::Act::SetRepeat(
                     of.into(),
                     if repeats {
                         Repeat::Once
                     } else {
                         Repeat::Times(2)
                     },
-                ),
+                )),
             ));
         }
         if flow.shuffle || all {
@@ -3662,12 +3672,12 @@ impl App {
                 } else {
                     "Its steps come in the plan's order. Click to shuffle them"
                 },
-                Message::SetShuffle(of.into(), !flow.shuffle),
+                Message::Rail(rail::Act::SetShuffle(of.into(), !flow.shuffle)),
             ));
         }
         // Rehearse it in the preview; while it is, the way to stop.
-        let rehearsing = self.rehearsal.as_ref().is_some_and(|r| r.of == of);
-        if self.mode == crate::mode::Mode::Plan {
+        let rehearsing = self.service.rehearsal.as_ref().is_some_and(|r| r.of == of);
+        if self.service.mode == crate::mode::Mode::Plan {
             buttons = buttons.push(hinted(
                 p,
                 button(look::icon(
@@ -3680,7 +3690,7 @@ impl App {
                     },
                 ))
                 .padding([3, 6])
-                .on_press(Message::Rehearse(of))
+                .on_press(Message::Mode(ModeMsg::Rehearse(of)))
                 .style(look::pill(
                     p,
                     if rehearsing { Tone::Solid } else { Tone::Plain },
@@ -3725,7 +3735,7 @@ impl App {
         let joined_below = goes && after;
         // Past is grey in a service. In a rehearsal it is the plan's
         // colour, dimmed: nothing there has really happened.
-        let past = match self.rehearsal {
+        let past = match self.service.rehearsal {
             Some(_) => Palette::tint(planned, 0.5),
             None => p.outline,
         };
@@ -3753,7 +3763,7 @@ impl App {
         // "Next" is the service's word: while planning, a step is only
         // one that goes on or one that waits.
         let place = match place {
-            Place::Next if self.mode != crate::mode::Mode::Run => Place::Later,
+            Place::Next if self.service.mode != crate::mode::Mode::Run => Place::Later,
             place => place,
         };
         // A dot held down and pulled to another step's shows what letting
@@ -3761,6 +3771,7 @@ impl App {
         // up or the line down drawn already. Where no loop can be, in
         // the colour of what is wrong.
         let would = self
+            .rail
             .pull
             .as_ref()
             .and_then(|pull| pull.would)
@@ -3844,12 +3855,15 @@ impl App {
         let can_change = |step: &Step| {
             self.can_edit()
                 && goes_on_when(step).is_some()
-                && (self.mode != crate::mode::Mode::Run || self.ahead(plan, step.id))
+                && (self.service.mode != crate::mode::Mode::Run || self.ahead(plan, step.id))
         };
         let pressed = |part: Element<'a, Message>, of: &Step, goes: bool| -> Element<'a, Message> {
             tooltip(
                 mouse_area(part)
-                    .on_press(Message::SetJoined(FlowOf::Step(of.id), !goes))
+                    .on_press(Message::Rail(rail::Act::SetJoined(
+                        FlowOf::Step(of.id),
+                        !goes,
+                    )))
                     .interaction(mouse::Interaction::Pointer),
                 container(
                     text(if goes {
@@ -3897,13 +3911,13 @@ impl App {
         // change. Held and pulled to another step's dot, it draws a loop
         // or joins the steps between: while planning only.
         let toggle = (ahead && after && can_change(step)).then_some(!goes);
-        let pulls = self.mode == crate::mode::Mode::Plan && self.can_edit();
+        let pulls = self.service.mode == crate::mode::Mode::Plan && self.can_edit();
         let press = Message::Rail(crate::plan::rail::Act::Press {
             step: step.id,
             toggle,
         });
         // It says what a click does only while nothing is held or open.
-        let quiet = self.pull.is_some() || self.ring.is_some();
+        let quiet = self.rail.pull.is_some() || self.rail.ring.is_some();
         let lower: Element<'a, Message> = match (toggle, pulls) {
             (None, false) => lower,
             (Some(_), _) if quiet => mouse_area(lower)
@@ -4016,7 +4030,7 @@ impl App {
             Phase::Done { took } => (took.unwrap_or_default(), took.unwrap_or_default()),
         };
         let empty = plan.group_end(index) == index + 1;
-        let running = self.mode == crate::mode::Mode::Run;
+        let running = self.service.mode == crate::mode::Mode::Run;
         let words = time_words(
             taken,
             budget,
@@ -4072,7 +4086,7 @@ impl App {
         if folded || pointed {
             title = title.push(track::seen(
                 track::Key::Chevron(id),
-                &self.places,
+                &self.rail.places,
                 button(text(if folded { "▸" } else { "▾" }).size(BODY).color(hue))
                     .padding([0, 4])
                     .on_press(Message::Fold(id))
@@ -4089,7 +4103,8 @@ impl App {
             .spacing(8)
             .align_y(Alignment::Center);
         // While planning, how full it is against its time.
-        if let Some(budget) = budget.filter(|_| Rows::of(self.mode) == Rows::Tall && !empty) {
+        if let Some(budget) = budget.filter(|_| Rows::of(self.service.mode) == Rows::Tall && !empty)
+        {
             let (full, over) = part_fill(Some(budget), taken);
             let color = match over {
                 true => p.error,
@@ -4170,7 +4185,7 @@ impl App {
         // Its top, pressed and pulled while planning, starts the section
         // somewhere else.
         let above: Element<'a, Message> =
-            match self.can_edit() && self.mode == crate::mode::Mode::Plan && !folded {
+            match self.can_edit() && self.service.mode == crate::mode::Mode::Plan && !folded {
                 true => column![
                     mouse_area(Space::new().width(Fill).height(FOOT))
                         .on_press(Message::PressHead(id))
@@ -4257,7 +4272,7 @@ impl App {
 
     /// A section over in a service, by the clock of its run.
     pub(crate) fn over(&self, timing: &Timing, id: StepId) -> bool {
-        self.mode == crate::mode::Mode::Run
+        self.service.mode == crate::mode::Mode::Run
             && timing
                 .sections
                 .iter()
@@ -4269,7 +4284,7 @@ impl App {
     /// opened again.
     pub(crate) fn shut(&self, timing: &Timing, id: StepId) -> bool {
         match self.over(timing, id) {
-            true => !self.opened.contains(&id),
+            true => !self.service.opened.contains(&id),
             false => self.folded.contains(&id),
         }
     }
@@ -4451,7 +4466,7 @@ impl App {
                     // pressed, the steps it holds are picked.
                     match (laid.of, beside) {
                         (FlowOf::Span(span), Some(step))
-                            if self.mode == crate::mode::Mode::Plan =>
+                            if self.service.mode == crate::mode::Mode::Plan =>
                         {
                             line.on_press(Message::Rail(crate::plan::rail::Act::PressLoop(
                                 step, span,
@@ -4481,7 +4496,7 @@ impl App {
         quiet: bool,
         beside: Option<StepId>,
     ) -> Element<'a, Message> {
-        let pulls = self.mode == crate::mode::Mode::Plan;
+        let pulls = self.service.mode == crate::mode::Mode::Plan;
         let rings = self.can_edit() && !quiet;
         let parts = (0..lanes.order_lanes).map(|lane| {
             let wide = match lane + 1 == lanes.order_lanes {
@@ -4530,10 +4545,11 @@ impl App {
         self.hovered.is_some_and(|(over, _)| over == id)
             && self.selected != Some(id)
             && !self.drag.as_ref().is_some_and(|drag| drag.moving)
-            && !self.carried.as_ref().is_some_and(|held| held.moving)
+            && !self.shelf.carried.as_ref().is_some_and(|held| held.moving)
             && self.editing.is_none()
             && self.can_edit()
-            && (self.mode != crate::mode::Mode::Run || self.ahead(&self.engine.0.plan(), id))
+            && (self.service.mode != crate::mode::Mode::Run
+                || self.ahead(&self.engine.0.plan(), id))
     }
 
     /// What the row under the pointer offers: Replace, when something
@@ -4653,7 +4669,7 @@ impl App {
             pages: self.media.pages(&resource.id),
             download: self.download_part(resource),
             pixels: self.thumbs.pixels(&resource.id),
-            screen: self.stage_screen,
+            screen: self.windows.stage_screen,
             reach: crate::run::ready::reach(
                 resource,
                 |video| self.downloads.0.state(&video.id),
@@ -4683,7 +4699,7 @@ impl App {
     /// open: what was found, and a box to type where it is.
     fn import_rows(&self) -> Option<Element<'_, Message>> {
         let p = self.palette;
-        let (typed, found) = self.importing.as_ref()?;
+        let (typed, found) = self.plan_files.importing.as_ref()?;
         let mut import = column![].spacing(2);
         for bundle in found {
             let name = bundle
@@ -4710,7 +4726,10 @@ impl App {
                 )
                 .width(Fill)
                 .padding([8, 10])
-                .on_press_maybe((!self.copying).then(|| Message::Import(Some(bundle.clone()))))
+                .on_press_maybe(
+                    (!self.plan_files.copying)
+                        .then(|| Message::PlanFiles(PlanFilesMsg::Import(Some(bundle.clone())))),
+                )
                 .style(look::row(p, Tone::Plain)),
             );
         }
@@ -4725,8 +4744,8 @@ impl App {
             container(
                 text_input("e.g. ~/Documents/Sábado.lantern", typed)
                     .id(crate::dashboard::IMPORT_BOX)
-                    .on_input(Message::ImportPath)
-                    .on_submit(Message::Import(None))
+                    .on_input(|text| Message::PlanFiles(PlanFilesMsg::ImportPath(text)))
+                    .on_submit(Message::PlanFiles(PlanFilesMsg::Import(None)))
                     .size(BODY)
                     .padding([6, 10])
                     .style(look::input(p)),
@@ -4744,15 +4763,16 @@ impl App {
         };
         let is_template = |entry: &Entry| entry.summary.as_ref().is_ok_and(|s| s.template);
         // The row the arrows are on, for Enter.
-        let picked = |entry: &Entry| self.list_pick.as_deref() == Some(entry.path.as_path());
+        let picked =
+            |entry: &Entry| self.plan_files.list_pick.as_deref() == Some(entry.path.as_path());
         let now = SystemTime::now();
         let when = |entry: &Entry| ago(now.duration_since(entry.modified).unwrap_or_default());
         let mut list = column![].spacing(2);
         // The plan that's open, first: the way back to it.
         let open = self.engine.0.plan();
-        if self.plans.has_plan(&open) {
+        if self.plan_files.plans.has_plan(&open) {
             let steps = open.steps().iter().filter(|s| !s.is_section()).count();
-            let detail = if self.plans.is_dirty(&open) {
+            let detail = if self.plan_files.plans.is_dirty(&open) {
                 format!("{} · unsaved changes", count(steps, "step"))
             } else {
                 count(steps, "step")
@@ -4771,7 +4791,7 @@ impl App {
                 )
                 .width(Fill)
                 .padding([8, 10])
-                .on_press(Message::ClosePlanMode)
+                .on_press(Message::PlanFiles(PlanFilesMsg::Close))
                 .style(look::row(p, Tone::Selected)),
             );
             list = list.push(Space::new().height(10));
@@ -4793,7 +4813,7 @@ impl App {
         // The open plan is already at the top, under "Open now".
         let plans: Vec<&Entry> = entries
             .iter()
-            .filter(|e| !is_template(e) && Some(e.path.as_path()) != self.plans.file())
+            .filter(|e| !is_template(e) && Some(e.path.as_path()) != self.plan_files.plans.file())
             .collect();
         list = list.push(heading("Your plans"));
         list = list.push(hinted(
@@ -4814,13 +4834,13 @@ impl App {
         list = list.push(Space::new().height(10));
         list = list.push(list_action(
             p,
-            if self.importing.is_some() {
+            if self.plan_files.importing.is_some() {
                 "−"
             } else {
                 "↓"
             },
             "Import a plan".into(),
-            Message::ToggleImport,
+            Message::PlanFiles(PlanFilesMsg::ToggleImport),
         ));
         if let Some(import) = self.import_rows() {
             list = list.push(container(import).padding(iced::Padding::default().left(24.0)));
@@ -5171,9 +5191,9 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
     .padding([8, 10])
     .on_press_maybe(readable.then(|| {
         if template {
-            Message::FromTemplate(path.clone())
+            Message::PlanFiles(PlanFilesMsg::FromTemplate(path.clone()))
         } else {
-            Message::OpenPlan(path.clone())
+            Message::PlanFiles(PlanFilesMsg::Open(path.clone()))
         }
     }))
     .style(look::row(
@@ -5187,7 +5207,10 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
                 .color(p.primary),
         )
         .padding([6, 8])
-        .on_press_maybe(readable.then(|| Message::SetTemplate(path.clone(), !template)))
+        .on_press_maybe(
+            readable
+                .then(|| Message::PlanFiles(PlanFilesMsg::SetTemplate(path.clone(), !template))),
+        )
         .style(look::row(p, Tone::Plain)),
         container(
             text(if template {
@@ -5211,7 +5234,7 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
             "Edit",
             Tone::Plain,
             PILL_SMALL,
-            Some(Message::OpenPlan(entry.path.clone())),
+            Some(Message::PlanFiles(PlanFilesMsg::Open(entry.path.clone()))),
         ));
     }
     line.push(star).into()
@@ -5230,7 +5253,7 @@ fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Eleme
             format!("“{}” is running. Leave it and {then}?", plan.title),
             "What's on stage stays there. The plan is in Plans to come back to.".to_string(),
             "Leave it",
-            Message::LeavePlan,
+            Message::PlanFiles(PlanFilesMsg::Leave),
             "Stay",
         )
     } else {
@@ -5238,7 +5261,7 @@ fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Eleme
             format!("“{}” was never saved. Discard it and {then}?", plan.title),
             format!("{} saves it instead.", keys::label(Op::Save)),
             "Discard",
-            Message::DiscardPlan,
+            Message::PlanFiles(PlanFilesMsg::Discard),
             "Keep it",
         )
     };
@@ -5252,7 +5275,7 @@ fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Eleme
                 no,
                 Tone::Plain,
                 PILL_SMALL,
-                Some(Message::ClosePlanMode)
+                Some(Message::PlanFiles(PlanFilesMsg::Close))
             )),
         ]
         .spacing(4),

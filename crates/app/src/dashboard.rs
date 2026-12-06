@@ -17,8 +17,10 @@ use lantern_engine::{
 };
 
 use crate::keys::{self, Op};
+use crate::library::search::SearchMsg;
 use crate::library::search::{Group, Live, supported};
 use crate::media::youtube::YoutubeVideo;
+use crate::mode::{ModeMsg, ShowMsg};
 use crate::own::OWN_SOURCES;
 use crate::plan::pane::{
     Facts, Says, Under, item_facts, section_hue, section_status, step_facts, under_name,
@@ -33,6 +35,7 @@ use crate::ui::look::{
 };
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{caption, chip, hinted, pill, rule, scrolling, single_line, wide};
+use crate::windows::WindowMsg;
 use crate::{App, Clicked, Message};
 
 pub const SEARCH_BOX: &str = "search";
@@ -277,18 +280,19 @@ const RESULT_THUMB: f32 = 96.0;
 impl App {
     /// The panes this mode has.
     fn layout(&self) -> Layout {
-        Layout::of(self.mode)
+        Layout::of(self.service.mode)
     }
 
     /// The side panes' widths inside their padding: as dragged, else as
     /// they come for the window, and never so wide that the centre loses
     /// its room.
     fn side_widths(&self) -> (f32, f32) {
-        let window = self.dashboard_size.width;
+        let window = self.windows.dashboard_size.width;
         let layout = self.layout();
         let (left, right) = layout.widths(window);
         let dragged = |side: Beside, width: f32| {
-            self.dragged
+            self.windows
+                .dragged
                 .get(side.kept)
                 .map_or(width, |w| w.clamp(PANE_LEAST, PANE_MOST))
         };
@@ -306,7 +310,7 @@ impl App {
     /// The right pane's width: what it shows, or the search while it's
     /// open.
     fn side_width(&self) -> f32 {
-        if self.search_open {
+        if self.searching.open {
             self.search_width()
         } else {
             self.side_widths().1
@@ -316,7 +320,7 @@ impl App {
     /// The search panel's width: its own, less in a narrow window so the
     /// centre keeps some room.
     fn search_width(&self) -> f32 {
-        let room = self.dashboard_size.width - self.left_width() - CENTRE_LEAST;
+        let room = self.windows.dashboard_size.width - self.left_width() - CENTRE_LEAST;
         SEARCH_PANEL.min(room).max(PANE_LEAST)
     }
 
@@ -325,7 +329,7 @@ impl App {
     /// pane's own name, so one mode's panes don't size another's.
     pub(crate) fn drag_side(&mut self, side: Side, x: Option<f32>) {
         let layout = self.layout();
-        let window = self.dashboard_size.width;
+        let window = self.windows.dashboard_size.width;
         let (pane, width) = match side {
             Side::Left => (
                 layout.left,
@@ -339,10 +343,10 @@ impl App {
         match width {
             Some(width) => {
                 let width = width.clamp(PANE_LEAST, PANE_MOST);
-                self.dragged.insert(pane.kept.to_string(), width);
+                self.windows.dragged.insert(pane.kept.to_string(), width);
             }
             None => {
-                self.dragged.remove(pane.kept);
+                self.windows.dragged.remove(pane.kept);
             }
         }
     }
@@ -352,7 +356,7 @@ impl App {
     fn centre_width(&self) -> f32 {
         let left = self.side_widths().0;
         self.layout()
-            .centre_width(self.dashboard_size.width, left, self.side_width())
+            .centre_width(self.windows.dashboard_size.width, left, self.side_width())
     }
 
     /// How far the middle of the centre pane is from the window's left
@@ -361,7 +365,7 @@ impl App {
     fn centre_middle(&self) -> f32 {
         let layout = self.layout();
         let (left, right) = self.side_widths();
-        let centre = layout.centre_width(self.dashboard_size.width, left, right)
+        let centre = layout.centre_width(self.windows.dashboard_size.width, left, right)
             + 2.0 * layout.centre.padding();
         layout.apart.frame() + self.left_width() + GAP + centre / 2.0
     }
@@ -440,8 +444,8 @@ impl App {
         let mut layers = stack![window];
         // The search drops from the strip, over the room the stage's card
         // leaves it beside the live picture.
-        if self.search_open && self.settings.is_none() {
-            let size = self.dashboard_size;
+        if self.searching.open && self.settings.is_none() {
+            let size = self.windows.dashboard_size;
             // It hangs from the strip's straight underside, clear of its
             // round end, and is as tall as what's in it up to the window's
             // foot; past that its list scrolls.
@@ -469,19 +473,19 @@ impl App {
         // The strip, over all of that: what drops from it comes out from
         // under its edge.
         let mut strip =
-            container(self.strip(&timing)).width(self.dashboard_size.width - 2.0 * EDGE);
+            container(self.strip(&timing)).width(self.windows.dashboard_size.width - 2.0 * EDGE);
         if floats {
             strip = strip.style(look::floating_strip(
                 p,
                 glass,
                 STRIP / 2.0,
-                self.search_open,
+                self.searching.open,
             ));
         }
         layers = layers.push(pin(strip).x(EDGE).y(EDGE));
         // What is carried from the library follows the pointer the same
         // way, until it is let go over the plan.
-        if let Some(carried) = self.carried.as_ref().filter(|carried| carried.moving) {
+        if let Some(carried) = self.shelf.carried.as_ref().filter(|carried| carried.moving) {
             let mut words = row![
                 look::icon(carried.icon(), 14.0, p.primary),
                 container(
@@ -524,6 +528,7 @@ impl App {
         // A search result just put in the plan travels to its row.
         if let Some((step, title, from, t)) = self.motion.flight()
             && let Some(row) = self
+                .rail
                 .places
                 .borrow()
                 .get(&crate::plan::track::Key::Whole(step))
@@ -653,7 +658,7 @@ impl App {
         }
         // A dot pulled along the rail says what letting go would do, in
         // a mark beside the pointer.
-        if let Some(pull) = self.pull.as_ref().filter(|pull| pull.moving)
+        if let Some(pull) = self.rail.pull.as_ref().filter(|pull| pull.moving)
             && let Some(would) = pull.would
         {
             use crate::plan::rail::Would;
@@ -787,7 +792,7 @@ impl App {
     /// service's time in the middle, the tools on the right.
     fn strip(&self, timing: &Timing) -> Element<'_, Message> {
         let p = self.palette;
-        let wide = self.dashboard_size.width;
+        let wide = self.windows.dashboard_size.width;
         let layout = self.layout();
         let plan = self.engine.0.plan();
         let tool = |icon: Icon, label: &str, tone: Tone, message: Message| {
@@ -1010,7 +1015,8 @@ impl App {
             let room = ((wide - 1280.0).max(0.0) / 40.0) as usize + 1;
             bangs_shown = bangs.len().min(room);
             for bang in bangs.into_iter().take(room) {
-                let lit = self.search_open && self.search.bang() == Some(bang.bang.as_str());
+                let lit =
+                    self.searching.open && self.searching.search.bang() == Some(bang.bang.as_str());
                 let tone = if lit { Tone::Selected } else { Tone::Plain };
                 let colour = if lit { p.primary } else { p.on_surface_variant };
                 let face: Element<'_, Message> =
@@ -1028,7 +1034,7 @@ impl App {
                     iced::widget::tooltip(
                         button(face)
                             .padding([9, 10])
-                            .on_press(Message::Bang(bang.bang.clone()))
+                            .on_press(Message::Search(SearchMsg::Bang(bang.bang.clone())))
                             .style(look::strip_item(p, tone)),
                         container(text(about).size(META))
                             .padding([4, 8])
@@ -1039,7 +1045,7 @@ impl App {
                 );
             }
         }
-        let search_tone = if self.search_open {
+        let search_tone = if self.searching.open {
             Tone::Selected
         } else {
             Tone::Plain
@@ -1066,8 +1072,8 @@ impl App {
         // The stage window: lit while it is open. Closed with a service
         // or Live going, nothing reaches the projector: it is the alarm's
         // colour, and the picture's label says so in words.
-        let open = self.stage_window.is_some();
-        let missing = !open && (self.stage_lost || self.stage_missing());
+        let open = self.windows.stage.is_some();
+        let missing = !open && (self.windows.stage_lost || self.stage_missing());
         right = right.push(hinted(
             p,
             tool(
@@ -1113,7 +1119,7 @@ impl App {
                         .align_y(Alignment::Center),
                     )
                     .padding([9, 14])
-                    .on_press_maybe(starts.then_some(Message::StartService))
+                    .on_press_maybe(starts.then_some(Message::Mode(ModeMsg::Start)))
                     .style(look::pill(p, Tone::Live)),
                     keys::with_key("From its first step", Op::Mode(crate::mode::Mode::Run)),
                     tooltip::Position::Bottom,
@@ -1200,7 +1206,7 @@ impl App {
         .max(120.0);
         // The plan's name and buttons, or in Live, where there is none,
         // the app's.
-        let header: Element<'_, Message> = match self.mode {
+        let header: Element<'_, Message> = match self.service.mode {
             crate::mode::Mode::Live => container(
                 text("Lantern")
                     .size(HEADING)
@@ -1233,7 +1239,7 @@ impl App {
     /// It's as tall as what's in it, up to `most`: the list takes what the
     /// box and the picked result leave, and scrolls past that.
     fn search_panel(&self, most: f32) -> Element<'_, Message> {
-        let roomy = self.dashboard_size.height >= 640.0;
+        let roomy = self.windows.dashboard_size.height >= 640.0;
         // The box, and under the list the picked result: its picture (in
         // a window with the room), its name, and its two buttons.
         let picked = match (self.stage.preview.is_some(), roomy) {
@@ -1273,7 +1279,7 @@ impl App {
         // A bang that became the chip; an unknown one stays as text, and
         // the results say no source answers it.
         let (scope, placeholder): (Element<'_, Message>, String) =
-            match (&self.search.scope, self.search.bang()) {
+            match (&self.searching.search.scope, self.searching.search.bang()) {
                 (Scope::Bang(bang), Some(_)) => {
                     let sources = bang.sources.join(", ");
                     let placeholder = format!("Search {sources}");
@@ -1289,11 +1295,11 @@ impl App {
                     "Search everything, ! for one source, or paste a link".into(),
                 ),
             };
-        let input = text_input(&placeholder, &self.search.query)
+        let input = text_input(&placeholder, &self.searching.search.query)
             .id(SEARCH_BOX)
             // No `on_submit`: Enter comes through the keymap, so Ctrl+Enter
             // can mean something else and Enter can be another key.
-            .on_input(Message::Query)
+            .on_input(|query| Message::Search(SearchMsg::Query(query)))
             .size(15)
             .padding([10, 0])
             .style(move |theme, status| text_input::Style {
@@ -1326,7 +1332,7 @@ impl App {
 
     pub(crate) fn results(&self) -> Element<'_, Message> {
         let p = self.palette;
-        let search = &self.search;
+        let search = &self.searching.search;
         let bangs = search.bangs(&self.engine.0);
         let offered = bangs.len();
         let mut list = column![].spacing(2);
@@ -1350,7 +1356,7 @@ impl App {
 
     /// What to say when there are no results to show, or not yet.
     fn results_note(&self, bangs_offered: usize) -> Option<String> {
-        let search = &self.search;
+        let search = &self.searching.search;
         if search.query.trim().is_empty() && search.bang().is_none() {
             return Some("Type to search everything at once.".into());
         }
@@ -1406,7 +1412,7 @@ impl App {
                         "+ Pick more on YouTube",
                         Tone::Plain,
                         look::PILL_SMALL,
-                        Some(Message::PickOnYoutube),
+                        Some(Message::Search(SearchMsg::PickOnYoutube)),
                     ))
                     .padding([6, 12]),
                 )
@@ -1416,7 +1422,7 @@ impl App {
         // YouTube search with nothing set up: pick on YouTube's own site,
         // in a window of lantern's, or search it in the browser. A link
         // pasted back from there plays like any other.
-        let typed = self.search.text().trim();
+        let typed = self.searching.search.text().trim();
         if setup && !typed.is_empty() {
             let browser = lantern_source_youtube::key::browser_search(typed);
             rows = rows.push(
@@ -1436,7 +1442,7 @@ impl App {
                     )
                     .padding([10, 18])
                     .style(look::pill(p, Tone::Solid))
-                    .on_press(Message::PickOnYoutube),
+                    .on_press(Message::Search(SearchMsg::PickOnYoutube)),
                     text(format!(
                         "Opens YouTube's search for “{typed}” in a lantern window. Click videos to add them here."
                     ))
@@ -1472,7 +1478,7 @@ impl App {
     fn result_row<'a>(&'a self, resource: &'a Resource) -> Element<'a, Message> {
         let p = self.palette;
         let ok = supported(resource);
-        let tone = if self.search.is_picked(resource) {
+        let tone = if self.searching.search.is_picked(resource) {
             Tone::Selected
         } else {
             Tone::Plain
@@ -1674,7 +1680,7 @@ impl App {
         // drag it to size the side it bounds, double-click it to let that
         // size itself again. The line lights while it's held.
         let seam = |side: Side, width: f32| {
-            let held = self.resizing == Some(side);
+            let held = self.windows.resizing == Some(side);
             let line = container(Space::new())
                 .width(if held { 2 } else { 1 })
                 .height(Fill)
@@ -1691,11 +1697,11 @@ impl App {
                     .height(Fill)
                     .padding(iced::Padding::default().top(SEAM_INSET).bottom(SEAM_INSET)),
             )
-            .on_press(Message::ResizePane(side))
+            .on_press(Message::Window(WindowMsg::ResizePane(side)))
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
         };
         let left = self.side_widths().0;
-        let right = match self.search_open {
+        let right = match self.searching.open {
             true => Some(Space::new().width(self.search_width()).into()),
             false => self.pane(layout.right.pane, self.side_width(), timing),
         };
@@ -1785,7 +1791,8 @@ impl App {
         .sum::<f32>()
             + 10.0 * live.len() as f32
             + FIT_SLACK;
-        let room = self.dashboard_size.height - 2.0 * EDGE - STRIP - GAP - 2.0 * CARD_PADDING;
+        let room =
+            self.windows.dashboard_size.height - 2.0 * EDGE - STRIP - GAP - 2.0 * CARD_PADDING;
         let full = (width * 9.0 / 16.0).round();
         let monitor = std::mem::replace(&mut live[1], Space::new().into());
         let slot = container(monitor).width(Fill);
@@ -1804,7 +1811,9 @@ impl App {
     /// The stage window should be open by the mode and the screens, and
     /// isn't: it was closed by hand or from outside.
     fn stage_missing(&self) -> bool {
-        self.stage_window.is_none() && self.mode != crate::mode::Mode::Plan && self.stage_expected()
+        self.windows.stage.is_none()
+            && self.service.mode != crate::mode::Mode::Plan
+            && self.stage_expected()
     }
 
     fn on_stage_section(&self) -> Vec<Element<'_, Message>> {
@@ -1812,9 +1821,9 @@ impl App {
         let scene = self.stage.program.as_ref();
         let blackout = self.stage.blackout;
         // With the stage window closed nothing here is in front of anyone.
-        let closed = self.stage_window.is_none() && self.mode != crate::mode::Mode::Plan;
+        let closed = self.windows.stage.is_none() && self.service.mode != crate::mode::Mode::Plan;
         let state = match (scene, blackout) {
-            _ if closed && self.stage_lost => chip(p, "the projector is gone", Tone::Alarm),
+            _ if closed && self.windows.stage_lost => chip(p, "the projector is gone", Tone::Alarm),
             _ if closed && self.stage_missing() => chip(p, "the stage is closed", Tone::Alarm),
             // No second screen: this picture is all there is to see.
             (Some(_), false) if closed => chip(p, "● this screen only", Tone::Plain),
@@ -1991,7 +2000,7 @@ impl App {
         .spacing(6)
         .align_y(Alignment::Center);
         // In a rehearsal: which step of how many this is.
-        if let Some((at, all)) = self.rehearsal.as_ref().and_then(|r| r.place()) {
+        if let Some((at, all)) = self.service.rehearsal.as_ref().and_then(|r| r.place()) {
             head = head.push(Space::new().width(Fill)).push(chip(
                 p,
                 &format!("{at} / {all}"),
@@ -2081,7 +2090,7 @@ impl App {
     /// The plan's step being looked at: the selected one, while the
     /// preview shows it or nothing, and no search result is picked.
     fn previewed_step(&self) -> Option<Step> {
-        if self.search.picked().is_some() {
+        if self.searching.search.picked().is_some() {
             return None;
         }
         let step = self.cued()?;
@@ -2102,7 +2111,7 @@ impl App {
     /// it has. Each says its key once the pointer rests on it.
     fn preview_acts(&self, wide: Length) -> Vec<Element<'_, Message>> {
         let p = self.palette;
-        if self.mode == crate::mode::Mode::Plan
+        if self.service.mode == crate::mode::Mode::Plan
             && let Some(step) = self.previewed_step()
         {
             return vec![self.step_acts(&step)];
@@ -2134,11 +2143,11 @@ impl App {
             )
         };
         let together = match self.searching() {
-            true => self.search.together().len(),
+            true => self.searching.search.together().len(),
             false => 0,
         };
         let add_together = format!("Add {together} to the plan");
-        let mut acts = vec![match (self.mode, self.can_edit()) {
+        let mut acts = vec![match (self.service.mode, self.can_edit()) {
             (crate::mode::Mode::Plan, _) if together > 1 => {
                 adds(Tone::Selected, &add_together, Op::AddToPlan)
             }
@@ -2228,15 +2237,16 @@ impl App {
         let Action::Show { resource: shown } = &step.action else {
             return None;
         };
-        let running = self.mode == crate::mode::Mode::Run;
+        let running = self.service.mode == crate::mode::Mode::Run;
         if !self.can_edit() || (running && !self.ahead(&plan, step.id)) {
             return None;
         }
         let pick = self
+            .searching
             .search
             .picked()
             .cloned()
-            .or_else(|| self.shelf_pick.as_ref().and_then(|id| self.shelf_file(id)))?;
+            .or_else(|| self.shelf.pick.as_ref().and_then(|id| self.shelf_file(id)))?;
         (pick.id != shown.id).then_some((step, pick))
     }
 
@@ -2256,7 +2266,7 @@ impl App {
                         "Back to the plan",
                         Tone::Selected,
                         PILL,
-                        Some(Message::Resume)
+                        Some(Message::Show(ShowMsg::Resume))
                     )),
                     pill(p, &label, Tone::Plain, PILL, moves.then_some(op(Op::Next))),
                 ]
@@ -2293,7 +2303,7 @@ impl App {
                 let steps = plan.steps().iter().any(|step| !step.is_section());
                 empty_monitor(
                     p,
-                    if !self.plans.has_plan(&plan) {
+                    if !self.plan_files.plans.has_plan(&plan) {
                         "No plan open"
                     } else if !steps {
                         "This plan has no steps yet"
@@ -2794,7 +2804,7 @@ impl App {
             )
             .height(PILL)
             .padding([0, 16])
-            .on_press(Message::Attachment(n))
+            .on_press(Message::Show(ShowMsg::Attachment(n)))
             .style(look::pill(p, Tone::Selected))
             .into()
         });
@@ -2821,7 +2831,7 @@ impl App {
                     &format!("Back to slide {}", left.frame + 1),
                     Tone::Selected,
                     PILL,
-                    Some(Message::BackToSlides { next: false }),
+                    Some(Message::Show(ShowMsg::BackToSlides { next: false })),
                 ),
                 text(if left.more {
                     format!(
@@ -2873,12 +2883,14 @@ impl App {
         let position = self.scrub.unwrap_or(timed.position.as_secs_f64());
         let timeline: Element<'_, Message> = match timed.duration {
             Some(duration) if !duration.is_zero() => {
-                slider(0.0..=duration.as_secs_f64(), position, Message::Scrub)
-                    .step(0.1)
-                    .on_release(Message::Scrubbed)
-                    .style(look::timeline(p))
-                    .width(Fill)
-                    .into()
+                slider(0.0..=duration.as_secs_f64(), position, |seconds| {
+                    Message::Show(ShowMsg::Scrub(seconds))
+                })
+                .step(0.1)
+                .on_release(Message::Show(ShowMsg::Scrubbed))
+                .style(look::timeline(p))
+                .width(Fill)
+                .into()
             }
             _ => Space::new().width(Fill).into(),
         };
@@ -2957,7 +2969,7 @@ impl App {
                     }),
             )
             .padding([4, 9])
-            .on_press(Message::GotoFrame(n))
+            .on_press(Message::Show(ShowMsg::GotoFrame(n)))
             .style(look::row(p, tone))
             .into()
         });
@@ -3231,7 +3243,7 @@ fn bang_row(p: Palette, bang: Bang) -> Element<'static, Message> {
     button(line)
         .width(Fill)
         .padding([12, 12])
-        .on_press(Message::Bang(bang.bang))
+        .on_press(Message::Search(SearchMsg::Bang(bang.bang)))
         .style(look::row(p, Tone::Plain))
         .into()
 }

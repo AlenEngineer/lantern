@@ -15,6 +15,7 @@ use iced::widget::{Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Task};
 use lantern_engine::{Session, Step, StepId};
 
+use crate::mode::ModeMsg;
 use crate::plan::pane;
 use crate::ui::length;
 use crate::ui::look::{self, BODY, BOLD, Icon, META, Tone};
@@ -102,8 +103,13 @@ impl App {
 
     /// Starts rehearsing `of`, or stops if it is what is being rehearsed.
     pub(crate) fn rehearse(&mut self, of: Option<StepId>) -> Task<Message> {
-        self.rehearsed = None;
-        if self.rehearsal.take().is_some_and(|was| was.of == of) {
+        self.service.rehearsed = None;
+        if self
+            .service
+            .rehearsal
+            .take()
+            .is_some_and(|was| was.of == of)
+        {
             return Task::none();
         }
         let plan = self.engine.0.plan();
@@ -119,7 +125,7 @@ impl App {
             return Task::none();
         };
         crate::log("rehearsal: starts");
-        self.rehearsal = Some(Rehearsal {
+        self.service.rehearsal = Some(Rehearsal {
             of,
             session,
             before: Duration::ZERO,
@@ -133,7 +139,7 @@ impl App {
 
     /// On to the next step now. After the last, the rehearsal is over.
     pub(crate) fn rehearse_next(&mut self) -> Task<Message> {
-        let Some(rehearsal) = &mut self.rehearsal else {
+        let Some(rehearsal) = &mut self.service.rehearsal else {
             return Task::none();
         };
         rehearsal.took += rehearsal.up();
@@ -151,8 +157,8 @@ impl App {
             }
             None => {
                 crate::log("rehearsal: over");
-                self.rehearsed = Some((rehearsal.of, rehearsal.took));
-                self.rehearsal = None;
+                self.service.rehearsed = Some((rehearsal.of, rehearsal.took));
+                self.service.rehearsal = None;
                 Task::none()
             }
         }
@@ -160,7 +166,7 @@ impl App {
 
     /// The clock's tick: a step that goes on, its time up, goes on.
     pub(crate) fn rehearse_tick(&mut self) -> Task<Message> {
-        let due = self.rehearsal.as_ref().is_some_and(|rehearsal| {
+        let due = self.service.rehearsal.as_ref().is_some_and(|rehearsal| {
             !rehearsal.paused()
                 && rehearsal.goes_on()
                 && rehearsal
@@ -174,7 +180,7 @@ impl App {
     }
 
     pub(crate) fn rehearse_pause(&mut self) {
-        if let Some(rehearsal) = &mut self.rehearsal {
+        if let Some(rehearsal) = &mut self.service.rehearsal {
             let paused = rehearsal.paused();
             rehearsal.hold(!paused);
         }
@@ -182,7 +188,7 @@ impl App {
 
     /// The next speed, round again after the fastest.
     pub(crate) fn rehearse_speed(&mut self) {
-        if let Some(rehearsal) = &mut self.rehearsal {
+        if let Some(rehearsal) = &mut self.service.rehearsal {
             // The time so far is kept at the speed it ran at.
             let paused = rehearsal.paused();
             rehearsal.hold(paused);
@@ -193,7 +199,7 @@ impl App {
 
     /// How far through `step` the rehearsal is, when it is the one up.
     pub(crate) fn rehearsed_part(&self, step: StepId) -> Option<f32> {
-        let rehearsal = self.rehearsal.as_ref()?;
+        let rehearsal = self.service.rehearsal.as_ref()?;
         let current = rehearsal.current().filter(|current| current.id == step)?;
         let length = self.rehearsed_length(current);
         Some((rehearsal.up().as_secs_f32() / length.as_secs_f32()).clamp(0.0, 1.0))
@@ -214,9 +220,9 @@ impl App {
                 tooltip::Position::Top,
             )
         };
-        let Some(rehearsal) = &self.rehearsal else {
+        let Some(rehearsal) = &self.service.rehearsal else {
             // Over: how long it really took, and the way to run it again.
-            let (of, took) = self.rehearsed?;
+            let (of, took) = self.service.rehearsed?;
             let plan = self.engine.0.plan();
             let name = match of {
                 Some(id) => plan.get(id)?.label.clone(),
@@ -228,7 +234,7 @@ impl App {
                         look::icon(Icon::Play, 16.0, p.on_surface).into(),
                         Tone::Plain,
                         "Rehearse it again",
-                        Message::Rehearse(of),
+                        Message::Mode(ModeMsg::Rehearse(of)),
                     ),
                     look::icon(Icon::Check, 16.0, p.primary),
                     container(text(name).size(BODY).wrapping(text::Wrapping::None))
@@ -270,13 +276,13 @@ impl App {
                 } else {
                     "Pause"
                 },
-                Message::RehearsePause,
+                Message::Mode(ModeMsg::RehearsePause),
             ),
             round(
                 look::icon(Icon::SkipNext, 16.0, ink(waiting)).into(),
                 tone(waiting),
                 "On to the next step now",
-                Message::RehearseNext,
+                Message::Mode(ModeMsg::RehearseNext),
             ),
             container(pane::bar(
                 p,
@@ -297,7 +303,7 @@ impl App {
                         .color(p.primary)
                 )
                 .padding([4, 9])
-                .on_press(Message::RehearseSpeed)
+                .on_press(Message::Mode(ModeMsg::RehearseSpeed))
                 .style(look::pill(p, Tone::Plain)),
                 "How fast its clock runs".to_string(),
                 tooltip::Position::Top,
@@ -306,7 +312,7 @@ impl App {
                 look::icon(Icon::Stop, 16.0, p.on_surface).into(),
                 Tone::Plain,
                 "Stop rehearsing",
-                Message::Rehearse(rehearsal.of),
+                Message::Mode(ModeMsg::Rehearse(rehearsal.of)),
             ),
         ]
         .spacing(8)
