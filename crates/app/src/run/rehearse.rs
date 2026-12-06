@@ -15,6 +15,7 @@ use iced::widget::{Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Task};
 use lantern_engine::{Session, Step, StepId};
 
+use crate::handlers::PlanEditMsg;
 use crate::mode::ModeMsg;
 use crate::plan::pane;
 use crate::ui::length;
@@ -134,7 +135,7 @@ impl App {
             took: Duration::ZERO,
             seen: Vec::new(),
         });
-        self.update(Message::Select(first))
+        self.update(Message::PlanEdit(PlanEditMsg::Select(first)))
     }
 
     /// On to the next step now. After the last, the rehearsal is over.
@@ -153,7 +154,7 @@ impl App {
             Some(next) => {
                 rehearsal.before = Duration::ZERO;
                 rehearsal.since = Some(Instant::now());
-                self.update(Message::Select(next))
+                self.update(Message::PlanEdit(PlanEditMsg::Select(next)))
             }
             None => {
                 crate::log("rehearsal: over");

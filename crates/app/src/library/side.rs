@@ -10,12 +10,41 @@ use iced::widget::{Space, button, column, container, row, scrollable, text, text
 use iced::{Alignment, Element, Fill, Length};
 use lantern_engine::{Look, LookChange, Phase, Plan, Rgb, Step, StepId};
 
+use crate::handlers::{PlanEditMsg, SidePanelMsg};
 use crate::output::outputs::Place;
 use crate::run::ready::Level;
 use crate::ui::length;
 use crate::ui::look::{self, BODY, BOLD, Icon, META, Tone};
 use crate::ui::widgets::{self, Filled, hinted};
 use crate::{App, Message};
+
+/// What the side panel holds: its lens, the look being typed, the plan's
+/// own panel in its place, a fill under way, and a step's look and timing
+/// and layout as they are typed.
+#[derive(Default)]
+pub(crate) struct SidePanelState {
+    /// While planning, the step whose look and timing are open under the
+    /// preview, from its Look & timing: only ever the step looked at, so
+    /// picking another closes them. In a run the selected step's are open
+    /// under its row ([`App::card_open`]).
+    pub(crate) look_and_timing: Option<StepId>,
+    /// The fill of a section under way.
+    pub(crate) filling: Option<crate::plan::fill::panel::Filling>,
+    /// The open plan's own settings are on show, in the side panel's place.
+    pub(crate) plan_panel: bool,
+    /// The folder typed there that isn't in the plan yet: which of its
+    /// folders, and as typed.
+    pub(crate) plan_typed: Option<(usize, String)>,
+    /// What the side panel shows.
+    pub(crate) lens: Lens,
+    /// A look value as typed so far: whose, which, and the text.
+    pub(crate) look_typed: Option<(Option<StepId>, Field, String)>,
+    /// Where sound went when the Check lens was last opened.
+    pub(crate) sound_now: Option<crate::run::before::Sound>,
+    /// A quote being typed into a picked step's card, to lay out with
+    /// what it shows.
+    pub(crate) layout_typed: Option<(StepId, String)>,
+}
 
 /// What the side panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -259,10 +288,10 @@ pub(crate) fn look_control<'a>(
         let shown = !look.no_reference;
         return button(text(if shown { "Shown" } else { "Hidden" }).size(META))
             .padding([4, 10])
-            .on_press(Message::LookEdit(
+            .on_press(Message::SidePanel(SidePanelMsg::LookEdit(
                 field,
                 if shown { "hidden" } else { "shown" }.to_string(),
-            ))
+            )))
             .style(look::pill(
                 p,
                 if shown { Tone::Selected } else { Tone::Plain },
@@ -270,7 +299,7 @@ pub(crate) fn look_control<'a>(
             .into();
     }
     let input = text_input(field.name(), typed)
-        .on_input(move |typed| Message::LookEdit(field, typed))
+        .on_input(move |typed| Message::SidePanel(SidePanelMsg::LookEdit(field, typed)))
         .size(META)
         .padding([4, 8])
         .style(look::input(p));
@@ -298,7 +327,7 @@ pub(crate) fn set_here<'a>(
         p,
         button(text("set here ✕").size(size).font(BOLD).color(p.primary))
             .padding([3, 8])
-            .on_press(Message::LookReset(field))
+            .on_press(Message::SidePanel(SidePanelMsg::LookReset(field)))
             .style(look::pill(p, Tone::Selected)),
         about.to_string(),
         tooltip::Position::Left,
@@ -309,7 +338,7 @@ impl App {
     /// What the box of `field` shows for the look of `target`: what is
     /// being typed there, or else what `look` says.
     pub(crate) fn look_shown(&self, target: Option<StepId>, field: Field, look: &Look) -> String {
-        match &self.look_typed {
+        match &self.side_panel.look_typed {
             Some((of, typing, typed)) if *of == target && *typing == field => typed.clone(),
             _ => field.of(look),
         }
@@ -320,7 +349,7 @@ impl App {
     fn look_target(&self) -> Option<StepId> {
         // The plan's own panel edits the plan's look, whatever is selected.
         self.selected
-            .filter(|_| !self.plan_panel)
+            .filter(|_| !self.side_panel.plan_panel)
             .filter(|id| self.engine.0.plan().get(*id).is_some())
     }
 
@@ -365,14 +394,14 @@ impl App {
                 }
             });
         }
-        self.look_typed = Some((target, field, typed));
+        self.side_panel.look_typed = Some((target, field, typed));
     }
 
     /// `field` goes back to what the level above says.
     pub(crate) fn look_reset(&mut self, field: Field) {
         let target = self.look_target();
         let usual = self.config.stage.clone();
-        self.look_typed = None;
+        self.side_panel.look_typed = None;
         self.remember(None);
         self.engine.0.edit_plan(|plan| match target {
             Some(id) => {
@@ -413,7 +442,7 @@ impl App {
         // Look and Check are small buttons, lit while in use: pressed
         // again, the library is back.
         let lens = |lens: Lens, icon: Icon, about: &str, count: usize| {
-            let on = self.lens == lens;
+            let on = self.side_panel.lens == lens;
             let ink = if on { p.primary } else { p.on_surface_variant };
             let mut content = row![look::icon(icon, 15.0, ink)]
                 .spacing(4)
@@ -425,7 +454,11 @@ impl App {
                 p,
                 button(content)
                     .padding([9, 8])
-                    .on_press(Message::Lens(if on { Lens::Add } else { lens }))
+                    .on_press(Message::SidePanel(SidePanelMsg::Lens(if on {
+                        Lens::Add
+                    } else {
+                        lens
+                    })))
                     .style(look::strip_item(
                         p,
                         if on { Tone::Selected } else { Tone::Plain },
@@ -446,7 +479,7 @@ impl App {
         ]
         .spacing(4)
         .align_y(Alignment::Center);
-        let body: Element<'_, Message> = match self.lens {
+        let body: Element<'_, Message> = match self.side_panel.lens {
             Lens::Add => self.shelf_pane(),
             Lens::Look => scrollable(self.look_lens(&plan)).height(Fill).into(),
             Lens::Check => scrollable(self.check_lens(&plan)).height(Fill).into(),
@@ -493,7 +526,7 @@ impl App {
         crumbs = crumbs.push(crumb(
             plan.title.clone(),
             target.is_none(),
-            Some(Message::Unselect),
+            Some(Message::SidePanel(SidePanelMsg::Unselect)),
         ));
         if let Some(at) = at {
             for id in plan.within(at) {
@@ -501,7 +534,7 @@ impl App {
                     crumbs = crumbs.push(crumb(
                         section.label.clone(),
                         false,
-                        Some(Message::Select(id)),
+                        Some(Message::PlanEdit(PlanEditMsg::Select(id))),
                     ));
                 }
             }
@@ -628,7 +661,7 @@ impl App {
                 button(row)
                     .width(Fill)
                     .padding([8, 10])
-                    .on_press(Message::Select(issue.step))
+                    .on_press(Message::PlanEdit(PlanEditMsg::Select(issue.step)))
                     .style(look::row_filled(p, p.surface_container_highest)),
             );
         }
@@ -690,7 +723,7 @@ impl App {
         }
         // Where sound and the stage go, as they stood when this lens was
         // opened.
-        let sound: Element<'a, Message> = match &self.sound_now {
+        let sound: Element<'a, Message> = match &self.side_panel.sound_now {
             Some(sound) => {
                 let off = sound.muted || sound.volume < 0.01;
                 let colour = if off { p.error } else { p.primary };

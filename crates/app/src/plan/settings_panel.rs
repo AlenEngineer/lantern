@@ -12,6 +12,7 @@ use std::path::Path;
 use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Fill};
 
+use crate::handlers::SidePanelMsg;
 use crate::library;
 use crate::library::side::{self, Field, From};
 use crate::plan::files::PlanFilesMsg;
@@ -46,38 +47,46 @@ fn folder_box(at: usize) -> String {
 impl App {
     pub(crate) fn plan_edit(&mut self, edit: PlanEdit) -> iced::Task<Message> {
         match edit {
-            PlanEdit::Toggle if self.plan_panel => return self.plan_edit(PlanEdit::Close),
+            PlanEdit::Toggle if self.side_panel.plan_panel => {
+                return self.plan_edit(PlanEdit::Close);
+            }
             PlanEdit::Toggle => {
-                self.plan_panel = true;
+                self.side_panel.plan_panel = true;
                 // The panel has the side to itself.
-                self.filling = None;
-                self.look_typed = None;
-                self.plan_typed = None;
+                self.side_panel.filling = None;
+                self.side_panel.look_typed = None;
+                self.side_panel.plan_typed = None;
                 self.plan_files.deleting_plan = false;
             }
             PlanEdit::Close => {
                 self.keep_typed();
-                self.plan_panel = false;
-                self.look_typed = None;
+                self.side_panel.plan_panel = false;
+                self.side_panel.look_typed = None;
                 self.plan_files.deleting_plan = false;
             }
             PlanEdit::Folder(at, typed) => {
                 // Another row was being typed in: that one is meant.
-                if self.plan_typed.as_ref().map(|(typing, _)| *typing) != Some(at) {
+                if self
+                    .side_panel
+                    .plan_typed
+                    .as_ref()
+                    .map(|(typing, _)| *typing)
+                    != Some(at)
+                {
                     self.keep_typed();
                 }
-                self.plan_typed = Some((at, typed));
+                self.side_panel.plan_typed = Some((at, typed));
             }
             PlanEdit::Done => self.keep_typed(),
             PlanEdit::AddFolder => {
                 self.keep_typed();
                 let at = self.engine.0.plan().folders.len();
-                self.plan_typed = Some((at, String::new()));
+                self.side_panel.plan_typed = Some((at, String::new()));
                 return iced::widget::operation::focus(folder_box(at));
             }
             PlanEdit::RemoveFolder(at) => {
                 // A row not in the plan yet is only taken back.
-                let typing = self.plan_typed.take();
+                let typing = self.side_panel.plan_typed.take();
                 let folders = self.engine.0.plan().folders.len();
                 if at < folders {
                     self.remember(None);
@@ -86,7 +95,7 @@ impl App {
                     });
                     self.sync_library();
                 } else if typing.as_ref().map(|(typing, _)| *typing) != Some(at) {
-                    self.plan_typed = typing;
+                    self.side_panel.plan_typed = typing;
                 }
             }
             PlanEdit::Bible(name) => {
@@ -113,7 +122,7 @@ impl App {
     /// the plan reads the same on another computer). Typed empty, the
     /// folder is gone. The library then looks in what the plan has now.
     fn keep_typed(&mut self) {
-        let Some((at, typed)) = self.plan_typed.take() else {
+        let Some((at, typed)) = self.side_panel.plan_typed.take() else {
             return;
         };
         let typed = typed.trim().to_string();
@@ -140,12 +149,12 @@ impl App {
 
     /// The panel, while it is open.
     pub(crate) fn plan_card(&self) -> Option<Element<'_, Message>> {
-        if !self.plan_panel {
+        if !self.side_panel.plan_panel {
             return None;
         }
         let p = self.palette;
         let plan = self.engine.0.plan();
-        let edit = |edit: PlanEdit| Message::PlanPanel(edit);
+        let edit = |edit: PlanEdit| Message::SidePanel(SidePanelMsg::PlanPanel(edit));
         let name = |words: &'static str| {
             text(words)
                 .size(META)
@@ -199,7 +208,7 @@ impl App {
             .iter()
             .map(|folder| folder.display().to_string())
             .collect();
-        if let Some((at, typed)) = &self.plan_typed {
+        if let Some((at, typed)) = &self.side_panel.plan_typed {
             match rows.get_mut(*at) {
                 Some(row) => row.clone_from(typed),
                 None => rows.push(typed.clone()),
@@ -213,7 +222,12 @@ impl App {
             .to_path_buf();
         for (at, folder) in rows.iter().enumerate() {
             // One that isn't on this computer says so by its colour.
-            let typing = self.plan_typed.as_ref().map(|(typing, _)| *typing) == Some(at);
+            let typing = self
+                .side_panel
+                .plan_typed
+                .as_ref()
+                .map(|(typing, _)| *typing)
+                == Some(at);
             let there = folder.trim().is_empty()
                 || crate::config::resolve(
                     Path::new(folder.trim()),

@@ -1,0 +1,700 @@
+//! The keyboard's operations ([`Op`]): a key, a button or a script press,
+//! done as the mode in force lets it.
+
+use iced::Task;
+use iced::widget::{operation, scrollable};
+use lantern_engine::{Action, Plan, StepId};
+
+use crate::dashboard::SEARCH_BOX;
+use crate::handlers::PlanEditMsg;
+use crate::handlers::search::live_search;
+use crate::keys::Op;
+use crate::library::search::Live;
+use crate::library::shelf;
+use crate::mode::ShowMsg;
+use crate::plan::files::Switch;
+use crate::plan::{edit, files, pane};
+use crate::{App, Message, keys, log, mode, settings};
+
+impl App {
+    /// A key, button or script press. `only_if_empty`: it only counts
+    /// while the search box is empty.
+    pub(crate) fn key(&mut self, op: Op, only_if_empty: bool) -> Task<Message> {
+        if !only_if_empty || self.searching.search.query.is_empty() || self.searching.stepping {
+            return self.op(op);
+        }
+        Task::none()
+    }
+
+    pub(crate) fn op(&mut self, op: Op) -> Task<Message> {
+        // What a removal or an undo changes, the rows show moving: those
+        // gone close up where they were, those back grow in.
+        let before =
+            matches!(op, Op::RemoveStep | Op::Undo | Op::Redo).then(|| self.engine.0.plan());
+        let task = self.op_now(op);
+        if let Some(before) = before {
+            let after = self.engine.0.plan();
+            self.rows_changed(&before, &after);
+        }
+        task
+    }
+
+    /// The rows that went from `before` to `after` close up where they
+    /// were; those that came grow in.
+    pub(crate) fn rows_changed(&mut self, before: &Plan, after: &Plan) {
+        let kept = |plan: &Plan, id: StepId| plan.get(id).is_some();
+        let gone: Vec<(usize, StepId)> = before
+            .steps()
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| !step.is_section() && !kept(after, step.id))
+            .map(|(at, step)| (at, step.id))
+            .collect();
+        if let Some((first, _)) = gone.first() {
+            // Before the first row after them that is still there.
+            let anchor = before.steps()[*first..]
+                .iter()
+                .find(|step| !step.is_section() && kept(after, step.id))
+                .map(|step| step.id);
+            let ids: Vec<StepId> = gone.iter().map(|(_, id)| *id).collect();
+            self.motion.rows_gone(anchor, self.rows_tall(&ids));
+        }
+        let came: Vec<StepId> = after
+            .steps()
+            .iter()
+            .filter(|step| !step.is_section() && !kept(before, step.id))
+            .map(|step| step.id)
+            .collect();
+        if !came.is_empty() {
+            self.motion.rows_came(came);
+        }
+    }
+
+    pub(crate) fn op_now(&mut self, op: Op) -> Task<Message> {
+        let engine = self.engine.0.clone();
+        // In a rehearsal, Space moves it on as it would the service.
+        if op == Op::Next && self.service.rehearsal.is_some() {
+            return self.rehearse_next();
+        }
+        let op = match self.op_in_mode(op) {
+            Ok(op) => op,
+            Err(why) => {
+                log(format!("mode: {why}"));
+                self.refuse(why);
+                return Task::none();
+            }
+        };
+        match op {
+            // Behind the settings nothing of the switch is in sight.
+            Op::Mode(_) if self.settings.is_some() => {}
+            Op::Mode(to) => {
+                return match (self.service.mode, to) {
+                    (mode::Mode::Plan, mode::Mode::Run) => self.start_service(),
+                    (mode::Mode::Run, mode::Mode::Plan) => self.end_service(),
+                    (_, to) => self.set_mode(to),
+                };
+            }
+            Op::Unlock => self.toggle_unlock(),
+            // By hand: it holds until the mode changes.
+            Op::Stage => self.windows.stage_wish = Some(self.windows.stage.is_none()),
+            Op::Pane => return self.switch_pane(),
+            // While a section is carried, → and ← take it a level in or
+            // out, even with the keys in the library: a header carried
+            // off is never let go over, so it was never pressed.
+            Op::In | Op::Out
+                if self
+                    .drag
+                    .as_ref()
+                    .is_some_and(|drag| drag.moving && drag.is_section()) =>
+            {
+                let plan = engine.plan();
+                if let Some(drag) = self.drag.as_mut() {
+                    drag.nudge(op == Op::In);
+                    drag.aim_level(&plan);
+                }
+            }
+            // The library has the arrows: they walk its tree.
+            Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast
+                if !self.searching() && self.keys_in_library() =>
+            {
+                return self.shelf_move(go(op));
+            }
+            Op::In | Op::Out if !self.searching() && self.keys_in_library() => {
+                return self.shelf_side(op == Op::In);
+            }
+            Op::Enter if !self.searching() && self.keys_in_library() && self.shelf_enter() => {}
+            // In the plan, → opens a section and then steps into it; ←
+            // closes it, and from a step goes up to its heading.
+            Op::In | Op::Out => {
+                let plan = engine.plan();
+                let steps = plan.steps();
+                let in_plan = !matches!(self.plan_files.plans.mode, files::Mode::Browsing(_));
+                let at = self
+                    .selected
+                    .filter(|_| in_plan && !self.searching())
+                    .and_then(|id| plan.position(id));
+                let Some(at) = at else {
+                    return Task::none();
+                };
+                let into = op == Op::In;
+                let step = &steps[at];
+                if step.is_section() {
+                    let folded = self.shut(&self.timing(), step.id);
+                    // Into it: its first row, a step or a section in it.
+                    let inside = steps.get(at + 1).filter(|_| plan.group_end(at) > at + 1);
+                    match (into, folded, inside) {
+                        (true, true, _) | (false, false, _) => {
+                            return self.update(Message::PlanEdit(PlanEditMsg::Fold(step.id)));
+                        }
+                        (true, false, Some(inside)) => {
+                            return self.update(Message::PlanEdit(PlanEditMsg::Select(inside.id)));
+                        }
+                        _ => {}
+                    }
+                } else if !into && let Some(above) = plan.within(at).last() {
+                    return self.update(Message::PlanEdit(PlanEditMsg::Select(*above)));
+                }
+            }
+            // A service cut short is picked up where it was: its step
+            // goes on, at its slide.
+            Op::Next if self.service.resuming.is_some() => {
+                if let Some((step, frame)) = self.service.resuming.take()
+                    && let Err(err) = engine.go_to_at(step, frame)
+                {
+                    log(format!("mode: can't pick the service up: {err}"));
+                }
+                self.searching.stepping = true;
+                return Task::batch([self.preload(), self.arrive()]);
+            }
+            // In Live there is no plan to step through: Next and Prev
+            // turn the slides of what is on stage, and no more.
+            Op::Next | Op::Prev
+                if self.service.mode == mode::Mode::Live && !self.left_for_program() =>
+            {
+                let at = self.stage.picture().map(lantern_engine::Scene::frame);
+                let to = match (at, op == Op::Next) {
+                    (Some(at), true) => Some(at + 1),
+                    (Some(at), false) => at.checked_sub(1),
+                    (None, _) => None,
+                };
+                if let Some(to) = to {
+                    engine.goto_frame(to);
+                    self.searching.stepping = true;
+                }
+            }
+            // Without a search, Enter takes what the arrows are on in the
+            // plan pane: a saved plan.
+            Op::Enter
+                if !self.searching()
+                    && self.plan_files.list_pick.is_some()
+                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) =>
+            {
+                let Some(path) = self.plan_files.list_pick.take() else {
+                    return Task::none();
+                };
+                let template = match &self.plan_files.plans.mode {
+                    files::Mode::Browsing(entries) => entries
+                        .iter()
+                        .find(|entry| entry.path == path)
+                        .is_some_and(|entry| entry.summary.as_ref().is_ok_and(|s| s.template)),
+                    _ => false,
+                };
+                return self.switch_plan(if template {
+                    Switch::FromTemplate(path)
+                } else {
+                    Switch::Open(path)
+                });
+            }
+            Op::Enter => {
+                if self.searching.search.completion(&engine).is_some() {
+                    return self.op(Op::Complete);
+                }
+                if let Some(stream) = self.searching.search.start_on_enter(&engine) {
+                    return live_search(stream);
+                }
+                // With nothing searched, Enter shows the selected plan step;
+                // while searching, the result.
+                if self.searching.search.text().is_empty() && self.cued().is_some() {
+                    return self.op(Op::Take);
+                }
+                if self.searching.search.picked().is_none() {
+                    if let Some(first) = self.searching.search.pick_nth(0) {
+                        engine.preview(first);
+                        return self.scroll_to_pick();
+                    }
+                    // Nothing found, or still searching: Enter has nothing
+                    // to show, and must not show what was looked at before.
+                    if self.searching.search.live != Live::Idle
+                        || !self.searching.search.query.trim().is_empty()
+                    {
+                        return Task::none();
+                    }
+                }
+                return self.op(Op::Take);
+            }
+            Op::Take => {
+                // The selected plan step, if it's what's lined up: going to
+                // it keeps the plan, the timer and PgDn in step.
+                let preview = engine.stage().preview;
+                let cued = self.cued().filter(|step| match (&step.action, &preview) {
+                    (Action::Show { resource }, Some(scene)) => resource.id == scene.resource.id,
+                    (_, Some(_)) => false,
+                    (action, None) => !matches!(action, Action::Show { .. }),
+                });
+                if let Some(step) = cued {
+                    self.selected = None;
+                    self.searching.spent = !self.searching.search.query.is_empty();
+                    if let Err(err) = engine.go_to(step.id) {
+                        log(format!("dashboard: {err}"));
+                    }
+                    // The step was only lined up to look at: Next goes
+                    // back to the plan's next step.
+                    engine.clear_preview();
+                    return Task::batch([self.preload(), self.arrive()]);
+                }
+                if engine.take() {
+                    self.searching.search.unpick();
+                    self.searching.stepping = true;
+                    self.searching.spent = !self.searching.search.query.is_empty();
+                }
+            }
+            // Results picked together go in together, in their order,
+            // after the selected step.
+            Op::AddToPlan if self.searching() && !self.searching.search.together().is_empty() => {
+                self.remember(None);
+                let mut after = self.selected;
+                let mut ids = Vec::new();
+                for resource in self.searching.search.together() {
+                    let id = engine.add_resource(after, &resource);
+                    after = Some(id);
+                    ids.push(id);
+                }
+                self.motion.rows_came(ids.clone());
+                self.selected = ids.first().copied();
+                self.plan_edit.picked = ids;
+                self.searching.search.unpick();
+                return self.preload();
+            }
+            Op::AddToPlan => {
+                // While searching, the result picked or else the first;
+                // otherwise what's in preview.
+                let resource = if self.searching.search.text().is_empty() {
+                    engine.stage().preview.map(|scene| scene.resource.clone())
+                } else {
+                    self.searching
+                        .search
+                        .picked()
+                        .cloned()
+                        .or_else(|| self.searching.search.first())
+                };
+                if let Some(resource) = resource {
+                    self.remember(None);
+                    let id = engine.add_resource(self.selected, &resource);
+                    self.selected = Some(id);
+                    // It travels from where it was found, or looked at, to
+                    // its row.
+                    let from = match self.searching() {
+                        true => iced::Point::new(
+                            self.windows.dashboard_size.width * 0.8,
+                            self.windows.dashboard_size.height * 0.2,
+                        ),
+                        false => iced::Point::new(
+                            self.windows.dashboard_size.width * 0.45,
+                            self.windows.dashboard_size.height * 0.3,
+                        ),
+                    };
+                    self.motion.flies(id, resource.title.clone(), from);
+                    return self.preload();
+                }
+            }
+            Op::Standby => {
+                // While searching, the result picked or else the first;
+                // otherwise what's lined up, such as the selected step's.
+                let found = self
+                    .searching
+                    .search
+                    .picked()
+                    .cloned()
+                    .or_else(|| self.searching.search.first())
+                    .filter(|_| self.searching() && !self.searching.search.query.trim().is_empty());
+                let resource =
+                    found.or_else(|| engine.stage().preview.map(|scene| scene.resource.clone()));
+                if let Some(resource) = resource {
+                    let resource = (*resource).clone();
+                    let kept =
+                        engine.edit_plan(|plan| plan.standby.iter().any(|r| r.id == resource.id));
+                    if !kept {
+                        self.remember(None);
+                        engine.edit_plan(|plan| plan.keep_ready(resource));
+                    }
+                    return self.preload();
+                }
+            }
+            // From what a slide played, Next and Prev go back to the
+            // slides: on to the one after, or back to the one it was on.
+            Op::Next | Op::Prev if self.left_for_program() => {
+                return self.update(Message::Show(ShowMsg::BackToSlides {
+                    next: op == Op::Next,
+                }));
+            }
+            Op::Next | Op::Prev => {
+                let moved = if op == Op::Next {
+                    engine.next()
+                } else {
+                    engine.prev()
+                };
+                // The operator moved the plan on, or began to as the step
+                // fades out: the step that was being looked at lets go, so
+                // the row on stage is the only one lit and Up next shows
+                // what follows. A step going on by itself leaves the
+                // selection alone: it may be mid-edit.
+                if matches!(
+                    moved,
+                    lantern_engine::Moved::Step(_) | lantern_engine::Moved::FadingOut(_)
+                ) && self.selected.take().is_some()
+                    && self.searching.search.picked().is_none()
+                {
+                    engine.clear_preview();
+                }
+                return Task::batch([self.preload(), self.arrive()]);
+            }
+            Op::PlayPause => {
+                engine.toggle_playback();
+            }
+            Op::Blackout => {
+                engine.toggle_blackout();
+            }
+            Op::Clear => engine.clear(),
+            // Without a search the arrows are the plan pane's: the kinds
+            // of step while Add step is open, the saved plans in the list,
+            // the steps in a plan.
+            Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast if !self.searching() => {
+                let go = go(op);
+                let around = |at: Option<usize>, len: usize| go.from(at, len);
+                // Home and End bring their end of the pane into sight.
+                let ends = match go {
+                    shelf::Go::First => {
+                        operation::snap_to(pane::ROWS, scrollable::RelativeOffset::START)
+                    }
+                    shelf::Go::Last => {
+                        operation::snap_to(pane::ROWS, scrollable::RelativeOffset::END)
+                    }
+                    _ => Task::none(),
+                };
+                if let files::Mode::Browsing(entries) = &self.plan_files.plans.mode {
+                    let order = self.plan_files.plans.listed(entries);
+                    let at = self
+                        .plan_files
+                        .list_pick
+                        .as_ref()
+                        .and_then(|pick| order.iter().position(|entry| &entry.path == pick));
+                    self.plan_files.list_pick =
+                        around(at, order.len()).map(|at| order[at].path.clone());
+                } else {
+                    // The steps in sight, then what's on standby under
+                    // them. A folded section's steps are passed over.
+                    let plan = engine.plan();
+                    let current = engine.current_step().map(|step| step.id);
+                    let mut hidden_to = 0;
+                    let timing = self.timing();
+                    let seen: Vec<StepId> = plan
+                        .steps()
+                        .iter()
+                        .enumerate()
+                        .filter(|(index, step)| {
+                            let hidden = *index < hidden_to;
+                            if step.is_section() {
+                                if !hidden && self.shut(&timing, step.id) {
+                                    hidden_to = plan.group_end(*index);
+                                }
+                                return !hidden;
+                            }
+                            !hidden || Some(step.id) == current || Some(step.id) == self.selected
+                        })
+                        .map(|(_, step)| step.id)
+                        .collect();
+                    let steps = seen.len();
+                    let at = match self
+                        .selected
+                        .and_then(|id| seen.iter().position(|seen| *seen == id))
+                    {
+                        Some(at) => Some(at),
+                        None => self.standby_lined_up().map(|at| steps + at),
+                    };
+                    match around(at, steps + plan.standby.len()) {
+                        Some(at) if at < steps => {
+                            return Task::batch([
+                                self.update(Message::PlanEdit(PlanEditMsg::Select(seen[at]))),
+                                ends,
+                            ]);
+                        }
+                        Some(at) => {
+                            return Task::batch([
+                                self.line_up_standby(&plan.standby[at - steps].id),
+                                ends,
+                            ]);
+                        }
+                        None => {}
+                    }
+                }
+            }
+            Op::PickNext | Op::PickPrev => {
+                if let Some(resource) = self.searching.search.step(op == Op::PickNext) {
+                    engine.preview(resource);
+                    return self.scroll_to_pick();
+                }
+            }
+            // In a search Home and End are the box's own.
+            Op::PickFirst | Op::PickLast => {}
+            Op::ClearSearch if self.settings.is_some() => return self.op(Op::Settings),
+            // Esc lets go of a drag without moving anything.
+            Op::ClearSearch if self.drag.is_some() => self.drag = None,
+            Op::ClearSearch if self.rail.pull.is_some() => self.rail.pull = None,
+            Op::ClearSearch if self.rail.ring.is_some() => {
+                self.rail.ring = None;
+                self.rail.repeat_until.clear();
+            }
+            Op::ClearSearch => {
+                // Esc also lets go of a name being typed, and of Add step.
+                if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
+                    self.plan_files.plans.cancel();
+                }
+                // With nothing else to let go of, Esc leaves the list of
+                // plans for the plan that's open.
+                let idle = self.plan_files.importing.is_none()
+                    && !self.searching()
+                    && !matches!(self.plan_files.plans.mode, files::Mode::Renaming(_));
+                if idle
+                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
+                    && self.plan_files.plans.has_plan(&engine.plan())
+                {
+                    self.plan_files.plans.cancel();
+                }
+                // Esc empties the search and keeps its bang, for the next
+                // search of the same source; on an empty box it closes
+                // the search, and the bang goes with it.
+                let closing = !self.searching.open || self.searching.search.query.is_empty();
+                if closing {
+                    self.searching.open = false;
+                }
+                self.plan_edit.editing = None;
+                self.plan_edit.target_typed = None;
+                self.plan_edit.starts_typed = None;
+                self.plan_files.list_pick = None;
+                self.plan_files.importing = None;
+                if closing {
+                    self.searching.search.clear(&engine);
+                } else {
+                    self.searching.search.empty(&engine);
+                }
+                return operation::focus(SEARCH_BOX);
+            }
+            Op::Save if self.settings.is_some() => self.save_settings(),
+            // Closing with changes unsaved asks once: the first press says
+            // so, the second discards them.
+            Op::Settings
+                if self
+                    .settings
+                    .as_ref()
+                    .is_some_and(|draft| draft.is_dirty() && !draft.leaving) =>
+            {
+                keys::record(false);
+                if let Some(draft) = &mut self.settings {
+                    draft.leaving = true;
+                    draft.notice = Some(Err(format!(
+                        "Unsaved changes: {} again discards them.",
+                        keys::label(Op::ClearSearch)
+                    )));
+                }
+            }
+            Op::Settings => {
+                keys::record(false);
+                self.plan_edit.starts_typed = None;
+                self.plan_files.deleting_plan = false;
+                self.settings = match self.settings {
+                    Some(_) => None,
+                    None => Some(self.settings_draft()),
+                };
+                if self.settings.is_none() {
+                    return operation::focus(SEARCH_BOX);
+                }
+            }
+            Op::DropBang => {
+                let edit = self.searching.search.drop_bang(&engine);
+                return self.searched(edit);
+            }
+            Op::Save => {
+                self.plan_files.plans.save(&engine);
+                self.motion.saved();
+            }
+            Op::Search => {
+                self.searching.open = true;
+                return Task::batch([
+                    operation::focus(SEARCH_BOX),
+                    operation::move_cursor_to_end(SEARCH_BOX),
+                ]);
+            }
+            Op::Rename
+                if self.searching()
+                    || matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) => {}
+            Op::Rename => match self.selected {
+                Some(step) => {
+                    return self.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+                        step,
+                        edit::Part::Name,
+                    )))));
+                }
+                // With nothing selected, the plan's own name.
+                None if self.service.mode == mode::Mode::Plan => return self.name_plan(),
+                None => {}
+            },
+            // A copy of what is selected, right after it: the steps picked
+            // together, or the selected step or section; and selected.
+            Op::Duplicate if !self.searching() => {
+                let ids: Vec<StepId> = match self.plan_edit.picked.len() > 1 {
+                    true => self.plan_edit.picked.clone(),
+                    false => self.selected.into_iter().collect(),
+                };
+                if ids.is_empty() {
+                    return Task::none();
+                }
+                self.remember(None);
+                let copies = engine.edit_plan(|plan| plan.duplicate(&ids));
+                if let Some(first) = copies.first() {
+                    self.motion.changed(*first);
+                    self.selected = Some(*first);
+                    self.plan_edit.picked = match copies.len() > 1 {
+                        true => copies,
+                        false => Vec::new(),
+                    };
+                }
+                return self.preload();
+            }
+            Op::Duplicate => {}
+            // Delete takes away what is selected, whatever it is: the loop
+            // or drawn order whose line was pressed (its steps stay); the
+            // steps picked together; the selected step; a section (its
+            // steps stay, and with Shift they go too). One undo brings it
+            // all back.
+            Op::RemoveStep if !self.searching() => {
+                if let Some(line) = self.rail.line_picked.take() {
+                    self.remember(None);
+                    // A section's join is on the same span, and stays.
+                    engine.edit_plan(|plan| {
+                        plan.unloop(line);
+                        plan.unshuffle(line);
+                    });
+                    self.plan_edit.picked.clear();
+                    return self.preload();
+                }
+                let ids: Vec<StepId> = match self.plan_edit.picked.len() > 1 {
+                    true => self.plan_edit.picked.clone(),
+                    false => self.selected.into_iter().collect(),
+                };
+                if !ids.is_empty() {
+                    let whole = self.mods.shift();
+                    self.remember(None);
+                    engine.edit_plan(|plan| {
+                        for id in &ids {
+                            let section = plan.get(*id).is_some_and(|step| step.is_section());
+                            match (section, whole) {
+                                (true, false) => {
+                                    plan.unbracket(*id);
+                                }
+                                (true, true) => {
+                                    let rows: Vec<StepId> = plan
+                                        .position(*id)
+                                        .map(|at| {
+                                            plan.steps()[at..plan.group_end(at)]
+                                                .iter()
+                                                .map(|step| step.id)
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    for row in rows.into_iter().rev() {
+                                        plan.remove(row);
+                                    }
+                                }
+                                (false, _) => {
+                                    plan.remove(*id);
+                                }
+                            }
+                        }
+                    });
+                    self.selected = None;
+                    self.plan_edit.picked.clear();
+                    self.close_note();
+                    return self.preload();
+                }
+                // With no step selected, what's lined up from standby.
+                if let Some(at) = self.standby_lined_up().filter(|_| !self.searching()) {
+                    let id = engine.edit_plan(|plan| plan.standby[at].id.clone());
+                    return self.update(Message::PlanEdit(PlanEditMsg::Unstandby(id)));
+                }
+            }
+            // With no edit to take back, a plan just deleted comes back.
+            Op::RemoveStep => {}
+            Op::Undo
+                if self.plan_edit.undo.is_empty() && self.plan_files.plans.undelete(&engine) =>
+            {
+                return self.switched(true);
+            }
+            Op::Undo => {
+                if let Some(before) = self.plan_edit.undo.pop() {
+                    self.plan_edit.redo.push(engine.plan());
+                    return self.put_back(before);
+                }
+            }
+            Op::Redo => {
+                if let Some(after) = self.plan_edit.redo.pop() {
+                    self.plan_edit.undo.push(engine.plan());
+                    return self.put_back(after);
+                }
+            }
+            Op::Open => {
+                self.plan_files.list_pick = None;
+                self.plan_files.plans.browse();
+            }
+            // In the list of plans it's a new plan; in a plan, a new step.
+            Op::New if matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) => {
+                return self.switch_plan(Switch::New);
+            }
+            Op::New => {
+                return self.update(Message::PlanEdit(PlanEditMsg::AddStep(
+                    edit::NewStep::Section,
+                )));
+            }
+            Op::MoveUp | Op::MoveDown => {
+                if let Some(step) = self.selected {
+                    let by = if op == Op::MoveUp { -1 } else { 1 };
+                    return self.update(Message::PlanEdit(PlanEditMsg::Move(step, by)));
+                }
+            }
+            Op::NestIn | Op::NestOut => {
+                if let Some(step) = self.selected {
+                    return self
+                        .update(Message::PlanEdit(PlanEditMsg::Nest(step, op == Op::NestIn)));
+                }
+            }
+            Op::Complete if self.settings.is_some() => {
+                return self.update(Message::Settings(settings::Edit::ChooseFirst));
+            }
+            Op::Complete => {
+                if let Some(text) = self.searching.search.completion(&engine) {
+                    return self.complete(text);
+                }
+            }
+        }
+        Task::none()
+    }
+}
+
+/// Where an arrow, Home or End takes a list's selection.
+pub(crate) fn go(op: Op) -> shelf::Go {
+    match op {
+        Op::PickPrev => shelf::Go::Prev,
+        Op::PickFirst => shelf::Go::First,
+        Op::PickLast => shelf::Go::Last,
+        _ => shelf::Go::Next,
+    }
+}

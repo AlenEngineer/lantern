@@ -21,6 +21,7 @@ use iced::{Alignment, Color, Element, Fill, Length, Point, Rectangle, Renderer, 
 use lantern_engine::timing::Timing;
 use lantern_engine::{Action, Coming, FlowOf, Plan, Step, StepId};
 
+use crate::handlers::PlanEditMsg;
 use crate::plan::pane::{HEAD_LINE, INDENT, RAIL, RAIL_DOT, RAIL_TOP};
 use crate::plan::settle::{Heights, settle};
 use crate::plan::track::{self, Key, Places};
@@ -446,7 +447,7 @@ impl App {
         let length = self.estimate(step).length;
         let up = match (scene, self.service.shown_since) {
             (Some(scene), Some((Some(shown), frame, since))) if shown == scene.id => {
-                let frames = crate::frame_count(scene).max(1);
+                let frames = crate::stage_view::frame_count(scene).max(1);
                 length / u32::try_from(frames).unwrap_or(1) * u32::try_from(frame).unwrap_or(0)
                     + since.elapsed()
             }
@@ -876,7 +877,7 @@ impl App {
             column![Space::new().height(LEVEL - HEAD_LINE / 2.0), line],
         ];
         mouse_area(track::seen(key, &self.rail.places, head))
-            .on_double_click(Message::Fold(section))
+            .on_double_click(Message::PlanEdit(PlanEditMsg::Fold(section)))
             .interaction(mouse::Interaction::Pointer)
             .into()
     }
@@ -939,7 +940,7 @@ impl App {
                     left: 10.0 + INDENT * f32::from(depth),
                     right: 10.0,
                 })
-                .on_press(Message::Fold(section))
+                .on_press(Message::PlanEdit(PlanEditMsg::Fold(section)))
                 .style(look::row_filled(p, look::row_fill(p, tone))),
         )
         .interaction(mouse::Interaction::Pointer)

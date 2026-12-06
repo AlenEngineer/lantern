@@ -16,6 +16,7 @@ use lantern_engine::{
 };
 
 use crate::FadeEnd;
+use crate::handlers::SidePanelMsg;
 use crate::mode::Mode;
 use crate::ui::look::{self, BOLD, Icon, META, Tone};
 use crate::ui::palette::Palette;
@@ -152,7 +153,7 @@ impl App {
             return None;
         }
         let (id, at) = match self.service.mode {
-            Mode::Plan => (self.look_and_timing?, CardAt::Preview),
+            Mode::Plan => (self.side_panel.look_and_timing?, CardAt::Preview),
             Mode::Run => (self.selected?, CardAt::Row),
             Mode::Live => return None,
         };
@@ -238,7 +239,7 @@ impl App {
                 choices,
                 picture_now(step),
                 width,
-                move |choice| Message::StepPicture(id, choice),
+                move |choice| Message::SidePanel(SidePanelMsg::StepPicture(id, choice)),
             )
         };
         let sound = {
@@ -253,7 +254,7 @@ impl App {
                 choices,
                 sound_now(step),
                 width,
-                move |choice| Message::StepSoundFrom(id, choice),
+                move |choice| Message::SidePanel(SidePanelMsg::StepSoundFrom(id, choice)),
             )
         };
         let mut card = column![picture, self.layout_card(p, step, width), sound].spacing(4);
@@ -272,7 +273,9 @@ impl App {
                 choices,
                 now,
                 width,
-                move |choice: Until| Message::StepSoundUntil(id, choice.to),
+                move |choice: Until| {
+                    Message::SidePanel(SidePanelMsg::StepSoundUntil(id, choice.to))
+                },
             ));
             if set.until.is_some() {
                 card = card.push(chooser(
@@ -285,7 +288,9 @@ impl App {
                     ],
                     MeetsChoice(set.meets),
                     width,
-                    move |choice: MeetsChoice| Message::StepSoundMeets(id, choice.0),
+                    move |choice: MeetsChoice| {
+                        Message::SidePanel(SidePanelMsg::StepSoundMeets(id, choice.0))
+                    },
                 ));
             }
         }
@@ -319,7 +324,7 @@ impl App {
             ],
             now,
             width,
-            move |choice| Message::StepLayout(id, choice),
+            move |choice| Message::SidePanel(SidePanelMsg::StepLayout(id, choice)),
         )]
         .spacing(4);
         let Some(second) = step.layout.second() else {
@@ -348,18 +353,18 @@ impl App {
             said = said.push(
                 button(text("Use picked").size(META).font(BOLD).color(p.on_surface))
                     .padding([1, 6])
-                    .on_press(Message::LayoutPicked(id))
+                    .on_press(Message::SidePanel(SidePanelMsg::LayoutPicked(id)))
                     .style(look::pill(p, Tone::Plain)),
             );
         }
-        let typed = match &self.layout_typed {
+        let typed = match &self.side_panel.layout_typed {
             Some((at, typed)) if *at == id => typed.clone(),
             _ => String::new(),
         };
         lines = lines.push(said).push(
             text_input("type a quote", &typed)
-                .on_input(move |typed| Message::LayoutTyping(id, typed))
-                .on_submit(Message::LayoutTyped(id))
+                .on_input(move |typed| Message::SidePanel(SidePanelMsg::LayoutTyping(id, typed)))
+                .on_submit(Message::SidePanel(SidePanelMsg::LayoutTyped(id)))
                 .size(META)
                 .padding([2, 6]),
         );
@@ -417,7 +422,7 @@ impl App {
 
     /// What was typed into the step `id`'s card, laid out with it.
     pub(crate) fn second_typed(&mut self, id: StepId) {
-        let Some((at, words)) = self.layout_typed.take() else {
+        let Some((at, words)) = self.side_panel.layout_typed.take() else {
             return;
         };
         if at == id && !words.trim().is_empty() {
@@ -714,10 +719,10 @@ pub(crate) fn sound_fade_chooser<'a>(
         now,
         width,
         move |choice| {
-            Message::SoundFade(
+            Message::SidePanel(SidePanelMsg::SoundFade(
                 id,
                 (choice == SoundFadeChoice::Own).then_some((FadeEnd::In, 0)),
-            )
+            ))
         },
     )
 }
