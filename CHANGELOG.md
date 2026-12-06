@@ -637,6 +637,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The phone remote's source tiles in Live follow the desktop strip's order:
+  Bible, your folders, YouTube, Images, Text, Time. Images used to come
+  last.
 - The phone remote looks like the dashboard and is for Run and Live.
   In Plan mode it says the computer is planning, with the plan's name
   and its start time counting down, and offers nothing to press. In Run

@@ -28,9 +28,11 @@ use lantern_remote::{
     Timed, Tone, Upcoming,
 };
 
+use crate::config::FolderEntry;
 use crate::keys::Op;
 use crate::library::search;
 use crate::mode::Mode;
+use crate::own::OWN_SOURCES;
 use crate::plan::pane::{State, Under, section_status, slot_detail, soft_words, what_of};
 use crate::run::before::{self, SoundChange};
 use crate::run::ready::Level;
@@ -687,15 +689,6 @@ impl App {
             .iter()
             .map(|source| source.id().to_string())
             .collect();
-        let has = |id: &str| registered.iter().any(|source| source == id);
-        let tile = |kind, name: &str, bang: &str, hint: String| Source {
-            kind,
-            name: name.into(),
-            bang: bang.into(),
-            hint,
-            folder: None,
-        };
-        let mut sources = Vec::new();
         let bibles: Vec<String> = self
             .library
             .0
@@ -703,50 +696,7 @@ impl App {
             .into_iter()
             .map(|outline| outline.name)
             .collect();
-        if !bibles.is_empty() {
-            let hint = format!("{} · by book", bibles.join(", "));
-            sources.push(tile(SourceKind::Bible, "Bible", "b", hint));
-        }
-        for (n, entry) in self.config.folders.iter().enumerate() {
-            let bang = entry.bang.clone().unwrap_or_else(|| "f".into());
-            sources.push(Source {
-                folder: Some(n),
-                ..tile(
-                    SourceKind::Folder,
-                    &library::folder_name(entry),
-                    &bang,
-                    format!("your folder · !{bang}"),
-                )
-            });
-        }
-        if has("youtube") {
-            sources.push(tile(
-                SourceKind::Youtube,
-                "YouTube",
-                "yt",
-                "search videos".into(),
-            ));
-        }
-        if has("text") {
-            sources.push(tile(SourceKind::Text, "Text", "x", "type a slide".into()));
-        }
-        if has("clock") {
-            sources.push(tile(
-                SourceKind::Time,
-                "Time",
-                "t",
-                "clock, countdowns".into(),
-            ));
-        }
-        if has("images") {
-            sources.push(tile(
-                SourceKind::Images,
-                "Images",
-                "gi",
-                "web pictures".into(),
-            ));
-        }
-        sources
+        phone_tiles(&registered, &bibles, &self.config.folders)
     }
 
     /// The first Bible's books, for the phone's picker.
@@ -1164,9 +1114,101 @@ fn remote_pace(pace: Option<lantern_engine::Pace>) -> lantern_remote::Pace {
     }
 }
 
+/// The tiles of Live on the phone: Lantern's own sources in the desktop
+/// strip's order, the user's folders after the Bible. A source that isn't
+/// set up (not among the `registered` ids, or without a Bible) has none.
+fn phone_tiles(registered: &[String], bibles: &[String], folders: &[FolderEntry]) -> Vec<Source> {
+    let has = |id: &str| registered.iter().any(|source| source == id);
+    let tile = |kind, name: &str, bang: &str, hint: String| Source {
+        kind,
+        name: name.into(),
+        bang: bang.into(),
+        hint,
+        folder: None,
+    };
+    let mut sources = Vec::new();
+    for own in &OWN_SOURCES {
+        let Some((kind, hint)) = own.phone else {
+            continue;
+        };
+        if kind == SourceKind::Bible {
+            if !bibles.is_empty() {
+                let hint = format!("{} · {hint}", bibles.join(", "));
+                sources.push(tile(kind, own.label, own.bang, hint));
+            }
+            for (n, entry) in folders.iter().enumerate() {
+                let bang = entry.bang.clone().unwrap_or_else(|| "f".into());
+                sources.push(Source {
+                    folder: Some(n),
+                    ..tile(
+                        SourceKind::Folder,
+                        &library::folder_name(entry),
+                        &bang,
+                        format!("your folder · !{bang}"),
+                    )
+                });
+            }
+        } else if own.engine_id.is_none_or(has) {
+            sources.push(tile(kind, own.label, own.bang, hint.into()));
+        }
+    }
+    sources
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phone_tiles_follow_the_desktop_strip() {
+        let registered: Vec<String> = ["youtube", "images", "text", "clock"]
+            .map(String::from)
+            .into();
+        let bibles = vec!["Reina-Valera".to_string()];
+        let folders = vec![
+            FolderEntry {
+                path: "/music".into(),
+                label: Some("Music".into()),
+                bang: Some("m".into()),
+                names: None,
+            },
+            FolderEntry {
+                path: "/slides".into(),
+                label: None,
+                bang: None,
+                names: None,
+            },
+        ];
+        let tiles = phone_tiles(&registered, &bibles, &folders);
+        let seen: Vec<_> = tiles
+            .iter()
+            .map(|tile| (tile.kind, tile.bang.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (SourceKind::Bible, "b"),
+                (SourceKind::Folder, "m"),
+                (SourceKind::Folder, "f"),
+                (SourceKind::Youtube, "yt"),
+                (SourceKind::Images, "gi"),
+                (SourceKind::Text, "x"),
+                (SourceKind::Time, "t"),
+            ]
+        );
+        assert_eq!(tiles[0].hint, "Reina-Valera · by book");
+        assert_eq!(tiles[1].folder, Some(0));
+        assert_eq!(tiles[2].folder, Some(1));
+        assert_eq!(tiles[3].name, "YouTube");
+    }
+
+    #[test]
+    fn a_source_that_is_not_set_up_has_no_phone_tile() {
+        let registered: Vec<String> = ["text", "clock"].map(String::from).into();
+        let tiles = phone_tiles(&registered, &[], &[]);
+        let seen: Vec<_> = tiles.iter().map(|tile| tile.kind).collect();
+        assert_eq!(seen, [SourceKind::Text, SourceKind::Time]);
+    }
 
     #[test]
     fn the_token_is_made_once_and_kept() {

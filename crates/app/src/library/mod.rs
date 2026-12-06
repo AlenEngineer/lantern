@@ -530,8 +530,11 @@ mod tests {
             path = "sources/bible/fixtures/sample.tsv"
             "#,
         );
-        let own: Vec<String> = bang_names(&engine).into_iter().map(|(b, _)| b).collect();
-        assert_eq!(own, config::TAKEN_BANGS);
+        let mut answered: Vec<String> = bang_names(&engine).into_iter().map(|(b, _)| b).collect();
+        answered.sort();
+        let mut own: Vec<&str> = crate::own::OWN_SOURCES.iter().map(|own| own.bang).collect();
+        own.sort();
+        assert_eq!(answered, own);
     }
 
     #[test]

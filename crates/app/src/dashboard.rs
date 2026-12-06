@@ -19,6 +19,7 @@ use lantern_engine::{
 use crate::keys::{self, Op};
 use crate::library::search::{Group, Live, supported};
 use crate::media::youtube::YoutubeVideo;
+use crate::own::OWN_SOURCES;
 use crate::plan::pane::{
     Facts, Says, Under, item_facts, section_hue, section_status, step_facts, under_name,
 };
@@ -74,18 +75,6 @@ const CARD_PADDING: f32 = 16.0;
 pub(crate) const STRIP: f32 = 48.0;
 /// How wide the search panel is, where the window has the room.
 const SEARCH_PANEL: f32 = 460.0;
-
-/// Lantern's own sources, by the bang each answers, with their pictures
-/// and names, in the order the strip and the library show them. A
-/// folder's own bang comes after them, shown as it's typed.
-pub(crate) const OWN_SOURCES: [(&str, Icon, &str); 6] = [
-    ("b", Icon::Book, "Bible"),
-    ("yt", Icon::Play, "YouTube"),
-    ("f", Icon::Folder, "Folders"),
-    ("gi", Icon::Image, "Images"),
-    ("x", Icon::Pencil, "Text"),
-    ("t", Icon::Clock, "Time"),
-];
 
 /// What a bang's tip says: who answers it, and how to type it.
 pub(crate) fn bang_about(bang: &Bang) -> String {
@@ -1012,7 +1001,7 @@ impl App {
         if wide >= 1280.0 && self.settings.is_none() {
             let mut bangs = self.engine.0.searcher().bangs();
             bangs.sort_by_key(|bang| {
-                let place = OWN_SOURCES.iter().position(|(own, ..)| *own == bang.bang);
+                let place = OWN_SOURCES.iter().position(|own| own.bang == bang.bang);
                 (place.unwrap_or(OWN_SOURCES.len()), bang.bang.clone())
             });
             // Only as many as the strip has room for beside the rest.
@@ -1025,8 +1014,8 @@ impl App {
                 let tone = if lit { Tone::Selected } else { Tone::Plain };
                 let colour = if lit { p.primary } else { p.on_surface_variant };
                 let face: Element<'_, Message> =
-                    match OWN_SOURCES.iter().find(|(own, ..)| *own == bang.bang) {
-                        Some((_, icon, _)) => look::icon(*icon, 16.0, colour).into(),
+                    match OWN_SOURCES.iter().find(|own| own.bang == bang.bang) {
+                        Some(own) => look::icon(own.icon, 16.0, colour).into(),
                         None => text(format!("!{}", bang.bang))
                             .size(META)
                             .font(BOLD)
