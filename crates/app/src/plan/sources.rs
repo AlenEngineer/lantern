@@ -236,6 +236,7 @@ impl App {
             chooser(
                 p,
                 Icon::Image,
+                "Picture",
                 choices,
                 picture_now(step),
                 width,
@@ -251,6 +252,7 @@ impl App {
             chooser(
                 p,
                 Icon::Music,
+                "Sound",
                 choices,
                 sound_now(step),
                 width,
@@ -270,6 +272,7 @@ impl App {
             card = card.push(chooser(
                 p,
                 Icon::Joined,
+                "Sound lasts",
                 choices,
                 now,
                 width,
@@ -281,6 +284,7 @@ impl App {
                 card = card.push(chooser(
                     p,
                     Icon::Sound,
+                    "Next sound",
                     vec![
                         MeetsChoice(Meets::Fade),
                         MeetsChoice(Meets::Cut),
@@ -317,6 +321,7 @@ impl App {
         let mut lines = column![chooser(
             p,
             Icon::Screen,
+            "Shown with",
             vec![
                 LayoutChoice::Alone,
                 LayoutChoice::Beside,
@@ -574,11 +579,16 @@ fn typed(id: StepId, words: &str) -> Resource {
     )
 }
 
-/// One line of the card: its icon, and what it is set to, `width` wide,
-/// to pick another.
+/// How wide the names of the card's lines are, so each line's control
+/// starts where the others do: room for the longest, "Sound fade out".
+pub(crate) const LINE_NAME: f32 = 84.0;
+
+/// One line of the card: its icon, its `name`, and what it is set to,
+/// `width` wide, to pick another.
 fn chooser<'a, T>(
     p: Palette,
     icon: Icon,
+    name: &'static str,
     choices: Vec<T>,
     now: T,
     width: Length,
@@ -610,10 +620,17 @@ where
             selected_background: p.primary.into(),
             shadow: iced::Shadow::default(),
         });
-    row![look::icon(icon, 12.0, p.on_surface_variant), list]
-        .spacing(5)
-        .align_y(Alignment::Center)
-        .into()
+    row![
+        look::icon(icon, 12.0, p.on_surface_variant),
+        text(name)
+            .size(META)
+            .color(p.on_surface_variant)
+            .width(LINE_NAME),
+        list
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// Whether `step` makes a sound of its own: a video or a sound, heard,
@@ -715,6 +732,7 @@ pub(crate) fn sound_fade_chooser<'a>(
     chooser(
         p,
         Icon::Music,
+        "Sound fades",
         vec![SoundFadeChoice::WithPicture, SoundFadeChoice::Own],
         now,
         width,

@@ -13,6 +13,7 @@ use lantern_engine::{Action, Kind, Plan, Step, StepId};
 use crate::handlers::PlanEditMsg;
 use crate::keys::{self, Op};
 use crate::plan::files::PlanFilesMsg;
+use crate::plan::pane::TIP_GAP;
 use crate::plan::rail;
 use crate::ui::length;
 use crate::ui::look::{self, BODY, Icon, META, Tone};
@@ -214,6 +215,7 @@ impl App {
                 tooltip::Position::Top,
             )
             .delay(look::TIP_DELAY)
+            .gap(TIP_GAP)
         };
         let sign = |label: &'static str| -> Element<'static, Message> {
             text(label).size(META).color(p.primary).into()
@@ -261,7 +263,7 @@ impl App {
                     tip("To play a sound with this step: find it in search, pick it, then click here".into()),
                     tooltip::Position::Top,
                 )
-.delay(look::TIP_DELAY),
+.delay(look::TIP_DELAY).gap(TIP_GAP),
             });
             // Where in the step it starts: the slide's number.
             if let Some(sound) = &step.sound {
@@ -282,7 +284,8 @@ impl App {
                         tip("The slide the sound starts at".into()),
                         tooltip::Position::Top,
                     )
-                    .delay(look::TIP_DELAY),
+                    .delay(look::TIP_DELAY)
+                    .gap(TIP_GAP),
                 );
             }
         }
@@ -379,6 +382,24 @@ impl App {
         lantern_engine::timing::estimate(step, self.loaded_length(step))
     }
 
+    /// Whether the length of `step` is only a guess: a still, a page, a
+    /// live slot, until it is set.
+    pub(crate) fn guessed_length(&self, step: &Step) -> bool {
+        let estimate = self.estimate(step);
+        estimate.basis == lantern_engine::Basis::Guess && !estimate.length.is_zero()
+    }
+
+    /// Whether what a section's steps add up to has a guess in it.
+    pub(crate) fn section_guessed(&self, plan: &Plan, section: StepId) -> bool {
+        let Some(start) = plan.position(section) else {
+            return false;
+        };
+        plan.steps()[start + 1..plan.group_end(start)]
+            .iter()
+            .filter(|step| !step.is_section())
+            .any(|step| self.guessed_length(step))
+    }
+
     /// What a section's steps add up to.
     pub(crate) fn planned(&self, plan: &Plan, section: StepId) -> Duration {
         let Some(start) = plan.position(section) else {
@@ -397,20 +418,21 @@ fn note<'a>(p: Palette, words: &'a str) -> Element<'a, Message> {
     text(words).size(META).color(p.on_surface_variant).into()
 }
 
-/// Where Ctrl+Enter puts the result: a `primary` line across the plan, between
-/// its rows. Drawn only while a search has a result to add.
+/// How tall [`insertion_mark`] is, and so the room [`insertion_gap`] keeps
+/// for it: the line, and a little air over and under it.
+const MARK: f32 = 6.0;
+
+/// Where Ctrl+Enter puts the result: a `primary` line across the plan,
+/// between its rows. Drawn only while a search has a result to add; the
+/// words that say what it is are at the plan's foot, so the line is all
+/// that comes between the rows.
 pub fn insertion_mark(p: Palette, indent: f32) -> Element<'static, Message> {
-    row![
+    container(
         container(Space::new())
             .width(Fill)
             .height(2)
             .style(move |_| container::Style::default().background(p.primary)),
-        text(format!("{} adds here", keys::label(Op::AddToPlan)))
-            .size(META)
-            .color(p.primary),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
+    )
     .padding(
         iced::Padding::default()
             .left(indent + 10.0)
@@ -419,7 +441,19 @@ pub fn insertion_mark(p: Palette, indent: f32) -> Element<'static, Message> {
             .bottom(2.0),
     )
     .width(Fill)
+    .height(MARK)
     .into()
+}
+
+/// The room [`insertion_mark`] takes, kept empty where it would go, so
+/// the rows don't move as a search finds something or loses it.
+pub fn insertion_gap() -> Element<'static, Message> {
+    Space::new().height(MARK).into()
+}
+
+/// What the plan's foot says while the line is there.
+pub fn insertion_words() -> String {
+    format!("{} adds the result at the line", keys::label(Op::AddToPlan))
 }
 
 /// Whether a step can have a sound play with it: one that shows something
