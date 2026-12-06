@@ -244,8 +244,7 @@ impl App {
             // pulled to.
             PointerMsg::Button(_, false) if self.plan_edit.foot.is_some() => {
                 if let Some((section, Some(last))) = self.plan_edit.foot.take() {
-                    self.remember(None);
-                    match self.engine.0.reach_section(section, Some(last)) {
+                    match self.checked_edit(|plan| plan.reach_section(section, Some(last))) {
                         Ok(()) => self.motion.changed(section),
                         Err(why) => self.refuse(match why {
                             lantern_engine::BracketError::HalfOver(_) => {
@@ -287,29 +286,28 @@ impl App {
                     // Out of the loop whose line it began on.
                     (true, Some(rail::Would::Rub { first, last }), _) if pull.rubs => {
                         if let Some(line) = pull.line {
-                            self.remember(None);
-                            let _ = self.engine.0.edit_plan(|plan| {
+                            let rubbed = self.try_edit(|plan| {
                                 let (a, b) = (plan.steps()[first].id, plan.steps()[last].id);
                                 plan.rub_loop(line, a, b)
                             });
-                            self.motion.changed(pull.from);
+                            if rubbed.is_some() {
+                                self.motion.changed(pull.from);
+                            }
                         }
                         return self.preload();
                     }
                     (true, Some(rail::Would::Loop { first, last }), _) => {
-                        self.remember(None);
-                        let looped = self.engine.0.edit_plan(|plan| {
+                        let looped = self.try_edit(|plan| {
                             let (a, b) = (plan.steps()[last].id, plan.steps()[first].id);
                             plan.loop_by_hand(a, b)
                         });
-                        if looped.is_ok() {
+                        if looped.is_some() {
                             self.motion.changed(pull.from);
                         }
                         return self.preload();
                     }
                     (true, Some(rail::Would::Join { first, last }), _) => {
-                        self.remember(None);
-                        let _ = self.engine.0.edit_plan(|plan| {
+                        self.try_edit(|plan| {
                             let (a, b) = (plan.steps()[first].id, plan.steps()[last].id);
                             plan.join_over(a, b)
                         });
@@ -321,12 +319,11 @@ impl App {
                         ),
                         _,
                     ) => {
-                        self.remember(None);
-                        let drawn = self.engine.0.edit_plan(|plan| {
+                        let drawn = self.try_edit(|plan| {
                             let (a, b) = (plan.steps()[first].id, plan.steps()[last].id);
                             plan.draw_over(a, b)
                         });
-                        if drawn.is_ok() {
+                        if drawn.is_some() {
                             self.motion.changed(pull.from);
                         }
                         return self.preload();
@@ -424,23 +421,24 @@ impl App {
                     if !drag.is_section() {
                         let plan = self.engine.0.plan();
                         let (place, how) = (self.carry_place(&plan, &drag, at), self.carry_how());
-                        match plan.would_carry(&drag.carried, place, how) {
-                            Ok(_) => {
-                                self.remember(None);
-                                let _ = self.engine.0.carry(&drag.carried, place, how);
-                            }
-                            Err(lantern_engine::CarryError::Crosses(spans)) => {
-                                self.refuse(
-                                    "It would cut a loop, a drawn order or a join. Ctrl cuts it loose, Alt strips its flows",
-                                );
-                                self.alarm = (drag.carried.clone(), spans);
-                                return Task::none();
-                            }
-                            Err(_) => {
-                                self.refuse("It can't go there");
-                                self.alarm = (drag.carried.clone(), Vec::new());
-                                return Task::none();
-                            }
+                        let carried =
+                            self.checked_edit(|plan| plan.carry(&drag.carried, place, how));
+                        if let Err(why) = carried {
+                            // The plan's own words for this don't name the keys.
+                            let spans = match why {
+                                lantern_engine::CarryError::Crosses(spans) => {
+                                    self.refuse(
+                                        "It would cut a loop, a drawn order or a join. Ctrl cuts it loose, Alt strips its flows",
+                                    );
+                                    spans
+                                }
+                                why => {
+                                    self.refuse(why.to_string());
+                                    Vec::new()
+                                }
+                            };
+                            self.alarm = (drag.carried.clone(), spans);
+                            return Task::none();
                         }
                         if let Some(first) = drag.carried.first() {
                             self.motion.changed(*first);
@@ -457,11 +455,13 @@ impl App {
                         self.alarm = (drag.carried.clone(), cuts);
                         return Task::none();
                     }
-                    self.remember(None);
-                    self.engine.0.edit_plan(|plan| match drag.is_section() {
-                        true => drag::place_section(plan, &drag.carried, at, drag.level, among),
-                        false => plan.move_steps(&drag.carried, at),
+                    let placed = self.try_edit(|plan| {
+                        drag::place_section(plan, &drag.carried, at, drag.level, among)
                     });
+                    if placed.is_none() {
+                        self.alarm = (drag.carried.clone(), Vec::new());
+                        return Task::none();
+                    }
                     if let Some(first) = drag.carried.first() {
                         self.motion.changed(*first);
                     }
@@ -596,10 +596,11 @@ impl App {
             return Some((at, level(section), section));
         }
         let mut after = plan.clone();
-        let section =
-            drag::place_section(&mut after, &drag.carried, at, drag.level, drag.among(plan))
-                .then(|| after.within(after.position(drag.step)?).last().copied())
-                .flatten();
+        let placed =
+            drag::place_section(&mut after, &drag.carried, at, drag.level, drag.among(plan));
+        let section = (placed == Ok(true))
+            .then(|| after.within(after.position(drag.step)?).last().copied())
+            .flatten();
         Some((at, drag.level, section))
     }
 

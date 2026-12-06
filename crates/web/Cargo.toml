@@ -19,3 +19,6 @@ url.workspace = true
 # container, the same GTK tao and wry use.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+
+[lints]
+workspace = true

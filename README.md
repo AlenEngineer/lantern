@@ -59,7 +59,7 @@ The full design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Linux builds are attached to each
 [release](https://github.com/AlenEngineer/lantern/releases). To build from
-source you need Rust 1.99 or newer, GStreamer (base, good, and `gst-libav`),
+source you need Rust 1.100 or newer, GStreamer (base, good, and `gst-libav`),
 and `pdftoppm` (poppler):
 
 ```sh

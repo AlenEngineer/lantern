@@ -303,11 +303,9 @@ struct App {
     pub(crate) bright: Palette,
     /// How slide text is split to fit the stage.
     slides: fit::Splitter,
-    /// The stage's look now: the open plan's own, or else the default.
+    /// The look the stage is drawn in now: the stage's own while
+    /// something is on, or else that of the step picked in the plan.
     look: Look,
-    /// Another plan was opened with something on stage: what's there keeps
-    /// the look it went up with, until something else goes on.
-    look_held: bool,
     /// Thumbnails for results and plan steps.
     thumbs: thumbs::Thumbs,
     /// YouTube titles being asked for, for the open plan.
@@ -365,6 +363,11 @@ struct App {
     /// The plan's file and its steps with what each shows, as last looked
     /// at: a step that is new or shows something else flashes.
     seen: (Option<PathBuf>, HashMap<StepId, Option<ResourceId>>),
+    /// The plan's revision when `seen` was last taken: an update that
+    /// finds it the same has nothing in the plan to look at again.
+    seen_at: Option<u64>,
+    /// The plan's revision when `parts` was last read.
+    parts_at: Option<u64>,
     /// What is moving for a moment, to say something happened.
     pub(crate) motion: motion::Motion,
     pub(crate) plan_edit: edit::PlanEditState,
@@ -401,6 +404,8 @@ impl App {
         let last_sound = outputs::Memory::named(&store.data(), "sound-output");
         let lengths = lengths::Lengths::start(&store.data());
         let usage = usage::Usage::read(&store.data());
+        // The look where a plan says nothing of its own.
+        engine.0.set_default_look(config.stage.clone());
         let plans = Plans::start(store, &engine.0);
         // YouTube's titles in saved plans are kept no longer than YouTube
         // allows: the old ones are fetched again, off to the side.
@@ -416,7 +421,6 @@ impl App {
             colors: config.colors.clone().map(palette::Source::new),
             slides: fit::Splitter::new(&config.stage),
             look: config.stage.clone(),
-            look_held: false,
             thumbs: thumbs::Thumbs::start(),
             titles: Arc::default(),
             lengths,
@@ -442,6 +446,8 @@ impl App {
             scrub: None,
             balk: None,
             seen: (None, HashMap::new()),
+            seen_at: None,
+            parts_at: None,
             motion: motion::Motion::new(),
             shelf: shelf::ShelfState::new(shelf_layouts),
             service: mode::ModeState::new(last_sound),

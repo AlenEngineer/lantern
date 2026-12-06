@@ -610,21 +610,20 @@ impl Plan {
             .filter(|row| !self.steps[*row].is_section() && self.goes_on(*row))
             .map(|row| self.steps[row].id)
             .collect();
-        if let Some(span) = next.section_span(section).map(|span| span.id) {
-            let reach = next.reach(Over::Section(section)).ok().flatten();
-            match reach {
+        if let Some(span) = next.section_span(section).copied() {
+            match next.reach_of(&span) {
                 Some((first, last)) => {
                     let over = Over::Steps {
                         first: next.steps[first].id,
                         last: next.steps[last].id,
                     };
-                    if let Some(span) = next.spans.iter_mut().find(|other| other.id == span) {
+                    if let Some(span) = next.spans.iter_mut().find(|other| other.id == span.id) {
                         span.over = over;
                         span.flow.joined = false;
                     }
                 }
                 None => {
-                    next.remove_span(span);
+                    next.remove_span(span.id);
                 }
             }
         }

@@ -1608,7 +1608,7 @@ mod tests {
     use super::*;
 
     fn id(n: u64) -> StepId {
-        serde_json::from_str(&n.to_string()).unwrap()
+        StepId::from_raw(n)
     }
 
     fn stop(n: u64, line: Option<Line>, next: Option<u64>) -> Stop {

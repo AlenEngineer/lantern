@@ -36,7 +36,7 @@ use lantern_engine::{
 
 use crate::config::YoutubeMode;
 use crate::media::web_player::{Command as WebCommand, Event as WebEvent, WebPlayer};
-use crate::media::youtube::{Download, Downloads, Stream, YoutubeVideo};
+use crate::media::youtube::{Downloads, NotReady, Stream, YoutubeVideo};
 use crate::output::fading::{Fades, Levels, loudness};
 
 /// What the stage has loaded for one resource.
@@ -327,8 +327,8 @@ fn through_yt_dlp(
         Ok(path) => open_file(&path),
         // A live video has nothing to download: it plays as it comes, in a
         // plan too.
-        Err(_) if downloads.state(&video.id) == Some(Download::Live) => streamed(video),
-        Err(reason) => Err(reason),
+        Err(NotReady::Live) => streamed(video),
+        Err(reason) => Err(reason.to_string()),
     }
 }
 
@@ -695,11 +695,28 @@ fn existing(path: &Path) -> Result<&Path, String> {
     }
 }
 
+/// How a load ended.
+enum LoadOutcome {
+    Done(Content),
+    /// Its video was passed over before it started.
+    PassedOver,
+    Failed(String),
+}
+
+impl From<Result<Content, String>> for LoadOutcome {
+    fn from(result: Result<Content, String>) -> Self {
+        match result {
+            Ok(content) => LoadOutcome::Done(content),
+            Err(reason) => LoadOutcome::Failed(reason),
+        }
+    }
+}
+
 /// A finished load, sent from the worker thread. The content is taken out
 /// once; `Message` must be `Clone`, and a player can't be.
 pub struct Loaded {
     resource: ResourceId,
-    result: Mutex<Option<Result<Content, String>>>,
+    outcome: Mutex<Option<LoadOutcome>>,
 }
 
 impl fmt::Debug for Loaded {
@@ -723,9 +740,6 @@ struct Wanted {
 /// passing, and asking for each started a `yt-dlp` of several seconds for
 /// every result passed, none of them stopped.
 const DWELL: Duration = Duration::from_millis(400);
-
-/// What a load answers when its video was passed over before it started.
-const PASSED_OVER: &str = "passed over";
 
 /// Waits `dwell`, then says whether `id` is still lined up. The program
 /// waiting for it ends the wait at once.
@@ -758,7 +772,7 @@ fn spawn(
     dwell: Option<Arc<Mutex<Wanted>>>,
 ) -> iced::Task<Arc<Loaded>> {
     iced::Task::future(async move {
-        let (done, result) = iced::futures::channel::oneshot::channel();
+        let (done, outcome) = iced::futures::channel::oneshot::channel();
         let id = resource.clone();
         std::thread::spawn(move || {
             // YouTube's own player asks YouTube for nothing until it plays.
@@ -769,17 +783,17 @@ fn spawn(
                 _ => false,
             };
             let _ = done.send(if passed_over {
-                Err(PASSED_OVER.to_string())
+                LoadOutcome::PassedOver
             } else {
-                loader.load(&downloads, stream, via)
+                LoadOutcome::from(loader.load(&downloads, stream, via))
             });
         });
-        let result = result
+        let outcome = outcome
             .await
-            .unwrap_or_else(|_| Err("the loader crashed".into()));
+            .unwrap_or_else(|_| LoadOutcome::Failed("the loader crashed".into()));
         Arc::new(Loaded {
             resource,
-            result: Mutex::new(Some(result)),
+            outcome: Mutex::new(Some(outcome)),
         })
     })
 }
@@ -1196,7 +1210,7 @@ impl Stage {
             return false;
         };
         self.loading.remove(&loaded.resource);
-        let Some(result) = loaded.result.lock().ok().and_then(|mut slot| slot.take()) else {
+        let Some(outcome) = loaded.outcome.lock().ok().and_then(|mut slot| slot.take()) else {
             return true;
         };
         let now = Instant::now();
@@ -1205,8 +1219,8 @@ impl Stage {
         let Some(bed) = self.apart[which as usize].as_mut() else {
             return true;
         };
-        match result {
-            Ok(Content::Sound(sound)) => {
+        match outcome {
+            LoadOutcome::Done(Content::Sound(sound)) => {
                 let seen = if bed.alone { 1.0 } else { seen };
                 let level = come_up(bed.fade_in, now, now) * seen * ducked;
                 sound.set_volume(loudness(level));
@@ -1221,8 +1235,8 @@ impl Stage {
                     which.part()
                 ));
             }
-            Ok(_) => {}
-            Err(reason) => {
+            LoadOutcome::Done(_) | LoadOutcome::PassedOver => {}
+            LoadOutcome::Failed(reason) => {
                 crate::log(format!("stage: {} can't play apart: {reason}", bed.scene));
                 engine.report(bed.scene, MediaReport::Failed { reason });
             }
@@ -1676,21 +1690,25 @@ impl Stage {
         self.loading.remove(&loaded.resource);
         self.keep_loading.remove(&loaded.resource);
         let dwelt = self.dwelling.remove(&loaded.resource);
-        let Some(result) = loaded.result.lock().ok().and_then(|mut slot| slot.take()) else {
+        let Some(outcome) = loaded.outcome.lock().ok().and_then(|mut slot| slot.take()) else {
             return iced::Task::none();
         };
-        if matches!(&result, Err(why) if why == PASSED_OVER) {
-            let waited_for = matches!(&self.program, Program::Loading { resource, .. } if *resource == loaded.resource);
-            let Some(loader) =
-                dwelt.filter(|_| waited_for || self.upcoming.contains(&loaded.resource))
-            else {
-                return iced::Task::none();
-            };
-            let id = loaded.resource.clone();
-            self.loading.insert(id.clone());
-            let how = self.how(&loader);
-            return spawn(id, loader, self.downloads.clone(), how, None);
-        }
+        let result = match outcome {
+            LoadOutcome::Done(content) => Ok(content),
+            LoadOutcome::Failed(reason) => Err(reason),
+            LoadOutcome::PassedOver => {
+                let waited_for = matches!(&self.program, Program::Loading { resource, .. } if *resource == loaded.resource);
+                let Some(loader) =
+                    dwelt.filter(|_| waited_for || self.upcoming.contains(&loaded.resource))
+                else {
+                    return iced::Task::none();
+                };
+                let id = loaded.resource.clone();
+                self.loading.insert(id.clone());
+                let how = self.how(&loader);
+                return spawn(id, loader, self.downloads.clone(), how, None);
+            }
+        };
         let length = match &result {
             Ok(Content::Video { player, .. }) => player.duration(),
             Ok(Content::Sound(sound)) => sound.duration(),
@@ -2474,7 +2492,7 @@ mod tests {
     fn finished(resource: &Resource, result: Result<Content, String>) -> Loaded {
         Loaded {
             resource: resource.id.clone(),
-            result: Mutex::new(Some(result)),
+            outcome: Mutex::new(Some(result.into())),
         }
     }
 
@@ -2628,6 +2646,29 @@ mod tests {
         assert!(!worth_loading(&wanted, &passed, dwell));
         assert!(worth_loading(&wanted, &stayed, dwell));
         assert!(start.elapsed() >= dwell * 2, "each waited its dwell");
+    }
+
+    #[test]
+    fn a_video_passed_over_and_wanted_after_all_loads_again() {
+        let source = SourceId::new("link").unwrap();
+        let video = |name: &str| lantern_source_link::youtube_video(&source, name);
+        let engine = Engine::new();
+        let state = StageState::default();
+        let mut stage = Stage::new(Downloads::new(PathBuf::from("/nowhere")));
+        let (dropped, wanted) = (video("aaaaaaaaaaa"), video("bbbbbbbbbbb"));
+        let _loads = stage.preload([dropped.clone()]);
+        let _loads = stage.preload([wanted.clone()]);
+        let passed_over = |video: &Resource| Loaded {
+            resource: video.id.clone(),
+            outcome: Mutex::new(Some(LoadOutcome::PassedOver)),
+        };
+
+        let _again = stage.loaded(&passed_over(&dropped), &state, &engine);
+        assert!(!stage.loading.contains(&dropped.id), "no longer lined up");
+        let _again = stage.loaded(&passed_over(&wanted), &state, &engine);
+        assert!(stage.loading.contains(&wanted.id), "still lined up");
+        assert!(stage.dwelling.is_empty(), "this time without the wait");
+        assert!(stage.ready.is_empty());
     }
 
     #[test]

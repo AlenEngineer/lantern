@@ -22,7 +22,7 @@ use crate::keys::{self, Op};
 use crate::output::outputs;
 use crate::plan::files::{self, Notice, PlanFilesMsg};
 use crate::plan::rail;
-use crate::run::{rehearse, road};
+use crate::run::road;
 use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, PILL, Tone};
 use crate::ui::widgets::{chip, hinted, pill, single_line};
 use crate::{App, Message, log};
@@ -62,7 +62,7 @@ pub(crate) struct ModeState {
     /// Run's rail's rows, as they move while the service goes on.
     pub(crate) road_rows: road::Rows,
     /// The rehearsal under way.
-    pub(crate) rehearsal: Option<rehearse::Rehearsal>,
+    pub(crate) rehearsal: Option<lantern_engine::Rehearsal>,
     /// The rehearsal just over: of what, and how long it took.
     pub(crate) rehearsed: Option<(Option<StepId>, Duration)>,
 }

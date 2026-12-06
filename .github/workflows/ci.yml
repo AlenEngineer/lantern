@@ -112,12 +112,12 @@ jobs:
           retention-days: 14
 
   msrv:
-    name: minimum supported Rust (1.99)
+    name: minimum supported Rust (1.100)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/linux-deps
-      - uses: dtolnay/rust-toolchain@1.99
+      - uses: dtolnay/rust-toolchain@1.100
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets
 

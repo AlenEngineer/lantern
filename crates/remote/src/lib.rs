@@ -32,9 +32,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 pub use protocol::{
-    Badge, Bang, BibleBook, BibleBooks, Colors, Command, Found, Group, Hit, HitKind, Listed, Live,
-    Mode, Note, Pace, Place, Plan, Shown, Slides, Snapshot, Sound, Source, SourceKind, Starts,
-    Step, StepKind, Timed, Tone, Upcoming,
+    Attachment, Badge, Bang, BibleBook, BibleBooks, Clock, Colors, Command, Found, Group, Hit,
+    HitKind, Listed, Live, Mode, Note, Pace, Place, Plan, Shown, Slides, Snapshot, Sound, Source,
+    SourceKind, Starts, Step, StepKind, Timed, Tone, Upcoming,
 };
 
 /// The page's markup; its style and script are the two files beside it.

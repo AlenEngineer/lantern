@@ -171,14 +171,13 @@ impl App {
             Op::Next | Op::Prev
                 if self.service.mode == mode::Mode::Live && !self.left_for_program() =>
             {
-                let at = self.stage.picture().map(lantern_engine::Scene::frame);
-                let to = match (at, op == Op::Next) {
-                    (Some(at), true) => Some(at + 1),
-                    (Some(at), false) => at.checked_sub(1),
-                    (None, _) => None,
+                let turned = match op {
+                    Op::Next => engine.next_frame(),
+                    _ => engine.prev_frame(),
                 };
-                if let Some(to) = to {
-                    engine.goto_frame(to);
+                // Next takes the arrows for the stage even at the last
+                // slide; Prev only when it turned one back.
+                if turned || (op == Op::Next && self.stage.picture().is_some()) {
                     self.searching.stepping = true;
                 }
             }

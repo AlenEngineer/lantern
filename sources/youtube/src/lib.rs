@@ -108,22 +108,15 @@ impl YoutubeSource {
     }
 
     /// Turns the Data API's answers into resources, in the search's order:
-    /// `search` from `search.list`, and `videos` from `videos.list` for the
+    /// `found` from `search.list`, and `videos` from `videos.list` for the
     /// same ids, which has their lengths (`None` if that call failed).
     /// `fetched` is when, in seconds since 1970.
-    pub fn parse_api(
-        &self,
-        search: &str,
-        videos: Option<&str>,
-        fetched: u64,
-    ) -> Result<Vec<Resource>, SourceError> {
-        let found: ApiSearch =
-            serde_json::from_str(search).map_err(|err| SourceError::Other(Box::new(err)))?;
+    fn parse_api(&self, found: ApiSearch, videos: Option<&str>, fetched: u64) -> Vec<Resource> {
         let lengths: Vec<ApiVideo> = videos
             .and_then(|json| serde_json::from_str::<ApiVideos>(json).ok())
             .map(|videos| videos.items)
             .unwrap_or_default();
-        Ok(found
+        found
             .items
             .into_iter()
             .filter_map(|item| {
@@ -144,7 +137,7 @@ impl YoutubeSource {
                 };
                 Some(self.resource(entry).with_meta(FETCHED, fetched.to_string()))
             })
-            .collect())
+            .collect()
     }
 
     fn resource(&self, entry: Entry) -> Resource {
@@ -208,15 +201,13 @@ impl YoutubeSource {
                 ));
             }
         };
-        let ids: Vec<String> = serde_json::from_str::<ApiSearch>(&search)
-            .map(|found| {
-                found
-                    .items
-                    .into_iter()
-                    .filter_map(|i| i.id.video_id)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let found: ApiSearch =
+            serde_json::from_str(&search).map_err(|err| SourceError::Other(Box::new(err)))?;
+        let ids: Vec<&str> = found
+            .items
+            .iter()
+            .filter_map(|item| item.id.video_id.as_deref())
+            .collect();
         // The lengths are a second call. Without them the results still do.
         let videos = (!ids.is_empty())
             .then(|| {
@@ -233,7 +224,7 @@ impl YoutubeSource {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        self.parse_api(&search, videos.as_deref(), now)
+        Ok(self.parse_api(found, videos.as_deref(), now))
     }
 
     /// A search through yt-dlp.
@@ -508,16 +499,17 @@ mod tests {
         assert!(err.to_string().contains("Settings → YouTube"), "{err}");
     }
 
+    fn api_search() -> ApiSearch {
+        serde_json::from_str(include_str!("../fixtures/api-search.json")).unwrap()
+    }
+
     #[test]
     fn api_results_have_titles_channels_lengths_and_when_they_were_fetched() {
-        let found = source()
-            .with_key(Some("key".into()))
-            .parse_api(
-                include_str!("../fixtures/api-search.json"),
-                Some(include_str!("../fixtures/api-videos.json")),
-                1_790_000_000,
-            )
-            .unwrap();
+        let found = source().with_key(Some("key".into())).parse_api(
+            api_search(),
+            Some(include_str!("../fixtures/api-videos.json")),
+            1_790_000_000,
+        );
         assert_eq!(found.len(), 3, "the channel result has no video id");
         let first = &found[0];
         assert_eq!(
@@ -542,9 +534,7 @@ mod tests {
 
     #[test]
     fn api_results_without_lengths_still_do() {
-        let found = source()
-            .parse_api(include_str!("../fixtures/api-search.json"), None, 0)
-            .unwrap();
+        let found = source().parse_api(api_search(), None, 0);
         assert_eq!(found[0].subtitle.as_deref(), Some("Cinco Solas por Gracia"));
     }
 

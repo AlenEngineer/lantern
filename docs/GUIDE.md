@@ -8,7 +8,7 @@ How to install, run and configure the Lantern desktop app. The
 
 Linux builds are attached to each
 [release](https://github.com/AlenEngineer/lantern/releases). Building from
-source needs Rust 1.99 or newer. Either way, the app needs GStreamer with
+source needs Rust 1.100 or newer. Either way, the app needs GStreamer with
 its base and good plugins (and `gst-libav` for H.264), and `pdftoppm`
 (poppler) for PDFs. YouTube videos play in YouTube's own player, which
 `lantern-web` (built and shipped beside `lantern`) shows in a window of its

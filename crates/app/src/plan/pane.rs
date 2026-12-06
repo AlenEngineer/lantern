@@ -167,8 +167,7 @@ impl Rows {
 /// What the place of a file carried in from the library goes by, among the
 /// places of steps: no step of a plan has it.
 fn held_place(n: usize) -> StepId {
-    serde_json::from_value(serde_json::Value::from(u64::MAX - n as u64))
-        .expect("a step id is a number")
+    StepId::from_raw(u64::MAX - n as u64)
 }
 
 /// What a row of the plan's list is, top to bottom.
@@ -2915,7 +2914,7 @@ impl App {
                 self.stage
                     .program
                     .as_ref()
-                    .is_some_and(|scene| crate::dashboard::shows(step, scene))
+                    .is_some_and(|scene| step.shows(&scene.resource.id))
                     || self.apart_of(step.id).is_some()
             }
             _ => false,
@@ -2996,7 +2995,7 @@ impl App {
                 progress.as_ref().map(|(how_far, _)| how_far.clone()),
                 label_color,
             ),
-            (None, Place::Current) if self.off_plan().is_some() => {
+            (None, Place::Current) if self.engine.0.off_plan().is_some() => {
                 (Some("waiting".to_string()), label_color)
             }
             (None, _) => (kind, p.on_surface_variant),
@@ -3695,7 +3694,11 @@ impl App {
             ));
         }
         // Rehearse it in the preview; while it is, the way to stop.
-        let rehearsing = self.service.rehearsal.as_ref().is_some_and(|r| r.of == of);
+        let rehearsing = self
+            .service
+            .rehearsal
+            .as_ref()
+            .is_some_and(|r| r.of() == of);
         if self.service.mode == crate::mode::Mode::Plan {
             buttons = buttons.push(hinted(
                 p,

@@ -66,6 +66,42 @@ fn every_resource_a_plan_holds_is_visited() {
 }
 
 #[test]
+fn a_step_id_is_the_number_it_is_saved_as() {
+    let mut plan = Plan::default();
+    let first = plan.push("a", Action::Blank);
+    let second = plan.push("b", Action::Note);
+    assert_ne!(first.get(), second.get());
+    for id in [first, second] {
+        assert_eq!(
+            serde_json::to_value(id).unwrap(),
+            serde_json::json!(id.get())
+        );
+        assert_eq!(id.to_string(), format!("#{}", id.get()));
+    }
+}
+
+#[test]
+fn a_step_shows_its_own_or_the_picture_in_its_place() {
+    let mut plan = Plan::default();
+    let hymn = plan.show(resource("hymn"));
+    let (own, other) = (resource("hymn").id, resource("other").id);
+    let shows = |plan: &Plan, id| plan.get(hymn).unwrap().shows(id);
+    assert!(shows(&plan, &own) && !shows(&plan, &other));
+
+    plan.get_mut(hymn).unwrap().picture = Picture::File(resource("other"));
+    assert!(!shows(&plan, &own) && shows(&plan, &other));
+
+    plan.get_mut(hymn).unwrap().picture = Picture::Keep;
+    assert!(shows(&plan, &own) && shows(&plan, &other), "whatever stays");
+
+    plan.get_mut(hymn).unwrap().picture = Picture::Black;
+    assert!(!shows(&plan, &own) && !shows(&plan, &other));
+
+    let prayer = plan.push("Prayer", Action::Blank);
+    assert!(!plan.get(prayer).unwrap().shows(&own), "it shows nothing");
+}
+
+#[test]
 fn editing_keeps_ids_stable() {
     let mut plan = Plan::new("Sunday");
     let welcome = plan.show(resource("Welcome"));

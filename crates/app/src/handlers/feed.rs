@@ -28,7 +28,7 @@ use crate::{App, Message, Shared, log, mode, stage};
 pub(crate) enum FeedMsg {
     /// The stage as it was when the feed started. Always the feed's first message.
     Start(Box<StageState>),
-    Stage(StageEvent),
+    Stage(Box<StageEvent>),
     Loaded(Arc<Loaded>),
     /// The program's video reached its end.
     Ended(SceneId),
@@ -147,8 +147,6 @@ impl App {
         let engine = &self.engine.0;
         match event {
             StageEvent::Program { .. } => {
-                // Something else is up, or nothing: the open plan's look.
-                self.look_held = false;
                 self.report_slides();
                 return self.program_changed();
             }
@@ -167,7 +165,9 @@ impl App {
                 self.media.sync_fades(&self.stage);
             }
             StageEvent::Blackout { .. } => self.media.sync_web(&self.stage),
-            StageEvent::Media { .. } => {}
+            // The look is followed after every message (`sync_look`), and
+            // a layout only draws differently.
+            StageEvent::Media { .. } | StageEvent::Look { .. } | StageEvent::Layout { .. } => {}
             StageEvent::Bed { fade_out, .. } => {
                 return self
                     .media
@@ -210,15 +210,20 @@ impl App {
         }
     }
 
-    /// Reads what each deck in the plan plays or links to, for the plan
-    /// pane to show inside its step. Once a deck: opening it is a file
-    /// read, not something to do each time the pane is drawn.
     /// Flashes the step that was just added or that shows something else
     /// now, however it came about: a key, a drop, the Replace button. One
     /// step, in the plan that was open already: opening another plan or
     /// taking back several edits flashes nothing.
     pub(crate) fn sync_changed(&mut self) {
         let file = self.plan_files.plans.file().map(Path::to_path_buf);
+        // Asked before the steps are read: a change that lands between
+        // the two is looked at again next time, not missed.
+        let revision = Some(self.engine.0.plan_revision());
+        if revision == self.seen_at {
+            self.seen.0 = file;
+            return;
+        }
+        self.seen_at = revision;
         let steps: HashMap<StepId, Option<ResourceId>> = self.engine.0.edit_plan(|plan| {
             plan.steps()
                 .iter()
@@ -263,7 +268,16 @@ impl App {
         .then_some(path.as_path())
     }
 
+    /// Reads what each deck in the plan plays or links to, for the plan
+    /// pane to show inside its step. Once a deck: opening it is a file
+    /// read, not something to do each time the pane is drawn.
     pub(crate) fn sync_parts(&mut self) {
+        // Asked before the plan is read, as in `sync_changed`.
+        let revision = Some(self.engine.0.plan_revision());
+        if revision == self.parts_at {
+            return;
+        }
+        self.parts_at = revision;
         let decks: Vec<lantern_engine::Resource> = self.engine.0.edit_plan(|plan| {
             plan.steps()
                 .iter()
@@ -290,7 +304,7 @@ impl App {
     pub(crate) fn keep_running(&mut self) {
         if self.service.mode != mode::Mode::Run {
             if self.service.kept.take().is_some() {
-                let _ = self.plan_files.plans.store().set_running(None);
+                self.mark_running(None);
             }
             return;
         }
@@ -321,10 +335,18 @@ impl App {
             frame,
         };
         if self.service.kept.as_ref() != Some(&now) {
-            if let Err(err) = self.plan_files.plans.store().set_running(Some(&now)) {
-                log(format!("mode: can't keep the service's place: {err}"));
-            }
+            self.mark_running(Some(&now));
             self.service.kept = Some(now);
+        }
+    }
+
+    /// Writes the service's place to disk, or with `None` forgets it. A
+    /// failure goes to the log: a place left behind brings the next start
+    /// back into a service that ended.
+    fn mark_running(&self, running: Option<&files::Running>) {
+        if let Err(err) = self.plan_files.plans.store().set_running(running) {
+            let verb = if running.is_some() { "keep" } else { "forget" };
+            log(format!("mode: can't {verb} the service's place: {err}"));
         }
     }
 
@@ -348,7 +370,7 @@ impl App {
             ));
             self.service.kept = Some(running);
         } else {
-            let _ = self.plan_files.plans.store().set_running(None);
+            self.mark_running(None);
         }
     }
 
@@ -575,7 +597,7 @@ pub(crate) fn stage_feed(engine: &Shared<Engine>) -> impl Stream<Item = Message>
         }
         while let Some(event) = received.next().await {
             if out
-                .send(Message::Feed(FeedMsg::Stage(event)))
+                .send(Message::Feed(FeedMsg::Stage(Box::new(event))))
                 .await
                 .is_err()
             {

@@ -10,6 +10,7 @@
 //! The view asks how far along it is, and the app asks for frames only
 //! while one is running.
 
+use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use iced::animation::{Animation, Easing};
@@ -125,7 +126,7 @@ pub struct Motion {
     phone: Option<Instant>,
     /// What was last refused, in the mode's words: its light fading, and
     /// the shake of the head.
-    refused: Option<(&'static str, Run, Run)>,
+    refused: Option<(Cow<'static, str>, Run, Run)>,
     /// The step that last changed, and its flash.
     changed: Option<(StepId, Run)>,
     /// The mode it is in, the one it was in before, and the slide between.
@@ -410,20 +411,20 @@ impl Motion {
     }
 
     /// The mode refused something, for the reason `why`.
-    pub fn refuse(&mut self, why: &'static str) {
+    pub fn refuse(&mut self, why: impl Into<Cow<'static, str>>) {
         let now = Instant::now();
         // The shake has a shape of its own: it goes evenly through it.
         let shake = Run::new(now, self.length(NUDGE), Easing::Linear);
-        self.refused = Some((why, self.run(WHY, now), shake));
+        self.refused = Some((why.into(), self.run(WHY, now), shake));
     }
 
     /// Why the last thing was refused, while it is being said, and how
     /// far its light has faded: `None` for the light with motion off.
-    pub fn why(&self) -> Option<(&'static str, Option<f32>)> {
+    pub fn why(&self) -> Option<(&str, Option<f32>)> {
         let (why, light, _) = self.refused.as_ref()?;
         light
             .running(Instant::now())
-            .then(|| (*why, self.along(Some(light))))
+            .then(|| (why.as_ref(), self.along(Some(light))))
     }
 
     /// How far aside the note is, in pixels, as it shakes its head: out

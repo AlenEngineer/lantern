@@ -123,8 +123,9 @@ impl App {
                     ),
                 }));
                 draft.mark_saved();
-                // A look just saved is meant to be seen.
-                self.look_held = false;
+                // A look just saved is meant to be seen, even over what
+                // kept the look of a plan opened before this one.
+                self.engine.0.set_default_look(config.stage.clone());
                 log(format!("settings: saved {}", path.display()));
                 // Read fine when the draft became this config.
                 let _ = keys::configure(&config.keys);

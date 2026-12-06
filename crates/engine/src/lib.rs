@@ -31,7 +31,8 @@ pub use lantern_orchestrator::timing::{
 pub use lantern_orchestrator::{
     Action, BracketError, COLORS, Carried, Carry, CarryError, Coming, DEEPEST, Drawn, Ending, Fade,
     Flow, FlowOf, Layout, LogEntry, Looped, Meets, Note, NoteId, NoteOn, Over, Picture, Place,
-    Plan, PlanError, Repeat, Session, Span, SpanError, SpanId, Step, StepId, StepSound,
+    Plan, PlanError, Rehearsal, Repeat, Session, Span, SpanError, SpanId, Step, StepId, StepSound,
+    fill,
 };
 pub use lantern_resource::{
     Capabilities, Hit, Kind, Location, Query, Resource, ResourceId, Source, SourceError, SourceId,
@@ -83,6 +84,9 @@ pub struct Engine {
     /// The sound the current step is playing over what it shows
     /// ([`StepSound`]), while it is on program. Locked last.
     accompanying: Mutex<Accompanying>,
+    /// How the stage looks where the plan doesn't say. Locked last, and
+    /// never together with `accompanying`.
+    default_look: Mutex<DefaultLook>,
 }
 
 impl Default for Engine {
@@ -99,6 +103,7 @@ impl Engine {
             session: Mutex::new(Session::new(Plan::default())),
             stage: Mutex::new(Showman::new()),
             accompanying: Mutex::default(),
+            default_look: Mutex::default(),
         }
     }
 
@@ -147,9 +152,17 @@ impl Engine {
         lock(&self.session).plan().is_empty()
     }
 
+    /// A count that goes up each time the plan changes
+    /// ([`Session::revision`]): asked to see whether it has, without
+    /// copying it.
+    pub fn plan_revision(&self) -> u64 {
+        lock(&self.session).revision()
+    }
+
     /// Edits the plan in place, even while running. See [`Session::edit`].
+    /// What is on stage follows: its look, and how it is laid out.
     pub fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> R {
-        lock(&self.session).edit(f)
+        self.revise(|session| session.edit(f))
     }
 
     /// Carries steps of the plan to `to`. See [`Plan::carry`].
@@ -179,9 +192,26 @@ impl Engine {
         self.edit_plan(|plan| plan.reach_section(section, last))
     }
 
-    /// Replaces the plan and rewinds to the start. The stage is left alone.
+    /// Replaces the plan and rewinds to the start. The stage is left
+    /// alone: what is on keeps the look it went up with until something
+    /// else goes on, or the default look is set again. With nothing on,
+    /// the stage takes the new plan's look.
     pub fn load_plan(&self, plan: Plan) {
-        lock(&self.session).replace_plan(plan);
+        let mut session = lock(&self.session);
+        session.replace_plan(plan);
+        let mut stage = lock(&self.stage);
+        lock(&self.default_look).held = stage.program().is_some();
+        self.follow(&session, &mut stage, false);
+    }
+
+    /// Sets how the stage looks where the plan doesn't say: the look for
+    /// all plans, which a plan's own replaces and its sections and steps
+    /// change ([`Plan::look_at`]). The stage takes it at once, even where
+    /// it kept an earlier plan's look ([`load_plan`](Self::load_plan)).
+    pub fn set_default_look(&self, look: Look) {
+        self.revise(|_| {
+            *lock(&self.default_look) = DefaultLook { look, held: false };
+        });
     }
 
     /// Loads a plan from a JSON file.
@@ -198,6 +228,25 @@ impl Engine {
     /// The step the session is at.
     pub fn current_step(&self) -> Option<Step> {
         lock(&self.session).current().cloned()
+    }
+
+    /// The plan's current step, while the stage shows something that
+    /// isn't it: a result shown on the fly in the middle of the plan. A
+    /// step that blanks the stage is off as long as anything is on. A
+    /// live slot or a note has nothing of its own on stage, so it's never
+    /// off. Under a sound, what counts is the picture it plays over.
+    pub fn off_plan(&self) -> Option<Step> {
+        let session = lock(&self.session);
+        let step = session.current()?;
+        let stage = lock(&self.stage);
+        let state = stage.state();
+        let seen = state.picture().or(state.program.as_ref())?;
+        let off = match &step.action {
+            Action::Show { .. } => !step.shows(&seen.resource.id),
+            Action::Blank => true,
+            Action::Live { .. } | Action::Note | Action::Section { .. } => false,
+        };
+        off.then(|| step.clone())
     }
 
     /// Whether the current step goes on by itself when done: a join
@@ -334,7 +383,7 @@ impl Engine {
                 stage.fade_out(fade);
                 return Moved::FadingOut(fade.over);
             }
-            go_on(session, stage)
+            self.go_on(session, stage)
         })
     }
 
@@ -360,7 +409,7 @@ impl Engine {
             });
             match from_here {
                 true => {
-                    go_on(session, stage);
+                    self.go_on(session, stage);
                 }
                 false => take_off(stage),
             }
@@ -376,7 +425,7 @@ impl Engine {
             }
             match session.prev().cloned() {
                 Some(step) => {
-                    perform(stage, &step);
+                    self.perform(session, stage, &step);
                     Moved::Step(step.id)
                 }
                 None => Moved::Nothing,
@@ -391,7 +440,7 @@ impl Engine {
                 .goto(id)
                 .cloned()
                 .ok_or(EngineError::UnknownStep(id))?;
-            perform(stage, &step);
+            self.perform(session, stage, &step);
             Ok(())
         })
     }
@@ -406,9 +455,9 @@ impl Engine {
                 .ok_or(EngineError::UnknownStep(id))?;
             match &step.action {
                 Action::Show { resource } if step.picture.is_own() => {
-                    stage.show_fading_in(Arc::new(resource.clone()), frame, step.fade.fade_in);
+                    self.show(session, stage, &step, resource, frame);
                 }
-                _ => perform(stage, &step),
+                _ => self.perform(session, stage, &step),
             }
             Ok(())
         })
@@ -419,20 +468,20 @@ impl Engine {
     pub fn resume(&self) -> Option<StepId> {
         self.operate(true, |session, stage| {
             let step = session.current().cloned()?;
-            perform(stage, &step);
+            self.perform(session, stage, &step);
             Some(step.id)
         })
     }
 
-    /// Rewinds the plan to "not started". The stage is left alone.
+    /// Rewinds the plan to "not started". Nothing goes on or off stage.
     pub fn rewind(&self) {
-        lock(&self.session).reset();
+        self.revise(Session::reset);
     }
 
     /// Adds a step to the plan right after `after`, or, without one, after
     /// the current step (at the end before the service starts).
     pub fn add(&self, after: Option<StepId>, label: impl Into<String>, action: Action) -> StepId {
-        lock(&self.session).insert_after(after, label, action)
+        self.revise(|session| session.insert_after(after, label, action))
     }
 
     /// Adds a step showing `resource`, titled after it. See [`add`](Self::add).
@@ -494,6 +543,19 @@ impl Engine {
     /// Jumps to a stanza, page or slide. Returns `false` if it doesn't exist.
     pub fn goto_frame(&self, frame: usize) -> bool {
         self.control(|stage| stage.goto_frame(frame))
+    }
+
+    /// Turns to the next stanza, page or slide of what is seen, and
+    /// leaves the plan where it is. Returns `false` at the last one, and
+    /// for something with none.
+    pub fn next_frame(&self) -> bool {
+        self.control(Showman::next_frame)
+    }
+
+    /// Turns back one stanza, page or slide of what is seen, and leaves
+    /// the plan where it is. Returns `false` at the first one.
+    pub fn prev_frame(&self) -> bool {
+        self.control(Showman::prev_frame)
     }
 
     /// Plays the program; from the end, replays it. Returns `false` if the
@@ -599,6 +661,8 @@ impl Engine {
         let mut stage = lock(&self.stage);
         let before = stage.program().map(|scene| scene.id);
         let result = f(&mut session, &mut stage);
+        let fresh = stage.program().map(|scene| scene.id) != before;
+        self.follow(&session, &mut stage, fresh);
         let mut accompanying = lock(&self.accompanying);
         accompany(&session, &mut stage, &mut accompanying.bed);
         accompany_track(&session, &mut stage, &mut accompanying.track);
@@ -614,41 +678,116 @@ impl Engine {
     fn control<R>(&self, f: impl FnOnce(&mut Showman) -> R) -> R {
         self.operate(false, |_, stage| f(stage))
     }
-}
 
-/// Makes a step take effect on stage.
-fn perform(stage: &mut Showman, step: &Step) {
-    match &step.action {
-        Action::Show { resource } => match &step.picture {
-            Picture::Own => {
-                stage.show_fading_in(Arc::new(resource.clone()), 0, step.fade.fade_in);
-            }
-            // Another picture in its place; its own sound plays apart.
-            Picture::File(picture) => {
-                stage.show_fading_in(Arc::new(picture.clone()), 0, step.fade.fade_in);
-            }
-            Picture::Keep => {}
-            Picture::Black => stage.blank(),
-        },
-        Action::Blank => stage.clear(),
-        // Live slots and notes leave the stage as the operator left it, and
-        // the session never stops on a section marker.
-        Action::Live { .. } | Action::Note | Action::Section { .. } => {}
+    /// Changes the plan, or the place in it, without putting anything on
+    /// stage. What is on follows: its look, and how it is laid out.
+    fn revise<R>(&self, f: impl FnOnce(&mut Session) -> R) -> R {
+        let mut session = lock(&self.session);
+        let result = f(&mut session);
+        self.follow(&session, &mut lock(&self.stage), false);
+        result
     }
-}
 
-/// Moves the session to its next step and performs it. What was fading
-/// out comes off first, so a step that leaves the stage as it is (a
-/// note, a live slot) doesn't bring it back.
-fn go_on(session: &mut Session, stage: &mut Showman) -> Moved {
-    take_off(stage);
-    match session.next().cloned() {
-        Some(step) => {
-            perform(stage, &step);
-            Moved::Step(step.id)
+    /// Has what is on stage follow the plan after a change to either:
+    /// its look, and how it is laid out. `fresh`: something else is on.
+    fn follow(&self, session: &Session, stage: &mut Showman, fresh: bool) {
+        self.dress(session, stage, fresh);
+        lay_out(session, stage);
+    }
+
+    /// Keeps the stage's look with the plan: that of the step the session
+    /// is at ([`Plan::look_at`]), or before it starts the plan's own. A
+    /// look held for what was on when another plan was opened stays,
+    /// until `fresh` says something else is on or about to be.
+    fn dress(&self, session: &Session, stage: &mut Showman, fresh: bool) {
+        let mut default = lock(&self.default_look);
+        default.held &= !fresh;
+        if default.held {
+            return;
         }
-        None => Moved::Nothing,
+        let plan = session.plan();
+        stage.set_look(match session.current_index() {
+            Some(at) => plan.look_at(at, &default.look),
+            None => plan.look.clone().unwrap_or_else(|| default.look.clone()),
+        });
     }
+
+    /// Makes a step take effect on stage.
+    fn perform(&self, session: &Session, stage: &mut Showman, step: &Step) {
+        match &step.action {
+            Action::Show { resource } => match &step.picture {
+                Picture::Own => self.show(session, stage, step, resource, 0),
+                // Another picture in its place; its own sound plays apart.
+                Picture::File(picture) => self.show(session, stage, step, picture, 0),
+                Picture::Keep => {}
+                Picture::Black => stage.blank(),
+            },
+            Action::Blank => stage.clear(),
+            // Live slots and notes leave the stage as the operator left it, and
+            // the session never stops on a section marker.
+            Action::Live { .. } | Action::Note | Action::Section { .. } => {}
+        }
+    }
+
+    /// Puts what the current step `step` shows on stage at `frame`, laid
+    /// out as the step says. The step's look goes first, so a stage never
+    /// fits what comes on to the look of what was on before it.
+    fn show(
+        &self,
+        session: &Session,
+        stage: &mut Showman,
+        step: &Step,
+        resource: &Resource,
+        frame: usize,
+    ) {
+        self.dress(session, stage, true);
+        stage.show_with_layout(
+            Arc::new(resource.clone()),
+            frame,
+            step.fade.fade_in,
+            step.layout.clone(),
+        );
+    }
+
+    /// Moves the session to its next step and performs it. What was fading
+    /// out comes off first, so a step that leaves the stage as it is (a
+    /// note, a live slot) doesn't bring it back.
+    fn go_on(&self, session: &mut Session, stage: &mut Showman) -> Moved {
+        take_off(stage);
+        match session.next().cloned() {
+            Some(step) => {
+                self.perform(session, stage, &step);
+                Moved::Step(step.id)
+            }
+            None => Moved::Nothing,
+        }
+    }
+}
+
+/// How the stage looks where the plan doesn't say, and whether what is
+/// on stage keeps the look it went up with instead.
+#[derive(Debug, Default)]
+struct DefaultLook {
+    /// The look for all plans: a plan's own replaces it.
+    look: Look,
+    /// Another plan was opened with something on stage: what is there
+    /// keeps its look until something else goes on.
+    held: bool,
+}
+
+/// Keeps how what is seen is laid out with the plan: as the current step
+/// says ([`Layout`]) while it is what that step shows, and alone
+/// otherwise, so something shown off the plan is never laid out.
+fn lay_out(session: &Session, stage: &mut Showman) {
+    let Some(seen) = stage.state().picture() else {
+        return;
+    };
+    let layout = session
+        .current()
+        .filter(|step| step.shows(&seen.resource.id))
+        .map_or(Layout::One, |step| step.layout.clone());
+    let id = seen.id;
+    stage.set_layout(id, layout);
 }
 
 /// Takes off what was fading out, if anything was: the picture with what
@@ -974,5 +1113,36 @@ mod tests {
     fn engine_is_shareable_between_threads() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Engine>();
+    }
+
+    #[test]
+    fn the_plan_revision_goes_up_with_each_change_to_the_plan() {
+        let engine = Engine::new();
+        let start = engine.plan_revision();
+        engine.edit_plan(|plan| plan.len());
+        assert_eq!(engine.plan_revision(), start, "a look changes nothing");
+
+        let mut plan = Plan::new("Sunday");
+        plan.live("Worship", None);
+        engine.load_plan(plan);
+        assert_eq!(engine.plan_revision(), start + 1);
+        engine.add(None, "Prayer", Action::Blank);
+        assert_eq!(engine.plan_revision(), start + 2);
+        engine.edit_plan(|plan| plan.title = "Sabbath".into());
+        assert_eq!(engine.plan_revision(), start + 3);
+
+        // Moving leaves the plan alone; what is shown in a live slot is
+        // kept in it.
+        engine.next();
+        assert_eq!(engine.plan_revision(), start + 3);
+        let source = SourceId::new("test").unwrap();
+        let song = Resource::new(
+            ResourceId::new(&source, "song"),
+            "Song",
+            Kind::Image,
+            Location::Url("song".into()),
+        );
+        engine.show_now(Arc::new(song));
+        assert_eq!(engine.plan_revision(), start + 4);
     }
 }

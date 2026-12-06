@@ -1,6 +1,7 @@
 //! The dashboard commands a script sends, done as the operator's own would
 //! be.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::Task;
@@ -173,20 +174,16 @@ impl App {
                 operation::snap_to_end(settings::SCROLL),
             ]),
             Ui::Press(op) => self.op(op),
-            Ui::Template(name) | Ui::FromTemplate(name)
-                if self.plan_files.plans.find(&name).is_none() =>
-            {
-                log(format!("dashboard: no saved plan named {name}"));
-                Task::none()
-            }
-            Ui::Template(name) => {
-                let path = self.plan_files.plans.find(&name).expect("checked above");
-                self.update(Message::PlanFiles(PlanFilesMsg::SetTemplate(path, true)))
-            }
-            Ui::FromTemplate(name) => {
-                let path = self.plan_files.plans.find(&name).expect("checked above");
-                self.update(Message::PlanFiles(PlanFilesMsg::FromTemplate(path)))
-            }
+            Ui::Template(name) => match self.saved_plan(&name) {
+                Some(path) => {
+                    self.update(Message::PlanFiles(PlanFilesMsg::SetTemplate(path, true)))
+                }
+                None => Task::none(),
+            },
+            Ui::FromTemplate(name) => match self.saved_plan(&name) {
+                Some(path) => self.update(Message::PlanFiles(PlanFilesMsg::FromTemplate(path))),
+                None => Task::none(),
+            },
             Ui::Open(name) => {
                 let opened = self.plan_files.plans.open_named(&self.engine.0, &name);
                 self.preload_if(opened)
@@ -197,6 +194,22 @@ impl App {
                 self.update(Message::PlanFiles(PlanFilesMsg::Name(name))),
                 self.update(Message::PlanFiles(PlanFilesMsg::SubmitName)),
             ]),
+        }
+    }
+
+    /// The saved plan a script names. The log says when there is none, or
+    /// when the saved plans can't be listed.
+    fn saved_plan(&self, name: &str) -> Option<PathBuf> {
+        match self.plan_files.plans.find(name) {
+            Ok(Some(path)) => Some(path),
+            Ok(None) => {
+                log(format!("dashboard: no saved plan named {name}"));
+                None
+            }
+            Err(err) => {
+                log(format!("dashboard: can't list the saved plans: {err}"));
+                None
+            }
         }
     }
 }

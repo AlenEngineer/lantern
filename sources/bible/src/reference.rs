@@ -53,11 +53,6 @@ impl Reference {
         input.split(';').filter_map(Reference::parse).collect()
     }
 
-    /// Whether this covers the whole chapter.
-    pub fn is_whole_chapter(&self) -> bool {
-        self.verses.is_empty()
-    }
-
     /// Human form in `language`: `"Juan 3:16-18"`, `"Salmos 23"`.
     pub fn display(&self, language: Language) -> String {
         self.format(self.book.name(language), ":")

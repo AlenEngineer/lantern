@@ -15,10 +15,16 @@
 //! name parts: what comes again, or in an order drawn afresh, is a
 //! [`Span`] laid over some of the steps.
 //!
+//! Two things are worked out here for whoever shows them: [`fill`] chooses
+//! what could go into a section, and a [`Rehearsal`] walks a plan on a
+//! clock of its own.
+//!
 //! This crate knows nothing about screens; the engine connects it to the stage.
 
+pub mod fill;
 mod note;
 mod plan;
+mod rehearse;
 mod session;
 pub mod timing;
 
@@ -28,4 +34,5 @@ pub use plan::{
     FlowOf, Layout, Looped, Meets, Over, Picture, Place, Plan, PlanError, Repeat, Span, SpanError,
     SpanId, Step, StepId, StepSound,
 };
+pub use rehearse::Rehearsal;
 pub use session::{Coming, LogEntry, Session};

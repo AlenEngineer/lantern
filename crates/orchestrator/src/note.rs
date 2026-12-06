@@ -160,22 +160,12 @@ impl Plan {
         self.notes = notes;
     }
 
-    /// The notes a plan saved before there were notes kept on its steps
-    /// (`Step::notes`), as notes on those steps.
-    pub(crate) fn upgrade_step_notes(&mut self) {
-        let found: Vec<(StepId, String)> = self
-            .steps()
-            .iter()
-            .filter_map(|step| {
-                let text = step.notes.clone()?;
-                (!text.trim().is_empty()).then_some((step.id, text))
-            })
-            .collect();
-        for (id, text) in found {
+    /// Brings a plan saved before notes were kept apart from the steps
+    /// to how it is kept now: `saved` is each step that had a note of
+    /// its own, with what it said, and becomes a note on that step.
+    pub(crate) fn upgrade_step_notes(&mut self, saved: Vec<(StepId, String)>) {
+        for (id, text) in saved {
             self.add_note(&[NoteOn::Step(id)], text);
-            if let Some(step) = self.get_mut(id) {
-                step.notes = None;
-            }
         }
         let max = self
             .notes
@@ -234,12 +224,14 @@ mod tests {
     fn a_plan_saved_with_notes_on_its_steps_keeps_them_as_notes() {
         let mut plan = Plan::new("Sabbath");
         let a = plan.push("A", Action::Blank);
-        plan.get_mut(a).unwrap().notes = Some("Mic 2".into());
-        let again = Plan::from_json(&plan.to_json()).unwrap();
+        let mut saved: serde_json::Value = serde_json::from_str(&plan.to_json()).unwrap();
+        saved["steps"][0]["notes"] = "Mic 2".into();
+        let again = Plan::from_json(&saved.to_string()).unwrap();
         let notes = again.notes_on(NoteOn::Step(a));
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].text, "Mic 2");
-        assert!(again.get(a).unwrap().notes.is_none());
+        let back: serde_json::Value = serde_json::from_str(&again.to_json()).unwrap();
+        assert!(back["steps"][0].get("notes").is_none());
         // And notes are kept as they are.
         let mut kept = again.clone();
         kept.add_note(&[NoteOn::Step(a)], "Mic 3");

@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::timing::TimeOfDay;
 
-pub use step::{Action, Fade, Layout, Meets, Picture, Step, StepId, StepSound};
+pub use lantern_showman::Layout;
+pub use step::{Action, Fade, Meets, Picture, Step, StepId, StepSound};
 pub use types::{
     BracketError, COLORS, Carried, Carry, CarryError, DEEPEST, Drawn, Ending, Flow, FlowOf, Looped,
     Over, Place, Repeat, Span, SpanError, SpanId,
@@ -45,7 +46,6 @@ pub enum PlanError {
     Format(#[from] serde_json::Error),
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_none_yet(next: &u64) -> bool {
     *next == 0
 }
@@ -339,7 +339,6 @@ impl Plan {
         Step {
             id,
             label: label.into(),
-            notes: None,
             action,
             estimate: None,
             flow: Flow::default(),

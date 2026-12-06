@@ -4,17 +4,17 @@
 //! It proposes and the operator accepts. What it picks shows in the
 //! section as rows that are not steps yet; one can be kept through a new
 //! draw, or left out, and nothing is in the plan until it is accepted.
-//! The choosing itself is [`crate::plan::fill`].
+//! The choosing itself is [`lantern_engine::fill`].
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use iced::widget::{Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Length};
+use lantern_engine::fill::{Chosen, Fit, Order, Thing, Wish, choose};
 use lantern_engine::{Action, Kind, Place, Resource, ResourceId, StepId};
 
 use crate::handlers::SidePanelMsg;
-use crate::plan::fill::{Chosen, Fit, Order, Thing, Wish};
 use crate::ui::look::{self, BODY, BOLD, Icon, META, Tone};
 use crate::ui::widgets::{self, Filled, hinted};
 use crate::ui::{drawn, length};
@@ -328,7 +328,7 @@ impl App {
             fit: fill.fit,
             margin: fill.margin,
         };
-        let chosen = crate::plan::fill::choose(&things, wish, fill.order, &kept, fill.seed);
+        let chosen = choose(&things, wish, fill.order, &kept, fill.seed);
         let picks = chosen
             .picks
             .iter()

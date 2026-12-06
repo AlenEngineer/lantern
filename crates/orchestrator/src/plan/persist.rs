@@ -48,6 +48,22 @@ fn advances_before_joins(saved: &serde_json::Value) -> Advances {
     }
 }
 
+/// In a plan saved before notes were kept apart from the steps, a step
+/// could have one of its own: `"notes"`. Each such step's id, with what
+/// its note said. None in a plan saved since.
+fn notes_on_steps(saved: &serde_json::Value) -> Vec<(StepId, String)> {
+    let steps = saved.get("steps").and_then(|steps| steps.as_array());
+    steps
+        .into_iter()
+        .flatten()
+        .filter_map(|step| {
+            let id = step.get("id")?.as_u64()?;
+            let text = step.get("notes")?.as_str()?;
+            (!text.trim().is_empty()).then(|| (StepId(id), text.to_owned()))
+        })
+        .collect()
+}
+
 impl Plan {
     /// Brings a plan saved before there were spans to how it is kept
     /// now. `ended` is each section that ended at a step, with that step
@@ -122,6 +138,7 @@ impl Plan {
         let saved: serde_json::Value = serde_json::from_str(json)?;
         let ended = ends_before_spans(&saved);
         let advances = advances_before_joins(&saved);
+        let noted = notes_on_steps(&saved);
         let mut plan: Plan = serde_json::from_value(saved)?;
         // Hand-edited files may have a stale counter; never reuse an id.
         let max = plan.steps.iter().map(|s| s.id.0 + 1).max().unwrap_or(0);
@@ -129,7 +146,7 @@ impl Plan {
         let max = plan.spans.iter().map(|s| s.id.0 + 1).max().unwrap_or(0);
         plan.next_span = plan.next_span.max(max);
         plan.upgrade_before_spans(&ended);
-        plan.upgrade_step_notes();
+        plan.upgrade_step_notes(noted);
         plan.settle();
         plan.upgrade_before_joins(&advances);
         Ok(plan)

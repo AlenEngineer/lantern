@@ -2,6 +2,7 @@
 //! joins, ends and section colours.
 
 use iced::Task;
+use lantern_engine::{Flow, FlowOf, SpanError};
 
 use crate::handlers::pointer::pointer_at;
 use crate::plan::rail;
@@ -51,15 +52,7 @@ impl App {
                 self.rail.line_picked = None;
                 return self.op(op);
             }
-            rail::Act::Ends(of, ending) => {
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| {
-                    if let Some(mut flow) = plan.flow_of(of) {
-                        flow.ends = ending;
-                        plan.set_flow(of, flow).ok();
-                    }
-                });
-            }
+            rail::Act::Ends(of, ending) => self.set_flow(of, |flow| flow.ends = ending),
             rail::Act::Unloop(of) => {
                 // Its line was pressed twice: the steps the first press
                 // picked are let go.
@@ -89,26 +82,8 @@ impl App {
                 }
                 self.aim_pull();
             }
-            rail::Act::SetRepeat(of, repeat) => {
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| {
-                    if let Some(mut flow) = plan.flow_of(of) {
-                        flow.repeat = repeat;
-                        plan.set_flow(of, flow).ok();
-                    }
-                });
-            }
-            rail::Act::SetShuffle(of, on) => {
-                self.remember(None);
-                let drawn = self.engine.0.edit_plan(|plan| {
-                    let mut flow = plan.flow_of(of).unwrap_or_default();
-                    flow.shuffle = on;
-                    plan.set_flow(of, flow)
-                });
-                if drawn.is_err() {
-                    self.refuse("a drawn order takes three steps or more, in one section");
-                }
-            }
+            rail::Act::SetRepeat(of, repeat) => self.set_flow(of, |flow| flow.repeat = repeat),
+            rail::Act::SetShuffle(of, on) => self.set_flow(of, |flow| flow.shuffle = on),
             rail::Act::SectionColor(id, slot) => {
                 self.remember(None);
                 self.engine
@@ -141,16 +116,17 @@ impl App {
                     )));
                 }
             }
-            rail::Act::SetJoined(of, on) => {
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| {
-                    if let Some(mut flow) = plan.flow_of(of) {
-                        flow.joined = on;
-                        plan.set_flow(of, flow).ok();
-                    }
-                });
-            }
+            rail::Act::SetJoined(of, on) => self.set_flow(of, |flow| flow.joined = on),
         }
         Task::none()
+    }
+
+    /// Has `of` move as `change` leaves its flow, or says why it can't.
+    fn set_flow(&mut self, of: FlowOf, change: impl FnOnce(&mut Flow)) {
+        self.try_edit(|plan| {
+            let mut flow = plan.flow_of(of).ok_or(SpanError::Missing)?;
+            change(&mut flow);
+            plan.set_flow(of, flow)
+        });
     }
 }

@@ -18,6 +18,9 @@
 //! A [`Look`] says how the stage looks: its background, and how text is
 //! set (font, colour, the size range text fits within).
 //!
+//! A scene can be laid out with a second thing ([`Layout`]): beside it,
+//! or in a band across its foot.
+//!
 //! A scene can come up over a [`FadeTime`], and what is on can fade out
 //! ([`FadeOut`]) before the plan goes on. The renderer does the fading.
 //!
@@ -26,11 +29,13 @@
 //! copy with [`StageState::apply`], the same function the `Showman` uses.
 
 mod fade;
+mod layout;
 mod look;
 mod scene;
 mod showman;
 
 pub use fade::{FadeOut, FadeTime};
+pub use layout::Layout;
 pub use look::{Look, LookChange, Rgb};
 pub use scene::{
     Media, MediaReport, Playback, Scene, SceneId, Timed, fit_frames, fit_stanzas, slide_labels,

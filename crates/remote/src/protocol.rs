@@ -1,6 +1,9 @@
 //! What passes between the app and the page: commands one way, snapshots
 //! the other. Both are JSON, and the page's script reads these names.
 
+use std::num::NonZeroU32;
+
+use serde::de::{Deserializer, Error};
 use serde::{Deserialize, Serialize};
 
 /// What a phone asks for. `{"do": "next"}`, `{"do": "go", "step": 7}`.
@@ -49,6 +52,27 @@ pub enum Command {
         /// The result's id, as in [`Hit::id`].
         id: String,
     },
+    /// Shows text written on the phone: what `!x` makes of what is typed,
+    /// without a search for it.
+    ShowText {
+        /// The text as it was written: a line each, and a blank line
+        /// before a new slide.
+        text: String,
+        /// Whether it is lined up to show next, as [`Command::LineUp`]
+        /// does, instead of shown.
+        #[serde(default)]
+        line_up: bool,
+    },
+    /// Shows a clock, a timer or a countdown: what `!t` finds, without a
+    /// search for it.
+    ShowClock {
+        /// What it counts.
+        clock: Clock,
+        /// Whether it is lined up to show next, as [`Command::LineUp`]
+        /// does, instead of shown.
+        #[serde(default)]
+        line_up: bool,
+    },
     /// Lists a library folder's files, for its tile; none stops listing.
     Browse {
         /// Which, as in [`Source::folder`].
@@ -89,6 +113,47 @@ pub enum Command {
         /// Whether it is muted after.
         on: bool,
     },
+}
+
+/// What a clock on stage counts, for [`Command::ShowClock`]:
+/// `{"count": "now"}`, `{"count": "down", "minutes": 5}`. One read from
+/// JSON is in range: a countdown has a length, and a time is one a day has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "count", rename_all = "snake_case")]
+pub enum Clock {
+    /// The time of day.
+    Now,
+    /// How long since it went on stage.
+    Up,
+    /// What is left of a length, from when it goes on stage.
+    Down {
+        /// The length, in minutes, at least 1.
+        #[serde(deserialize_with = "some_minutes")]
+        minutes: u32,
+    },
+    /// What is left until a time of day.
+    Until {
+        /// The time's hour, from 0 to 23.
+        #[serde(deserialize_with = "under::<24, _>")]
+        hour: u8,
+        /// Its minute, from 0 to 59.
+        #[serde(deserialize_with = "under::<60, _>")]
+        minute: u8,
+    },
+}
+
+/// A countdown's minutes, which are at least 1.
+fn some_minutes<'de, D: Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
+    NonZeroU32::deserialize(from).map(NonZeroU32::get)
+}
+
+/// An hour or a minute of a time of day, which is under `END`.
+fn under<'de, const END: u8, D: Deserializer<'de>>(from: D) -> Result<u8, D::Error> {
+    let n = u8::deserialize(from)?;
+    if n >= END {
+        return Err(D::Error::custom(format_args!("{n} is not under {END}")));
+    }
+    Ok(n)
 }
 
 /// Everything the page shows.
@@ -325,6 +390,7 @@ pub struct Hit {
     /// What it is, for the picture when there is none.
     pub kind: HitKind,
     /// The corner: "3:07", "12 slides", "8 pages", "1920×1080", "3 verses".
+    /// For a clock, what it would say first, which is its whole picture.
     pub size: Option<String>,
     /// The upper-left badge, only when it has one.
     pub state: Option<Badge>,
@@ -474,6 +540,8 @@ pub enum Place {
 /// What is on stage.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Live {
+    /// Which thing it is: the [`Hit::id`] of the result that is it.
+    pub id: String,
     /// Its title.
     pub title: String,
     /// A line under it: where it is from, how far in.
@@ -484,13 +552,22 @@ pub struct Live {
     pub slides: Option<Slides>,
     /// Why the stage can't show it, if it can't.
     pub failed: Option<String>,
-    /// What the slide on stage plays or links to, a name each ("Video",
-    /// "YouTube video 2"): [`Command::Attachment`] shows one.
-    pub attached: Vec<String>,
+    /// What the slide on stage plays or links to: [`Command::Attachment`]
+    /// shows one.
+    pub attached: Vec<Attachment>,
     /// The slide of the deck this was shown from, counted from 1, while
     /// there is one to go back to: [`Command::Prev`] goes back to it and
     /// [`Command::Next`] on to the slide after.
     pub back: Option<usize>,
+}
+
+/// Something the slide on stage plays or links to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Attachment {
+    /// What its button says: "Video", "YouTube video 2".
+    pub name: String,
+    /// Whether it is a picture, for its button's icon.
+    pub picture: bool,
 }
 
 /// A video's timeline.
@@ -522,4 +599,124 @@ pub struct Upcoming {
     pub title: String,
     /// How long it takes, when that's known.
     pub detail: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command(json: &str) -> Result<Command, serde_json::Error> {
+        serde_json::from_str(json)
+    }
+
+    #[test]
+    fn written_text_is_sent_whole_and_shown_unless_lined_up() {
+        let text = "Feliz sábado | a todos\n\nDios les bendiga";
+        let sent = serde_json::json!({ "do": "show_text", "text": text }).to_string();
+        assert_eq!(
+            command(&sent).unwrap(),
+            Command::ShowText {
+                text: text.into(),
+                line_up: false
+            }
+        );
+        let lined_up = serde_json::json!({ "do": "show_text", "text": "a", "line_up": true });
+        assert_eq!(
+            command(&lined_up.to_string()).unwrap(),
+            Command::ShowText {
+                text: "a".into(),
+                line_up: true
+            }
+        );
+        assert!(command(r#"{"do":"show_text"}"#).is_err(), "no text");
+    }
+
+    #[test]
+    fn a_clock_is_asked_for_by_what_it_counts() {
+        let asked = |clock: &str| {
+            command(&format!(r#"{{"do":"show_clock","clock":{clock}}}"#)).map(|command| {
+                match command {
+                    Command::ShowClock { clock, line_up } => (clock, line_up),
+                    other => panic!("{other:?}"),
+                }
+            })
+        };
+        assert_eq!(asked(r#"{"count":"now"}"#).unwrap(), (Clock::Now, false));
+        assert_eq!(asked(r#"{"count":"up"}"#).unwrap(), (Clock::Up, false));
+        assert_eq!(
+            asked(r#"{"count":"down","minutes":5}"#).unwrap().0,
+            Clock::Down { minutes: 5 }
+        );
+        assert_eq!(
+            asked(r#"{"count":"until","hour":10,"minute":30}"#)
+                .unwrap()
+                .0,
+            Clock::Until {
+                hour: 10,
+                minute: 30
+            }
+        );
+        assert_eq!(
+            asked(r#"{"count":"until","hour":23,"minute":59}"#)
+                .unwrap()
+                .0,
+            Clock::Until {
+                hour: 23,
+                minute: 59
+            }
+        );
+        assert_eq!(
+            asked(&format!(r#"{{"count":"down","minutes":{}}}"#, u32::MAX))
+                .unwrap()
+                .0,
+            Clock::Down { minutes: u32::MAX }
+        );
+        assert_eq!(
+            command(r#"{"do":"show_clock","clock":{"count":"up"},"line_up":true}"#).unwrap(),
+            Command::ShowClock {
+                clock: Clock::Up,
+                line_up: true
+            }
+        );
+        for wrong in [
+            r#"{"count":"sideways"}"#,
+            r#"{"count":"down"}"#,
+            r#"{"count":"down","minutes":-5}"#,
+            r#"{"count":"down","minutes":0}"#,
+            r#"{"count":"until","hour":10}"#,
+            r#"{"count":"until","hour":24,"minute":0}"#,
+            r#"{"count":"until","hour":9,"minute":60}"#,
+            r#""Countdown to 10:30""#,
+        ] {
+            assert!(asked(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn what_is_on_stage_says_which_result_it_is_and_what_it_plays() {
+        let live = Live {
+            id: "local:/media/Bienvenida.pptx".into(),
+            title: "Bienvenida".into(),
+            attached: vec![
+                Attachment {
+                    name: "Video".into(),
+                    picture: false,
+                },
+                Attachment {
+                    name: "Picture 2".into(),
+                    picture: true,
+                },
+            ],
+            ..Live::default()
+        };
+        let sent = serde_json::to_value(&live).unwrap();
+        assert_eq!(sent["id"], "local:/media/Bienvenida.pptx");
+        assert_eq!(
+            sent["attached"],
+            serde_json::json!([
+                { "name": "Video", "picture": false },
+                { "name": "Picture 2", "picture": true },
+            ])
+        );
+    }
 }
