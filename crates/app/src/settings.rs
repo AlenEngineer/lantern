@@ -16,7 +16,7 @@ use crate::keys::{self, Keymap, Op};
 use crate::library::paths::{self, Suggestion, Want};
 use crate::output::fit;
 use crate::output::outputs::Output;
-use crate::ui::look::{self, BODY, BOLD, HEADING, Icon, MEDIUM, META, PILL, Tone};
+use crate::ui::look::{self, BODY, BOLD, HEADING, Icon, MEDIUM, META, PILL, TITLE, Tone};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{self, chip, hinted, pill, scrolling, wide};
 use crate::{App, Message};
@@ -787,7 +787,7 @@ impl App {
         };
         // The part on show is named over it.
         let title = text(draft.category.name())
-            .size(20.0)
+            .size(TITLE)
             .font(BOLD)
             .color(p.primary);
         // A part that is one thing says how it works under its name.
@@ -885,18 +885,35 @@ impl App {
             // it showed about twenty characters of a folder's path.
             let mut group = column![
                 row![
-                    field(p, "Label", &folder.label, move |t| Edit::FolderLabel(i, t)).width(Fill),
-                    field(p, "!bang", &folder.bang, move |t| Edit::FolderBang(i, t))
-                        .width(BANG_FIELD),
+                    labelled(
+                        p,
+                        "Label",
+                        field(p, "e.g. Music", &folder.label, move |t| Edit::FolderLabel(
+                            i, t
+                        ))
+                        .width(Fill),
+                    )
+                    .width(Fill),
+                    labelled(
+                        p,
+                        "Bang",
+                        field(p, "e.g. !m", &folder.bang, move |t| Edit::FolderBang(i, t))
+                            .width(BANG_FIELD),
+                    )
+                    .width(BANG_FIELD),
                     remove(p, Edit::RemoveFolder(i)),
                 ]
                 .spacing(6)
-                .align_y(Alignment::Center),
-                field(p, "e.g. ~/Music", &folder.path, move |t| {
-                    Edit::FolderPath(i, t)
-                })
-                .id(Field::Folder(i).id())
-                .width(Fill),
+                .align_y(Alignment::End),
+                labelled(
+                    p,
+                    "Folder",
+                    field(p, "e.g. ~/Music", &folder.path, move |t| {
+                        Edit::FolderPath(i, t)
+                    })
+                    .id(Field::Folder(i).id())
+                    .width(Fill),
+                ),
             ]
             .spacing(6);
             // Only what there is: an empty line would still take its gap,
@@ -907,12 +924,14 @@ impl App {
             if let Some(missing) = not_there(draft, Field::Folder(i), &folder.path) {
                 group = group.push(missing);
             }
-            group = group.push(
-                field(p, "Names file, optional", &folder.names, move |t| {
+            group = group.push(labelled(
+                p,
+                "Names file (optional)",
+                field(p, "e.g. ~/Music/names.tsv", &folder.names, move |t| {
                     Edit::FolderNames(i, t)
                 })
                 .width(Fill),
-            );
+            ));
             if let Some(missing) = no_names(&folder.names) {
                 group = group.push(missing);
             }
@@ -928,37 +947,42 @@ impl App {
         )]
         .spacing(6);
         for (i, bible) in draft.bibles.iter().enumerate() {
-            let lang = |label: &'static str, value: Lang| {
-                let tone = if bible.lang == value {
-                    Tone::Selected
-                } else {
-                    Tone::Plain
-                };
-                pill(
-                    p,
-                    label,
-                    tone,
-                    PILL,
-                    Some(settings(Edit::BibleLang(i, value))),
-                )
-            };
+            let lang = widgets::segmented(
+                p,
+                [("es", Lang::Es), ("en", Lang::En)].map(|(label, value)| {
+                    (
+                        label,
+                        bible.lang == value,
+                        settings(Edit::BibleLang(i, value)),
+                    )
+                }),
+            );
             bibles = bibles.push(
                 row![
-                    field(p, "Name", &bible.name, move |t| Edit::BibleName(i, t)).width(Fill),
-                    lang("es", Lang::Es),
-                    lang("en", Lang::En),
+                    labelled(
+                        p,
+                        "Name",
+                        field(p, "e.g. Reina-Valera 1909", &bible.name, move |t| {
+                            Edit::BibleName(i, t)
+                        })
+                        .width(Fill),
+                    )
+                    .width(Fill),
+                    labelled(p, "Language", lang),
                     remove(p, Edit::RemoveBible(i)),
                 ]
                 .spacing(6)
-                .align_y(Alignment::Center),
+                .align_y(Alignment::End),
             );
-            bibles = bibles.push(
+            bibles = bibles.push(labelled(
+                p,
+                "File",
                 field(p, "e.g. ~/bibles/rv1909.tsv", &bible.path, move |t| {
                     Edit::BiblePath(i, t)
                 })
                 .id(Field::Bible(i).id())
                 .width(Fill),
-            );
+            ));
             bibles = bibles.push(suggestions(p, draft, Field::Bible(i)));
         }
         bibles = bibles.push(add(p, "Add Bible", Edit::AddBible));
@@ -969,23 +993,28 @@ impl App {
                 "Image search",
                 "!gi needs a Brave Search API key (brave.com/search/api). It's billed to you."
             ),
-            field(p, "Brave Search API key", &draft.brave_key, Edit::BraveKey).secure(true),
+            labelled(
+                p,
+                "Brave Search API key",
+                field(p, "Paste the key", &draft.brave_key, Edit::BraveKey).secure(true),
+            ),
         ]
         .spacing(6);
-        let mode = |label: &'static str, mode: YoutubeMode| {
-            let on = draft.youtube == mode;
-            pill(
-                p,
-                &if on {
-                    format!("✓ {label}")
-                } else {
-                    label.to_string()
-                },
-                if on { Tone::Selected } else { Tone::Plain },
-                look::PILL_SMALL,
-                Some(settings(Edit::Youtube(mode))),
-            )
-        };
+        let mode = widgets::segmented(
+            p,
+            [
+                ("YouTube's player", YoutubeMode::Official),
+                ("yt-dlp first", YoutubeMode::YtDlpFirst),
+                ("YouTube first, then yt-dlp", YoutubeMode::OfficialFirst),
+            ]
+            .map(|(label, value)| {
+                (
+                    label,
+                    draft.youtube == value,
+                    settings(Edit::Youtube(value)),
+                )
+            }),
+        );
         let mut youtube = column![
             section(
                 p,
@@ -994,9 +1023,7 @@ impl App {
             ),
             row![
                 text("Plays through").size(BODY).font(MEDIUM).width(LABEL_FIELD),
-                mode("YouTube's player", YoutubeMode::Official),
-                mode("yt-dlp first", YoutubeMode::YtDlpFirst),
-                mode("YouTube first, then yt-dlp", YoutubeMode::OfficialFirst),
+                mode,
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -1011,40 +1038,18 @@ impl App {
             // The plan's videos are always downloaded; this is for the rest.
             youtube = youtube.push(
                 row![
-                    text("Outside the plan")
+                    text("Stream outside the plan")
                         .size(BODY)
                         .font(MEDIUM)
                         .width(LABEL_FIELD),
-                    pill(
-                        p,
-                        if draft.stream {
-                            "✓ Streamed"
-                        } else {
-                            "Streamed"
-                        },
-                        if draft.stream {
-                            Tone::Selected
-                        } else {
-                            Tone::Plain
-                        },
-                        look::PILL_SMALL,
-                        Some(settings(Edit::Stream(true))),
-                    ),
-                    pill(
-                        p,
-                        if draft.stream {
-                            "Downloaded"
-                        } else {
-                            "✓ Downloaded"
-                        },
-                        if draft.stream {
-                            Tone::Plain
-                        } else {
-                            Tone::Selected
-                        },
-                        look::PILL_SMALL,
-                        Some(settings(Edit::Stream(false))),
-                    ),
+                    widgets::toggle(p, draft.stream, settings(Edit::Stream(!draft.stream))),
+                    text(if draft.stream {
+                        "Streamed as they play."
+                    } else {
+                        "Downloaded ahead, then played from disk."
+                    })
+                    .size(META)
+                    .color(p.on_surface_variant),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -1054,13 +1059,13 @@ impl App {
         let checking = matches!(draft.key_check, Some(KeyState::Checking));
         youtube = youtube.push(
             row![
-                field(
+                labelled(
                     p,
                     "YouTube Data API key, for !yt search",
-                    &draft.youtube_key,
-                    Edit::YoutubeKey,
+                    field(p, "Paste the key", &draft.youtube_key, Edit::YoutubeKey)
+                        .secure(true)
+                        .width(Fill),
                 )
-                .secure(true)
                 .width(Fill),
                 pill(
                     p,
@@ -1071,7 +1076,7 @@ impl App {
                 ),
             ]
             .spacing(8)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::End),
         );
         match &draft.key_check {
             Some(KeyState::Checking) => {
@@ -1143,13 +1148,17 @@ impl App {
                 "Colours",
                 "A Matugen colours file, to follow your desktop's theme. Empty uses Lantern's own."
             ),
-            field(
+            labelled(
                 p,
-                "~/.config/amane/colors.json",
-                &draft.colors,
-                Edit::Colors
-            )
-            .id(Field::Colors.id()),
+                "Colours file",
+                field(
+                    p,
+                    "e.g. ~/.config/amane/colors.json",
+                    &draft.colors,
+                    Edit::Colors
+                )
+                .id(Field::Colors.id()),
+            ),
             suggestions(p, draft, Field::Colors),
         ]
         .spacing(6);
@@ -1185,17 +1194,7 @@ impl App {
             .align_y(Alignment::Center),
             row![
                 text("Blur").size(BODY).font(MEDIUM).width(LABEL_FIELD),
-                pill(
-                    p,
-                    if draft.blur { "✓ Blurred" } else { "Sharp" },
-                    if draft.blur {
-                        Tone::Selected
-                    } else {
-                        Tone::Plain
-                    },
-                    look::PILL_SMALL,
-                    Some(settings(Edit::Blur(!draft.blur))),
-                ),
+                widgets::toggle(p, draft.blur, settings(Edit::Blur(!draft.blur))),
                 text("What shows through. How strong the blur is, is your desktop's setting.")
                     .size(META)
                     .color(p.on_surface_variant),
@@ -1204,17 +1203,7 @@ impl App {
             .align_y(Alignment::Center),
             row![
                 text("Motion").size(BODY).font(MEDIUM).width(LABEL_FIELD),
-                pill(
-                    p,
-                    if draft.motion { "✓ Moving" } else { "Still" },
-                    if draft.motion {
-                        Tone::Selected
-                    } else {
-                        Tone::Plain
-                    },
-                    look::PILL_SMALL,
-                    Some(settings(Edit::Motion(!draft.motion))),
-                ),
+                widgets::toggle(p, draft.motion, settings(Edit::Motion(!draft.motion))),
                 text("A step going on the projector rings once, and the like. Still draws each change as it ends up.")
                     .size(META)
                     .color(p.on_surface_variant),
@@ -1275,20 +1264,10 @@ impl App {
                 .into(),
                 line(row![
                     label("Verse"),
-                    pill(
+                    widgets::toggle(
                         p,
-                        if draft.stage().reference {
-                            "✓ Shown"
-                        } else {
-                            "Hidden"
-                        },
-                        if draft.stage().reference {
-                            Tone::Selected
-                        } else {
-                            Tone::Plain
-                        },
-                        look::PILL_SMALL,
-                        Some(settings(Edit::Reference(!draft.stage().reference))),
+                        draft.stage().reference,
+                        settings(Edit::Reference(!draft.stage().reference)),
                     ),
                     note("which verse a passage is at, in the lower corner"),
                 ])
@@ -1437,10 +1416,11 @@ impl App {
                 );
             }
         }
-        let awake = button(widgets::switch(p, draft.keep_awake))
-            .padding(0)
-            .on_press(settings(Edit::KeepAwake(!draft.keep_awake)))
-            .style(look::row(p, Tone::Plain));
+        let awake = widgets::toggle(
+            p,
+            draft.keep_awake,
+            settings(Edit::KeepAwake(!draft.keep_awake)),
+        );
         let wide_label = |name| text(name).size(BODY).width(220);
         let screens = column![
             cards,
@@ -1641,20 +1621,7 @@ impl App {
             ),
             row![
                 text("Remote").size(BODY).font(MEDIUM).width(LABEL_FIELD),
-                pill(
-                    p,
-                    if on { "✓ On" } else { "On" },
-                    if on { Tone::Selected } else { Tone::Plain },
-                    look::PILL_SMALL,
-                    Some(settings(Edit::Remote(true))),
-                ),
-                pill(
-                    p,
-                    if on { "Off" } else { "✓ Off" },
-                    if on { Tone::Plain } else { Tone::Selected },
-                    look::PILL_SMALL,
-                    Some(settings(Edit::Remote(false))),
-                ),
+                widgets::toggle(p, on, settings(Edit::Remote(!on))),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -1803,10 +1770,27 @@ fn settings(edit: Edit) -> Message {
 fn section<'a>(p: Palette, title: &'a str, about: &'a str) -> Element<'a, Message> {
     hinted(
         p,
-        text(title).size(HEADING).font(BOLD).color(p.primary),
+        text(title).size(HEADING).font(BOLD).color(p.on_surface),
         about.to_string(),
         iced::widget::tooltip::Position::Bottom,
     )
+}
+
+/// A field under the name that says what it takes: a placeholder goes
+/// once something is typed, so it can't be the only name.
+fn labelled<'a>(
+    p: Palette,
+    name: &'a str,
+    input: impl Into<Element<'a, Message>>,
+) -> iced::widget::Column<'a, Message> {
+    column![
+        text(name)
+            .size(META)
+            .font(MEDIUM)
+            .color(p.on_surface_variant),
+        input.into(),
+    ]
+    .spacing(4)
 }
 
 fn field<'a>(
