@@ -637,6 +637,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Settings: every on/off setting (Blur, Motion, Verse, Keep the screens
+  on, the phone remote, streaming outside the plan) is the same switch,
+  and the Bible language and how YouTube plays are one segmented pill.
+  Each field has its name above it instead of only a placeholder inside
+  it, and a section's heading is plain text under the page's pink title.
 - The phone remote's source tiles in Live follow the desktop strip's order:
   Bible, your folders, YouTube, Images, Text, Time. Images used to come
   last.
