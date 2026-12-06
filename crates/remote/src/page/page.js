@@ -151,11 +151,11 @@ function drawSlides(slides) {
 function drawExtras() {
   const s = state, live = s.live;
   const parts = [];
-  for (const [n, name] of (live && !s.blackout ? live.attached || [] : []).entries()) {
+  for (const [n, item] of (live && !s.blackout ? live.attached || [] : []).entries()) {
     const button = el("button", "pill plain");
-    button.innerHTML = `<svg class="i"><use href="#${name.startsWith("Picture") ? "i-picture" : "i-attach"}"/></svg>`;
-    button.append(name);
-    button.onclick = () => { send({ do: "attachment", n }); say("On stage: " + name); };
+    button.innerHTML = `<svg class="i"><use href="#${item.picture ? "i-picture" : "i-attach"}"/></svg>`;
+    button.append(item.name);
+    button.onclick = () => { send({ do: "attachment", n }); say("On stage: " + item.name); };
     parts.push(button);
   }
   if (live && live.back) {
@@ -350,8 +350,11 @@ function browseSoon() { clearTimeout(typed); typed = setTimeout(() => send({ do:
 function answer() { const found = state.search; return found && found.text === asked ? found : null; }
 function answers() { const found = answer(); return found ? found.groups.flatMap(group => group.hits) : []; }
 
-function sendIt(result) { send({ do: "show", id: result.id }); say("On stage: " + result.title); hit = null; drawLive(); }
-function lineUp(result) { send({ do: "line_up", id: result.id }); say("Lined up next: " + result.title); }
+/* What Send says: a result is named by its id; text and a clock are
+   made here (`make`), so the computer is told what they are. */
+const order = (result, later) => result.make ? Object.assign({ line_up: later }, result.make) : { do: later ? "line_up" : "show", id: result.id };
+function sendIt(result) { send(order(result, false)); say("On stage: " + result.title); hit = null; drawLive(); }
+function lineUp(result) { send(order(result, true)); say("Lined up next: " + result.title); }
 function holdable(node, tap, hold) {
   let timer = null, held = false;
   node.addEventListener("pointerdown", () => {
@@ -426,7 +429,7 @@ function lineOf(result, cls) {
   const warning = result.warning;
   return el("span", `${cls} one line ${warning ? warning.tone : "meta"}`, warning ? warning.text : result.facts);
 }
-const onStage = result => result.state && result.state.tone === "live" && /●/.test(result.state.text) && state.live && state.live.title === result.title;
+const onStage = result => !!(state.live && state.live.id === result.id);
 function pickable(node, result) {
   holdable(node, () => { if (hit === result.id) sendIt(result); else { hit = result.id; drawLive(); } }, () => lineUp(result));
 }
@@ -614,7 +617,7 @@ const SCREENS = {
       const area = el("textarea");
       area.placeholder = "What to show. A blank line starts a new slide.";
       area.value = view.text || "";
-      area.oninput = () => { view.text = area.value; seekSoon(textQuery(area.value)); drawLive(); };
+      area.oninput = () => { view.text = area.value; drawLive(); };
       view.area = area;
       return [head("Text"), area];
     },
@@ -634,9 +637,9 @@ const SCREENS = {
       tools.append(line, slide, el("span", "meta", slides.length === 1 ? "1 slide" : `${slides.length} slides`));
       tools.lastChild.style.marginLeft = "auto";
       tools.lastChild.style.alignSelf = "center";
-      const result = slides.length && asked === textQuery(view.text) ? answers()[0] : null;
+      const made = slides.length ? { title: view.text.trim().replace(/\s+/g, " "), make: { do: "show_text", text: view.text } } : null;
       const foot = el("div", "foot");
-      foot.append(sendButton(result, slides.length ? "Making the slides…" : "Type what to show"));
+      foot.append(sendButton(made, "Type what to show"));
       return [tools, foot];
     },
   },
@@ -644,9 +647,9 @@ const SCREENS = {
     top: () => [head("Time")],
     body() {
       const parts = [];
-      const choose = (label, query, pick) => {
+      const choose = (label, title, counts) => {
         const button = el("button", view.label === label ? "on" : "", label);
-        button.onclick = () => { view.label = label; view.query = query; view.pick = pick; seek(query); drawLive(); };
+        button.onclick = () => { Object.assign(view, { label, title, counts }); drawLive(); };
         return button;
       };
       const group = (name, buttons, columns) => {
@@ -655,21 +658,22 @@ const SCREENS = {
         box.append(...buttons);
         parts.push(el("div", "label", name), box);
       };
-      group("On stage", [choose("Clock", "!t clock", "Clock"), choose("Timer from 0", "!t timer", "Timer")], 2);
-      group("Countdown", [1, 3, 5, 10, 15, 20, 30, 45].map(m => choose(`${m} min`, `!t ${m}`, null)), 4);
+      group("On stage", [choose("Clock", "Clock", { count: "now" }), choose("Timer from 0", "Timer", { count: "up" })], 2);
+      group("Countdown", [1, 3, 5, 10, 15, 20, 30, 45].map(minutes => choose(`${minutes} min`, `Countdown ${minutes} min`, { count: "down", minutes })), 4);
       const now = new Date(), quarters = [];
       for (let n = 1; quarters.length < 3; n++) {
         const at = new Date(Math.ceil(now.getTime() / 900000) * 900000 + (n - 1) * 900000);
         if (at - now < 120000) continue;
-        quarters.push(`${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`);
+        quarters.push(at);
       }
-      group("Until a time", quarters.map(at => choose(at, `!t ${at}`, "until")), 3);
+      group("Until a time", quarters.map(at => {
+        const time = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
+        return choose(time, `Countdown to ${time}`, { count: "until", hour: at.getHours(), minute: at.getMinutes() });
+      }), 3);
       if (view.label) {
-        const hits = asked === view.query ? answers() : [];
-        const result = view.pick === "until" ? hits.find(h => /\bto\b/.test(h.title)) : view.pick ? hits.find(h => h.title === view.pick) : hits[0];
-        parts.push(el("div", "big", /min$/.test(view.label) ? clock(parseInt(view.label) * 60) : view.label));
+        parts.push(el("div", "big", view.counts.count === "down" ? clock(view.counts.minutes * 60) : view.label));
         const foot = el("div", "foot");
-        foot.append(sendButton(result, "Finding it…"));
+        foot.append(sendButton({ title: view.title, make: { do: "show_clock", clock: view.counts } }));
         parts.push(foot);
       }
       return parts;
@@ -682,7 +686,6 @@ const SCREENS = {
 };
 const withBang = text => (view.bang ? `!${view.bang} ` : "") + text;
 const textSlides = text => text.split(/\n\s*\n/).map(slide => slide.trim()).filter(Boolean);
-const textQuery = text => "!x " + textSlides(text).map(slide => slide.split("\n").map(l => l.trim()).filter(Boolean).join(" | ")).join(" || ");
 
 function open(source) {
   if (source.kind === "bible") go("bible", { book: null, chapter: null, first: null, last: null, nt: true });

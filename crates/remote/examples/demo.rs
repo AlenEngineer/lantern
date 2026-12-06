@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
 
 use lantern_remote::{
-    Badge, Bang, BibleBook, BibleBooks, Colors, Command, Found, Group, Hit, HitKind, Listed, Live,
-    Mode, Note, Pace, Place, Plan, Server, Shown, Slides, Snapshot, Sound, Source, SourceKind,
-    Starts, Step, StepKind, Timed, Tone, Upcoming,
+    Attachment, Badge, Bang, BibleBook, BibleBooks, Colors, Command, Found, Group, Hit, HitKind,
+    Listed, Live, Mode, Note, Pace, Place, Plan, Server, Shown, Slides, Snapshot, Sound, Source,
+    SourceKind, Starts, Step, StepKind, Timed, Tone, Upcoming,
 };
 use lantern_source_bible::{Book, Language};
 
@@ -130,80 +130,36 @@ fn thumbs(snapshot: &Snapshot) -> HashMap<String, Arc<Vec<u8>>> {
         .collect()
 }
 
-/// What the Bible, the clock and typed text make of `text`, as the app's
-/// sources would.
+/// What the Bible makes of `text`, as the app's source would.
 fn made(text: &str) -> Option<Vec<Hit>> {
-    if let Some(reference) = text.strip_prefix("!b ") {
-        let verses = [
-            "Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.",
-            "Porque no envió Dios a su Hijo al mundo para que condene al mundo, mas para que el mundo sea salvo por él.",
-            "El que en él cree, no es condenado; mas el que no cree, ya es condenado.",
-        ];
-        let (first, last) = reference
-            .rsplit_once(':')
-            .map(|(_, span)| span.split_once('-').unwrap_or((span, span)))
-            .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))?;
-        let text = (first..=last)
-            .map(|n| verses[n % verses.len()])
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let verses = last + 1 - first.min(last);
-        let size = match verses {
-            1 => "1 verse".to_string(),
-            n => format!("{n} verses"),
-        };
-        return Some(vec![Hit {
-            text,
-            ..kind(
-                hit(reference, "Reina-Valera Gómez"),
-                HitKind::Passage,
-                &size,
-                None,
-            )
-        }]);
-    }
-    if let Some(asked) = text.strip_prefix("!t ") {
-        let time = |hit: Hit, size: &str| kind(hit, HitKind::Time, size, None);
-        return Some(match asked {
-            "clock" => vec![time(hit("Clock", "the time of day"), "")],
-            "timer" => vec![time(hit("Timer", "counts up from when it's shown"), "")],
-            at if at.contains(':') => vec![
-                time(
-                    hit(
-                        &format!("Countdown {at}"),
-                        "counts down from when it's shown",
-                    ),
-                    at,
-                ),
-                time(
-                    hit(
-                        &format!("Countdown to {at}"),
-                        &format!("counts down to {at}"),
-                    ),
-                    "",
-                ),
-            ],
-            minutes => vec![time(
-                hit(
-                    &format!("Countdown {minutes} min"),
-                    "counts down from when it's shown",
-                ),
-                &format!("{minutes}:00"),
-            )],
-        });
-    }
-    if let Some(typed) = text.strip_prefix("!x ") {
-        let slides = typed.split(" || ").count();
-        return Some(vec![Hit {
-            text: typed.replace(" || ", "\n\n").replace(" | ", "\n"),
-            kind: HitKind::Text,
-            ..hit(
-                &typed.replace(" | ", " "),
-                &format!("your text · {slides} slides"),
-            )
-        }]);
-    }
-    None
+    let reference = text.strip_prefix("!b ")?;
+    let verses = [
+        "Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.",
+        "Porque no envió Dios a su Hijo al mundo para que condene al mundo, mas para que el mundo sea salvo por él.",
+        "El que en él cree, no es condenado; mas el que no cree, ya es condenado.",
+    ];
+    let (first, last) = reference
+        .rsplit_once(':')
+        .map(|(_, span)| span.split_once('-').unwrap_or((span, span)))
+        .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))?;
+    let text = (first..=last)
+        .map(|n| verses[n % verses.len()])
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let verses = last + 1 - first.min(last);
+    let size = match verses {
+        1 => "1 verse".to_string(),
+        n => format!("{n} verses"),
+    };
+    Some(vec![Hit {
+        text,
+        ..kind(
+            hit(reference, "Reina-Valera Gómez"),
+            HitKind::Passage,
+            &size,
+            None,
+        )
+    }])
 }
 
 /// What a search for `text` finds: the same few verses whatever it is.
@@ -312,6 +268,8 @@ fn snapshot(demo: &Demo) -> Snapshot {
             steps,
         }),
         live: Some(Live {
+            // A result's id is its title here ([`hit`]).
+            id: rows[current].1.into(),
             title: rows[current].1.into(),
             facts: if verse { "RVG" } else { "Himnario · video" }.into(),
             timed: (!verse).then_some(Timed {
@@ -323,7 +281,12 @@ fn snapshot(demo: &Demo) -> Snapshot {
             slides: verse.then_some(Slides { at: 1, of: Some(2) }),
             failed: None,
             attached: if verse {
-                vec!["Video".into(), "YouTube video".into()]
+                [("Video 1", false), ("Picture 2", true)]
+                    .map(|(name, picture)| Attachment {
+                        name: name.into(),
+                        picture,
+                    })
+                    .into()
             } else {
                 Vec::new()
             },

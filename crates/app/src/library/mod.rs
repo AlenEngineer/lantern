@@ -145,8 +145,8 @@ impl Library {
     pub fn start(engine: Arc<Engine>, config: Config) -> Arc<Library> {
         let fixed = [
             engine.add_source(LinkSource::new(id("link"))),
-            engine.add_source(ClockSource::new(id("clock"))),
-            engine.add_source(TextSource::new(id("text"))),
+            engine.add_source(clock_source()),
+            engine.add_source(text_source()),
         ];
         for err in fixed.into_iter().filter_map(Result::err) {
             log(format!("source: {err}"));
@@ -425,6 +425,17 @@ fn slug(name: &str) -> String {
 
 fn id(id: &str) -> SourceId {
     SourceId::new(id).expect("a valid source id")
+}
+
+/// The source of clocks and countdowns, as the engine is given it: what
+/// it makes outside a search is the thing a search for it finds.
+pub(crate) fn clock_source() -> ClockSource {
+    ClockSource::new(id("clock"))
+}
+
+/// The source of typed text, as the engine is given it.
+pub(crate) fn text_source() -> TextSource {
+    TextSource::new(id("text"))
 }
 
 /// "Index: 11 items (local 3, bible-rv1909 8)", then a line per failed source.

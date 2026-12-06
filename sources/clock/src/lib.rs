@@ -116,7 +116,9 @@ impl ClockSource {
         Self { id }
     }
 
-    fn resource(&self, clock: Clock) -> Resource {
+    /// What shows `clock`, the same whether it was scanned, searched for
+    /// or asked for outright.
+    pub fn resource(&self, clock: Clock) -> Resource {
         let (title, about) = match clock {
             Clock::Now => ("Clock".to_string(), "the time of day".to_string()),
             Clock::Up => (

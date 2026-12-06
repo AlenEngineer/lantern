@@ -18,6 +18,42 @@ impl TextSource {
     pub fn new(id: SourceId) -> Self {
         Self { id }
     }
+
+    /// The text written in a box of several lines, as something to show:
+    /// each line trimmed, a blank line before a new slide. A bar is only
+    /// a bar here. `None` when nothing is written.
+    pub fn written(&self, text: &str) -> Option<Resource> {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        let slides: Vec<String> = lines
+            .split(|line| line.is_empty())
+            .filter(|slide| !slide.is_empty())
+            .map(|slide| slide.join("\n"))
+            .collect();
+        self.resource(slides.join("\n\n"))
+    }
+
+    /// `body` as something to show, its slides set apart by a blank line.
+    fn resource(&self, body: String) -> Option<Resource> {
+        if body.is_empty() {
+            return None;
+        }
+        // Named by how it starts, on one line.
+        let title = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        let slides = body.split("\n\n").count();
+        let about = match slides {
+            1 => "your text".to_string(),
+            n => format!("your text · {n} slides"),
+        };
+        Some(
+            Resource::new(
+                ResourceId::new(&self.id, &body),
+                title,
+                Kind::Text,
+                Location::Inline(body),
+            )
+            .with_subtitle(about),
+        )
+    }
 }
 
 /// What `typed` shows: its lines and slides, trimmed. Slides are set
@@ -56,26 +92,10 @@ impl Source for TextSource {
     }
 
     fn search(&self, query: &Query) -> Result<Vec<Resource>, SourceError> {
-        let body = body(&query.text);
-        if !query.sources.contains(&self.id) || body.is_empty() {
+        if !query.sources.contains(&self.id) {
             return Ok(Vec::new());
         }
-        // Named by how it starts, on one line.
-        let title = body.split_whitespace().collect::<Vec<_>>().join(" ");
-        let slides = body.split("\n\n").count();
-        let about = match slides {
-            1 => "your text".to_string(),
-            n => format!("your text · {n} slides"),
-        };
-        Ok(vec![
-            Resource::new(
-                ResourceId::new(&self.id, &body),
-                title,
-                Kind::Text,
-                Location::Inline(body),
-            )
-            .with_subtitle(about),
-        ])
+        Ok(self.resource(body(&query.text)).into_iter().collect())
     }
 }
 
@@ -117,5 +137,21 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn what_is_written_on_several_lines_is_the_same_text() {
+        let source = TextSource::new(SourceId::new("text").unwrap());
+        let typed = Query::new("Feliz sábado | a todos || Dios les bendiga")
+            .with_source(source.id().clone());
+        let written = source
+            .written("  Feliz sábado \r\na todos\n \n\n\nDios les bendiga\n")
+            .unwrap();
+        assert_eq!(written, source.search(&typed).unwrap()[0]);
+        // A bar is what was written, not a new line.
+        let bars = source.written("3 | 4 || 5").unwrap();
+        assert_eq!(bars.location.as_text(), Some("3 | 4 || 5"));
+        assert_eq!(bars.subtitle.as_deref(), Some("your text"));
+        assert!(source.written(" \n\n ").is_none());
     }
 }

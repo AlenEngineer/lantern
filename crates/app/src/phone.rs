@@ -23,9 +23,9 @@ use iced::widget::svg;
 use iced::{Color, Task};
 use lantern_engine::{Action, Kind, Media, Playback, Resource, ResourceId, Step, Timing};
 use lantern_remote::{
-    Badge, Bang, BibleBook, BibleBooks, Colors, Command, Found, Group, Hit, HitKind, Listed, Live,
-    Note, Place, Plan, Server, Shown, Slides, Snapshot, Source, SourceKind, Starts, StepKind,
-    Timed, Tone, Upcoming,
+    Attachment, Badge, Bang, BibleBook, BibleBooks, Colors, Command, Found, Group, Hit, HitKind,
+    Listed, Live, Note, Place, Plan, Server, Shown, Slides, Snapshot, Source, SourceKind, Starts,
+    StepKind, Timed, Tone, Upcoming,
 };
 
 use crate::config::FolderEntry;
@@ -531,6 +531,8 @@ impl App {
                 | Command::Search { .. }
                 | Command::Browse { .. }
                 | Command::LineUp { .. }
+                | Command::ShowText { line_up: true, .. }
+                | Command::ShowClock { line_up: true, .. }
                 | Command::Seek { .. }
                 | Command::Volume { .. }
                 | Command::Mute { .. }
@@ -579,32 +581,19 @@ impl App {
                 };
                 stream.map_or_else(Task::none, live_search)
             }
-            Command::Show { id } => {
-                let Some(resource) = self.phone_found(&id) else {
-                    return Task::none();
-                };
-                self.engine.0.show_now(resource);
-                self.searching.stepping = true;
-                self.preload()
+            Command::Show { id } => self.phone_send(self.phone_found(&id), false),
+            Command::LineUp { id } => self.phone_send(self.phone_found(&id), true),
+            Command::ShowText { text, line_up } => {
+                let made = library::text_source().written(&text);
+                self.phone_send(made.map(Arc::new), line_up)
             }
-            Command::LineUp { id } => {
-                let Some(resource) = self.phone_found(&id) else {
-                    return Task::none();
-                };
-                // As lining one up from the dashboard's shelf does.
-                self.selected = None;
-                self.plan_edit.editing = None;
-                self.searching.search.unpick();
-                self.engine.0.preview(resource);
-                self.preload()
+            Command::ShowClock { clock, line_up } => {
+                let made = counted(clock).map(|clock| library::clock_source().resource(clock));
+                self.phone_send(made.map(Arc::new), line_up)
             }
             Command::Again { n } => {
-                let Some(entry) = self.engine.0.log().into_iter().nth(n) else {
-                    return Task::none();
-                };
-                self.engine.0.show_now(Arc::new(entry.resource));
-                self.searching.stepping = true;
-                self.preload()
+                let entry = self.engine.0.log().into_iter().nth(n);
+                self.phone_send(entry.map(|entry| Arc::new(entry.resource)), false)
             }
             Command::Browse { folder, filter } => {
                 self.phone.listed = folder.and_then(|n| {
@@ -664,6 +653,25 @@ impl App {
                 Task::batch([self.preload(), self.arrive()])
             }
         }
+    }
+
+    /// Shows what a phone sent, or with `line_up` lines it up to show
+    /// next. Nothing for what it named that isn't there.
+    fn phone_send(&mut self, resource: Option<Arc<Resource>>, line_up: bool) -> Task<Message> {
+        let Some(resource) = resource else {
+            return Task::none();
+        };
+        if line_up {
+            // As lining one up from the dashboard's shelf does.
+            self.selected = None;
+            self.plan_edit.editing = None;
+            self.searching.search.unpick();
+            self.engine.0.preview(resource);
+        } else {
+            self.engine.0.show_now(resource);
+            self.searching.stepping = true;
+        }
+        self.preload()
     }
 
     /// Changes the computer's sound, and shows the phones it changed
@@ -823,6 +831,7 @@ impl App {
                 .and_then(|(_, slides)| slides.get(scene.frame()))
                 .map_or(&[][..], Vec::as_slice);
             Live {
+                id: scene.resource.id.to_string(),
                 title: scene.resource.title.clone(),
                 facts: scene.resource.subtitle.clone().unwrap_or_default(),
                 timed,
@@ -831,9 +840,7 @@ impl App {
                 attached: on_slide
                     .iter()
                     .enumerate()
-                    .map(|(n, resource)| {
-                        crate::dashboard::attachment_name(resource, n, on_slide.len()).1
-                    })
+                    .map(|(n, resource)| attachment(resource, n, on_slide.len()))
                     .collect(),
                 back: self
                     .left
@@ -1125,6 +1132,32 @@ fn hit_kind(resource: &Resource) -> HitKind {
     }
 }
 
+/// The `n`th of the `of` things a slide plays or links to, as the page
+/// draws its button.
+fn attachment(resource: &Resource, n: usize, of: usize) -> Attachment {
+    Attachment {
+        name: crate::dashboard::attachment_name(resource, n, of).1,
+        picture: resource.kind == Kind::Image,
+    }
+}
+
+/// What a phone asked a clock to count, as the clock source has it. None
+/// for a countdown of no length, or to a time no day has.
+fn counted(clock: lantern_remote::Clock) -> Option<lantern_source_clock::Clock> {
+    use lantern_remote::Clock as Asked;
+    use lantern_source_clock::Clock;
+    let minutes = |minutes: u64| Duration::from_secs(minutes * 60);
+    match clock {
+        Asked::Now => Some(Clock::Now),
+        Asked::Up => Some(Clock::Up),
+        Asked::Down { minutes: length } => {
+            (length > 0).then(|| Clock::Down(minutes(length.into())))
+        }
+        Asked::Until { hour, minute } => (hour < 24 && minute < 60)
+            .then(|| Clock::Until(minutes(u64::from(hour) * 60 + u64::from(minute)))),
+    }
+}
+
 fn remote_pace(pace: Option<lantern_engine::Pace>) -> lantern_remote::Pace {
     match pace {
         None | Some(lantern_engine::Pace::OnTrack) => lantern_remote::Pace::OnTrack,
@@ -1227,6 +1260,77 @@ mod tests {
         let tiles = phone_tiles(&registered, &[], &[]);
         let seen: Vec<_> = tiles.iter().map(|tile| tile.kind).collect();
         assert_eq!(seen, [SourceKind::Text, SourceKind::Time]);
+    }
+
+    #[test]
+    fn what_a_slide_plays_says_whether_it_is_a_picture() {
+        let source = lantern_engine::SourceId::new("local").unwrap();
+        let part = |name: &str, kind| {
+            let id = ResourceId::new(&source, name);
+            Resource::new(
+                id,
+                name,
+                kind,
+                lantern_engine::Location::Inline(name.into()),
+            )
+        };
+        // Told by what it is, whatever it is called.
+        let photo = attachment(&part("Video of the lake", Kind::Image), 1, 2);
+        assert_eq!((photo.name.as_str(), photo.picture), ("Picture 2", true));
+        let video = attachment(&part("Picture this", Kind::Video), 0, 1);
+        assert_eq!((video.name.as_str(), video.picture), ("Video", false));
+    }
+
+    #[test]
+    fn a_clock_a_phone_asks_for_is_the_one_its_bang_finds() {
+        use lantern_engine::Source;
+        use lantern_remote::Clock as Asked;
+        use lantern_source_clock::Clock;
+        let source = library::clock_source();
+        let found = |typed: &str| {
+            let query = lantern_engine::Query::new(typed).with_source(source.id().clone());
+            source.search(&query).unwrap()
+        };
+        let made = |asked| source.resource(counted(asked).unwrap());
+        assert_eq!(made(Asked::Down { minutes: 5 }), found("5")[0]);
+        // `!t 10:30` finds two, a length first; this is the time of day.
+        let until = Asked::Until {
+            hour: 10,
+            minute: 30,
+        };
+        assert_eq!(made(until), found("10:30")[1]);
+        assert_eq!(made(until).title, "Countdown to 10:30");
+        let scanned = source.scan().unwrap();
+        assert_eq!(made(Asked::Now), scanned[0]);
+        assert_eq!(made(Asked::Up), scanned[1]);
+        assert_eq!(counted(Asked::Up), Some(Clock::Up));
+
+        for nothing in [
+            Asked::Down { minutes: 0 },
+            Asked::Until {
+                hour: 24,
+                minute: 0,
+            },
+            Asked::Until {
+                hour: 9,
+                minute: 60,
+            },
+        ] {
+            assert_eq!(counted(nothing), None, "{nothing:?}");
+        }
+        let longest = counted(Asked::Down { minutes: u32::MAX }).unwrap();
+        assert_eq!(Clock::of(&source.resource(longest)), Some(longest));
+    }
+
+    #[test]
+    fn text_a_phone_writes_is_the_one_its_bang_finds() {
+        use lantern_engine::Source;
+        let source = library::text_source();
+        let typed = lantern_engine::Query::new("Feliz sábado | a todos || Dios les bendiga")
+            .with_source(source.id().clone());
+        let written = source.written("Feliz sábado\na todos\n\nDios les bendiga");
+        assert_eq!(written, source.search(&typed).unwrap().pop());
+        assert_eq!(source.written("\n \n"), None);
     }
 
     #[test]
