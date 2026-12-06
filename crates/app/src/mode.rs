@@ -763,6 +763,8 @@ impl App {
             };
             let does = match mode {
                 Mode::Plan => "Make and manage plans",
+                // Unpressable, it says why.
+                Mode::Run if starts && !can_start => "Add a step to the plan before running",
                 Mode::Run => "Start the service",
                 Mode::Live => "Show with no plan",
             };

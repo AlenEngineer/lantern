@@ -10,10 +10,12 @@ use lantern_engine::{Action, Engine};
 
 use crate::dashboard::Side;
 use crate::handlers::{PlanEditMsg, PointerMsg};
+use crate::keys::Op;
 use crate::library::Library;
+use crate::library::search::SearchMsg;
 use crate::library::shelf::{Carried, Held};
 use crate::media::youtube::Downloads;
-use crate::mode::ModeMsg;
+use crate::mode::{Mode, ModeMsg};
 use crate::plan::edit::NewStep;
 use crate::plan::files::Store;
 use crate::{App, Message, Shared, config};
@@ -173,4 +175,75 @@ fn a_rehearsal_walks_the_plan_with_the_selection_and_ends_after_the_last() {
     let _ = app.update(mode(ModeMsg::Rehearse(None)));
     let _ = app.update(mode(ModeMsg::Rehearse(None)));
     assert!(app.service.rehearsal.is_none() && app.service.rehearsed.is_none());
+}
+
+/// What the stage feed would bring the app after each change.
+fn feed(app: &mut App) {
+    app.stage = app.engine.0.stage();
+}
+
+/// A video picked on YouTube's site, listed in the search, then picked
+/// there and so previewed.
+fn pick_a_result(app: &mut App) {
+    let _ = app.update(Message::Search(SearchMsg::Picked("dQw4w9WgXcQ".into())));
+    let id = app.searching.search.groups()[0].hits[0].id.clone();
+    let _ = app.update(Message::Search(SearchMsg::Pick(id)));
+    feed(app);
+    assert!(app.search_previews(), "the search shows its pick");
+}
+
+#[test]
+fn a_new_query_lets_go_of_the_last_pick_and_its_preview() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let _ = app.op(Op::Search);
+    pick_a_result(&mut app);
+    let _ = app.update(Message::Search(SearchMsg::Query("nothing like it".into())));
+    feed(&mut app);
+    assert!(
+        app.engine.0.stage().preview.is_none(),
+        "nothing left to show"
+    );
+    assert!(!app.search_previews(), "no Show now under what's not found");
+}
+
+#[test]
+fn closing_the_search_in_a_run_brings_up_next_back() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add(None, "Prayer", Action::Blank);
+    app.engine.0.add(None, "Hymn", Action::Blank);
+    let _ = app.start_service();
+    assert_eq!(app.service.mode, Mode::Run);
+    let _ = app.op(Op::Search);
+    pick_a_result(&mut app);
+    assert!(!app.next_previews(), "up next stays while searching");
+    let _ = app.op(Op::ClearSearch);
+    feed(&mut app);
+    assert!(!app.searching(), "the empty box closes");
+    assert!(!app.next_previews(), "up next, not the pick");
+}
+
+#[test]
+fn an_empty_search_never_offers_the_selected_steps_acts() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let source = lantern_engine::SourceId::new("youtube").unwrap();
+    let video = Arc::new(lantern_source_link::youtube_video(&source, "dQw4w9WgXcQ"));
+    let step = app.engine.0.add(
+        None,
+        "Song",
+        Action::Show {
+            resource: (*video).clone(),
+        },
+    );
+    app.selected = Some(step);
+    app.engine.0.preview(video);
+    feed(&mut app);
+    let _ = app.op(Op::Search);
+    assert!(app.searching.search.query.is_empty());
+    assert!(
+        !app.search_previews(),
+        "the panel shows no step, so no Remove"
+    );
 }

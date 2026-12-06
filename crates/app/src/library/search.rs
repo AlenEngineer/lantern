@@ -177,7 +177,16 @@ impl Search {
     pub fn edit(&mut self, query: String, engine: &Engine) -> Option<u64> {
         self.query = query;
         self.edits += 1;
-        self.picked = None;
+        // The pick's preview goes with it: under a new query, or none
+        // found, it would still offer to show what is no longer listed.
+        if let Some(picked) = self.picked.take()
+            && engine
+                .stage()
+                .preview
+                .is_some_and(|scene| scene.resource.id == picked)
+        {
+            engine.clear_preview();
+        }
         self.many.clear();
         self.groups.clear();
         self.live = Live::Idle;

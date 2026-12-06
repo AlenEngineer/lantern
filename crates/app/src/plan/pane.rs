@@ -1516,9 +1516,18 @@ impl App {
         .clip(true);
         let items: Vec<&Step> = plan.steps().iter().filter(|s| !s.is_section()).collect();
         let save: Option<Element<'_, Message>> = if self.plan_files.plans.is_dirty(plan) {
+            // In a run an icon, clear of the run's own buttons.
+            let act: Element<'_, Message> = match planning {
+                true => pill(p, "Save", Tone::Selected, PILL_SMALL, Some(op(Op::Save))).into(),
+                false => button(look::icon(Icon::Save, 15.0, p.primary))
+                    .padding([7, 9])
+                    .on_press(op(Op::Save))
+                    .style(look::strip_item(p, Tone::Plain))
+                    .into(),
+            };
             Some(hinted(
                 p,
-                pill(p, "Save", Tone::Selected, PILL_SMALL, Some(op(Op::Save))),
+                act,
                 keys::with_key("Save the plan", Op::Save),
                 tooltip::Position::Bottom,
             ))
@@ -3430,25 +3439,30 @@ impl App {
         let scheduled =
             lantern_engine::timing::schedule(plan, &|step| self.loaded_length(step)).total;
         let against = plan.target.unwrap_or(scheduled);
-        let mut top = row![
-            look::icon(Icon::Clock, 16.0, p.tertiary),
-            text(length::clock(elapsed))
-                .size(22)
-                .font(BOLD)
-                .color(p.on_surface)
-                .width(widgets::steady(&length::clock(elapsed), 22.0)),
-            container(
-                text(format!("Goal {}", length::clock(against)))
+        // Each figure has its name over it, so none is a bare sign.
+        let figure = |name: &str, value: String, size: f32, ink: iced::Color| {
+            column![
+                text(name.to_string())
                     .size(META)
+                    .color(p.on_surface_variant),
+                text(value.clone())
+                    .size(size)
                     .font(BOLD)
-                    .color(p.primary)
-            )
-            .padding([3, 8])
-            .style(look::chip(p, Tone::Plain)),
-            Space::new().width(Fill),
+                    .color(ink)
+                    .width(widgets::steady(&value, size)),
+            ]
+            .spacing(2)
+        };
+        let goal = match plan.target {
+            Some(_) => "Goal",
+            None => "Planned",
+        };
+        let mut top = row![
+            figure("Elapsed", length::clock(elapsed), 22.0, p.on_surface),
+            figure(goal, length::clock(against), META, p.primary),
         ]
-        .spacing(8)
-        .align_y(Alignment::Center);
+        .spacing(16)
+        .align_y(Alignment::Start);
         if let Some(left) = left {
             // Late or early: against the start time when there is one,
             // else against the time the service has.
@@ -3459,30 +3473,16 @@ impl App {
                 None => (elapsed + left).as_secs() as i64 - against.as_secs() as i64,
             };
             if late.abs() >= 30 {
-                let (word, colour) = if late > 0 {
-                    ("late", p.tertiary)
+                let (word, ink) = if late > 0 {
+                    ("Behind", p.tertiary)
                 } else {
-                    ("early", p.primary)
+                    ("Ahead", p.primary)
                 };
-                let late = format!(
-                    "{} {word}",
-                    length::clock(Duration::from_secs(late.unsigned_abs()))
-                );
-                top = top.push(
-                    text(late.clone())
-                        .size(META)
-                        .font(BOLD)
-                        .color(colour)
-                        .width(widgets::steady(&late, META)),
-                );
+                let late = length::clock(Duration::from_secs(late.unsigned_abs()));
+                top = top.push(figure(word, late, META, ink));
             }
-            let ends = format!("ends {}", length::clock_of_day(length::now_of_day() + left));
-            top = top.push(
-                text(ends.clone())
-                    .size(META)
-                    .color(p.on_surface_variant)
-                    .width(widgets::steady(&ends, META)),
-            );
+            let ends = length::clock_of_day(length::now_of_day() + left);
+            top = top.push(figure("Ends", ends, META, p.on_surface_variant));
         }
         let parts = timing
             .sections

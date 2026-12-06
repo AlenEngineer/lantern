@@ -727,6 +727,8 @@ pub enum Icon {
     /// Sliders: how something is set.
     Tune,
     Check,
+    /// A floppy disk: keep what has changed.
+    Save,
     /// On to the next.
     SkipNext,
     Stop,
@@ -861,6 +863,9 @@ impl Icon {
                 "M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z"
             ),
             Icon::Check => mdi!("M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z"),
+            Icon::Save => mdi!(
+                "M15,9H5V5H15M12,19A3,3 0 0,1 9,16A3,3 0 0,1 12,13A3,3 0 0,1 15,16A3,3 0 0,1 12,19M17,3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V7L17,3Z"
+            ),
             Icon::Screen => mdi!(
                 "M21,16H3V4H21M21,2H3C1.89,2 1,2.89 1,4V16A2,2 0 0,0 3,18H10V20H8V22H16V20H14V18H21A2,2 0 0,0 23,16V4C23,2.89 22.1,2 21,2Z"
             ),
