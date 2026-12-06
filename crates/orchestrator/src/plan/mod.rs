@@ -46,7 +46,6 @@ pub enum PlanError {
     Format(#[from] serde_json::Error),
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_none_yet(next: &u64) -> bool {
     *next == 0
 }
@@ -340,7 +339,6 @@ impl Plan {
         Step {
             id,
             label: label.into(),
-            notes: None,
             action,
             estimate: None,
             flow: Flow::default(),

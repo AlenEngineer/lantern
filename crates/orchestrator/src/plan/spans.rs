@@ -50,12 +50,7 @@ impl Plan {
     /// a join over steps that holds it and the step after it, or one
     /// attached to a section that holds it.
     fn joins_on(&self, span: &Span, index: usize) -> bool {
-        let Some((first, last)) = self
-            .reach(span.over)
-            .ok()
-            .flatten()
-            .filter(|_| span.flow.joined)
-        else {
+        let Some((first, last)) = self.reach_of(span).filter(|_| span.flow.joined) else {
             return false;
         };
         match span.over {
@@ -114,6 +109,12 @@ impl Plan {
         }
     }
 
+    /// Where the span `span` of this plan is now: `None` over no steps,
+    /// or where what it names is gone.
+    pub(super) fn reach_of(&self, span: &Span) -> Reach {
+        self.reach(span.over).ok().flatten()
+    }
+
     /// Whether a section's heading or a section's end is among the rows
     /// from one step to another: they are not all in one section.
     pub(super) fn heading_among(&self, (first, last): (usize, usize)) -> bool {
@@ -137,7 +138,7 @@ impl Plan {
             .iter()
             .filter(|span| Some(span.id) != but && span.flow.shapes());
         for other in others {
-            if half_over(reach, self.reach(other.over).ok().flatten()) {
+            if half_over(reach, self.reach_of(other)) {
                 return Err(SpanError::HalfOver(other.id));
             }
         }
@@ -166,7 +167,7 @@ impl Plan {
     /// if there is no such span, or it is attached to a section that
     /// holds no step yet.
     pub fn span_range(&self, id: SpanId) -> Option<(usize, usize)> {
-        self.reach(self.span(id)?.over).ok().flatten()
+        self.reach_of(self.span(id)?)
     }
 
     /// Every span that is over some steps, with its first and its last
@@ -177,7 +178,7 @@ impl Plan {
             .spans
             .iter()
             .filter_map(|span| {
-                let (first, last) = self.reach(span.over).ok().flatten()?;
+                let (first, last) = self.reach_of(span)?;
                 Some((*span, first, last))
             })
             .collect();
@@ -242,13 +243,6 @@ impl Plan {
     /// [`loop_section`]: Plan::loop_section
     pub fn would_loop_section(&self, section: StepId) -> Result<SpanId, SpanError> {
         self.clone().loop_section(section)
-    }
-
-    /// What [`shuffle_section`] would say, with the plan left as it is.
-    ///
-    /// [`shuffle_section`]: Plan::shuffle_section
-    pub fn would_shuffle_section(&self, section: StepId) -> Result<SpanId, SpanError> {
-        self.clone().shuffle_section(section)
     }
 
     /// The spans the row at `index` is in, outermost first.
@@ -413,7 +407,7 @@ impl Plan {
             .iter()
             .filter(|span| span.flow.shuffle && matches!(span.over, Over::Steps { .. }))
             .filter_map(|span| {
-                let (from, to) = self.reach(span.over).ok().flatten()?;
+                let (from, to) = self.reach_of(span)?;
                 (from <= last && first <= to).then_some((span.id, from, to))
             })
             .collect();
@@ -525,7 +519,7 @@ impl Plan {
                 others().find(|span| {
                     (ranged || matches!(span.over, Over::Steps { .. }))
                         && reach.is_some()
-                        && self.reach(span.over) == Ok(reach)
+                        && self.reach_of(span) == reach
                 })
             })
             .and_then(|span| self.spans.iter().position(|other| other.id == span.id));
@@ -709,7 +703,7 @@ impl Plan {
     fn lay_join(&mut self, mut first: usize, mut last: usize) -> SpanId {
         let mut kept: Option<SpanId> = None;
         while let Some((at, from, to)) = self.spans.iter().enumerate().find_map(|(at, span)| {
-            let (from, to) = self.reach(span.over).ok().flatten()?;
+            let (from, to) = self.reach_of(span)?;
             (span.is_bare_join() && from <= last && first <= to).then_some((at, from, to))
         }) {
             let met = self.spans.remove(at);
@@ -803,7 +797,7 @@ impl Plan {
             if !leaving.contains(&first) && !leaving.contains(&last) {
                 continue;
             }
-            let Ok(Some((from, to))) = self.reach(self.spans[at].over) else {
+            let Some((from, to)) = self.reach_of(&self.spans[at]) else {
                 continue;
             };
             let mut staying = self.steps[from..=to]

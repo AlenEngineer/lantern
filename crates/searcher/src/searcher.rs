@@ -314,11 +314,6 @@ impl Searcher {
         bangs.sort_by(|a, b| a.bang.cmp(&b.bang));
         bangs
     }
-
-    /// Ticket of the most recent [`search`](Self::search).
-    pub fn latest_ticket(&self) -> u64 {
-        self.tickets.load(Ordering::Relaxed)
-    }
 }
 
 /// Live sources return items best-first; turn that order into scores.
@@ -476,7 +471,7 @@ mod tests {
         searcher.reindex_all();
 
         let mut stream = searcher.search(Query::new("cross"));
-        assert_eq!(stream.ticket(), searcher.latest_ticket());
+        assert_eq!(stream.ticket(), 1);
 
         let Some(SearchEvent::Hits {
             origin: Origin::Index,

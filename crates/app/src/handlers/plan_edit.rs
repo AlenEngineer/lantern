@@ -1,6 +1,7 @@
 //! Changes to the plan's steps: picking, adding, moving, nesting, naming
 //! and timing them, and their notes.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -666,12 +667,46 @@ impl App {
             return;
         }
         self.plan_edit.typing = typing;
+        let was = self.engine.0.plan();
+        self.keep(was);
+    }
+
+    /// Keeps `was`, the plan before an edit, for Ctrl+Z.
+    fn keep(&mut self, was: Plan) {
         if self.plan_edit.undo.len() == UNDO_DEPTH {
             self.plan_edit.undo.remove(0);
         }
-        self.plan_edit.undo.push(self.engine.0.plan());
+        self.plan_edit.undo.push(was);
         // A new edit: what was undone before it can't follow it.
         self.plan_edit.redo.clear();
+    }
+
+    /// Makes an edit that may be refused. It is kept for Ctrl+Z only once
+    /// it is made: refused, undo and redo are as they were.
+    pub(crate) fn checked_edit<T, E>(
+        &mut self,
+        edit: impl FnOnce(&mut Plan) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let was = self.engine.0.plan();
+        let done = self.engine.0.edit_plan(edit)?;
+        self.plan_edit.edits += 1;
+        self.plan_edit.typing = None;
+        self.keep(was);
+        Ok(done)
+    }
+
+    /// The same, saying why in the edit's own words when it is refused.
+    pub(crate) fn try_edit<T, E: std::fmt::Display>(
+        &mut self,
+        edit: impl FnOnce(&mut Plan) -> Result<T, E>,
+    ) -> Option<T> {
+        match self.checked_edit(edit) {
+            Ok(done) => Some(done),
+            Err(why) => {
+                self.refuse(why.to_string());
+                None
+            }
+        }
     }
 
     /// Makes the plan `to`, for an undo or a redo: nothing is mid-edit
@@ -705,7 +740,7 @@ impl App {
     /// Says why something can't be done: the mode's note shakes and says
     /// so. What shook for a refusal before is let go; one about steps or
     /// lines says which after this.
-    pub(crate) fn refuse(&mut self, why: &'static str) {
+    pub(crate) fn refuse(&mut self, why: impl Into<Cow<'static, str>>) {
         self.alarm = (Vec::new(), Vec::new());
         self.rail.alarm_pull = None;
         self.motion.refuse(why);

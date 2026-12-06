@@ -588,8 +588,8 @@ impl App {
                 self.phone_send(made.map(Arc::new), line_up)
             }
             Command::ShowClock { clock, line_up } => {
-                let made = counted(clock).map(|clock| library::clock_source().resource(clock));
-                self.phone_send(made.map(Arc::new), line_up)
+                let made = library::clock_source().resource(counted(clock));
+                self.phone_send(Some(Arc::new(made)), line_up)
             }
             Command::Again { n } => {
                 let entry = self.engine.0.log().into_iter().nth(n);
@@ -889,7 +889,7 @@ impl App {
             live,
             next,
             blackout: self.stage.blackout,
-            off_plan: scene.is_some() && self.off_plan().is_some(),
+            off_plan: scene.is_some() && self.engine.0.off_plan().is_some(),
             notes: self.standing(&timing),
             bangs: self
                 .engine
@@ -966,7 +966,11 @@ impl App {
                 _ => String::new(),
             },
             kind: hit_kind(resource),
-            size: facts.thumb.size,
+            size: match lantern_source_clock::Clock::of(resource) {
+                // As a clock still to come is drawn in the plan.
+                Some(clock) => Some(clock.text(None, length::now_of_day())),
+                None => facts.thumb.size,
+            },
             state: state.map(|state| Badge {
                 text: state.words(),
                 tone: match state {
@@ -1141,20 +1145,20 @@ fn attachment(resource: &Resource, n: usize, of: usize) -> Attachment {
     }
 }
 
-/// What a phone asked a clock to count, as the clock source has it. None
-/// for a countdown of no length, or to a time no day has.
-fn counted(clock: lantern_remote::Clock) -> Option<lantern_source_clock::Clock> {
+/// What a phone asked a clock to count, as the clock source has it. The
+/// protocol has already turned away a countdown of no length and a time
+/// no day has.
+fn counted(clock: lantern_remote::Clock) -> lantern_source_clock::Clock {
     use lantern_remote::Clock as Asked;
     use lantern_source_clock::Clock;
     let minutes = |minutes: u64| Duration::from_secs(minutes * 60);
     match clock {
-        Asked::Now => Some(Clock::Now),
-        Asked::Up => Some(Clock::Up),
-        Asked::Down { minutes: length } => {
-            (length > 0).then(|| Clock::Down(minutes(length.into())))
+        Asked::Now => Clock::Now,
+        Asked::Up => Clock::Up,
+        Asked::Down { minutes: length } => Clock::Down(minutes(length.into())),
+        Asked::Until { hour, minute } => {
+            Clock::Until(minutes(u64::from(hour) * 60 + u64::from(minute)))
         }
-        Asked::Until { hour, minute } => (hour < 24 && minute < 60)
-            .then(|| Clock::Until(minutes(u64::from(hour) * 60 + u64::from(minute)))),
     }
 }
 
@@ -1291,7 +1295,7 @@ mod tests {
             let query = lantern_engine::Query::new(typed).with_source(source.id().clone());
             source.search(&query).unwrap()
         };
-        let made = |asked| source.resource(counted(asked).unwrap());
+        let made = |asked| source.resource(counted(asked));
         assert_eq!(made(Asked::Down { minutes: 5 }), found("5")[0]);
         // `!t 10:30` finds two, a length first; this is the time of day.
         let until = Asked::Until {
@@ -1303,22 +1307,9 @@ mod tests {
         let scanned = source.scan().unwrap();
         assert_eq!(made(Asked::Now), scanned[0]);
         assert_eq!(made(Asked::Up), scanned[1]);
-        assert_eq!(counted(Asked::Up), Some(Clock::Up));
+        assert_eq!(counted(Asked::Up), Clock::Up);
 
-        for nothing in [
-            Asked::Down { minutes: 0 },
-            Asked::Until {
-                hour: 24,
-                minute: 0,
-            },
-            Asked::Until {
-                hour: 9,
-                minute: 60,
-            },
-        ] {
-            assert_eq!(counted(nothing), None, "{nothing:?}");
-        }
-        let longest = counted(Asked::Down { minutes: u32::MAX }).unwrap();
+        let longest = counted(Asked::Down { minutes: u32::MAX });
         assert_eq!(Clock::of(&source.resource(longest)), Some(longest));
     }
 

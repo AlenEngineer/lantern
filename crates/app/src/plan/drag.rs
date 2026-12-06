@@ -12,7 +12,7 @@
 //! A step has no such choice: it is in whatever section it lands under.
 
 use iced::Point;
-use lantern_engine::{DEEPEST, Plan, Step, StepId};
+use lantern_engine::{BracketError, DEEPEST, Plan, Step, StepId};
 
 /// Which half of a row the pointer is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -74,21 +74,24 @@ fn among(rest: &[&Step], at: usize) -> bool {
 /// Puts the section `carried` (its heading first, then all it holds) at
 /// `at` among the rows that stay, `level` deep, as [`Plan::move_group`]
 /// does. Landing `among` steps, it ends after its own rows, so the steps
-/// after it stay in the section around it. Whether anything moved.
+/// after it stay in the section around it. Whether anything moved: where
+/// it can't end there it is an error, with nothing changed.
 pub fn place_section(
     plan: &mut Plan,
     carried: &[StepId],
     at: usize,
     level: u8,
     among: bool,
-) -> bool {
-    if !plan.move_group(carried, at, level) {
-        return false;
+) -> Result<bool, BracketError> {
+    let mut next = plan.clone();
+    if !next.move_group(carried, at, level) {
+        return Ok(false);
     }
     if among && let (Some(section), Some(last)) = (carried.first(), carried.last()) {
-        let _ = plan.reach_section(*section, Some(*last));
+        next.reach_section(*section, Some(*last))?;
     }
-    true
+    *plan = next;
+    Ok(true)
 }
 
 /// The loops, drawn orders and joins that putting the section `carried`
@@ -102,7 +105,7 @@ pub fn section_cuts(
     among: bool,
 ) -> Vec<lantern_engine::SpanId> {
     let mut after = plan.clone();
-    if !place_section(&mut after, carried, at, level, among) {
+    if place_section(&mut after, carried, at, level, among) != Ok(true) {
         return Vec::new();
     }
     plan.spans()
@@ -398,13 +401,10 @@ mod tests {
         drag.aim_level(&plan);
         assert_eq!(drag.level, 1);
         let among = drag.among(&plan);
-        assert!(place_section(
-            &mut plan,
-            &drag.carried,
-            2,
-            drag.level,
-            among
-        ));
+        assert_eq!(
+            place_section(&mut plan, &drag.carried, 2, drag.level, among),
+            Ok(true)
+        );
         assert_eq!(
             labels(&plan),
             ["Welcome", "Word", "Worship", "Song", "Hymn", "Reading"]
@@ -566,13 +566,10 @@ mod tests {
         assert!(drag.among(&plan));
         assert_eq!(drag.level, 1, "in Word");
         let at = drag.landing.unwrap();
-        assert!(place_section(
-            &mut plan,
-            &drag.carried,
-            at,
-            drag.level,
-            true
-        ));
+        assert_eq!(
+            place_section(&mut plan, &drag.carried, at, drag.level, true),
+            Ok(true)
+        );
         assert_eq!(
             labels(&plan),
             [

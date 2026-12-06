@@ -1833,7 +1833,7 @@ impl App {
             // No second screen: this picture is all there is to see.
             (Some(_), false) if closed => chip(p, "● this screen only", Tone::Plain),
             (_, true) => chip(p, "blackout", Tone::Danger),
-            (Some(_), false) if self.off_plan().is_some() => {
+            (Some(_), false) if self.engine.0.off_plan().is_some() => {
                 chip(p, "● live · off the plan", Tone::Live)
             }
             (Some(_), false) => chip(p, "● live", Tone::Live),
@@ -2267,7 +2267,7 @@ impl App {
         let p = self.palette;
         // Off the plan, what matters is the way back: the step the plan is
         // waiting at, and a button that shows it again.
-        if let Some(step) = self.off_plan() {
+        if let Some(step) = self.engine.0.off_plan() {
             let (label, moves) = self.next_label(self.engine.0.up_next().is_some());
             return vec![
                 heading(p, "The plan is waiting"),
@@ -2358,12 +2358,6 @@ impl App {
             .into(),
         );
         section
-    }
-
-    /// The plan's current step, while the stage shows something that isn't
-    /// it ([`lantern_engine::Engine::off_plan`]).
-    pub(crate) fn off_plan(&self) -> Option<Step> {
-        self.engine.0.off_plan()
     }
 
     /// A sound playing apart from the program that the step `id` set: in

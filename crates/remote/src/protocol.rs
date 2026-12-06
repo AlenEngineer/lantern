@@ -1,6 +1,9 @@
 //! What passes between the app and the page: commands one way, snapshots
 //! the other. Both are JSON, and the page's script reads these names.
 
+use std::num::NonZeroU32;
+
+use serde::de::{Deserializer, Error};
 use serde::{Deserialize, Serialize};
 
 /// What a phone asks for. `{"do": "next"}`, `{"do": "go", "step": 7}`.
@@ -113,7 +116,8 @@ pub enum Command {
 }
 
 /// What a clock on stage counts, for [`Command::ShowClock`]:
-/// `{"count": "now"}`, `{"count": "down", "minutes": 5}`.
+/// `{"count": "now"}`, `{"count": "down", "minutes": 5}`. One read from
+/// JSON is in range: a countdown has a length, and a time is one a day has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "count", rename_all = "snake_case")]
 pub enum Clock {
@@ -123,16 +127,33 @@ pub enum Clock {
     Up,
     /// What is left of a length, from when it goes on stage.
     Down {
-        /// The length, in minutes.
+        /// The length, in minutes, at least 1.
+        #[serde(deserialize_with = "some_minutes")]
         minutes: u32,
     },
     /// What is left until a time of day.
     Until {
         /// The time's hour, from 0 to 23.
+        #[serde(deserialize_with = "under::<24, _>")]
         hour: u8,
         /// Its minute, from 0 to 59.
+        #[serde(deserialize_with = "under::<60, _>")]
         minute: u8,
     },
+}
+
+/// A countdown's minutes, which are at least 1.
+fn some_minutes<'de, D: Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
+    NonZeroU32::deserialize(from).map(NonZeroU32::get)
+}
+
+/// An hour or a minute of a time of day, which is under `END`.
+fn under<'de, const END: u8, D: Deserializer<'de>>(from: D) -> Result<u8, D::Error> {
+    let n = u8::deserialize(from)?;
+    if n >= END {
+        return Err(D::Error::custom(format_args!("{n} is not under {END}")));
+    }
+    Ok(n)
 }
 
 /// Everything the page shows.
@@ -369,6 +390,7 @@ pub struct Hit {
     /// What it is, for the picture when there is none.
     pub kind: HitKind,
     /// The corner: "3:07", "12 slides", "8 pages", "1920×1080", "3 verses".
+    /// For a clock, what it would say first, which is its whole picture.
     pub size: Option<String>,
     /// The upper-left badge, only when it has one.
     pub state: Option<Badge>,
@@ -635,6 +657,21 @@ mod tests {
             }
         );
         assert_eq!(
+            asked(r#"{"count":"until","hour":23,"minute":59}"#)
+                .unwrap()
+                .0,
+            Clock::Until {
+                hour: 23,
+                minute: 59
+            }
+        );
+        assert_eq!(
+            asked(&format!(r#"{{"count":"down","minutes":{}}}"#, u32::MAX))
+                .unwrap()
+                .0,
+            Clock::Down { minutes: u32::MAX }
+        );
+        assert_eq!(
             command(r#"{"do":"show_clock","clock":{"count":"up"},"line_up":true}"#).unwrap(),
             Command::ShowClock {
                 clock: Clock::Up,
@@ -645,7 +682,10 @@ mod tests {
             r#"{"count":"sideways"}"#,
             r#"{"count":"down"}"#,
             r#"{"count":"down","minutes":-5}"#,
+            r#"{"count":"down","minutes":0}"#,
             r#"{"count":"until","hour":10}"#,
+            r#"{"count":"until","hour":24,"minute":0}"#,
+            r#"{"count":"until","hour":9,"minute":60}"#,
             r#""Countdown to 10:30""#,
         ] {
             assert!(asked(wrong).is_err(), "{wrong}");

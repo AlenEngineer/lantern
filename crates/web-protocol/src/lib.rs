@@ -21,38 +21,51 @@ pub enum Command {
     /// window is shown, if `play`; YouTube allows playing on its own only
     /// once the player is on screen.
     Load {
+        /// The video's 11-character id.
         id: String,
+        /// Where it starts, in seconds from its beginning.
         start: f64,
+        /// Whether it plays once shown.
         play: bool,
     },
+    /// Play from where it is, once the window is shown.
     Play,
+    /// Pause where it is.
     Pause,
     /// Jump to this many seconds in.
     Seek {
+        /// Where to, in seconds from its beginning.
         seconds: f64,
     },
     /// Loudness, 0 to 1.
     Volume {
+        /// How loud.
         level: f64,
     },
     /// How much of the picture shows over black, 0 to 1: fades and blackout.
     Opacity {
+        /// How much shows.
         level: f64,
     },
     /// Full screen on the output with this name, or failing that the one
     /// holding the point `at` (logical pixels; on Wayland the window
     /// system's names aren't the outputs' names), or the current one.
     Show {
+        /// The output's name.
         #[serde(default)]
         output: Option<String>,
+        /// A point on the output, in logical pixels.
         #[serde(default)]
         at: Option<(i32, i32)>,
     },
+    /// Hide the window and pause what plays.
     Hide,
     /// Picking: what lantern's strip above YouTube's page says.
     Strip {
+        /// The words.
         text: String,
     },
+    /// Close the window and end the program.
     Quit,
 }
 
@@ -64,17 +77,23 @@ pub enum Event {
     Ready,
     /// The video's length, in seconds, once known.
     Timeline {
+        /// The length.
         seconds: f64,
     },
     /// Where it is, in seconds, a few times a second while playing.
     Position {
+        /// How far in.
         seconds: f64,
     },
+    /// It started playing, or went on after a pause.
     Playing,
+    /// It paused.
     Paused,
+    /// It played to its end.
     Ended,
     /// Picking: the operator clicked this video (its 11-character id).
     Picked {
+        /// The video's id.
         id: String,
     },
     /// Picking: the operator is done, by the strip's Done or by closing
@@ -86,6 +105,7 @@ pub enum Event {
     /// YouTube's error code: 2 a bad id, 5 the player failed, 100 not
     /// found or private, 101 and 150 its owner doesn't allow embedding.
     Error {
+        /// The code.
         code: u32,
     },
 }
@@ -97,18 +117,6 @@ pub fn is_video_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-impl Event {
-    /// Whether YouTube refused to play the video outside its site.
-    pub fn not_embeddable(&self) -> bool {
-        matches!(
-            self,
-            Event::Error {
-                code: 101 | 150 | 153
-            }
-        )
-    }
 }
 
 impl Command {
@@ -199,11 +207,5 @@ mod tests {
         assert!(is_video_id("a-b_c-d_e-f"));
         assert!(!is_video_id("jNQXAC9IVR"), "too short");
         assert!(!is_video_id("jNQXAC9IVRw\");alert(1)"));
-    }
-
-    #[test]
-    fn embedding_refused_is_told_apart() {
-        assert!(Event::Error { code: 150 }.not_embeddable());
-        assert!(!Event::Error { code: 100 }.not_embeddable());
     }
 }

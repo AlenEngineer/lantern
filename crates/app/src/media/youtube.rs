@@ -234,6 +234,25 @@ impl fmt::Display for Download {
     }
 }
 
+/// Why [`Downloads::ready`] has no file.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotReady {
+    /// It is live now, so it plays as it comes.
+    Live,
+    Cancelled,
+    Failed(String),
+}
+
+impl fmt::Display for NotReady {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotReady::Live => f.write_str("it is live"),
+            NotReady::Cancelled => f.write_str("the download was cancelled"),
+            NotReady::Failed(reason) => f.write_str(reason),
+        }
+    }
+}
+
 /// Every download this session asked for, by video id.
 pub struct Downloads {
     dir: PathBuf,
@@ -325,15 +344,15 @@ impl Downloads {
     }
 
     /// Fetches `video` and blocks until its file is ready or it failed.
-    pub fn ready(self: &Arc<Self>, video: &YoutubeVideo) -> Result<PathBuf, String> {
+    pub fn ready(self: &Arc<Self>, video: &YoutubeVideo) -> Result<PathBuf, NotReady> {
         self.fetch(video);
         let mut state = self.lock();
         loop {
             match state.get(&video.id) {
                 Some(Download::Ready(path)) => return Ok(path.clone()),
-                Some(Download::Failed(reason)) => return Err(reason.clone()),
-                Some(Download::Live) => return Err("it is live".into()),
-                None => return Err("the download was cancelled".into()),
+                Some(Download::Failed(reason)) => return Err(NotReady::Failed(reason.clone())),
+                Some(Download::Live) => return Err(NotReady::Live),
+                None => return Err(NotReady::Cancelled),
                 Some(Download::Queued | Download::Running(_)) => {}
             }
             state = self
@@ -664,6 +683,26 @@ mod tests {
         );
         assert!(!downloads.busy());
         assert!(downloads.settle(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_video_that_isnt_ready_says_why() {
+        let downloads = Downloads::new(PathBuf::from("/nowhere"));
+        let video = |id: &str| YoutubeVideo {
+            id: id.into(),
+            url: "unused".into(),
+            start: 0,
+        };
+        downloads.set("live", Download::Live);
+        downloads.set("failed", Download::Failed("yt-dlp: gone".into()));
+        assert_eq!(downloads.ready(&video("live")), Err(NotReady::Live));
+        let failed = downloads.ready(&video("failed")).unwrap_err();
+        assert_eq!(failed, NotReady::Failed("yt-dlp: gone".into()));
+        assert_eq!(failed.to_string(), "yt-dlp: gone");
+        assert_eq!(
+            NotReady::Cancelled.to_string(),
+            "the download was cancelled"
+        );
     }
 
     #[test]

@@ -492,8 +492,9 @@ impl Plans {
         edit(&mut self.saved);
         if clean && let Some(file) = &self.file {
             let plan = engine.plan();
-            if self.store.write(file, &plan).is_ok() {
-                self.saved = plan;
+            match self.store.write(file, &plan) {
+                Ok(()) => self.saved = plan,
+                Err(err) => crate::log(format!("plans: can't write {}: {err}", file.display())),
             }
         }
         true
@@ -558,33 +559,29 @@ impl Plans {
         self.load(engine, to)
     }
 
-    /// The saved plan with this title or file name.
-    pub fn find(&self, name: &str) -> Option<PathBuf> {
-        self.store.list().ok()?.into_iter().find_map(|entry| {
+    /// The saved plan with this title or file name, or why the saved
+    /// plans can't be listed.
+    pub fn find(&self, name: &str) -> io::Result<Option<PathBuf>> {
+        Ok(self.store.list()?.into_iter().find_map(|entry| {
             let named = entry.path.file_stem().is_some_and(|stem| stem == name)
                 || entry
                     .summary
                     .as_ref()
                     .is_ok_and(|summary| summary.title.eq_ignore_ascii_case(name));
             named.then_some(entry.path)
-        })
+        }))
     }
 
     /// Opens the saved plan with this title or file name.
     pub fn open_named(&mut self, engine: &Engine, name: &str) -> bool {
-        let found = self.store.list().ok().and_then(|entries| {
-            entries.into_iter().find(|entry| {
-                entry.path.file_stem().is_some_and(|stem| stem == name)
-                    || entry
-                        .summary
-                        .as_ref()
-                        .is_ok_and(|summary| summary.title.eq_ignore_ascii_case(name))
-            })
-        });
-        match found {
-            Some(entry) => self.switch(engine, Switch::Open(entry.path)),
-            None => {
+        match self.find(name) {
+            Ok(Some(path)) => self.switch(engine, Switch::Open(path)),
+            Ok(None) => {
                 self.notice = Some(Notice::Failed(format!("No saved plan named “{name}”")));
+                false
+            }
+            Err(err) => {
+                self.notice = Some(Notice::couldnt("list", &self.store.dir, err));
                 false
             }
         }

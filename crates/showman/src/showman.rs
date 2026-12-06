@@ -347,27 +347,17 @@ impl Showman {
     /// Puts a resource on stage as a new scene. A video or audio starts
     /// playing: going on stage is the cue for it.
     pub fn show(&mut self, resource: Arc<Resource>) {
-        self.show_fading_in(resource, 0, None);
+        self.show_with_layout(resource, 0, None, Layout::One);
     }
 
     /// [`show`](Self::show), starting at `frame`: back to the slide of a
     /// deck that was left for something else.
     pub fn show_at(&mut self, resource: Arc<Resource>, frame: usize) {
-        self.show_fading_in(resource, frame, None);
+        self.show_with_layout(resource, frame, None, Layout::One);
     }
 
-    /// [`show_at`](Self::show_at), coming up from nothing over `fade_in`.
-    pub fn show_fading_in(
-        &mut self,
-        resource: Arc<Resource>,
-        frame: usize,
-        fade_in: Option<FadeTime>,
-    ) {
-        self.show_with_layout(resource, frame, fade_in, Layout::One);
-    }
-
-    /// [`show_fading_in`](Self::show_fading_in), laid out with a second
-    /// thing as `layout` says.
+    /// [`show_at`](Self::show_at), coming up from nothing over `fade_in`
+    /// and laid out with a second thing as `layout` says.
     pub fn show_with_layout(
         &mut self,
         resource: Arc<Resource>,
@@ -748,7 +738,7 @@ mod tests {
         };
         let mut stage = Showman::new();
         assert!(!stage.fade_out(fade), "nothing on to fade");
-        stage.show_fading_in(hymn(), 0, FadeTime::from_secs(2));
+        stage.show_with_layout(hymn(), 0, FadeTime::from_secs(2), Layout::One);
         assert_eq!(stage.program().unwrap().fade_in, FadeTime::from_secs(2));
         let mut mirror = stage.subscribe();
         assert!(stage.fade_out(fade));

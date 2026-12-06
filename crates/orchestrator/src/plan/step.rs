@@ -16,6 +16,12 @@ use crate::timing::TimeOfDay;
 pub struct StepId(pub(crate) u64);
 
 impl StepId {
+    /// The id that is saved as the number `n`: the other way from
+    /// [`get`](Self::get).
+    pub const fn from_raw(n: u64) -> Self {
+        StepId(n)
+    }
+
     /// The id as a number, as it is saved: for a page or a script that
     /// names a step by it.
     pub fn get(self) -> u64 {
@@ -84,7 +90,6 @@ pub enum Action {
     },
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero(depth: &u8) -> bool {
     *depth == 0
 }
@@ -206,7 +211,6 @@ struct SavedFade {
     fade_out: u64,
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_no_time(seconds: &u64) -> bool {
     *seconds == 0
 }
@@ -236,9 +240,6 @@ pub struct Step {
     pub id: StepId,
     /// What the operator sees in the rundown.
     pub label: String,
-    /// Private notes for the operator.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notes: Option<String>,
     /// What happens when the step is reached.
     pub action: Action,
     /// How long the operator says the step takes, over any guess.

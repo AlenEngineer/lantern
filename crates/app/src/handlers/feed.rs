@@ -304,7 +304,7 @@ impl App {
     pub(crate) fn keep_running(&mut self) {
         if self.service.mode != mode::Mode::Run {
             if self.service.kept.take().is_some() {
-                let _ = self.plan_files.plans.store().set_running(None);
+                self.mark_running(None);
             }
             return;
         }
@@ -335,10 +335,18 @@ impl App {
             frame,
         };
         if self.service.kept.as_ref() != Some(&now) {
-            if let Err(err) = self.plan_files.plans.store().set_running(Some(&now)) {
-                log(format!("mode: can't keep the service's place: {err}"));
-            }
+            self.mark_running(Some(&now));
             self.service.kept = Some(now);
+        }
+    }
+
+    /// Writes the service's place to disk, or with `None` forgets it. A
+    /// failure goes to the log: a place left behind brings the next start
+    /// back into a service that ended.
+    fn mark_running(&self, running: Option<&files::Running>) {
+        if let Err(err) = self.plan_files.plans.store().set_running(running) {
+            let verb = if running.is_some() { "keep" } else { "forget" };
+            log(format!("mode: can't {verb} the service's place: {err}"));
         }
     }
 
@@ -362,7 +370,7 @@ impl App {
             ));
             self.service.kept = Some(running);
         } else {
-            let _ = self.plan_files.plans.store().set_running(None);
+            self.mark_running(None);
         }
     }
 

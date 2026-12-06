@@ -407,7 +407,7 @@ function picture(result, cls) {
     box.textContent = (result.text || result.title).split(/\n\s*\n/)[0].slice(0, 90);
   } else if (kind === "time") {
     box.classList.add("time");
-    box.textContent = result.size || result.title.replace(/^\D+/, "");
+    box.textContent = result.size;
   } else {
     if (kind === "sound") box.classList.add("sound");
     box.innerHTML = `<svg class="i"><use href="#${{ sound: "i-music", video: "i-yt", picture: "i-picture", web: "i-cloud" }[kind] || "i-file"}"/></svg>`;
