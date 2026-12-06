@@ -22,8 +22,9 @@ use iced::widget::{
 use iced::{Alignment, Color, Element, Fill, Length, Padding, Task};
 use lantern_engine::{Action, Bang, Location, Query, Resource, ResourceId};
 
-use crate::dashboard::{OWN_SOURCES, bang_about};
+use crate::dashboard::bang_about;
 use crate::library::gallery;
+use crate::own::OWN_SOURCES;
 use crate::plan::edit::NewStep;
 use crate::plan::pane::{Known, Thumb, kind_word};
 use crate::plan::track::{self, Key};
@@ -194,8 +195,9 @@ impl Own {
 fn own_sources(bangs: &[Bang]) -> Vec<Own> {
     OWN_SOURCES
         .iter()
-        .filter(|(bang, ..)| *bang != "f")
-        .filter_map(|&(bang, icon, name)| {
+        .filter(|own| !own.is_folder_group)
+        .filter_map(|own| {
+            let (bang, icon, name) = (own.bang, own.icon, own.label);
             let found = bangs.iter().find(|found| found.bang == bang)?;
             // A source named for what it is says nothing more; a Bible is
             // named for its translation, worth saying.

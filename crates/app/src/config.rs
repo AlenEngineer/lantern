@@ -159,9 +159,6 @@ pub struct FolderEntry {
     pub names: Option<PathBuf>,
 }
 
-/// The bangs Lantern's own sources answer, which a folder can't take.
-pub const TAKEN_BANGS: [&str; 6] = ["b", "f", "gi", "t", "x", "yt"];
-
 /// A folder's bang as typed (`h`, `!H`), lowercased without its `!`, or
 /// why it can't be one.
 pub fn folder_bang(text: &str) -> Result<String, String> {
@@ -171,7 +168,7 @@ pub fn folder_bang(text: &str) -> Result<String, String> {
             "“!{bang}” can't be a bang: use 1 to 8 letters or digits, like !h."
         ));
     }
-    if TAKEN_BANGS.contains(&bang.as_str()) {
+    if crate::own::is_taken(&bang) {
         return Err(format!(
             "!{bang} is taken by Lantern's own search: pick another."
         ));
