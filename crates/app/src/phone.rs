@@ -21,7 +21,7 @@ use iced::futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use iced::widget::image::Handle;
 use iced::widget::svg;
 use iced::{Color, Task};
-use lantern_engine::{Action, Kind, Media, Playback, Resource, ResourceId, Step, StepId, Timing};
+use lantern_engine::{Action, Kind, Media, Playback, Resource, ResourceId, Step, Timing};
 use lantern_remote::{
     Badge, Bang, BibleBook, BibleBooks, Colors, Command, Found, Group, Hit, HitKind, Listed, Live,
     Note, Place, Plan, Server, Shown, Slides, Snapshot, Source, SourceKind, Starts, StepKind,
@@ -417,14 +417,6 @@ pub fn picture(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> 
     Ok(jpeg)
 }
 
-/// A step's id as the page knows it.
-fn number(id: StepId) -> u64 {
-    serde_json::to_value(id)
-        .ok()
-        .and_then(|id| id.as_u64())
-        .unwrap_or(u64::MAX)
-}
-
 fn hex(colour: Color) -> String {
     let [r, g, b, _] = colour.into_rgba8();
     format!("#{r:02x}{g:02x}{b:02x}")
@@ -660,7 +652,7 @@ impl App {
             }
             Command::Go { step } => {
                 let plan = self.engine.0.plan();
-                let Some(step) = plan.steps().iter().find(|s| number(s.id) == step) else {
+                let Some(step) = plan.steps().iter().find(|s| s.id.get() == step) else {
                     return Task::none();
                 };
                 // As taking a step lined up on the dashboard does.
@@ -1012,7 +1004,7 @@ impl App {
             .iter()
             .enumerate()
             .map(|(index, step)| lantern_remote::Step {
-                id: number(step.id),
+                id: step.id.get(),
                 label: step.label.clone(),
                 kind: match step.action {
                     Action::Section { .. } => StepKind::Section,

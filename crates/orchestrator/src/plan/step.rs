@@ -1,8 +1,8 @@
 use std::fmt;
 use std::time::Duration;
 
-use lantern_resource::{Query, Resource};
-use lantern_showman::{FadeTime, LookChange};
+use lantern_resource::{Query, Resource, ResourceId};
+use lantern_showman::{FadeTime, Layout, LookChange};
 use serde::{Deserialize, Serialize};
 
 use super::Flow;
@@ -14,6 +14,14 @@ use crate::timing::TimeOfDay;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct StepId(pub(crate) u64);
+
+impl StepId {
+    /// The id as a number, as it is saved: for a page or a script that
+    /// names a step by it.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
 
 impl fmt::Display for StepId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -162,36 +170,6 @@ impl Picture {
     }
 }
 
-/// How a step lays out what it shows with a second thing, a picture or
-/// a text: a verse and a quote side by side, a verse over a video. What
-/// it shows may be a video; the second never is.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Layout {
-    /// What it shows fills the stage: as ever.
-    #[default]
-    One,
-    /// What it shows on the left half, this on the right.
-    Beside(Resource),
-    /// What it shows fills the stage, this in a band across its foot.
-    LowerThird(Resource),
-}
-
-impl Layout {
-    /// What it shows alone, as ever.
-    pub fn is_one(&self) -> bool {
-        *self == Layout::One
-    }
-
-    /// The second thing, laid out with what the step shows.
-    pub fn second(&self) -> Option<&Resource> {
-        match self {
-            Layout::One => None,
-            Layout::Beside(second) | Layout::LowerThird(second) => Some(second),
-        }
-    }
-}
-
 fn is_first(slide: &usize) -> bool {
     *slide == 0
 }
@@ -306,6 +284,21 @@ impl Step {
     /// Whether this step starts a section rather than doing something.
     pub fn is_section(&self) -> bool {
         matches!(self.action, Action::Section { .. })
+    }
+
+    /// Whether the resource `id` is what this step puts on stage: its
+    /// own, the picture set in its place, any picture kept from before,
+    /// never one when it shows nothing.
+    pub fn shows(&self, id: &ResourceId) -> bool {
+        let Action::Show { resource } = &self.action else {
+            return false;
+        };
+        match &self.picture {
+            Picture::Own => resource.id == *id,
+            Picture::File(file) => file.id == *id,
+            Picture::Keep => true,
+            Picture::Black => false,
+        }
     }
 
     /// How far in this section sits; `None` for a step that isn't one.

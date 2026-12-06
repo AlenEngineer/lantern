@@ -13,7 +13,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Color, Element, Fill, Length};
 use lantern_engine::{
-    Action, Bang, Media, Picture, Playback, Resource, Scene, Scope, Step, StepId, Timed, Timing,
+    Action, Bang, Media, Playback, Resource, Scene, Scope, Step, StepId, Timed, Timing,
 };
 
 use crate::handlers::{FeedMsg, PlanEditMsg, PointerMsg, SidePanelMsg};
@@ -1878,7 +1878,7 @@ impl App {
                 if self
                     .stage
                     .picture()
-                    .is_some_and(|seen| self.layout_on(seen).is_some()) =>
+                    .is_some_and(|seen| !seen.layout.is_one()) =>
             {
                 let seen = self.stage.picture().expect("checked just above");
                 let (content, over) = self.stage_content(seen);
@@ -2361,18 +2361,9 @@ impl App {
     }
 
     /// The plan's current step, while the stage shows something that isn't
-    /// it: a result shown on the fly in the middle of the plan. A live slot
-    /// or a note has nothing of its own on stage, so it's never off.
+    /// it ([`lantern_engine::Engine::off_plan`]).
     pub(crate) fn off_plan(&self) -> Option<Step> {
-        let step = self.engine.0.current_step()?;
-        // Under a sound, what counts is the picture: the step's own sound
-        // plays over what the step shows.
-        let scene = self.stage.picture().or(self.stage.program.as_ref())?;
-        match &step.action {
-            Action::Show { .. } if !shows(&step, scene) => Some(step),
-            Action::Blank => Some(step),
-            _ => None,
-        }
+        self.engine.0.off_plan()
     }
 
     /// A sound playing apart from the program that the step `id` set: in
@@ -3314,21 +3305,6 @@ fn thumb(handle: &image::Handle) -> Element<'static, Message> {
         // Inside the monitor's edge, round as it is.
         .border_radius(look::ROW_RADIUS - 2.0)
         .into()
-}
-
-/// Whether `scene` is what the plan step `step` puts on: its own, the
-/// picture set in its place, any picture kept from before, never one
-/// when it shows nothing.
-pub(crate) fn shows(step: &Step, scene: &Scene) -> bool {
-    let Action::Show { resource } = &step.action else {
-        return false;
-    };
-    match &step.picture {
-        Picture::Own => scene.resource.id == resource.id,
-        Picture::File(file) => scene.resource.id == file.id,
-        Picture::Keep => true,
-        Picture::Black => false,
-    }
 }
 
 #[cfg(test)]

@@ -12,28 +12,28 @@ use crate::ui::length;
 use crate::{App, Message, stage};
 
 impl App {
-    /// Follows the look to the open plan's (or the default when it has
-    /// none), whatever changed it: opening a plan, editing its look, saving
-    /// the settings. Text is split again only when the look changed.
+    /// Follows the look in hand, whatever changed it: another step going
+    /// on, opening a plan, editing its look, saving the settings. Text is
+    /// split again only when the look changed.
     pub(crate) fn sync_look(&mut self) {
-        // The look of the step in hand: the one on the projector, or
-        // while nothing is, the one picked in the plan. Its sections and
-        // the step itself each change what the plan gives.
-        let plan = self.engine.0.plan();
-        let on_stage = self
-            .engine
-            .0
-            .current_step()
-            .filter(|_| self.stage.program.is_some())
-            .map(|step| step.id);
-        let look = match on_stage.or(self.selected).and_then(|id| plan.position(id)) {
-            Some(at) => plan.look_at(at, &self.config.stage),
-            None => plan
-                .look
-                .clone()
-                .unwrap_or_else(|| self.config.stage.clone()),
+        // With something on the projector, the stage's own: the engine
+        // keeps it with the step that is on. With nothing on, the look of
+        // the step picked in the plan, to see it before it goes up: its
+        // sections and the step itself each change what the plan gives.
+        let look = match &self.stage.program {
+            Some(_) => self.stage.look.clone(),
+            None => {
+                let plan = self.engine.0.plan();
+                match self.selected.and_then(|id| plan.position(id)) {
+                    Some(at) => plan.look_at(at, &self.config.stage),
+                    None => plan
+                        .look
+                        .clone()
+                        .unwrap_or_else(|| self.config.stage.clone()),
+                }
+            }
         };
-        if look != self.look && !self.look_held {
+        if look != self.look {
             self.look = look;
             if self.slides.set_look(&self.look) {
                 self.report_slides();
@@ -70,8 +70,8 @@ impl App {
         }
     }
 
-    /// What the stage shows of `scene`, laid out as its step says, and
-    /// what it stands over.
+    /// What the stage shows of `scene`, laid out as it says, and what it
+    /// stands over.
     pub(crate) fn stage_content<'a>(
         &'a self,
         scene: &'a lantern_engine::Scene,
@@ -112,20 +112,10 @@ impl App {
         // YouTube's player can't be laid out with something else yet: it
         // fills the stage.
         let official = self.media.official() == Some(scene.id);
-        match self.layout_on(scene).filter(|_| !official) {
-            Some(layout) => self.laid_out(look, content, over, &layout),
-            None => (content, over),
+        match official {
+            true => (content, over),
+            false => self.laid_out(look, content, over, &scene.layout),
         }
-    }
-
-    /// How the current step lays out what it shows, while `scene` is what
-    /// it puts on: something shown off the plan is never laid out.
-    pub(crate) fn layout_on(
-        &self,
-        scene: &lantern_engine::Scene,
-    ) -> Option<lantern_engine::Layout> {
-        let step = self.engine.0.current_step()?;
-        (!step.layout.is_one() && crate::dashboard::shows(&step, scene)).then_some(step.layout)
     }
 
     /// `content` laid out with the second thing `layout` says: beside

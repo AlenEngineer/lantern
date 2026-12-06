@@ -6,6 +6,8 @@ use lantern_resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::fade::{FadeOut, FadeTime};
+use crate::layout::Layout;
+use crate::look::Look;
 use crate::scene::{Media, MediaReport, Playback, Scene, SceneId, Timed};
 
 /// Everything a window needs to draw the stage from scratch.
@@ -43,6 +45,9 @@ pub struct StageState {
     /// The background track plays lowered, under another sound.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lowered: bool,
+    /// How the stage looks: its background, and how text is set.
+    #[serde(default)]
+    pub look: Look,
 }
 
 impl StageState {
@@ -116,6 +121,10 @@ impl StageState {
             StageEvent::Track { scene, .. } => set_if_different(&mut self.track, scene),
             StageEvent::Muted { on } => set_if_different(&mut self.muted, on),
             StageEvent::Lowered { on } => set_if_different(&mut self.lowered, on),
+            StageEvent::Look { look } => set_if_different(&mut self.look, look),
+            StageEvent::Layout { scene, layout } => self
+                .scene_mut(*scene)
+                .is_some_and(|scene| set_if_different(&mut scene.layout, layout)),
         }
     }
 
@@ -268,6 +277,20 @@ pub enum StageEvent {
         /// Whether it is lowered.
         on: bool,
     },
+    /// The stage looks another way ([`StageState::look`]).
+    Look {
+        /// How it looks now.
+        look: Look,
+    },
+    /// A scene is laid out another way ([`Scene::layout`]). It names the
+    /// scene because under a sound it is about the picture, not the
+    /// program.
+    Layout {
+        /// Which scene.
+        scene: SceneId,
+        /// Its layout now.
+        layout: Layout,
+    },
 }
 
 /// A window's starting point and every change after it.
@@ -340,12 +363,40 @@ impl Showman {
         frame: usize,
         fade_in: Option<FadeTime>,
     ) {
+        self.show_with_layout(resource, frame, fade_in, Layout::One);
+    }
+
+    /// [`show_fading_in`](Self::show_fading_in), laid out with a second
+    /// thing as `layout` says.
+    pub fn show_with_layout(
+        &mut self,
+        resource: Arc<Resource>,
+        frame: usize,
+        fade_in: Option<FadeTime>,
+        layout: Layout,
+    ) {
         let scene = Scene {
             fade_in,
+            layout,
             ..Scene::new_at(self.next_id(), resource, frame)
         };
         self.emit(StageEvent::Program { scene: Some(scene) });
         self.start_timed();
+    }
+
+    /// Lays the scene `scene` out another way, where it is on stage.
+    /// Returns `false` if it has left the stage.
+    pub fn set_layout(&mut self, scene: SceneId, layout: Layout) -> bool {
+        if self.state.scene(scene).is_none() {
+            return false;
+        }
+        self.emit(StageEvent::Layout { scene, layout });
+        true
+    }
+
+    /// Has the stage look another way.
+    pub fn set_look(&mut self, look: Look) {
+        self.emit(StageEvent::Look { look });
     }
 
     /// Starts what is on fading out. Returns `false` with nothing on.
@@ -1101,6 +1152,104 @@ mod tests {
         }
         assert!(applied > 15);
         assert_eq!(&state, stage.state());
+    }
+
+    #[test]
+    fn a_scene_is_laid_out_as_it_went_on_or_as_it_is_told_since() {
+        let quote = (*resource(Kind::Text, Location::Inline("A quote".into()))).clone();
+        let mut stage = Showman::new();
+        let mut mirror = stage.subscribe();
+        stage.show(hymn());
+        assert_eq!(stage.program().unwrap().layout, Layout::One);
+
+        stage.show_with_layout(hymn(), 0, None, Layout::Beside(quote.clone()));
+        let id = program_id(&stage);
+        assert_eq!(
+            stage.program().unwrap().layout,
+            Layout::Beside(quote.clone())
+        );
+
+        assert!(stage.set_layout(id, Layout::LowerThird(quote.clone())));
+        assert_eq!(
+            stage.program().unwrap().layout,
+            Layout::LowerThird(quote.clone())
+        );
+        stage.clear();
+        assert!(!stage.set_layout(id, Layout::One), "it has left the stage");
+
+        let events: Vec<_> = mirror.events.try_iter().collect();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, StageEvent::Layout { .. }))
+                .count(),
+            1,
+            "going on laid out is not a change of layout"
+        );
+        for event in &events {
+            mirror.state.apply(event);
+        }
+        assert_eq!(mirror.state, *stage.state());
+    }
+
+    #[test]
+    fn under_a_sound_the_picture_is_what_is_laid_out() {
+        let quote = (*resource(Kind::Text, Location::Inline("A quote".into()))).clone();
+        let mut stage = Showman::new();
+        stage.show(hymn());
+        let picture = program_id(&stage);
+        stage.show(resource(Kind::Audio, Location::File("/a.mp3".into())));
+        assert!(stage.set_layout(picture, Layout::Beside(quote.clone())));
+        assert_eq!(stage.program().unwrap().layout, Layout::One);
+        assert_eq!(
+            stage.state().picture().unwrap().layout,
+            Layout::Beside(quote)
+        );
+    }
+
+    #[test]
+    fn a_layout_is_left_out_of_a_scene_that_has_none() {
+        let mut stage = Showman::new();
+        stage.show(hymn());
+        let alone = serde_json::to_value(stage.program().unwrap()).unwrap();
+        assert_eq!(alone.get("layout"), None);
+        let back: Scene = serde_json::from_value(alone).unwrap();
+        assert_eq!(back.layout, Layout::One);
+
+        let quote = (*resource(Kind::Text, Location::Inline("A quote".into()))).clone();
+        stage.show_with_layout(hymn(), 0, None, Layout::LowerThird(quote));
+        let laid_out = stage.program().unwrap();
+        let json = serde_json::to_string(laid_out).unwrap();
+        assert!(json.contains(r#""layout":{"lower_third":"#), "{json}");
+        assert_eq!(&serde_json::from_str::<Scene>(&json).unwrap(), laid_out);
+    }
+
+    #[test]
+    fn the_stage_tells_its_mirrors_when_its_look_changes() {
+        let red = Look {
+            background: "#c80000".parse().unwrap(),
+            ..Look::default()
+        };
+        let mut stage = Showman::new();
+        assert_eq!(stage.state().look, Look::default());
+        let mut mirror = stage.subscribe();
+        stage.set_look(red.clone());
+        stage.set_look(red.clone());
+        let events: Vec<_> = mirror.events.try_iter().collect();
+        assert_eq!(events, [StageEvent::Look { look: red.clone() }]);
+        mirror.state.apply(&events[0]);
+        assert_eq!(mirror.state.look, red);
+
+        stage.show(hymn());
+        stage.clear();
+        assert_eq!(stage.state().look, red, "it is the stage's, not a scene's");
+    }
+
+    #[test]
+    fn a_stage_saved_before_it_had_a_look_reads_with_the_default() {
+        let old = r#"{"program":null,"preview":null,"blackout":false}"#;
+        let state: StageState = serde_json::from_str(old).unwrap();
+        assert_eq!(state.look, Look::default());
     }
 
     #[test]

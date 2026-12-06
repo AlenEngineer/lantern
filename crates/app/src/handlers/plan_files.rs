@@ -351,9 +351,6 @@ impl App {
     /// Preloads for a plan that replaced the last one.
     pub(crate) fn preload_if(&mut self, replaced: bool) -> Task<Message> {
         if replaced {
-            // What the audience is looking at doesn't change its font and
-            // colours because the operator opened another plan.
-            self.look_held = self.stage.program.is_some();
             // Ctrl+Z never reaches back into the plan that was open before.
             self.plan_edit.editing = None;
             self.plan_edit.undo.clear();

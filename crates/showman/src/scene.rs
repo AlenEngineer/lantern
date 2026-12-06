@@ -7,6 +7,7 @@ use lantern_resource::{Kind, Location, Resource};
 use serde::{Deserialize, Serialize};
 
 use crate::fade::FadeTime;
+use crate::layout::Layout;
 
 /// Names one scene for its whole life.
 ///
@@ -48,6 +49,10 @@ pub struct Scene {
     /// it ready: its picture, and its sound. `None` comes up at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fade_in: Option<FadeTime>,
+    /// How it is laid out with a second thing, while it is what the
+    /// audience sees.
+    #[serde(default, skip_serializing_if = "Layout::is_one")]
+    pub layout: Layout,
 }
 
 /// How a scene is presented. Exactly one shape at a time, so "playing, on
@@ -158,6 +163,7 @@ impl Scene {
             resource,
             media,
             fade_in: None,
+            layout: Layout::One,
         }
     }
 

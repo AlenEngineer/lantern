@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::timing::TimeOfDay;
 
-pub use step::{Action, Fade, Layout, Meets, Picture, Step, StepId, StepSound};
+pub use lantern_showman::Layout;
+pub use step::{Action, Fade, Meets, Picture, Step, StepId, StepSound};
 pub use types::{
     BracketError, COLORS, Carried, Carry, CarryError, DEEPEST, Drawn, Ending, Flow, FlowOf, Looped,
     Over, Place, Repeat, Span, SpanError, SpanId,

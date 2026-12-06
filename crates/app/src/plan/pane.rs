@@ -2915,7 +2915,7 @@ impl App {
                 self.stage
                     .program
                     .as_ref()
-                    .is_some_and(|scene| crate::dashboard::shows(step, scene))
+                    .is_some_and(|scene| step.shows(&scene.resource.id))
                     || self.apart_of(step.id).is_some()
             }
             _ => false,

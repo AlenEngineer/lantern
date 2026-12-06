@@ -28,7 +28,7 @@ use crate::{App, Message, Shared, log, mode, stage};
 pub(crate) enum FeedMsg {
     /// The stage as it was when the feed started. Always the feed's first message.
     Start(Box<StageState>),
-    Stage(StageEvent),
+    Stage(Box<StageEvent>),
     Loaded(Arc<Loaded>),
     /// The program's video reached its end.
     Ended(SceneId),
@@ -147,8 +147,6 @@ impl App {
         let engine = &self.engine.0;
         match event {
             StageEvent::Program { .. } => {
-                // Something else is up, or nothing: the open plan's look.
-                self.look_held = false;
                 self.report_slides();
                 return self.program_changed();
             }
@@ -167,7 +165,9 @@ impl App {
                 self.media.sync_fades(&self.stage);
             }
             StageEvent::Blackout { .. } => self.media.sync_web(&self.stage),
-            StageEvent::Media { .. } => {}
+            // The look is followed after every message (`sync_look`), and
+            // a layout only draws differently.
+            StageEvent::Media { .. } | StageEvent::Look { .. } | StageEvent::Layout { .. } => {}
             StageEvent::Bed { fade_out, .. } => {
                 return self
                     .media
@@ -575,7 +575,7 @@ pub(crate) fn stage_feed(engine: &Shared<Engine>) -> impl Stream<Item = Message>
         }
         while let Some(event) = received.next().await {
             if out
-                .send(Message::Feed(FeedMsg::Stage(event)))
+                .send(Message::Feed(FeedMsg::Stage(Box::new(event))))
                 .await
                 .is_err()
             {

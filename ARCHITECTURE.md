@@ -256,6 +256,10 @@ Showman is the model of the audience window. It doesn't draw anything.
   hears of it, and does the fading (loudness, and the stage with nothing
   on laid over the picture). Another program or another slide ends a
   fade out.
+- **Look and layout**: the stage state carries its `Look` (background and
+  how text is set), and a scene carries its `Layout` (alone, beside a
+  second thing, or over a band across its foot). The Showman only holds
+  them: the engine says what they are, and a renderer draws them.
 
 Windows don't poll. `subscribe()` returns a `StageFeed`: a snapshot and a
 receiver made under one lock, so no event is lost or counted twice. A window
@@ -279,8 +283,16 @@ the engine is the only way to change its stage.
   `next()` again during the fade goes on at once.
 - `preview` / `take` / `show_now` handle off-plan content.
 - `clear`, `clear_preview`, `set_blackout`, `toggle_blackout`,
-  `goto_frame`, `play`, `pause`, `toggle_playback` and `seek` are the other
-  operator controls.
+  `goto_frame`, `next_frame`, `prev_frame`, `play`, `pause`,
+  `toggle_playback` and `seek` are the other operator controls.
+- `off_plan()` is the current step while the stage shows something that
+  isn't it.
+- The stage's look and the layout of what is seen follow the plan: the
+  look is the current step's (`Plan::look_at` over `set_default_look`),
+  and the layout is the current step's while the stage shows what that
+  step puts on. Both are kept after every operator action and plan edit.
+  A plan loaded while something is on leaves that look until something
+  else goes on.
 - `report(id, report)` is how a stage window tells the engine what it
   learned about a scene.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
