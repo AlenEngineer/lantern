@@ -18,7 +18,7 @@ use crate::plan::edit::NewStep;
 use crate::plan::files::Store;
 use crate::{App, Message, Shared, config};
 
-fn app(home: &Path) -> App {
+pub(super) fn app(home: &Path) -> App {
     let env = |key: &str| (key == "HOME").then(|| home.display().to_string());
     let (config, status) = config::load(env);
     let engine = Shared(Arc::new(Engine::new()));

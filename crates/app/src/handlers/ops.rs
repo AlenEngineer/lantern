@@ -95,8 +95,7 @@ impl App {
                 };
             }
             Op::Unlock => self.toggle_unlock(),
-            // By hand: it holds until the mode changes.
-            Op::Stage => self.windows.stage_wish = Some(self.windows.stage.is_none()),
+            Op::Stage => self.toggle_stage(),
             Op::Pane => return self.switch_pane(),
             // While a section is carried, → and ← take it a level in or
             // out, even with the keys in the library: a header carried
@@ -695,5 +694,92 @@ pub(crate) fn go(op: Op) -> shelf::Go {
         Op::PickFirst => shelf::Go::First,
         Op::PickLast => shelf::Go::Last,
         _ => shelf::Go::Next,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use iced::window;
+
+    use crate::handlers::tests::app;
+    use crate::keys::Op;
+    use crate::mode::Mode;
+    use crate::{App, Message};
+
+    fn press(app: &mut App) {
+        let _ = app.update(Message::Key {
+            op: Op::Stage,
+            only_if_empty: false,
+        });
+    }
+
+    /// An app in `mode` whose stage window was opened by hand.
+    fn opened(mode: Mode) -> (tempfile::TempDir, App) {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        app.service.mode = mode;
+        app.windows.stage_mode = mode;
+        app.windows.stage = Some(window::Id::unique());
+        app.windows.stage_wish = Some(true);
+        (home, app)
+    }
+
+    #[test]
+    fn in_a_run_or_live_the_stage_closes_only_on_the_second_press() {
+        for mode in [Mode::Run, Mode::Live] {
+            let (_home, mut app) = opened(mode);
+            press(&mut app);
+            assert!(
+                app.windows.stage.is_some(),
+                "{mode:?}: the first press arms"
+            );
+            assert!(app.service.closing_stage.is_some(), "{mode:?}: it says so");
+            press(&mut app);
+            assert!(app.windows.stage.is_none(), "{mode:?}: the second closes");
+            assert!(
+                !app.windows.stage_lost,
+                "{mode:?}: closed by hand, no alarm"
+            );
+            assert!(app.service.closing_stage.is_none(), "{mode:?}: disarmed");
+        }
+    }
+
+    #[test]
+    fn while_planning_the_stage_closes_on_one_press() {
+        let (_home, mut app) = opened(Mode::Plan);
+        press(&mut app);
+        assert!(app.windows.stage.is_none());
+    }
+
+    #[test]
+    fn the_stage_opens_on_one_press_in_every_mode() {
+        for mode in [Mode::Plan, Mode::Run, Mode::Live] {
+            let (_home, mut app) = opened(mode);
+            app.windows.stage = None;
+            app.windows.stage_wish = Some(false);
+            press(&mut app);
+            assert!(app.windows.stage.is_some(), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_first_press_to_close_the_stage_is_forgotten_after_a_while() {
+        let (_home, mut app) = opened(Mode::Run);
+        let long_ago = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
+        app.service.closing_stage = Some(long_ago);
+        press(&mut app);
+        assert!(app.windows.stage.is_some(), "a late second press only arms");
+        assert!(app.service.closing_stage.is_some());
+
+        app.service.closing_stage = Some(long_ago);
+        let _ = app.update(Message::Pointer(crate::handlers::PointerMsg::Button(
+            None, false,
+        )));
+        assert!(
+            app.service.closing_stage.is_none(),
+            "the strip stops asking for the second press"
+        );
     }
 }

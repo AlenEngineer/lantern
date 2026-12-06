@@ -13,7 +13,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use iced::widget::{Space, button, column, container, row, scrollable, text, tooltip};
+use iced::widget::{Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Task};
 use lantern_engine::{FlowOf, Plan, SceneId, StepId};
 
@@ -38,6 +38,9 @@ pub(crate) struct ModeState {
     pub(crate) unlocked: Option<Option<StepId>>,
     /// "End the service" was pressed once, and when.
     pub(crate) ending: Option<Instant>,
+    /// The stage window was asked to close once in a run or Live, and
+    /// when: the next ask closes it.
+    pub(crate) closing_stage: Option<Instant>,
     /// A service was running when Lantern last stopped: the step and the
     /// slide it was at, until it is picked up there or ended.
     pub(crate) resuming: Option<(StepId, usize)>,
@@ -118,6 +121,7 @@ impl ModeState {
             mode: Mode::Plan,
             unlocked: None,
             ending: None,
+            closing_stage: None,
             resuming: None,
             starting: None,
             last_sound,
@@ -171,7 +175,8 @@ impl Mode {
     }
 }
 
-/// How long "End the service" waits for its second press.
+/// How long "End the service", and closing the stage window in a run or
+/// Live, wait for their second press.
 const SURE: Duration = Duration::from_secs(4);
 
 /// How wide each pill of the switch is, and the room between two. Every
@@ -179,6 +184,9 @@ const SURE: Duration = Duration::from_secs(4);
 /// from one to the next.
 const PILL_WIDE: f32 = 62.0;
 const PILL_GAP: f32 = 2.0;
+/// The way out of a run, and the same armed by a first press.
+const END: &str = "End the service";
+const AGAIN_TO_END: &str = "Again to end it";
 /// How wide the switch is with every mode on it.
 pub(crate) const SWITCH: f32 = Mode::ALL.len() as f32 * (PILL_WIDE + PILL_GAP) - PILL_GAP;
 
@@ -435,6 +443,31 @@ impl App {
         {
             self.service.ending = None;
         }
+        if self.service.closing_stage.is_some_and(|asked| {
+            asked.elapsed() > SURE
+                || self.service.mode == Mode::Plan
+                || self.windows.stage.is_none()
+        }) {
+            self.service.closing_stage = None;
+        }
+    }
+
+    /// Opens the stage window, or closes it. In a run or Live closing it
+    /// is asked twice: the first press only arms it, so one stray F7
+    /// doesn't take the picture from in front of everyone. By hand, the
+    /// wish holds until the mode changes.
+    pub(crate) fn toggle_stage(&mut self) {
+        let open = self.windows.stage.is_some();
+        let sure = self
+            .service
+            .closing_stage
+            .take()
+            .is_some_and(|asked| asked.elapsed() <= SURE);
+        if open && self.service.mode != Mode::Plan && !sure {
+            self.service.closing_stage = Some(Instant::now());
+            return;
+        }
+        self.windows.stage_wish = Some(!open);
     }
 
     /// The Plan or Live button of the switch. Run is entered by starting
@@ -611,6 +644,21 @@ impl App {
         }
     }
 
+    /// About how wide [`mode_switch`](App::mode_switch) is.
+    pub(crate) fn switch_wide(&self) -> f32 {
+        match self.service.mode {
+            Mode::Run => {
+                let end = if self.service.ending.is_some() {
+                    AGAIN_TO_END
+                } else {
+                    END
+                };
+                PILL_WIDE + 8.0 + crate::ui::widgets::steady(end, BODY) + 28.0
+            }
+            Mode::Plan | Mode::Live => SWITCH,
+        }
+    }
+
     /// The switch between the modes, and in a run the way out of it.
     pub(crate) fn mode_switch(&self) -> Element<'_, Message> {
         let p = self.palette;
@@ -707,9 +755,11 @@ impl App {
                     true => can_start.then_some(Message::Mode(ModeMsg::Start)),
                     false => Some(Message::Mode(ModeMsg::Set(mode))),
                 });
+            // The others are flat on the switch's ground: one switch,
+            // not three buttons.
             let pill: Element<'_, Message> = match on {
                 true => pill.style(look::pill_clear(ink)).into(),
-                false => pill.style(look::pill(p, Tone::Plain)).into(),
+                false => pill.style(look::strip_item(p, Tone::Plain)).into(),
             };
             let does = match mode {
                 Mode::Plan => "Make and manage plans",
@@ -723,11 +773,22 @@ impl App {
                 tooltip::Position::Bottom,
             )
         });
-        let mut switch = row![iced::widget::stack![
-            ground,
-            lit,
-            row(buttons).spacing(PILL_GAP)
-        ]]
+        let track = p.surface_container_highest;
+        let mut switch = row![
+            container(iced::widget::stack![
+                ground,
+                lit,
+                row(buttons).spacing(PILL_GAP)
+            ])
+            .style(move |_| container::Style {
+                background: Some(track.into()),
+                border: iced::Border {
+                    radius: (TALL / 2.0).into(),
+                    ..iced::Border::default()
+                },
+                ..container::Style::default()
+            })
+        ]
         .spacing(8)
         .align_y(Alignment::Center);
         match self.service.mode {
@@ -736,14 +797,10 @@ impl App {
                 switch = switch.push(hinted(
                     p,
                     button(
-                        text(if sure {
-                            "Again to end it"
-                        } else {
-                            "End the service"
-                        })
-                        .size(BODY)
-                        .font(MEDIUM)
-                        .wrapping(text::Wrapping::None),
+                        text(if sure { AGAIN_TO_END } else { END })
+                            .size(BODY)
+                            .font(MEDIUM)
+                            .wrapping(text::Wrapping::None),
                     )
                     .padding([6, 14])
                     .on_press(Message::Mode(ModeMsg::End))
@@ -994,7 +1051,7 @@ impl App {
         let body: Element<'_, Message> = if shown.is_empty() {
             Space::new().into()
         } else {
-            scrollable(rows).height(Fill).into()
+            crate::ui::widgets::scrolling(rows).into()
         };
         let count = shown.len();
         let pane = column![

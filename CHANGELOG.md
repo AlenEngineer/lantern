@@ -991,6 +991,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Closing the stage window during a service or in Live takes a second
+  press: the first turns its button red with "Again to close", and it
+  forgets after a few seconds. While the stage window is closed, the
+  picture of what is on stage loses its amber ring and is dimmed, so it
+  never looks live. While planning, it still closes on one press.
+- The top strip no longer cuts words or the time in half on a narrow
+  window. The time of day has its own place at the right and always
+  shows during a service; when room runs short the sources' buttons go
+  first, then how far ahead or behind, then the section, each whole.
+  Blackout is as wide on as off, so the buttons beside it stay put, a
+  lone source button no longer shows by itself, and "1 problem" shows
+  once, under the plan, instead of also in the strip.
 - Blackout and on stage no longer look alike in any theme. Blackout and
   failures are always red and what is on stage always amber, whatever
   the `colors` file says, and a section never takes a colour that looks

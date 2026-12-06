@@ -67,6 +67,14 @@ const STRIP_RIGHT_PLANNING: f32 = 460.0;
 const STRIP_MIDDLE: f32 = 340.0;
 /// About how wide a bang's button in the strip is, with the room after it.
 const STRIP_BANG: f32 = 40.0;
+/// How wide one of the strip's icon buttons is: its icon and padding.
+const TOOL: f32 = 39.0;
+/// The way into a service, in the strip while planning.
+const START: &str = "Start the service";
+/// Blackout's button while the projector is black.
+const BLACKOUT_ON: &str = "● Blackout ON";
+/// How wide Blackout's button is, on or off: as wide as it is on.
+const BLACKOUT_WIDE: f32 = 150.0;
 
 const SEAM_INSET: f32 = 20.0;
 
@@ -273,6 +281,22 @@ impl Layout {
         (width - taken).max(120.0)
     }
 }
+/// How many of the parts, most wanted first and each as wide as given,
+/// fit whole in `room`: the rest are left out, never cut.
+fn fitting(room: f32, parts: impl IntoIterator<Item = f32>) -> usize {
+    let mut taken = 0.0;
+    parts
+        .into_iter()
+        .take_while(|wide| {
+            taken += wide;
+            taken <= room
+        })
+        .count()
+}
+
+/// How much of the dashboard's ground lies over the live monitor while the
+/// stage window is closed.
+const CLOSED_DIM: f32 = 0.6;
 /// What the stage pane's estimate of its own height may be short by.
 const FIT_SLACK: f32 = 24.0;
 /// How wide a result's thumbnail is.
@@ -818,10 +842,6 @@ impl App {
                 .on_press(message)
                 .style(look::strip_item(p, tone))
         };
-        let mut strip = row![self.mode_switch()]
-            .spacing(4)
-            .align_y(Alignment::Center);
-        strip = strip.push(Space::new().width(Fill));
         // The running section and how the service stands against its
         // schedule: behind or ahead with a start time, else when it ends.
         let ends_in = |end: SystemTime| end.duration_since(SystemTime::now()).unwrap_or_default();
@@ -929,129 +949,219 @@ impl App {
             .padding([2, 10])
             .style(look::chip(p, goal.tone))
         };
-        match (timing.running(), timing.end) {
-            (Some(section), end) => {
-                strip = strip.push(match goal.clone() {
-                    Some(goal) => goal_chip(goal),
-                    None => {
-                        let (status, tone) = section_status(section);
-                        container(
-                            text(status.clone())
-                                .size(META)
-                                .font(BOLD)
-                                .wrapping(text::Wrapping::None)
-                                .width(crate::ui::widgets::steady(&status, META)),
-                        )
-                        .padding([3, 10])
-                        .style(look::chip(p, tone))
-                    }
-                });
-                if let Some(drift) = &drift {
-                    strip = strip.push(container(said(drift.clone())).padding([0, 10]));
-                } else if let Some(end) = end {
-                    strip = strip.push(
-                        container(said(format!(
-                            "ends in {}",
-                            length::rough(ends_in(end)).trim_start_matches('~')
-                        )))
-                        .padding([0, 10]),
-                    );
-                }
-            }
-            // Under way outside any section.
-            (None, Some(_)) => {
-                if let Some(goal) = goal.clone() {
-                    strip = strip.push(goal_chip(goal));
-                }
-                if let Some(drift) = &drift {
-                    strip = strip.push(container(said(drift.clone())).padding([0, 10]));
-                }
-            }
-            // Not begun: how long until it should.
-            (None, None) => {
-                let waiting = starts.zip(scheduled).and_then(|(starts, _)| {
-                    let now = length::now_of_day().as_secs() as i64;
-                    let until = starts.since_midnight().as_secs() as i64 - now;
-                    length::starting(&starts.to_string(), until)
-                });
-                if let Some(waiting) = waiting {
-                    strip = strip.push(container(said(waiting)).padding([0, 10]));
-                }
-            }
-        }
-        // The time of day, where there's room for it.
-        let clock_shown = wide >= 1100.0;
-        if clock_shown {
-            strip = strip.push(
-                container({
-                    let clock = length::clock_of_day(length::now_of_day());
-                    let wide = crate::ui::widgets::steady(&clock, BODY);
-                    text(clock)
-                        .size(BODY)
-                        .font(BOLD)
-                        .color(p.on_surface_variant)
-                        .width(wide)
-                })
-                .padding([0, 10]),
+        // How the service stands: its section or goal as a chip, then a
+        // line of words (how far behind or ahead, when it ends, or when it
+        // should start). Each with about how wide it is.
+        let status_chip = |section| {
+            let (status, tone) = section_status(section);
+            let wide = crate::ui::widgets::steady(&status, META) + 20.0;
+            let chip: Element<'_, Message> = container(
+                text(status.clone())
+                    .size(META)
+                    .font(BOLD)
+                    .wrapping(text::Wrapping::None)
+                    .width(crate::ui::widgets::steady(&status, META)),
+            )
+            .padding([3, 10])
+            .style(look::chip(p, tone))
+            .into();
+            (chip, wide)
+        };
+        let goal_part = |goal: (crate::plan::pane::Goal, Option<iced::Color>)| {
+            let against = format!(
+                "{} / {}",
+                length::clock(goal.0.so_far),
+                length::clock(goal.0.goal)
             );
+            let wide = crate::ui::widgets::steady(&goal.0.name, META)
+                + 10.0
+                + crate::ui::widgets::steady(&against, META)
+                + 20.0
+                + if goal.1.is_some() { 9.0 } else { 0.0 };
+            (goal_chip(goal).into(), wide)
+        };
+        let (chip_part, words): (Option<(Element<'_, Message>, f32)>, Option<String>) =
+            match (timing.running(), timing.end) {
+                (Some(section), end) => (
+                    Some(goal.clone().map_or_else(|| status_chip(section), goal_part)),
+                    drift.clone().or_else(|| {
+                        end.map(|end| {
+                            format!(
+                                "ends in {}",
+                                length::rough(ends_in(end)).trim_start_matches('~')
+                            )
+                        })
+                    }),
+                ),
+                // Under way outside any section.
+                (None, Some(_)) => (goal.clone().map(goal_part), drift.clone()),
+                // Not begun: how long until it should.
+                (None, None) => (
+                    None,
+                    starts.zip(scheduled).and_then(|(starts, _)| {
+                        let now = length::now_of_day().as_secs() as i64;
+                        let until = starts.since_midnight().as_secs() as i64 - now;
+                        length::starting(&starts.to_string(), until)
+                    }),
+                ),
+            };
+        let words_wide = words
+            .as_ref()
+            .map(|words| crate::ui::widgets::steady(words, BODY) + 20.0);
+        // The time of day has its own place at the right, so it is never
+        // what gives way. Running the service it is always there.
+        let clock_shown = layout.strip == Strip::Showing || wide >= 1100.0;
+        let clock = length::clock_of_day(length::now_of_day());
+        let clock_wide = crate::ui::widgets::steady(&clock, BODY) + 20.0;
+        // One button a source: the Bible, YouTube, the folders, the clock…
+        // At most as many as the window's width allows, and fewer if the
+        // service's time needs the room.
+        let mut bangs = match self.settings.is_none() && wide >= 1280.0 {
+            true => self.engine.0.searcher().bangs(),
+            false => Vec::new(),
+        };
+        bangs.sort_by_key(|bang| {
+            let place = OWN_SOURCES.iter().position(|own| own.bang == bang.bang);
+            (place.unwrap_or(OWN_SOURCES.len()), bang.bang.clone())
+        });
+        bangs.truncate(((wide - 1280.0).max(0.0) / STRIP_BANG) as usize + 1);
+        let search_named = wide >= 1000.0;
+        let tool_wide = |label: &str| match label {
+            "" => TOOL,
+            label => TOOL + 8.0 + crate::ui::widgets::steady(label, BODY),
+        };
+        // Asked once to close in a run or Live: it says the next press
+        // closes it.
+        let closing = self.service.closing_stage.is_some();
+        let stage_label = if closing { "Again to close" } else { "" };
+        let act_wide = match layout.strip {
+            Strip::Planning => 15.0 + 8.0 + crate::ui::widgets::steady(START, BODY) + 28.0,
+            Strip::Showing => BLACKOUT_WIDE,
+        };
+        let right_wide = [
+            if clock_shown { clock_wide } else { 0.0 },
+            tool_wide(if search_named { "Search" } else { "" }),
+            tool_wide(stage_label),
+            act_wide,
+            TOOL,
+        ]
+        .iter()
+        .map(|wide| wide + 4.0)
+        .sum::<f32>();
+        // The modes start over the stage, with the plan's name and buttons,
+        // or Lantern's, over the pane beside it. While planning the plan is
+        // the centre: the modes are over its middle, and the plan's name
+        // and facts have the room left of them. Either way the name gives
+        // way to the modes and to what is right of them.
+        let header_room = match layout.strip {
+            Strip::Planning => {
+                let clock = match clock_shown {
+                    true => crate::ui::widgets::steady("00:00", BODY) + 24.0,
+                    false => 0.0,
+                };
+                let unnamed = match search_named {
+                    true => 0.0,
+                    false => crate::ui::widgets::steady("Search", BODY) + 8.0,
+                };
+                let beside = crate::mode::SWITCH
+                    + 12.0
+                    + clock
+                    + STRIP_RIGHT_PLANNING
+                    + STRIP_BANG * bangs.len() as f32
+                    - unnamed;
+                (self.centre_middle() - crate::mode::SWITCH / 2.0 - EDGE - 12.0)
+                    .min(wide - 2.0 * EDGE - 24.0 - beside)
+            }
+            Strip::Showing => (self.left_width() + layout.apart.frame() - EDGE - 8.0)
+                .min(wide - 2.0 * EDGE - 16.0 - STRIP_RIGHT - STRIP_MIDDLE),
+        }
+        .max(120.0);
+        // What is left between the name and the right end, less the modes,
+        // has what the service says, then the sources' buttons, as many as
+        // fit whole: what doesn't fit is left out, never cut.
+        let room = wide - 16.0 - header_room - 8.0 - right_wide - self.switch_wide() - 8.0;
+        let parts = [chip_part.as_ref().map(|(_, wide)| *wide), words_wide]
+            .into_iter()
+            .flatten()
+            .map(|wide| wide + 4.0)
+            .chain(bangs.iter().map(|_| STRIP_BANG));
+        let mut fit = fitting(room, parts);
+        let mut take = || {
+            let kept = fit > 0;
+            fit = fit.saturating_sub(1);
+            kept
+        };
+        let chip_part = chip_part.filter(|_| take());
+        let words = words.filter(|_| take());
+        // A lone source's button would stand for none of the others.
+        bangs.truncate(match fit {
+            1 => 0,
+            n => n,
+        });
+        let mut strip = row![self.mode_switch(), Space::new().width(Fill)]
+            .spacing(4)
+            .align_y(Alignment::Center);
+        if let Some((chip, _)) = chip_part {
+            strip = strip.push(chip);
+        }
+        if let Some(words) = words {
+            strip = strip.push(container(said(words)).padding([0, 10]));
         }
         strip = strip.push(Space::new().width(Fill));
         // Right of that, what is always wanted: it has its room first,
         // and what is between gives way.
         let mut right = row![].spacing(4).align_y(Alignment::Center);
-        // One button a source: the Bible, YouTube, the folders, the clock…
+        if clock_shown {
+            right = right.push(
+                container(
+                    text(clock)
+                        .size(BODY)
+                        .font(BOLD)
+                        .color(p.on_surface_variant)
+                        .wrapping(text::Wrapping::None),
+                )
+                .width(clock_wide)
+                .center_x(clock_wide),
+            );
+        }
         // Each only opens the search on its bang, as typing `!b ` would;
         // a folder's own bang, which has no picture, shows as it's typed.
         // The one being searched is lit.
-        let mut bangs_shown = 0;
-        if wide >= 1280.0 && self.settings.is_none() {
-            let mut bangs = self.engine.0.searcher().bangs();
-            bangs.sort_by_key(|bang| {
-                let place = OWN_SOURCES.iter().position(|own| own.bang == bang.bang);
-                (place.unwrap_or(OWN_SOURCES.len()), bang.bang.clone())
-            });
-            // Only as many as the strip has room for beside the rest.
-            // The mode switch, the service's time and the stage's button
-            // come first.
-            let room = ((wide - 1280.0).max(0.0) / 40.0) as usize + 1;
-            bangs_shown = bangs.len().min(room);
-            for bang in bangs.into_iter().take(room) {
-                let lit =
-                    self.searching.open && self.searching.search.bang() == Some(bang.bang.as_str());
-                let tone = if lit { Tone::Selected } else { Tone::Plain };
-                let colour = if lit { p.primary } else { p.on_surface_variant };
-                let face: Element<'_, Message> =
-                    match OWN_SOURCES.iter().find(|own| own.bang == bang.bang) {
-                        Some(own) => look::icon(own.icon, 16.0, colour).into(),
-                        None => text(format!("!{}", bang.bang))
-                            .size(META)
-                            .font(BOLD)
-                            .color(colour)
-                            .wrapping(text::Wrapping::None)
-                            .into(),
-                    };
-                let about = bang_about(&bang);
-                right = right.push(
-                    iced::widget::tooltip(
-                        button(face)
-                            .padding([9, 10])
-                            .on_press(Message::Search(SearchMsg::Bang(bang.bang.clone())))
-                            .style(look::strip_item(p, tone)),
-                        container(text(about).size(META))
-                            .padding([4, 8])
-                            .style(look::tip(p)),
-                        iced::widget::tooltip::Position::Bottom,
-                    )
-                    .delay(look::TIP_DELAY),
-                );
-            }
+        for bang in bangs {
+            let lit =
+                self.searching.open && self.searching.search.bang() == Some(bang.bang.as_str());
+            let tone = if lit { Tone::Selected } else { Tone::Plain };
+            let colour = if lit { p.primary } else { p.on_surface_variant };
+            let face: Element<'_, Message> =
+                match OWN_SOURCES.iter().find(|own| own.bang == bang.bang) {
+                    Some(own) => look::icon(own.icon, 16.0, colour).into(),
+                    None => text(format!("!{}", bang.bang))
+                        .size(META)
+                        .font(BOLD)
+                        .color(colour)
+                        .wrapping(text::Wrapping::None)
+                        .into(),
+                };
+            let about = bang_about(&bang);
+            right = right.push(
+                iced::widget::tooltip(
+                    button(face)
+                        .padding([9, 10])
+                        .on_press(Message::Search(SearchMsg::Bang(bang.bang.clone())))
+                        .style(look::strip_item(p, tone)),
+                    container(text(about).size(META))
+                        .padding([4, 8])
+                        .style(look::tip(p)),
+                    iced::widget::tooltip::Position::Bottom,
+                )
+                .delay(look::TIP_DELAY),
+            );
         }
         let search_tone = if self.searching.open {
             Tone::Selected
         } else {
             Tone::Plain
         };
-        let search_named = wide >= 1000.0;
         right = right.push(hinted(
             p,
             tool(
@@ -1063,13 +1173,6 @@ impl App {
             keys::with_key("Search", Op::Search),
             tooltip::Position::Bottom,
         ));
-        // What isn't ready, while something isn't.
-        let issues = self.issues(&plan);
-        if !issues.is_empty()
-            && let Some(readiness) = self.readiness(&plan, &issues)
-        {
-            right = right.push(readiness);
-        }
         // The stage window: lit while it is open. Closed with a service
         // or Live going, nothing reaches the projector: it is the alarm's
         // colour, and the picture's label says so in words.
@@ -1079,8 +1182,9 @@ impl App {
             p,
             tool(
                 Icon::Screen,
-                "",
+                stage_label,
                 match (open, missing) {
+                    (true, _) if closing => Tone::Alarm,
                     (true, _) => Tone::Selected,
                     (false, true) => Tone::Alarm,
                     (false, false) => Tone::Plain,
@@ -1089,6 +1193,7 @@ impl App {
             ),
             keys::with_key(
                 &match (open, self.config.stage_output.as_deref()) {
+                    (true, _) if closing => "Press again to close the stage window".to_string(),
                     (true, Some(screen)) => format!("The stage prefers {screen}. Close it"),
                     (true, None) => "Close the stage window".to_string(),
                     (false, _) => "Open the stage window".to_string(),
@@ -1111,7 +1216,7 @@ impl App {
                     button(
                         row![
                             look::icon(Icon::Play, 15.0, ink),
-                            text("Start the service")
+                            text(START)
                                 .size(BODY)
                                 .font(BOLD)
                                 .wrapping(text::Wrapping::None),
@@ -1126,21 +1231,22 @@ impl App {
                     tooltip::Position::Bottom,
                 )
             }
-            // Blackout: solid while the projector is black.
+            // Blackout: solid while the projector is black. As wide either
+            // way, so what is beside it stays put as it turns on and off.
             Strip::Showing => {
                 let blackout = self.stage.blackout;
                 hinted(
                     p,
                     button(
-                        text(if blackout {
-                            "● Blackout ON"
-                        } else {
-                            "Blackout"
-                        })
-                        .size(BODY)
-                        .font(MEDIUM)
-                        .wrapping(text::Wrapping::None),
+                        container(
+                            text(if blackout { BLACKOUT_ON } else { "Blackout" })
+                                .size(BODY)
+                                .font(MEDIUM)
+                                .wrapping(text::Wrapping::None),
+                        )
+                        .center_x(Fill),
                     )
+                    .width(BLACKOUT_WIDE)
                     .padding([9, 14])
                     .on_press(Message::Key {
                         op: Op::Blackout,
@@ -1177,34 +1283,6 @@ impl App {
             keys::with_key("Settings", Op::Settings),
             tooltip::Position::Bottom,
         ));
-        // The modes start over the stage, with the plan's name and buttons,
-        // or Lantern's, over the pane beside it. While planning the plan is
-        // the centre: the modes are over its middle, and the plan's name
-        // and facts have the room left of them. Either way the name gives
-        // way to the modes and to what is right of them.
-        let header_room = match layout.strip {
-            Strip::Planning => {
-                let clock = match clock_shown {
-                    true => crate::ui::widgets::steady("00:00", BODY) + 24.0,
-                    false => 0.0,
-                };
-                let unnamed = match search_named {
-                    true => 0.0,
-                    false => crate::ui::widgets::steady("Search", BODY) + 8.0,
-                };
-                let beside = crate::mode::SWITCH
-                    + 12.0
-                    + clock
-                    + STRIP_RIGHT_PLANNING
-                    + STRIP_BANG * bangs_shown as f32
-                    - unnamed;
-                (self.centre_middle() - crate::mode::SWITCH / 2.0 - EDGE - 12.0)
-                    .min(wide - 2.0 * EDGE - 24.0 - beside)
-            }
-            Strip::Showing => (self.left_width() + layout.apart.frame() - EDGE - 8.0)
-                .min(wide - 2.0 * EDGE - 16.0 - STRIP_RIGHT - STRIP_MIDDLE),
-        }
-        .max(120.0);
         // The plan's name and buttons, or in Live, where there is none,
         // the app's.
         let header: Element<'_, Message> = match self.service.mode {
@@ -1858,6 +1936,12 @@ impl App {
             );
         }
         let mut section: Vec<Element<'_, Message>> = vec![says.into()];
+        // The ring says it is in front of everyone: with the stage window
+        // closed it isn't, so there is none.
+        let on_air = match closed {
+            true => Edge::Hairline,
+            false => Edge::Ring(p.tertiary),
+        };
         let live: Element<'_, Message> = match scene {
             _ if blackout => empty_monitor(
                 p,
@@ -1869,7 +1953,7 @@ impl App {
             ),
             // A sound that can't play says why where its picture would be.
             Some(scene) if matches!(scene.media, Media::Failed { .. }) => {
-                self.monitor(scene, None, Edge::Ring(p.tertiary))
+                self.monitor(scene, None, on_air)
             }
             // What the audience sees: under a sound, the picture it was
             // started over.
@@ -1884,7 +1968,7 @@ impl App {
                 let (content, over) = self.stage_content(seen);
                 framed_with(
                     crate::stage_view::backdrop(&self.look, content, over),
-                    Edge::Ring(p.tertiary),
+                    on_air,
                     2,
                 )
             }
@@ -1896,9 +1980,9 @@ impl App {
                     Some(Content::Video { player, .. })
                         if scene.is_some_and(|scene| scene.id == seen.id) =>
                     {
-                        self.playing(seen.id, player, p.tertiary)
+                        self.playing(seen.id, player, on_air)
                     }
-                    content => self.monitor(seen, content, Edge::Ring(p.tertiary)),
+                    content => self.monitor(seen, content, on_air),
                 }
             }
             // What the audience sees with nothing on: the look's image.
@@ -1912,6 +1996,25 @@ impl App {
                 2,
             ),
             _ => empty_monitor(p, "Nothing on the projector", Edge::None),
+        };
+        // And it is dimmed, so it never reads as what the room sees.
+        let live = match closed {
+            true => stack![
+                live,
+                container(Space::new())
+                    .width(Fill)
+                    .height(Fill)
+                    .style(move |_| container::Style {
+                        background: Some(Palette::tint(p.surface, CLOSED_DIM).into()),
+                        border: iced::Border {
+                            radius: look::ROW_RADIUS.into(),
+                            ..iced::Border::default()
+                        },
+                        ..container::Style::default()
+                    }),
+            ]
+            .into(),
+            false => live,
         };
         // What was just taken comes over from Up next and settles.
         section.push(match self.motion.ring() {
@@ -2069,6 +2172,7 @@ impl App {
             .direction(scrollable::Direction::Vertical(
                 scrollable::Scrollbar::new().width(4).scroller_width(4),
             ))
+            .style(look::scrollbar)
             .height(Fill)
             .id(PREVIEW)
             .into()
@@ -2551,7 +2655,7 @@ impl App {
         &'a self,
         scene: lantern_engine::SceneId,
         player: &'a iced_video_player::Video,
-        ring: Color,
+        edge: Edge,
     ) -> Element<'a, Message> {
         let mark = container(
             row![
@@ -2583,7 +2687,7 @@ impl App {
                     .align_bottom(Fill)
                     .padding(8),
             ],
-            Edge::Ring(ring),
+            edge,
             2,
         )
     }
@@ -2977,9 +3081,13 @@ impl App {
         });
         let strip = row(chips).spacing(4).wrap();
         Some(
-            container(scrollable(strip).spacing(4))
-                .max_height(STRIP_HEIGHT)
-                .into(),
+            container(
+                scrollable(strip)
+                    .direction(scrollable::Direction::Vertical(look::slim(4.0)))
+                    .style(look::scrollbar),
+            )
+            .max_height(STRIP_HEIGHT)
+            .into(),
         )
     }
 }
@@ -3099,9 +3207,13 @@ impl App {
             .vertical_spacing(FILM_GAP);
         // Past three rows it scrolls, and leaves the rest its room.
         Some(
-            container(scrollable(strip))
-                .max_height(3.0 * tall + 2.0 * FILM_GAP)
-                .into(),
+            container(
+                scrollable(strip)
+                    .direction(scrollable::Direction::Vertical(look::slim(4.0)))
+                    .style(look::scrollbar),
+            )
+            .max_height(3.0 * tall + 2.0 * FILM_GAP)
+            .into(),
         )
     }
 }
@@ -3304,6 +3416,31 @@ fn thumb(handle: &image::Handle) -> Element<'static, Message> {
 #[cfg(test)]
 mod tests {
     use super::opening;
+
+    #[test]
+    fn the_strip_leaves_out_whole_parts_least_wanted_first() {
+        use super::fitting;
+        assert_eq!(fitting(299.0, [120.0, 100.0, 40.0, 40.0]), 3);
+        assert_eq!(fitting(219.0, [120.0, 100.0, 40.0]), 1, "not a cut part");
+        assert_eq!(
+            fitting(130.0, [120.0, 5.0, 40.0]),
+            2,
+            "a small one still fits after"
+        );
+        assert_eq!(
+            fitting(100.0, [120.0, 40.0]),
+            0,
+            "nothing past the first left out"
+        );
+    }
+
+    #[test]
+    fn blackout_is_as_wide_off_as_on() {
+        use super::{BLACKOUT_ON, BLACKOUT_WIDE};
+        use crate::ui::look::BODY;
+        let on = crate::ui::widgets::steady(BLACKOUT_ON, BODY) + 28.0;
+        assert!(on <= BLACKOUT_WIDE, "{on} > {BLACKOUT_WIDE}");
+    }
 
     #[test]
     fn a_passage_says_how_it_starts_on_one_line() {
