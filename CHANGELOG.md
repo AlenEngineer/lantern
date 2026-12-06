@@ -637,6 +637,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Settings: every on/off setting (Blur, Motion, Verse, Keep the screens
+  on, the phone remote, streaming outside the plan) is the same switch,
+  and the Bible language and how YouTube plays are one segmented pill.
+  Each field has its name above it instead of only a placeholder inside
+  it, and a section's heading is plain text under the page's pink title.
 - The phone remote's source tiles in Live follow the desktop strip's order:
   Bible, your folders, YouTube, Images, Text, Time. Images used to come
   last.
@@ -986,6 +991,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Blackout and on stage no longer look alike in any theme. Blackout and
+  failures are always red and what is on stage always amber, whatever
+  the `colors` file says, and a section never takes a colour that looks
+  like either one or like the theme's own colour. Live mode lights the
+  mode switch in the theme's colour, not blackout's red. Buttons, fields
+  and sliders have edges you can see, scrollbars are slim and sit on the
+  pane's edge, and every length reads as a clock, with `~` before a
+  guess: `~4:00`, not `~4 min`.
 - The phone remote is easier to use: its buttons, plan rows and sliders
   are at least 44 px to touch, the page can be pinch-zoomed, and when
   the connection to the computer drops the strip says "Reconnecting…"

@@ -5677,7 +5677,7 @@ mod tests {
         assert_eq!(played.thumb.size.as_deref(), Some("0:06"));
         assert_eq!(
             facts(video, lasts(240, Basis::Guess)).thumb.size.as_deref(),
-            Some("~4 min"),
+            Some("~4:00"),
             "a guess looks like one"
         );
         assert_eq!(facts(pdf, pages(3)).thumb.size.as_deref(), Some("3 pages"));

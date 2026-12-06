@@ -2,7 +2,7 @@
 //! of control, all from [`Palette`] roles. `docs/DESIGN.md` explains the
 //! rules these follow.
 
-use iced::widget::{button, container, slider, svg, text_input};
+use iced::widget::{button, container, scrollable, slider, svg, text_input};
 use iced::{Background, Border, Color, Font, font};
 
 use crate::ui::palette::Palette;
@@ -44,6 +44,15 @@ pub const PILL_RADIUS: f32 = 999.0;
 /// Standard and compact pill heights.
 pub const PILL: f32 = 36.0;
 pub const PILL_SMALL: f32 = 30.0;
+/// The height of the one call to action on a screen, such as Run mode's
+/// next step: taller than any pill beside it.
+pub const CTA: f32 = 44.0;
+
+/// How wide the keyboard focus ring is. See [`focus_ring`].
+pub const FOCUS: f32 = 2.0;
+
+/// How wide a scrollbar's thumb is. See [`scrollbar`].
+pub const SCROLLBAR: f32 = 5.0;
 
 /// How long the pointer rests on something before its tip shows: passing
 /// over shows nothing.
@@ -53,11 +62,15 @@ pub const TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(350)
 const VEIL: f32 = 0.12;
 /// A selected or current item: its role at 22%.
 const SELECTED: f32 = 0.22;
+/// A disabled control's text: its colour at 60%, faded but still read
+/// (above 4:1 on the baseline dark ground).
+const DISABLED: f32 = 0.6;
 
 /// What a row or button stands for, which decides its colours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
-    /// Routine: no fill until hovered (rows), `on_surface` at 8% (buttons).
+    /// Routine: no fill until hovered (rows), `on_surface` at 8% inside
+    /// an `outline` edge (buttons).
     Plain,
     /// Selected or the next thing to happen: the `primary` tint.
     Selected,
@@ -91,11 +104,24 @@ impl Tone {
     }
 }
 
-/// A pill button of `tone`.
+/// A pill button of `tone`. A plain one has an `outline` edge, so it
+/// shows as a button (3:1 against the ground) though its fill is faint.
 pub fn pill(p: Palette, tone: Tone) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |_, status| {
         let (fill, text) = tone.colors(p);
-        styled(p, fill, text, PILL_RADIUS, status)
+        let mut style = styled(p, fill, text, PILL_RADIUS, status);
+        if tone == Tone::Plain {
+            style.border = Border {
+                color: match status {
+                    button::Status::Hovered | button::Status::Pressed => p.on_surface_variant,
+                    button::Status::Disabled => Palette::tint(p.outline, DISABLED),
+                    button::Status::Active => p.outline,
+                },
+                width: 1.0,
+                ..style.border
+            };
+        }
+        style
     }
 }
 
@@ -151,7 +177,10 @@ fn styled(
 ) -> button::Style {
     let (background, text) = match status {
         button::Status::Hovered | button::Status::Pressed => (veil(fill, p), text),
-        button::Status::Disabled => (Palette::tint(fill, fill.a * 0.5), Palette::tint(text, 0.38)),
+        button::Status::Disabled => (
+            Palette::tint(fill, fill.a * 0.5),
+            Palette::tint(text, DISABLED),
+        ),
         button::Status::Active => (fill, text),
     };
     button::Style {
@@ -163,6 +192,44 @@ fn styled(
         },
         ..button::Style::default()
     }
+}
+
+/// `style` with the keyboard focus ring while `focused`: for a row or a
+/// control picked with the keys, whatever its tone. The ring keeps the
+/// corners `style` has.
+#[allow(
+    dead_code,
+    reason = "shared UI contract: the run, plan and settings PRs adopt it"
+)]
+pub fn ringed(
+    p: Palette,
+    focused: bool,
+    style: impl Fn(&iced::Theme, button::Status) -> button::Style,
+) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let mut style = style(theme, status);
+        if focused {
+            style.border = focus_ring(p, style.border.radius);
+        }
+        style
+    }
+}
+
+/// The keyboard focus ring: [`FOCUS`] wide in `primary`, round by
+/// `radius`. It is what says where the keys act, on a row, a field or a
+/// button alike.
+pub fn focus_ring(p: Palette, radius: impl Into<iced::border::Radius>) -> Border {
+    Border {
+        color: p.primary,
+        width: FOCUS,
+        radius: radius.into(),
+    }
+}
+
+/// The track of a gauge or a slider: `outline`, 3:1 against the ground
+/// and the containers on it, so the empty part of it still shows.
+pub fn track(p: Palette) -> Color {
+    p.outline
 }
 
 /// `on_surface` at 12% laid over `under`.
@@ -440,7 +507,7 @@ impl Edge {
 pub fn monitor(edge: Edge) -> impl Fn(&iced::Theme) -> container::Style {
     let (color, width) = match edge {
         Edge::None => (Color::TRANSPARENT, 0.0),
-        Edge::Hairline => (Color::WHITE.scale_alpha(0.08), 1.0),
+        Edge::Hairline => (crate::ui::palette::EDGE, 1.0),
         Edge::Ring(colour) => (colour, 2.0),
     };
     move |_| container::Style {
@@ -454,20 +521,20 @@ pub fn monitor(edge: Edge) -> impl Fn(&iced::Theme) -> container::Style {
     }
 }
 
-/// The search field: `surface_container`, ringed in `primary` while focused.
+/// The search field: `surface_container` with an `outline` edge, and the
+/// [focus ring](focus_ring) while focused.
 pub fn input(p: Palette) -> impl Fn(&iced::Theme, text_input::Status) -> text_input::Style {
     move |_, status| {
         let focused = matches!(status, text_input::Status::Focused { .. });
         text_input::Style {
             background: Background::Color(p.surface_container),
-            border: Border {
-                color: if focused {
-                    p.primary
-                } else {
-                    Color::TRANSPARENT
+            border: match focused {
+                true => focus_ring(p, ROW_RADIUS),
+                false => Border {
+                    color: p.outline,
+                    width: 1.0,
+                    radius: ROW_RADIUS.into(),
                 },
-                width: 2.0,
-                radius: ROW_RADIUS.into(),
             },
             icon: p.on_surface_variant,
             // Dimmer than anything typed, so an example isn't taken for a
@@ -493,14 +560,11 @@ pub fn find(p: Palette) -> impl Fn(&iced::Theme, text_input::Status) -> text_inp
     }
 }
 
-/// The timeline: a `surface_container_highest` track filled with `primary`.
+/// The timeline: a [`track`] filled with `primary`.
 pub fn timeline(p: Palette) -> impl Fn(&iced::Theme, slider::Status) -> slider::Style {
     move |_, _| slider::Style {
         rail: slider::Rail {
-            backgrounds: (
-                Background::Color(p.primary),
-                Background::Color(p.surface_container_highest),
-            ),
+            backgrounds: (Background::Color(p.primary), Background::Color(track(p))),
             width: 4.0,
             border: Border {
                 radius: 2.0.into(),
@@ -514,6 +578,64 @@ pub fn timeline(p: Palette) -> impl Fn(&iced::Theme, slider::Status) -> slider::
             border_color: Color::TRANSPARENT,
         },
     }
+}
+
+/// A scrollbar: a [`SCROLLBAR`]-wide thumb on no track, flush with the
+/// pane's edge. The thumb is the theme's text at half strength (3:1 or
+/// more on a dark or light ground) and `primary` while held or under the
+/// pointer. It takes its colours from the theme [`theme`] makes, so any
+/// scrollable can use it.
+pub fn scrollbar(theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
+    let palette = theme.palette();
+    let rail = |lit: bool| scrollable::Rail {
+        background: None,
+        border: Border::default(),
+        scroller: scrollable::Scroller {
+            background: Background::Color(match lit {
+                true => palette.primary,
+                false => Palette::tint(palette.text, 0.5),
+            }),
+            border: Border {
+                radius: (SCROLLBAR / 2.0).into(),
+                ..Border::default()
+            },
+        },
+    };
+    let (vertical, horizontal) = match status {
+        scrollable::Status::Active { .. } => (false, false),
+        scrollable::Status::Hovered {
+            is_vertical_scrollbar_hovered,
+            is_horizontal_scrollbar_hovered,
+            ..
+        } => (
+            is_vertical_scrollbar_hovered,
+            is_horizontal_scrollbar_hovered,
+        ),
+        scrollable::Status::Dragged {
+            is_vertical_scrollbar_dragged,
+            is_horizontal_scrollbar_dragged,
+            ..
+        } => (
+            is_vertical_scrollbar_dragged,
+            is_horizontal_scrollbar_dragged,
+        ),
+    };
+    scrollable::Style {
+        vertical_rail: rail(vertical),
+        horizontal_rail: rail(horizontal),
+        gap: None,
+        ..scrollable::default(theme, status)
+    }
+}
+
+/// The size of a [`scrollbar`]: [`SCROLLBAR`] wide with no margin, so it
+/// sits on the pane's edge, `spacing` clear of what it scrolls.
+pub fn slim(spacing: f32) -> scrollable::Scrollbar {
+    scrollable::Scrollbar::new()
+        .width(SCROLLBAR)
+        .scroller_width(SCROLLBAR)
+        .margin(0)
+        .spacing(spacing)
 }
 
 /// An icon in `color`.
