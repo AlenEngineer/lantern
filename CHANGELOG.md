@@ -653,6 +653,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   where Ctrl+Enter adds no longer moves the rows when a search finds
   something, the key-picked row has a focus ring, hints stand off the
   row they describe, and badges on pictures are a little larger.
+- Settings: every on/off setting (Blur, Motion, Verse, Keep the screens
+  on, the phone remote, streaming outside the plan) is the same switch,
+  and the Bible language and how YouTube plays are one segmented pill.
+  Each field has its name above it instead of only a placeholder inside
+  it, and a section's heading is plain text under the page's pink title.
 - The phone remote's source tiles in Live follow the desktop strip's order:
   Bible, your folders, YouTube, Images, Text, Time. Images used to come
   last.
@@ -1010,6 +1015,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   and sliders have edges you can see, scrollbars are slim and sit on the
   pane's edge, and every length reads as a clock, with `~` before a
   guess: `~4:00`, not `~4 min`.
+- The phone remote is easier to use: its buttons, plan rows and sliders
+  are at least 44 px to touch, the page can be pinch-zoomed, and when
+  the connection to the computer drops the strip says "Reconnecting…"
+  in words instead of only showing a small red dot.
 - The ready check doesn't wait on YouTube downloads when videos play in
   YouTube's player, and only downloads ahead with "yt-dlp first"; a
   failed download there says YouTube's player plays it instead.

@@ -37,12 +37,14 @@ svg.i { width: 18px; height: 18px; fill: currentColor; flex: none; }
 .next { background: var(--t-next); color: var(--primary); }
 .danger { background: var(--t-danger); color: var(--error); }
 .plain { background: var(--t-plain); color: var(--on); }
+button.pill { min-height: 44px; }
 button.pill:active, .go > button:active, .step:active, .res:active { filter: brightness(1.25); }
 
 /* The strip: a pill across the top, as on the computer. */
 #strip { height: 48px; border-radius: 999px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 8px; position: relative; z-index: 4; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 #plan-name { font-weight: 700; font-size: 16px; flex: 1; }
-#link { width: 8px; height: 8px; border-radius: 50%; background: var(--error); flex: none; }
+/* Down, the strip says so in words as well as a red dot; up, it says nothing. */
+#link i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 #link.up { display: none; }
 #vol-pill.open { background: var(--t-next); color: var(--primary); }
 #pace { display: flex; align-items: center; gap: 8px; padding: 0 8px; min-height: 22px; }
@@ -63,8 +65,8 @@ button.pill:active, .go > button:active, .step:active, .res:active { filter: bri
 #live-title { font-weight: 700; font-size: 16px; }
 #live-failed { color: var(--error); font-size: 12px; }
 #time { display: flex; align-items: center; gap: 10px; }
-#play { width: 40px; height: 40px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; flex: none; }
-#bar { flex: 1; height: 28px; display: flex; align-items: center; touch-action: none; }
+#play { width: 44px; height: 44px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; flex: none; }
+#bar { flex: 1; height: 44px; display: flex; align-items: center; touch-action: none; }
 .track { width: 100%; height: 4px; border-radius: 2px; background: var(--highest); position: relative; }
 .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--primary); }
 .track b { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--primary); }
@@ -98,7 +100,7 @@ body.menu-open #pace { display: none !important; }
 #live > * { flex: none; }
 #steppers { display: none; flex-direction: column; gap: 4px; margin-left: auto; flex: none; }
 body.in-live #steppers { display: flex; }
-#steppers button { width: 36px; height: 36px; }
+#steppers button { width: 44px; height: 44px; }
 .field { height: 44px; border-radius: 999px; background: var(--container); display: flex; align-items: center; gap: 8px; padding: 0 6px 0 14px; color: var(--on-var); }
 .field input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--on); font: inherit; font-size: 16px; user-select: text; -webkit-user-select: text; }
 .field input::placeholder { color: var(--on-var); opacity: .8; }
@@ -111,19 +113,19 @@ body.in-live #steppers { display: flex; }
 .tile .n { font-weight: 700; font-size: 15px; }
 .tile .h { margin-top: -6px; }
 .label { font-size: 12px; font-weight: 700; color: var(--on-var); padding: 4px 6px 0; }
-.again { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 8px; border-radius: 12px; width: 100%; }
+.again { display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 8px; border-radius: 12px; width: 100%; }
 .again.on { background: var(--t-live); color: var(--tertiary); font-weight: 700; }
 .head { display: flex; align-items: center; gap: 10px; }
-.head .round { width: 40px; height: 40px; }
+.head .round { width: 44px; height: 44px; }
 .head b { font-size: 17px; }
 .head .meta { margin-left: auto; }
 .trail { display: flex; gap: 6px; flex-wrap: wrap; }
 .trail .pill { height: 28px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--t-plain); border-radius: 999px; padding: 3px; }
-.seg button { height: 32px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-weight: 500; color: var(--on-var); font-size: 12px; }
+.seg button { height: 44px; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-weight: 500; color: var(--on-var); font-size: 12px; }
 .seg button.on { background: var(--t-next); color: var(--primary); font-weight: 700; }
 .grid { display: grid; gap: 5px; }
-.grid button { height: 42px; border-radius: 12px; background: var(--t-plain); display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 13px; font-variant-numeric: tabular-nums; }
+.grid button { height: 44px; border-radius: 12px; background: var(--t-plain); display: flex; align-items: center; justify-content: center; font-weight: 500; font-size: 13px; font-variant-numeric: tabular-nums; }
 .grid button.on { background: var(--t-next); color: var(--primary); font-weight: 700; }
 .grid button.range { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary); outline: 1px dashed color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: -3px; }
 .words { padding: 10px 12px; border-radius: 12px; background: var(--container); font-size: 13px; line-height: 1.45; max-height: 9.5em; overflow: hidden; }
@@ -163,7 +165,7 @@ textarea { width: 100%; min-height: 110px; resize: none; border-radius: 18px; bo
 .r .send, .wide { flex-basis: 100%; grid-column: 1 / -1; }
 .rhead { display: flex; align-items: center; gap: 8px; padding: 0 4px; }
 .views { display: flex; background: var(--t-plain); border-radius: 999px; padding: 3px; margin-left: auto; }
-.views button { width: 38px; height: 30px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: var(--on-var); }
+.views button { width: 44px; height: 44px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: var(--on-var); }
 .views button.on { background: var(--t-next); color: var(--primary); }
 .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; padding: 8px; }
 .gt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -185,6 +187,9 @@ textarea { width: 100%; min-height: 110px; resize: none; border-radius: 18px; bo
 /* The transport, in the thumb's reach. */
 #transport { margin-top: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 3; touch-action: none; }
 #handle { display: flex; align-items: center; justify-content: center; gap: 6px; height: 26px; color: var(--on-var); font-size: 12px; font-weight: 500; position: relative; }
+/* The grab bar looks 26px tall but takes a 44px touch: the extra reaches into the
+   card's padding and the gap above, never onto the buttons below. */
+#handle::after { content: ""; position: absolute; left: 0; right: 0; top: -15px; bottom: -3px; }
 #handle::before { content: ""; width: 32px; height: 4px; border-radius: 2px; background: var(--outline-var); position: absolute; top: -2px; left: 50%; margin-left: -16px; }
 #handle svg.i { width: 16px; height: 16px; transition: transform .2s; }
 body.menu-open #handle { color: var(--on); }
@@ -209,7 +214,7 @@ body.menu-open #menu { transform: none; opacity: 1; pointer-events: auto; }
 #steps::-webkit-scrollbar { display: none; }
 .sec { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px; font-weight: 700; color: var(--primary); }
 .sec .chip { margin-left: auto; }
-.step { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 12px; width: 100%; }
+.step { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px; border-radius: 12px; width: 100%; }
 .step .dot { width: 14px; text-align: center; font-size: 11px; color: var(--on-var); flex: none; }
 .step .len { margin-left: auto; font-size: 12px; color: var(--on-var); flex: none; }
 .step .len.problem { color: var(--error); }
@@ -235,14 +240,14 @@ body.vol-open #vol { transform: none; opacity: 1; pointer-events: auto; }
 #vol-head b { font-size: 16px; }
 #vol-out { margin-left: auto; }
 #vol-row { display: flex; align-items: center; gap: 10px; }
-.round { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; }
-#loud { flex: 1; height: 36px; display: flex; align-items: center; touch-action: none; }
+.round { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none; }
+#loud { flex: 1; height: 44px; display: flex; align-items: center; touch-action: none; }
 #loud .track { height: 6px; border-radius: 3px; }
 #loud .track b { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
 #vol.muted #loud .track i, #vol.muted #loud .track b { background: var(--outline); }
 #vol-foot { display: flex; gap: 6px; }
-#mute { flex: 1; height: 36px; }
-#loud-at { height: 36px; font-variant-numeric: tabular-nums; }
+#mute { flex: 1; }
+#loud-at { height: 44px; font-variant-numeric: tabular-nums; }
 
 #said { position: absolute; left: 50%; transform: translateX(-50%); bottom: 160px; z-index: 6; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 86vw; height: 34px; padding: 0 16px; }
 #said.shown { opacity: 1; }
