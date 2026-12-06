@@ -37,8 +37,14 @@ pub use protocol::{
     Step, StepKind, Timed, Tone, Upcoming,
 };
 
-/// The page, whole: its style and script are inside it.
-const PAGE: &str = include_str!("page.html");
+/// The page's markup; its style and script are the two files beside it.
+const PAGE: &str = include_str!("page/index.html");
+
+/// The page's style, served at `/page.css`.
+const CSS: &str = include_str!("page/page.css");
+
+/// The page's script, served at `/page.js`.
+const JS: &str = include_str!("page/page.js");
 
 /// Inter, the dashboard's type, in the weights the page uses.
 const FONTS: [(&str, &[u8]); 3] = [
@@ -250,6 +256,12 @@ impl Shared {
         let allowed = request.query("t") == Some(self.token.as_str());
         let _ = match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/") => http::respond(&mut phone, "200 OK", "text/html; charset=utf-8", PAGE),
+            ("GET", "/page.css") => {
+                http::respond(&mut phone, "200 OK", "text/css; charset=utf-8", CSS)
+            }
+            ("GET", "/page.js") => {
+                http::respond(&mut phone, "200 OK", "text/javascript; charset=utf-8", JS)
+            }
             ("GET", path) if let Some((_, font)) = FONTS.iter().find(|(at, _)| *at == path) => {
                 http::respond_kept(&mut phone, "font/ttf", font)
             }
@@ -429,6 +441,28 @@ mod tests {
             page.contains("Cache-Control: no-store"),
             "the page itself is never kept"
         );
+    }
+
+    #[test]
+    fn the_page_is_markup_with_its_style_and_script_served_beside_it() {
+        let (server, _commands) = server();
+        let page = ask(&server, "GET / HTTP/1.1\r\n\r\n");
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+        assert!(page.contains("Content-Type: text/html; charset=utf-8"));
+        assert!(page.contains(r#"<link rel="stylesheet" href="/page.css">"#));
+        assert!(page.contains(r#"<script src="/page.js"></script>"#));
+        assert!(!page.contains("<style"), "the style is not inline");
+        assert!(!page.contains("<script>"), "the script is not inline");
+        for (path, kind, body) in [
+            ("/page.css", "text/css; charset=utf-8", CSS),
+            ("/page.js", "text/javascript; charset=utf-8", JS),
+        ] {
+            let answer = ask(&server, &format!("GET {path} HTTP/1.1\r\n\r\n"));
+            assert!(answer.starts_with("HTTP/1.1 200 OK"), "{path}: {answer}");
+            assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
+            assert!(answer.contains("Cache-Control: no-store"), "{path}");
+            assert!(answer.ends_with(body), "{path} is served whole");
+        }
     }
 
     #[test]
