@@ -15,14 +15,26 @@ names a hex value outside `ui/palette.rs`.
 | `surface` | the window |
 | `on_surface` | text and icons |
 | `on_surface_variant` | secondary text: subtitles, counts, hints |
-| `outline` | text for steps already done, empty-monitor notes |
-| `outline_variant` | dividers, a field's edge |
+| `outline` | text for steps already done, empty-monitor notes, and every edge that must show: a plain button's, a field's, an off switch's, a gauge's or slider's track |
+| `outline_variant` | dividers |
 | `surface_container` | the search field |
-| `surface_container_highest` | the progress bar's track |
-| `primary` | headings, focus, what is selected or comes next |
-| `on_primary` | the play button's icon |
+| `surface_container_highest` | a thumbnail's frame, an off switch's ground |
+| `primary` | headings, the keyboard focus ring, what is selected or comes next |
+| `on_primary` | the play button's icon, the call to action's label |
 | `tertiary` | what is on stage now |
 | `error` | blackout, failures |
+
+Two roles are pinned, and the `colors` file can't set them: `error` is a
+true red and `tertiary` an amber (teal when the theme's `primary` is amber
+itself), each a shade that reads on a dark or a light ground. A theme can
+then never make blackout and on stage the same pink. Colours that mean
+different things stay at least 15 apart in CIEDE2000 (`palette::APART`):
+a section colour that close to `primary`, `tertiary` or `error` is
+skipped, and the next one in line is used.
+
+Anything that has to be seen to be used (a button's edge, a field's edge,
+a track, a scrollbar's thumb) is at least 3:1 against its ground. A faint
+fill alone never is, so a plain button has an `outline` edge.
 
 ## States are tints, not new colours
 
@@ -31,21 +43,31 @@ solid block:
 
 | State | Treatment |
 | --- | --- |
-| Hover | `on_surface` at 12% over whatever is there |
+| Hover | `on_surface` at 12% over whatever is there; a plain button's edge goes `on_surface_variant` |
+| Keyboard focus | a 2px `primary` ring with the thing's own corners (`look::focus_ring`, `look::ringed`) |
 | Selected, next | `primary` at 22%, bold `primary` text |
 | On stage | `tertiary` at 22%, bold `tertiary` text, a ● marker |
+| Warning | a ⚠ in `on_surface` and its words in `on_surface_variant` (`widgets::warning`) |
 | Blackout, destructive | `error` at 14%, `error` text |
-| Neutral button | `on_surface` at 8% |
+| Neutral button | `on_surface` at 8% inside an `outline` edge |
+| Disabled | its fill at half strength, its text at 60% |
 
-A section's pace uses the same tints: on track is plain, tight is the
-`tertiary` warning tint, over is the `error` tint, and each says its word.
+A section's pace uses the same tints: on track is plain, tight is a
+warning, over is the `error` tint, and each says its word.
 
-Solid `primary` is kept for the play button and the progress bar of what
-plays. A state is never colour alone: the on-stage step has a ●, the next
-one a ○, and the chips say "live", "blackout" or "empty".
+A warning never borrows a state's colour: amber is on stage and red is
+blackout, so a warning in either would read as one of them.
 
-On stage is `tertiary` (amber with the current palette), not the red of a
-broadcast tally, because red is blackout's.
+Solid `primary` is kept for the play button, the progress bar of what
+plays, and the one call to action on a screen, such as Run's next step
+(`widgets::primary_cta`, 44px tall, bold `on_primary` text). A state is
+never colour alone: the on-stage step has a ●, the next one a ○, and the
+chips say "live", "blackout" or "empty".
+
+On stage is `tertiary`, a pinned amber, not the red of a broadcast tally,
+because red is blackout's. On the mode switch Plan is solid `primary`,
+Run is on stage's tint, and Live is the `primary` tint: being in Live is
+no alarm.
 
 ## Separation
 
@@ -143,6 +165,15 @@ Run and Live still draw the three cards described below.
   it hangs from. It's as tall as what's in it, up to the window's foot;
   past that its list scrolls.
 - Rows and monitors have 12px corners. Buttons and chips are pills.
+- A setting that is on or off is a switch (`widgets::toggle`). A choice
+  of three or more is one segmented pill, the choice in use solid
+  `primary` (`widgets::segmented`).
+- A scrollbar is a 5px thumb on no track, flush with the pane's edge and
+  beside what it scrolls, never over it (`widgets::scrolling`,
+  `look::scrollbar`).
+- A length is a clock, `m:ss` (`h:mm:ss` past an hour), with a `~` before
+  it when it is a guess: `0:06`, `~4:00`. Words such as "4 min behind"
+  are for sentences about the schedule, never for a length.
 - Spacing steps by 4px: 4 between buttons, 8–12 inside rows and sections,
   16 around pane content.
 - Text is Inter: 16px bold for headings, 13px for body, 12px for

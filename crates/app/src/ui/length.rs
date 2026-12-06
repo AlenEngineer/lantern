@@ -87,8 +87,7 @@ pub fn clock_of_day(since_midnight: Duration) -> String {
 /// How far a service is from its schedule, in words: "on time" within a
 /// minute, "4 min behind", "2 min ahead".
 pub fn drift(behind: i64) -> String {
-    let by = rough(Duration::from_secs(behind.unsigned_abs()));
-    let by = by.trim_start_matches('~');
+    let by = minutes(Duration::from_secs(behind.unsigned_abs()));
     match behind {
         -59..=59 => "on time".into(),
         60.. => format!("{by} behind"),
@@ -101,8 +100,7 @@ pub fn drift(behind: i64) -> String {
 /// ago" for an hour after, and nothing the rest of the day. `until` is the
 /// seconds to go, negative once past.
 pub fn starting(starts: &str, until: i64) -> Option<String> {
-    let span = rough(Duration::from_secs(until.unsigned_abs()));
-    let span = span.trim_start_matches('~');
+    let span = minutes(Duration::from_secs(until.unsigned_abs()));
     match until {
         -3600..=-60 => Some(format!("starts {starts} · {span} ago")),
         -59..=59 => Some(format!("starts {starts} · now")),
@@ -133,12 +131,16 @@ pub fn stepped(given: Option<Duration>, by: i64) -> Option<Duration> {
     (to > 0).then(|| Duration::from_secs(to))
 }
 
-/// A guess, rounded to the minute: `~4 min`, `~1 min`, `~30 s` below one.
+/// A length that is a guess: a [`clock`] after a `~`, as `~0:30`,
+/// `~4:10`. Every length on screen is a clock, guessed or not, so they
+/// read alike.
 pub fn rough(d: Duration) -> String {
-    match d.as_secs() {
-        0..60 => format!("~{} s", d.as_secs()),
-        s => format!("~{} min", (s + 30) / 60),
-    }
+    format!("~{}", clock(d))
+}
+
+/// A span said in a sentence, to the nearest minute: `4 min`.
+fn minutes(d: Duration) -> String {
+    format!("{} min", (d.as_secs() + 30) / 60)
 }
 
 #[cfg(test)]
@@ -229,10 +231,23 @@ mod tests {
         assert_eq!(clock(secs(3723)), "1:02:03");
         assert_eq!(typed(secs(900)), "15");
         assert_eq!(typed(secs(270)), "4:30");
-        assert_eq!(rough(secs(250)), "~4 min");
-        assert_eq!(rough(secs(30)), "~30 s");
         for text in ["15", "4:30"] {
             assert_eq!(typed(parse(text).unwrap().unwrap()), text, "round trip");
         }
+    }
+
+    #[test]
+    fn every_length_is_a_clock_and_a_guess_says_so() {
+        assert_eq!(clock(secs(6)), "0:06");
+        assert_eq!(clock(secs(59)), "0:59");
+        assert_eq!(clock(secs(60)), "1:00");
+        assert_eq!(clock(secs(250)), "4:10");
+        assert_eq!(clock(secs(3599)), "59:59");
+        assert_eq!(clock(secs(3600)), "1:00:00");
+        assert_eq!(clock(secs(3723)), "1:02:03");
+        assert_eq!(rough(secs(30)), "~0:30");
+        assert_eq!(rough(secs(250)), "~4:10");
+        assert_eq!(rough(secs(3723)), "~1:02:03");
+        assert_eq!(rough(secs(0)), "~0:00");
     }
 }

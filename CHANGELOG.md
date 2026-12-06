@@ -986,6 +986,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Blackout and on stage no longer look alike in any theme. Blackout and
+  failures are always red and what is on stage always amber, whatever
+  the `colors` file says, and a section never takes a colour that looks
+  like either one or like the theme's own colour. Live mode lights the
+  mode switch in the theme's colour, not blackout's red. Buttons, fields
+  and sliders have edges you can see, scrollbars are slim and sit on the
+  pane's edge, and every length reads as a clock, with `~` before a
+  guess: `~4:00`, not `~4 min`.
 - The ready check doesn't wait on YouTube downloads when videos play in
   YouTube's player, and only downloads ahead with "yt-dlp first"; a
   failed download there says YouTube's player plays it instead.

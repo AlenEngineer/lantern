@@ -159,13 +159,14 @@ impl Mode {
             .find(|mode| mode.name().eq_ignore_ascii_case(name.trim()))
     }
 
-    /// Its colour on the switch: the plan's own, the stage's, and one for
-    /// showing with no plan.
+    /// Its colour on the switch: the plan's own, the stage's, and the
+    /// plan's tint for showing with no plan. Never blackout's red: being in
+    /// Live is no alarm.
     fn tone(self) -> Tone {
         match self {
             Mode::Plan => Tone::Solid,
             Mode::Run => Tone::Live,
-            Mode::Live => Tone::Alarm,
+            Mode::Live => Tone::Selected,
         }
     }
 }

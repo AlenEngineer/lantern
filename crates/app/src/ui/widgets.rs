@@ -10,14 +10,18 @@ use iced::widget::{Space, button, container, row, scrollable, text, tooltip};
 use iced::{Color, Element, Fill, Length};
 
 use crate::Message;
-use crate::ui::look::{self, BODY, BOLD, MEDIUM, META, Tone};
+use crate::ui::look::{self, BODY, BOLD, HEADING, Icon, MEDIUM, META, Tone};
 use crate::ui::palette::Palette;
 
-/// A list that scrolls, with its scrollbar beside the rows instead of over them.
+/// A list that scrolls, with its slim scrollbar on the pane's edge,
+/// beside the rows instead of over them.
 pub(crate) fn scrolling<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> scrollable::Scrollable<'a, Message> {
-    scrollable(content).spacing(6).height(Fill)
+    scrollable(content)
+        .direction(scrollable::Direction::Vertical(look::slim(6.0)))
+        .style(look::scrollbar)
+        .height(Fill)
 }
 
 /// One line of text; what doesn't fit is cut at the row's edge.
@@ -75,11 +79,66 @@ pub(crate) fn hinted<'a>(
     .into()
 }
 
+/// The one call to action on a screen, such as Run mode's next step:
+/// solid `primary`, [`look::CTA`] tall, its `icon` and `label` bold in
+/// `on_primary`. With no message it is there but can't be pressed.
+#[allow(
+    dead_code,
+    reason = "shared UI contract: the run, plan and settings PRs adopt it"
+)]
+pub(crate) fn primary_cta<'a>(
+    p: Palette,
+    icon: Option<Icon>,
+    label: &str,
+    message: Option<Message>,
+) -> button::Button<'a, Message> {
+    let mut inside = row![].spacing(8).align_y(iced::Alignment::Center);
+    if let Some(icon) = icon {
+        inside = inside.push(look::icon(icon, 20.0, p.on_primary));
+    }
+    inside = inside.push(text(label.to_string()).size(HEADING).font(BOLD));
+    button(container(inside).center_x(Length::Shrink).center_y(Fill))
+        .height(look::CTA)
+        .padding([0, 24])
+        .on_press_maybe(message)
+        .style(look::pill(p, Tone::Solid))
+}
+
+/// A warning: a ⚠ and its `words` in neutral colours, never on stage's
+/// amber or blackout's red.
+#[allow(
+    dead_code,
+    reason = "shared UI contract: the run, plan and settings PRs adopt it"
+)]
+pub(crate) fn warning<'a>(p: Palette, words: impl Into<String>) -> Element<'a, Message> {
+    row![
+        look::icon(Icon::Warning, 13.0, p.on_surface),
+        text(words.into()).size(META).color(p.on_surface_variant),
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
 pub(crate) fn wide(button: button::Button<'_, Message>) -> button::Button<'_, Message> {
     button.width(Fill)
 }
 
-/// A switch, on or off.
+/// A [`switch`] that flips when pressed, sending `message`: how a
+/// setting that is on or off is set.
+#[allow(
+    dead_code,
+    reason = "shared UI contract: the run, plan and settings PRs adopt it"
+)]
+pub(crate) fn toggle<'a>(p: Palette, on: bool, message: Message) -> button::Button<'a, Message> {
+    button(switch(p, on))
+        .padding(0)
+        .on_press(message)
+        .style(look::row(p, Tone::Plain))
+}
+
+/// A switch, on or off. Off, its track has an `outline` edge so it shows
+/// on any ground.
 pub(crate) fn switch<'a>(p: Palette, on: bool) -> Element<'a, Message> {
     let knob = container(Space::new().width(16).height(16)).style(move |_| container::Style {
         background: Some(
@@ -116,7 +175,8 @@ pub(crate) fn switch<'a>(p: Palette, on: bool) -> Element<'a, Message> {
             ),
             border: iced::Border {
                 radius: 10.0.into(),
-                ..iced::Border::default()
+                color: p.outline,
+                width: if on { 0.0 } else { 1.0 },
             },
             ..container::Style::default()
         })
@@ -212,6 +272,38 @@ pub(crate) fn places<'a>(
             },
             ..container::Style::default()
         })
+}
+
+/// One choice among three or more, each a word, the one in use lit:
+/// `choices` are a label, whether it is the one in use, and what
+/// picking it sends. For on or off, use [`toggle`].
+#[allow(
+    dead_code,
+    reason = "shared UI contract: the run, plan and settings PRs adopt it"
+)]
+pub(crate) fn segmented<'a>(
+    p: Palette,
+    choices: impl IntoIterator<Item = (&'a str, bool, Message)>,
+) -> iced::widget::Container<'a, Message> {
+    let segments = choices.into_iter().map(|(label, on, message)| {
+        let tone = if on { Tone::Solid } else { Tone::Plain };
+        button(
+            container(
+                text(label)
+                    .size(BODY)
+                    .font(if on { BOLD } else { MEDIUM })
+                    .color(place_ink(p, on)),
+            )
+            .center_x(Length::Shrink)
+            .center_y(Fill),
+        )
+        .height(look::PILL_SMALL)
+        .padding([0, 14])
+        .on_press(message)
+        .style(look::strip_item(p, tone))
+        .into()
+    });
+    places(p, segments, look::PILL_RADIUS)
 }
 
 /// What a part of a [`bar`] is filled with.
