@@ -35,7 +35,9 @@ use crate::ui::look::{
     self, BODY, BOLD, Edge, HEADING, Icon, MEDIUM, META, PILL, PILL_SMALL, Tone,
 };
 use crate::ui::palette::Palette;
-use crate::ui::widgets::{caption, chip, hinted, pill, rule, scrolling, single_line, wide};
+use crate::ui::widgets::{
+    caption, chip, hinted, pill, primary_cta, rule, scrolling, single_line, wide,
+};
 use crate::windows::WindowMsg;
 use crate::{App, Clicked, Message};
 
@@ -87,6 +89,10 @@ const CARD_PADDING: f32 = 16.0;
 pub(crate) const STRIP: f32 = 48.0;
 /// How wide the search panel is, where the window has the room.
 const SEARCH_PANEL: f32 = 460.0;
+/// The least the search panel is in a run, where it lies over the plan,
+/// and how far in from the card's edge it starts.
+const RUN_SEARCH_LEAST: f32 = 300.0;
+const RUN_SEARCH_INSET: f32 = 6.0;
 
 /// What a bang's tip says: who answers it, and how to type it.
 pub(crate) fn bang_about(bang: &Bang) -> String {
@@ -144,7 +150,7 @@ struct Beside {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Apart {
     /// They are panes of one card, with a line under the strip and
-    /// between each two.
+    /// room between each two.
     Lines,
     /// The sides are the window's own ground, run to its edges, and the
     /// centre the one brighter surface on it: no card, line or frame, and
@@ -333,13 +339,53 @@ impl App {
     }
 
     /// The right pane's width: what it shows, or the search while it's
-    /// open.
+    /// open over it.
     fn side_width(&self) -> f32 {
-        if self.searching.open {
+        if self.searching.open && !self.search_over_plan() {
             self.search_width()
         } else {
             self.side_widths().1
         }
+    }
+
+    /// Whether the search lies over the plan rather than over the pane
+    /// beside the stage: in a run, where the live picture and what comes
+    /// next stay in view while it's open.
+    fn search_over_plan(&self) -> bool {
+        self.service.mode == crate::mode::Mode::Run
+    }
+
+    /// The search panel's left and right edges: in a run from the card's
+    /// edge across the plan, otherwise clear of the strip's round end.
+    fn search_span(&self) -> (f32, f32) {
+        let window = self.windows.dashboard_size.width;
+        match self.search_over_plan() {
+            true => {
+                let left = EDGE + RUN_SEARCH_INSET;
+                (
+                    left,
+                    (EDGE + self.left_width()).max(left + RUN_SEARCH_LEAST),
+                )
+            }
+            false => (
+                window - EDGE - CARD_PADDING - self.search_width() + look::SHOULDER,
+                window - EDGE - STRIP / 2.0 - look::SHOULDER,
+            ),
+        }
+    }
+
+    /// Whether the search panel shows what is previewed and what can be
+    /// done with it: only the search's own pick, never a plan step
+    /// selected before it opened, with that step's own acts.
+    pub(crate) fn search_previews(&self) -> bool {
+        self.stage.preview.is_some() && self.searching.search.picked().is_some()
+    }
+
+    /// Whether the pane beside the stage in a run shows what is previewed
+    /// rather than what comes next. While the search is open its panel
+    /// shows its pick, and Up next and its button stay.
+    pub(crate) fn next_previews(&self) -> bool {
+        self.stage.preview.is_some() && !self.searching.open
     }
 
     /// The search panel's width: its own, less in a narrow window so the
@@ -467,16 +513,15 @@ impl App {
             .padding(frame)
             .style(look::window(p, layout.apart.window(p, glass)));
         let mut layers = stack![window];
-        // The search drops from the strip, over the room the stage's card
-        // leaves it beside the live picture.
+        // The search drops from the strip: over the room the stage's card
+        // leaves it beside the live picture, or in a run over the plan.
         if self.searching.open && self.settings.is_none() {
             let size = self.windows.dashboard_size;
             // It hangs from the strip's straight underside, clear of its
             // round end, and is as tall as what's in it up to the window's
             // foot; past that its list scrolls.
             let most = (size.height - EDGE - STRIP - EDGE).max(160.0);
-            let right = size.width - EDGE - STRIP / 2.0 - look::SHOULDER;
-            let left = size.width - EDGE - CARD_PADDING - self.search_width() + look::SHOULDER;
+            let (left, right) = self.search_span();
             let top = EDGE + STRIP;
             let colour = look::float_colour(p, glass);
             let panel = container(self.search_panel(most - 2.0 * CARD_PADDING))
@@ -485,15 +530,17 @@ impl App {
                 .padding(CARD_PADDING)
                 .style(look::panel(p, glass));
             // The panel first, so its shadow falls on the cards and not
-            // on its own shoulders or the strip.
-            layers = layers
-                .push(pin(panel).x(left).y(top))
-                .push(
+            // on its own shoulders or the strip. Over the plan it starts
+            // at the card's edge, with no room for a shoulder there.
+            layers = layers.push(pin(panel).x(left).y(top));
+            if !self.search_over_plan() {
+                layers = layers.push(
                     pin(look::shoulder(true, colour))
                         .x(left - look::SHOULDER)
                         .y(top),
-                )
-                .push(pin(look::shoulder(false, colour)).x(right).y(top));
+                );
+            }
+            layers = layers.push(pin(look::shoulder(false, colour)).x(right).y(top));
         }
         // The strip, over all of that: what drops from it comes out from
         // under its edge.
@@ -1227,7 +1274,13 @@ impl App {
                     .padding([9, 14])
                     .on_press_maybe(starts.then_some(Message::Mode(ModeMsg::Start)))
                     .style(look::pill(p, Tone::Live)),
-                    keys::with_key("From its first step", Op::Mode(crate::mode::Mode::Run)),
+                    keys::with_key(
+                        match starts {
+                            true => "From its first step",
+                            false => "Add a step to the plan before running",
+                        },
+                        Op::Mode(crate::mode::Mode::Run),
+                    ),
                     tooltip::Position::Bottom,
                 )
             }
@@ -1321,14 +1374,14 @@ impl App {
         let roomy = self.windows.dashboard_size.height >= 640.0;
         // The box, and under the list the picked result: its picture (in
         // a window with the room), its name, and its two buttons.
-        let picked = match (self.stage.preview.is_some(), roomy) {
+        let picked = match (self.search_previews(), roomy) {
             (false, _) => 0.0,
             (true, true) => 135.0 + 40.0 + 2.0 * PILL + 4.0 + 2.0 * 8.0 + 10.0,
             (true, false) => 40.0 + 2.0 * PILL + 4.0 + 8.0 + 10.0,
         };
         let list = container(self.results()).max_height((most - 46.0 - 10.0 - picked).max(80.0));
         let mut panel = column![self.search_box(), list].spacing(10);
-        if self.stage.preview.is_some() {
+        if self.search_previews() {
             let mut preview = self.preview_section();
             // The picture small: the list above is what's being read. In
             // a short window it's left out, and the list keeps its room.
@@ -1753,26 +1806,22 @@ impl App {
     /// The mode's panes under the strip, left to right, with a handle
     /// between each two. A side with nothing to show is left out, and the
     /// centre has its room. While the search is open its panel lies over
-    /// the right pane, which is left empty for it.
+    /// the right pane, which is left empty for it, or in a run over the
+    /// plan. Room, not lines, sets them apart.
     fn panes<'a>(&'a self, layout: Layout, timing: &Timing) -> Element<'a, Message> {
         let p = self.palette;
         let page = layout.apart.page(p, self.see_through());
-        let lined = layout.apart == Apart::Lines;
-        // A thin line between two panes that stops short of their top and
-        // foot, where lines tell them apart. The room round it is a handle:
-        // drag it to size the side it bounds, double-click it to let that
-        // size itself again. The line lights while it's held.
+        // The room between two panes is a handle: drag it to size the side
+        // it bounds, double-click it to let that size itself again. A line
+        // shows in it, short of its top and foot, only while it's held.
         let seam = |side: Side, width: f32| {
             let held = self.windows.resizing == Some(side);
             let line = container(Space::new())
-                .width(if held { 2 } else { 1 })
+                .width(2)
                 .height(Fill)
-                .style(move |_| match (held, lined) {
-                    (true, _) => container::Style::default().background(p.primary),
-                    (false, true) => {
-                        container::Style::default().background(Color::WHITE.scale_alpha(0.10))
-                    }
-                    (false, false) => container::Style::default(),
+                .style(move |_| match held {
+                    true => container::Style::default().background(p.primary),
+                    false => container::Style::default(),
                 });
             iced::widget::mouse_area(
                 container(line)
@@ -1784,7 +1833,7 @@ impl App {
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
         };
         let left = self.side_widths().0;
-        let right = match self.searching.open {
+        let right = match self.searching.open && !self.search_over_plan() {
             true => Some(Space::new().width(self.search_width()).into()),
             false => self.pane(layout.right.pane, self.side_width(), timing),
         };
@@ -1830,13 +1879,14 @@ impl App {
             // What Enter or PgDn would show: the result or step being
             // looked at, or the plan's next step.
             Pane::Next => beside(
-                if self.stage.preview.is_some() {
+                if self.next_previews() {
                     self.preview_section()
                 } else {
                     self.next_section()
                 },
                 width,
             )
+            .height(Fill)
             .into(),
             // No plan to say what is next.
             Pane::Picked => {
@@ -2449,17 +2499,14 @@ impl App {
                 section.push(crate::plan::notes::said(p, n, words));
             }
         }
+        // The one solid button of a run, at the foot of its pane where
+        // the hand finds it.
         let (label, moves) = self.next_label(next.is_some());
+        section.push(Space::new().height(Fill).into());
         section.push(
-            pill(
-                p,
-                &label,
-                Tone::Selected,
-                PILL,
-                moves.then_some(op(Op::Next)),
-            )
-            .width(Fill)
-            .into(),
+            primary_cta(p, None, &label, moves.then_some(op(Op::Next)))
+                .width(Fill)
+                .into(),
         );
         section
     }
@@ -2657,36 +2704,10 @@ impl App {
         player: &'a iced_video_player::Video,
         edge: Edge,
     ) -> Element<'a, Message> {
-        let mark = container(
-            row![
-                look::icon(Icon::Play, 14.0, Color::WHITE),
-                text("video")
-                    .size(META)
-                    .color(Color::WHITE)
-                    .wrapping(text::Wrapping::None),
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center),
-        )
-        .padding([3, 8])
-        .style(|_| container::Style {
-            background: Some(Color::BLACK.scale_alpha(0.7).into()),
-            border: iced::Border {
-                radius: look::PILL_RADIUS.into(),
-                ..iced::Border::default()
-            },
-            ..container::Style::default()
-        });
         framed_with(
-            stack![
-                stage::picture(player, Message::Feed(FeedMsg::Ended(scene)), move |why| {
-                    Message::Feed(FeedMsg::Broke(scene, why))
-                }),
-                container(mark)
-                    .align_left(Fill)
-                    .align_bottom(Fill)
-                    .padding(8),
-            ],
+            stage::picture(player, Message::Feed(FeedMsg::Ended(scene)), move |why| {
+                Message::Feed(FeedMsg::Broke(scene, why))
+            }),
             edge,
             2,
         )
@@ -3334,18 +3355,32 @@ fn group_heading(p: Palette, name: &str, rows: usize) -> Element<'static, Messag
     .into()
 }
 
-/// `!b   RV1909, KJV`. Clicking it starts the bang in the search box.
+/// `Bible  RV1909, KJV  !b`: the source by name, what answers it, and
+/// its bang, quiet, for typing it next time. Clicking it starts the bang
+/// in the search box.
 fn bang_row(p: Palette, bang: Bang) -> Element<'static, Message> {
-    let mut line = row![
-        text(format!("!{}", bang.bang))
+    let own = OWN_SOURCES.iter().find(|own| own.bang == bang.bang);
+    let answers = bang.sources.join(", ");
+    let mut line = row![].spacing(8).align_y(Alignment::Center);
+    if let Some(own) = own {
+        line = line
+            .push(look::icon(own.icon, 16.0, p.primary))
+            .push(text(own.label).size(BODY).font(BOLD).color(p.primary));
+    }
+    // What answers it, where that says more than the name.
+    let named: Element<'static, Message> = match own {
+        Some(own) if answers == own.label => Space::new().into(),
+        Some(_) => single_line(answers)
+            .size(META)
+            .color(p.on_surface_variant)
+            .into(),
+        None => single_line(answers)
             .size(BODY)
             .font(BOLD)
             .color(p.primary)
-            .width(48),
-        container(single_line(bang.sources.join(", ")).size(BODY)).width(Fill),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+            .into(),
+    };
+    line = line.push(container(named).width(Fill));
     if bang.on_request {
         line = line.push(
             text(format!("{} to search", keys::label(Op::Enter)))
@@ -3354,6 +3389,12 @@ fn bang_row(p: Palette, bang: Bang) -> Element<'static, Message> {
                 .wrapping(text::Wrapping::None),
         );
     }
+    line = line.push(
+        text(format!("!{}", bang.bang))
+            .size(META)
+            .color(p.on_surface_variant)
+            .wrapping(text::Wrapping::None),
+    );
     button(line)
         .width(Fill)
         .padding([12, 12])

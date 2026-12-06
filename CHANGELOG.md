@@ -986,6 +986,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Searching during a service no longer shrinks the live picture or hides
+  Up next: the search opens over the plan. A new search drops the last
+  pick's preview, so "Nothing found" never leaves a Show now button
+  under it, and closing the search brings Up next back. "Next step" is
+  the one solid button of a service, large, at the foot of its pane;
+  Save is a small icon; the live video has no "video" label over it;
+  and no lines divide the panes. The service's times say what they are
+  ("Elapsed", "Goal" or "Planned", "Ahead" or "Behind", "Ends") instead
+  of signs, the list of sources leads with each source's name with its
+  `!b` beside it, and a Run button that can't start says to add a step.
 - Closing the stage window during a service or in Live takes a second
   press: the first turns its button red with "Again to close", and it
   forgets after a few seconds. While the stage window is closed, the
