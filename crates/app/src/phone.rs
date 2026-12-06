@@ -28,13 +28,14 @@ use lantern_remote::{
     Timed, Tone, Upcoming,
 };
 
-use crate::before::{self, SoundChange};
 use crate::keys::Op;
+use crate::library::search;
 use crate::mode::Mode;
-use crate::plan_pane::{State, Under, section_status, slot_detail, soft_words, what_of};
-use crate::ready::Level;
-use crate::search;
-use crate::{App, Message, in_thread, length, library, live_search, log};
+use crate::plan::pane::{State, Under, section_status, slot_detail, soft_words, what_of};
+use crate::run::before::{self, SoundChange};
+use crate::run::ready::Level;
+use crate::ui::length;
+use crate::{App, Message, in_thread, library, live_search, log};
 
 /// How many results of one source a phone is sent: more than fit a few
 /// screens of a phone are better found by typing more.

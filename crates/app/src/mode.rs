@@ -17,9 +17,9 @@ use iced::{Alignment, Element, Fill, Task};
 use lantern_engine::{FlowOf, Plan, StepId};
 
 use crate::keys::{self, Op};
-use crate::look::{self, BODY, BOLD, Icon, MEDIUM, META, PILL, Tone};
-use crate::plans::{self, Notice};
-use crate::widgets::{chip, hinted, pill, single_line};
+use crate::plan::files::{self, Notice};
+use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, PILL, Tone};
+use crate::ui::widgets::{chip, hinted, pill, single_line};
 use crate::{App, Message, log};
 
 /// What Lantern is being used for.
@@ -100,9 +100,9 @@ fn does(message: &Message) -> Does {
         | M::SetShuffle(FlowOf::Step(id), _)
         | M::SectionColor(id, _)
         | M::Rail(
-            crate::rail::Act::Unloop(FlowOf::Step(id))
-            | crate::rail::Act::Unshuffle(FlowOf::Step(id))
-            | crate::rail::Act::Ends(FlowOf::Step(id), _),
+            crate::plan::rail::Act::Unloop(FlowOf::Step(id))
+            | crate::plan::rail::Act::Unshuffle(FlowOf::Step(id))
+            | crate::plan::rail::Act::Ends(FlowOf::Step(id), _),
         )
         | M::StepSound(id, _)
         | M::SetFade(id, ..)
@@ -120,18 +120,18 @@ fn does(message: &Message) -> Does {
         | M::PlanStarts(_)
         | M::PlanTarget(_)
         | M::PlanGoal(_)
-        | M::Fill(crate::fill_panel::FillEdit::Accept)
+        | M::Fill(crate::plan::fill::panel::FillEdit::Accept)
         | M::Rail(
-            crate::rail::Act::Unloop(FlowOf::Plan | FlowOf::Span(_))
-            | crate::rail::Act::Unshuffle(FlowOf::Plan | FlowOf::Span(_))
-            | crate::rail::Act::Ends(FlowOf::Plan | FlowOf::Span(_), _),
+            crate::plan::rail::Act::Unloop(FlowOf::Plan | FlowOf::Span(_))
+            | crate::plan::rail::Act::Unshuffle(FlowOf::Plan | FlowOf::Span(_))
+            | crate::plan::rail::Act::Ends(FlowOf::Plan | FlowOf::Span(_), _),
         )
         | M::PlanPanel(
-            crate::plan_panel::PlanEdit::Folder(..)
-            | crate::plan_panel::PlanEdit::Done
-            | crate::plan_panel::PlanEdit::AddFolder
-            | crate::plan_panel::PlanEdit::RemoveFolder(_)
-            | crate::plan_panel::PlanEdit::Bible(_),
+            crate::plan::settings_panel::PlanEdit::Folder(..)
+            | crate::plan::settings_panel::PlanEdit::Done
+            | crate::plan::settings_panel::PlanEdit::AddFolder
+            | crate::plan::settings_panel::PlanEdit::RemoveFolder(_)
+            | crate::plan::settings_panel::PlanEdit::Bible(_),
         )
         | M::LookEdit(..)
         | M::LookReset(_)
@@ -359,9 +359,9 @@ impl App {
             return Task::none();
         }
         // The pane shows the plan's steps, whatever it was showing.
-        if !matches!(self.plans.mode, plans::Mode::Steps) {
+        if !matches!(self.plans.mode, files::Mode::Steps) {
             self.plans.cancel();
-            self.plans.mode = plans::Mode::Steps;
+            self.plans.mode = files::Mode::Steps;
         }
         // The look round, once: what it finds is said, and the next ask
         // starts the service anyway.
@@ -374,13 +374,13 @@ impl App {
                 }
                 _ => false,
             })
-            .then(crate::before::sound)
+            .then(crate::run::before::sound)
             .flatten();
         if self.starting.take().is_none() {
-            let issues: Vec<crate::before::Trouble> = self
+            let issues: Vec<crate::run::before::Trouble> = self
                 .issues(&plan)
                 .into_iter()
-                .map(|issue| crate::before::Trouble {
+                .map(|issue| crate::run::before::Trouble {
                     level: issue.level,
                     label: plan
                         .get(issue.step)
@@ -389,7 +389,7 @@ impl App {
                 })
                 .collect();
             let last = self.last_sound.of(&self.setup);
-            let worries = crate::before::worries(&issues, sound.as_ref(), last.as_deref());
+            let worries = crate::run::before::worries(&issues, sound.as_ref(), last.as_deref());
             if !worries.is_empty() {
                 log(format!("mode: before the service starts: {worries:?}"));
                 self.starting = Some(worries);
@@ -464,7 +464,7 @@ impl App {
         if self.mode != Mode::Live {
             return Task::none();
         }
-        let mut plan = Plan::new(format!("Sesión {}", plans::today()));
+        let mut plan = Plan::new(format!("Sesión {}", files::today()));
         let mut last = None;
         for entry in self.engine.0.log().into_iter().skip(self.live_from) {
             // Shown twice running is one step.
@@ -480,7 +480,7 @@ impl App {
         match self.plans.store().adopt(plan) {
             Ok(path) => {
                 let _ = self.set_mode(Mode::Plan);
-                let replaced = self.plans.switch(&self.engine.0, plans::Switch::Open(path));
+                let replaced = self.plans.switch(&self.engine.0, files::Switch::Open(path));
                 self.switched(replaced)
             }
             Err(err) => {
@@ -508,8 +508,8 @@ impl App {
         // On its way from the mode it left: across, and from its colour.
         let (aside, fill) = match self.motion.slide() {
             Some((from, along)) => (
-                crate::motion::between(place(from), place(self.mode), along),
-                crate::motion::blend(look::pill_colours(p, from.tone()).0, fill, along),
+                crate::ui::motion::between(place(from), place(self.mode), along),
+                crate::ui::motion::blend(look::pill_colours(p, from.tone()).0, fill, along),
             ),
             None => (place(self.mode), fill),
         };
@@ -519,7 +519,7 @@ impl App {
         let (plain_fill, plain_ink) = look::pill_colours(p, Tone::Plain);
         let (ink, waiting) = match self.motion.slide() {
             Some((_, along)) => (
-                crate::motion::blend(plain_ink, ink, along),
+                crate::ui::motion::blend(plain_ink, ink, along),
                 Some(plain_fill),
             ),
             None => (ink, None),
@@ -758,7 +758,7 @@ impl App {
             None => String::new(),
         };
         let lit = |rest: iced::Color, lit: iced::Color| match refused {
-            Some((_, Some(faded))) => crate::motion::blend(lit, rest, faded * faded),
+            Some((_, Some(faded))) => crate::ui::motion::blend(lit, rest, faded * faded),
             Some((_, None)) => lit,
             None => rest,
         };
@@ -766,11 +766,11 @@ impl App {
         let ground = match over {
             true => lit(
                 p.surface_container_highest,
-                crate::motion::blend(p.surface_container_highest, p.tertiary, 0.3),
+                crate::ui::motion::blend(p.surface_container_highest, p.tertiary, 0.3),
             ),
             false => lit(
                 iced::Color::TRANSPARENT,
-                crate::palette::Palette::tint(p.tertiary, 0.3),
+                crate::ui::palette::Palette::tint(p.tertiary, 0.3),
             ),
         };
         let aside = self.motion.nudge();
