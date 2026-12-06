@@ -82,10 +82,6 @@ pub(crate) fn hinted<'a>(
 /// The one call to action on a screen, such as Run mode's next step:
 /// solid `primary`, [`look::CTA`] tall, its `icon` and `label` bold in
 /// `on_primary`. With no message it is there but can't be pressed.
-#[allow(
-    dead_code,
-    reason = "shared UI contract: the run, plan and settings PRs adopt it"
-)]
 pub(crate) fn primary_cta<'a>(
     p: Palette,
     icon: Option<Icon>,
@@ -106,10 +102,6 @@ pub(crate) fn primary_cta<'a>(
 
 /// A warning: a ⚠ and its `words` in neutral colours, never on stage's
 /// amber or blackout's red.
-#[allow(
-    dead_code,
-    reason = "shared UI contract: the run, plan and settings PRs adopt it"
-)]
 pub(crate) fn warning<'a>(p: Palette, words: impl Into<String>) -> Element<'a, Message> {
     row![
         look::icon(Icon::Warning, 13.0, p.on_surface),
@@ -126,10 +118,6 @@ pub(crate) fn wide(button: button::Button<'_, Message>) -> button::Button<'_, Me
 
 /// A [`switch`] that flips when pressed, sending `message`: how a
 /// setting that is on or off is set.
-#[allow(
-    dead_code,
-    reason = "shared UI contract: the run, plan and settings PRs adopt it"
-)]
 pub(crate) fn toggle<'a>(p: Palette, on: bool, message: Message) -> button::Button<'a, Message> {
     button(switch(p, on))
         .padding(0)
@@ -277,10 +265,6 @@ pub(crate) fn places<'a>(
 /// One choice among three or more, each a word, the one in use lit:
 /// `choices` are a label, whether it is the one in use, and what
 /// picking it sends. For on or off, use [`toggle`].
-#[allow(
-    dead_code,
-    reason = "shared UI contract: the run, plan and settings PRs adopt it"
-)]
 pub(crate) fn segmented<'a>(
     p: Palette,
     choices: impl IntoIterator<Item = (&'a str, bool, Message)>,

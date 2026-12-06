@@ -1007,6 +1007,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- "Make a copy" in This plan has room either side of its words. Opening
+  Your plans puts This plan away, so closing the list no longer pops it
+  back open, and the phone remote shows a section's time as the exact
+  "4:00", not "~4:00".
 - Searching during a service no longer shrinks the live picture or hides
   Up next: the search opens over the plan. A new search drops the last
   pick's preview, so "Nothing found" never leaves a Show now button

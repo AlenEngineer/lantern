@@ -367,7 +367,7 @@ impl App {
         let act = |words: &'static str, tone: Tone, message: Option<Message>| {
             button(container(text(words).size(META).font(look::MEDIUM)).center_x(Fill))
                 .width(Fill)
-                .padding([8, 0])
+                .padding([8, 10])
                 .on_press_maybe(message)
                 .style(look::pill(p, tone))
         };

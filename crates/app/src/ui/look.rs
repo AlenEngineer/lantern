@@ -32,8 +32,9 @@ pub const TITLE: f32 = 22.0;
 pub const HEADING: f32 = 16.0;
 pub const BODY: f32 = 13.0;
 pub const META: f32 = 12.0;
-/// On a small picture's corner, where 12px would cover it.
-pub const BADGE: f32 = 9.0;
+/// A badge's words on a picture that has room: big enough to read
+/// across a room, not so big they hide the picture.
+pub const BADGE: f32 = 10.5;
 
 /// Row and panel corners.
 pub const ROW_RADIUS: f32 = 12.0;
@@ -197,10 +198,6 @@ fn styled(
 /// `style` with the keyboard focus ring while `focused`: for a row or a
 /// control picked with the keys, whatever its tone. The ring keeps the
 /// corners `style` has.
-#[allow(
-    dead_code,
-    reason = "shared UI contract: the run, plan and settings PRs adopt it"
-)]
 pub fn ringed(
     p: Palette,
     focused: bool,

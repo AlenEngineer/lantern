@@ -82,12 +82,9 @@ const PLACES: usize = 6;
 const PICTURE: f32 = 64.0;
 const PICTURE_ROOM: f32 = 5.0;
 const TALL_LINE: f32 = PICTURE * 9.0 / 16.0 + 2.0 * PICTURE_ROOM;
-/// How far a picture's badges sit in from its corners, and the room
-/// either side of a badge's words.
-/// How large a badge's words are on a picture that has room: big enough
-/// to read across a room, not so big they hide the picture.
-const BADGE_TEXT: f32 = BADGE + 1.5;
+/// How far a picture's badges sit in from its corners.
 const BADGE_INSET: f32 = 2.0;
+/// The room either side of a badge's words.
 const BADGE_PAD: f32 = 3.0;
 /// How wide the column of the steps' times of day is.
 const TIME_WIDE: f32 = 40.0;
@@ -1026,11 +1023,11 @@ impl State {
 }
 
 /// How large a badge's `words` are set on a picture `width` wide:
-/// [`BADGE_TEXT`], or smaller when they are too long for a narrow picture,
+/// [`BADGE`], or smaller when they are too long for a narrow picture,
 /// such as a photo's pixels in the library, so they stay on it.
 fn badge_size(words: &str, width: f32) -> f32 {
     let room = width - 2.0 * (BADGE_INSET + BADGE_PAD);
-    BADGE_TEXT.min(room / widgets::steady(words, 1.0))
+    BADGE.min(room / widgets::steady(words, 1.0))
 }
 
 /// The line under a step's or a result's name.
