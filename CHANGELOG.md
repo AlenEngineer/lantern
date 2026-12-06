@@ -986,6 +986,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The phone remote is easier to use: its buttons, plan rows and sliders
+  are at least 44 px to touch, the page can be pinch-zoomed, and when
+  the connection to the computer drops the strip says "Reconnecting…"
+  in words instead of only showing a small red dot.
 - The ready check doesn't wait on YouTube downloads when videos play in
   YouTube's player, and only downloads ahead with "yt-dlp first"; a
   failed download there says YouTube's player plays it instead.
