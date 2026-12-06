@@ -1660,7 +1660,7 @@ impl App {
             .align_y(Alignment::Center),
         ]
         .spacing(8);
-        match (&self.remote, &self.remote_failed) {
+        match (&self.phone.remote, &self.phone.remote_failed) {
             (Some(remote), _) => {
                 // Whether a phone got through, which tells a problem of
                 // the network's from one of Lantern's.
@@ -1765,13 +1765,13 @@ impl App {
                 .unwrap_or(saved.dim),
             no_reference: !draft.stage().reference,
         };
-        let sample = crate::backdrop(
+        let sample = crate::stage_view::backdrop(
             &look,
             fit::fit_text(
                 "Porque de tal manera amó Dios al mundo,\nque ha dado á su Hijo unigénito",
                 &look,
             ),
-            crate::Over::Text,
+            crate::stage_view::Over::Text,
         );
         iced::widget::container(sample)
             .width(SAMPLE_WIDTH)

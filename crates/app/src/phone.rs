@@ -29,6 +29,8 @@ use lantern_remote::{
 };
 
 use crate::config::FolderEntry;
+use crate::handlers::RemoteMsg;
+use crate::handlers::search::live_search;
 use crate::keys::Op;
 use crate::library::search;
 use crate::mode::Mode;
@@ -38,7 +40,28 @@ use crate::plan::pane::{State, Under, section_status, slot_detail, soft_words, w
 use crate::run::before::{self, SoundChange};
 use crate::run::ready::Level;
 use crate::ui::length;
-use crate::{App, Message, in_thread, library, live_search, log};
+use crate::{App, Message, in_thread, library, log};
+
+/// The phone remote while it is on: the server, why it couldn't start,
+/// the search and the folder a phone asked for, and the computer's sound
+/// as the phones are shown it.
+#[derive(Default)]
+pub(crate) struct RemoteFeedState {
+    /// The remote for a phone, while it is on.
+    pub(crate) remote: Option<Remote>,
+    /// Why the remote couldn't start, when it couldn't.
+    pub(crate) remote_failed: Option<String>,
+    /// The search a phone asked for through the remote: its own, so it
+    /// neither shows in the dashboard's box nor disturbs what is typed
+    /// there. What it was sent is kept to say back with the results.
+    pub(crate) search: search::Search,
+    pub(crate) asked: String,
+    /// The library folder a phone asked to list, and its files.
+    pub(crate) listed: Option<Listing>,
+    /// The computer's sound as the phones are shown it, asked again every
+    /// few seconds while one looks.
+    pub(crate) sound: Option<before::Sound>,
+}
 
 /// How many results of one source a phone is sent: more than fit a few
 /// screens of a phone are better found by typing more.
@@ -417,13 +440,13 @@ impl App {
             None => self.config.remote,
         };
         if !wanted {
-            if self.remote.take().is_some() {
+            if self.phone.remote.take().is_some() {
                 log("remote: stopped");
             }
-            self.remote_failed = None;
+            self.phone.remote_failed = None;
             return;
         }
-        if let Some(remote) = &mut self.remote {
+        if let Some(remote) = &mut self.phone.remote {
             // While the settings show the address, it is the one this
             // machine has now.
             if self.settings.is_some()
@@ -433,7 +456,7 @@ impl App {
             }
             return;
         }
-        if self.remote_failed.is_some() {
+        if self.phone.remote_failed.is_some() {
             return;
         }
         let port = self
@@ -442,17 +465,17 @@ impl App {
             .unwrap_or(crate::config::REMOTE_PORT);
         let data = crate::config::xdg_dir(crate::config::env, "XDG_DATA_HOME", ".local/share");
         match Remote::start(port, &data) {
-            Ok(remote) => self.remote = Some(remote),
+            Ok(remote) => self.phone.remote = Some(remote),
             Err(err) => {
                 log(format!("remote: {err}"));
-                self.remote_failed = Some(err);
+                self.phone.remote_failed = Some(err);
             }
         }
     }
 
     /// Shows the phones how things stand, when any is looking.
     pub(crate) fn tell_remote(&self) {
-        if let Some(remote) = self.remote.as_ref().filter(|remote| remote.watched()) {
+        if let Some(remote) = self.phone.remote.as_ref().filter(|remote| remote.watched()) {
             self.give_thumbs(remote);
             remote.server.publish(&self.snapshot());
         }
@@ -494,12 +517,13 @@ impl App {
     /// folder it asked to list.
     fn phone_results(&self) -> impl Iterator<Item = &Arc<Resource>> {
         let found = self
-            .phone_search
+            .phone
+            .search
             .groups()
             .iter()
-            .filter(|_| !self.phone_asked.trim().is_empty())
+            .filter(|_| !self.phone.asked.trim().is_empty())
             .flat_map(|group| group.hits.iter().take(MOST_HITS));
-        found.chain(self.phone_listed.iter().flat_map(|listing| &listing.shown))
+        found.chain(self.phone.listed.iter().flat_map(|listing| &listing.shown))
     }
 
     /// Carries out what a phone asked for.
@@ -524,7 +548,7 @@ impl App {
         match command {
             // Its snapshot goes out with every update, this one included;
             // the sound's when it has been asked.
-            Command::Hello => self.update(Message::HearSound),
+            Command::Hello => self.update(Message::Remote(RemoteMsg::HearSound)),
             Command::Next => self.op(Op::Next),
             Command::Prev => self.op(Op::Prev),
             Command::PlayPause => self.op(Op::PlayPause),
@@ -546,19 +570,19 @@ impl App {
                 let engine = self.engine.0.clone();
                 // The same text again, asked for outright: the search a
                 // bang like `!yt` was waiting to be asked for.
-                if enter && text == self.phone_asked {
-                    return match self.phone_search.start_on_enter(&engine) {
+                if enter && text == self.phone.asked {
+                    return match self.phone.search.start_on_enter(&engine) {
                         Some(stream) => live_search(stream),
                         None => Task::none(),
                     };
                 }
-                self.phone_search.clear(&engine);
-                let edit = self.phone_search.edit(text.clone(), &engine);
-                self.phone_asked = text;
+                self.phone.search.clear(&engine);
+                let edit = self.phone.search.edit(text.clone(), &engine);
+                self.phone.asked = text;
                 // The phone waited out the typing itself: no pause here.
                 let stream = match edit {
-                    Some(edit) => self.phone_search.start_live(edit, &engine),
-                    None if enter => self.phone_search.start_on_enter(&engine),
+                    Some(edit) => self.phone.search.start_live(edit, &engine),
+                    None if enter => self.phone.search.start_on_enter(&engine),
                     None => None,
                 };
                 stream.map_or_else(Task::none, live_search)
@@ -577,7 +601,7 @@ impl App {
                 };
                 // As lining one up from the dashboard's shelf does.
                 self.selected = None;
-                self.editing = None;
+                self.plan_edit.editing = None;
                 self.searching.search.unpick();
                 self.engine.0.preview(resource);
                 self.preload()
@@ -591,7 +615,7 @@ impl App {
                 self.preload()
             }
             Command::Browse { folder, filter } => {
-                self.phone_listed = folder.and_then(|n| {
+                self.phone.listed = folder.and_then(|n| {
                     let entry = self.config.folders.get(n)?;
                     let query = lantern_engine::Query::new("")
                         .with_source(library::folder_source(entry))
@@ -653,7 +677,7 @@ impl App {
     /// Changes the computer's sound, and shows the phones it changed
     /// without waiting for the next look.
     fn change_sound(&mut self, change: SoundChange) -> Task<Message> {
-        if let Some(sound) = &mut self.phone_sound {
+        if let Some(sound) = &mut self.phone.sound {
             match change {
                 SoundChange::Volume(level) => {
                     sound.volume = level.clamp(0.0, 1.0);
@@ -662,16 +686,16 @@ impl App {
                 SoundChange::Muted(on) => sound.muted = on,
             }
         }
-        Task::perform(
-            in_thread(move || before::change_sound(change)),
-            Message::Heard,
-        )
+        Task::perform(in_thread(move || before::change_sound(change)), |sound| {
+            Message::Remote(RemoteMsg::Heard(sound))
+        })
     }
 
     /// The result a phone named, among what its search found.
     fn phone_found(&self, id: &str) -> Option<Arc<lantern_engine::Resource>> {
-        let listed = self.phone_listed.iter().flat_map(|listing| &listing.shown);
-        self.phone_search
+        let listed = self.phone.listed.iter().flat_map(|listing| &listing.shown);
+        self.phone
+            .search
             .groups()
             .iter()
             .flat_map(|group| &group.hits)
@@ -739,10 +763,10 @@ impl App {
 
     /// The phone's search and what it found so far.
     fn found(&self) -> Option<Found> {
-        if self.phone_asked.trim().is_empty() {
+        if self.phone.asked.trim().is_empty() {
             return None;
         }
-        let groups = self.phone_search.groups().iter().map(|group| Group {
+        let groups = self.phone.search.groups().iter().map(|group| Group {
             name: group.name.clone(),
             error: group.error.clone(),
             hits: group
@@ -753,12 +777,12 @@ impl App {
                 .collect(),
         });
         Some(Found {
-            text: self.phone_asked.clone(),
+            text: self.phone.asked.clone(),
             busy: matches!(
-                self.phone_search.live,
+                self.phone.search.live,
                 search::Live::Waiting(_) | search::Live::Running(_)
             ),
-            waiting: self.phone_search.live == search::Live::OnEnter,
+            waiting: self.phone.search.live == search::Live::OnEnter,
             groups: groups.collect(),
         })
     }
@@ -891,7 +915,7 @@ impl App {
             } else {
                 Vec::new()
             },
-            listed: self.phone_listed.as_ref().map(|listing| Listed {
+            listed: self.phone.listed.as_ref().map(|listing| Listed {
                 folder: listing.folder,
                 filter: listing.filter.clone(),
                 files: listing.files,
@@ -903,7 +927,8 @@ impl App {
                     .collect(),
             }),
             sound: self
-                .phone_sound
+                .phone
+                .sound
                 .as_ref()
                 .map(|sound| lantern_remote::Sound {
                     output: sound.output.clone(),
@@ -918,6 +943,7 @@ impl App {
     fn remote_hit(&self, resource: &Resource) -> Hit {
         let facts = self.result_facts(resource);
         let picture = self
+            .phone
             .remote
             .as_ref()
             .is_some_and(|remote| remote.has_thumb(&resource.id));

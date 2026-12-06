@@ -16,6 +16,7 @@ use lantern_engine::{
     Action, Bang, Media, Picture, Playback, Resource, Scene, Scope, Step, StepId, Timed, Timing,
 };
 
+use crate::handlers::{FeedMsg, PlanEditMsg, PointerMsg, SidePanelMsg};
 use crate::keys::{self, Op};
 use crate::library::search::SearchMsg;
 use crate::library::search::{Group, Live, supported};
@@ -1518,7 +1519,11 @@ impl App {
         button(container(line).clip(true))
             .width(Fill)
             .padding([8, 12])
-            .on_press_maybe(ok.then(|| Message::Click(Clicked::Result(resource.id.clone()))))
+            .on_press_maybe(
+                ok.then(|| {
+                    Message::Pointer(PointerMsg::Click(Clicked::Result(resource.id.clone())))
+                }),
+            )
             .style(look::row(p, tone))
             .into()
     }
@@ -1557,7 +1562,7 @@ impl App {
     fn slide_thumbnail<'a>(
         &self,
         body: String,
-        kind: crate::Slide,
+        kind: crate::stage_view::Slide,
         width: f32,
         height: f32,
     ) -> Element<'a, Message> {
@@ -1878,7 +1883,7 @@ impl App {
                 let seen = self.stage.picture().expect("checked just above");
                 let (content, over) = self.stage_content(seen);
                 framed_with(
-                    crate::backdrop(&self.look, content, over),
+                    crate::stage_view::backdrop(&self.look, content, over),
                     Edge::Ring(p.tertiary),
                     2,
                 )
@@ -1898,7 +1903,11 @@ impl App {
             }
             // What the audience sees with nothing on: the look's image.
             _ if self.look.image.is_some() => framed_with(
-                crate::backdrop(&self.look, Space::new(), crate::Over::Nothing),
+                crate::stage_view::backdrop(
+                    &self.look,
+                    Space::new(),
+                    crate::stage_view::Over::Nothing,
+                ),
                 Edge::None,
                 2,
             ),
@@ -2164,7 +2173,7 @@ impl App {
                     &format!("Replace “{}” with it", step.label),
                     Tone::Plain,
                     PILL,
-                    Some(Message::ReplaceStep(step.id)),
+                    Some(Message::PlanEdit(PlanEditMsg::ReplaceStep(step.id))),
                 )
                 .width(wide)
                 .into(),
@@ -2205,7 +2214,11 @@ impl App {
             };
             acts.push(hinted(
                 p,
-                act("Look & timing", tone, Message::LookAndTiming(step.id)),
+                act(
+                    "Look & timing",
+                    tone,
+                    Message::SidePanel(SidePanelMsg::LookAndTiming(step.id)),
+                ),
                 "Where its picture and sound come from, and how it fades".to_string(),
                 tooltip::Position::Top,
             ));
@@ -2215,7 +2228,7 @@ impl App {
             button(container(text("Remove").size(META).font(MEDIUM)).center_y(Fill))
                 .height(PILL_SMALL)
                 .padding([0, 8])
-                .on_press_maybe(can.then_some(Message::Remove(step.id)))
+                .on_press_maybe(can.then_some(Message::PlanEdit(PlanEditMsg::Remove(step.id))))
                 .style(look::pill_clear(p.error)),
             keys::with_key("Remove", Op::RemoveStep),
             tooltip::Position::Top,
@@ -2577,8 +2590,8 @@ impl App {
         });
         framed_with(
             stack![
-                stage::picture(player, Message::Ended(scene), move |why| {
-                    Message::Broke(scene, why)
+                stage::picture(player, Message::Feed(FeedMsg::Ended(scene)), move |why| {
+                    Message::Feed(FeedMsg::Broke(scene, why))
                 }),
                 container(mark)
                     .align_left(Fill)
@@ -2598,7 +2611,7 @@ impl App {
     fn picture<'a>(
         &'a self,
         slide: Option<String>,
-        kind: crate::Slide,
+        kind: crate::stage_view::Slide,
         frame: usize,
         content: Option<&'a Content>,
         still: Option<image::Handle>,
@@ -2662,7 +2675,11 @@ impl App {
             (Some(body), _) => {
                 let look = &self.look;
                 return framed_with(
-                    crate::backdrop(look, crate::slide(look, body, &kind), crate::Over::Text),
+                    crate::stage_view::backdrop(
+                        look,
+                        crate::slide(look, body, &kind),
+                        crate::stage_view::Over::Text,
+                    ),
                     edge,
                     2,
                 );
@@ -3110,7 +3127,7 @@ enum Frame<'a> {
     Page(&'a image::Handle),
     Slide {
         body: String,
-        kind: crate::Slide,
+        kind: crate::stage_view::Slide,
         name: String,
     },
 }

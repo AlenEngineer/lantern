@@ -17,6 +17,7 @@ use iced::widget::{Space, button, column, container, row, scrollable, text, tool
 use iced::{Alignment, Element, Fill, Task};
 use lantern_engine::{FlowOf, Plan, SceneId, StepId};
 
+use crate::handlers::{PlanEditMsg, RemoteMsg, SidePanelMsg};
 use crate::keys::{self, Op};
 use crate::output::outputs;
 use crate::plan::files::{self, Notice, PlanFilesMsg};
@@ -199,8 +200,8 @@ fn does(message: &Message) -> Does {
     use Message as M;
     match message {
         M::Show(_) => Does::Shows,
-        M::Remove(id)
-        | M::Rename(id, _)
+        M::PlanEdit(PlanEditMsg::Remove(id))
+        | M::PlanEdit(PlanEditMsg::Rename(id, _))
         | M::Rail(
             rail::Act::SetJoined(FlowOf::Step(id), _)
             | rail::Act::SetRepeat(FlowOf::Step(id), _)
@@ -210,23 +211,23 @@ fn does(message: &Message) -> Does {
             | rail::Act::Unshuffle(FlowOf::Step(id))
             | rail::Act::Ends(FlowOf::Step(id), _),
         )
-        | M::StepSound(id, _)
-        | M::SetFade(id, ..)
-        | M::SoundFade(id, _)
+        | M::PlanEdit(PlanEditMsg::StepSound(id, _))
+        | M::PlanEdit(PlanEditMsg::SetFade(id, ..))
+        | M::SidePanel(SidePanelMsg::SoundFade(id, _))
         | M::PlanFiles(PlanFilesMsg::KeepCopy(id))
-        | M::SoundFrom(id, _)
-        | M::SlotSearch(id, _)
-        | M::Length(id, _)
-        | M::Move(id, _)
-        | M::ReplaceStep(id)
-        | M::EditStep(Some((id, _))) => Does::EditsStep(*id),
-        M::AddStep(_)
-        | M::Unstandby(_)
-        | M::EditStarts
-        | M::PlanStarts(_)
-        | M::PlanTarget(_)
-        | M::PlanGoal(_)
-        | M::Fill(crate::plan::fill::panel::FillEdit::Accept)
+        | M::PlanEdit(PlanEditMsg::SoundFrom(id, _))
+        | M::PlanEdit(PlanEditMsg::SlotSearch(id, _))
+        | M::PlanEdit(PlanEditMsg::Length(id, _))
+        | M::PlanEdit(PlanEditMsg::Move(id, _))
+        | M::PlanEdit(PlanEditMsg::ReplaceStep(id))
+        | M::PlanEdit(PlanEditMsg::EditStep(Some((id, _)))) => Does::EditsStep(*id),
+        M::PlanEdit(PlanEditMsg::AddStep(_))
+        | M::PlanEdit(PlanEditMsg::Unstandby(_))
+        | M::PlanEdit(PlanEditMsg::EditStarts)
+        | M::PlanEdit(PlanEditMsg::PlanStarts(_))
+        | M::PlanEdit(PlanEditMsg::PlanTarget(_))
+        | M::PlanEdit(PlanEditMsg::PlanGoal(_))
+        | M::SidePanel(SidePanelMsg::Fill(crate::plan::fill::panel::FillEdit::Accept))
         | M::Rail(
             rail::Act::Unloop(FlowOf::Plan | FlowOf::Span(_))
             | rail::Act::Unshuffle(FlowOf::Plan | FlowOf::Span(_))
@@ -235,19 +236,19 @@ fn does(message: &Message) -> Does {
             | rail::Act::SetShuffle(FlowOf::Plan | FlowOf::Span(_), _)
             | rail::Act::SetJoined(FlowOf::Plan | FlowOf::Span(_), _),
         )
-        | M::PlanPanel(
+        | M::SidePanel(SidePanelMsg::PlanPanel(
             crate::plan::settings_panel::PlanEdit::Folder(..)
             | crate::plan::settings_panel::PlanEdit::Done
             | crate::plan::settings_panel::PlanEdit::AddFolder
             | crate::plan::settings_panel::PlanEdit::RemoveFolder(_)
             | crate::plan::settings_panel::PlanEdit::Bible(_),
-        )
-        | M::LookEdit(..)
-        | M::LookReset(_)
-        | M::EditTarget
-        | M::NoteFor(_)
-        | M::NoteEdit(_)
-        | M::NoteGone(_) => Does::EditsPlan,
+        ))
+        | M::SidePanel(SidePanelMsg::LookEdit(..))
+        | M::SidePanel(SidePanelMsg::LookReset(_))
+        | M::PlanEdit(PlanEditMsg::EditTarget)
+        | M::PlanEdit(PlanEditMsg::NoteFor(_))
+        | M::PlanEdit(PlanEditMsg::NoteEdit(_))
+        | M::PlanEdit(PlanEditMsg::NoteGone(_)) => Does::EditsPlan,
         M::PlanFiles(
             PlanFilesMsg::Template(_)
             | PlanFilesMsg::Duplicate
@@ -306,7 +307,7 @@ impl App {
     /// Why `message` can't be done in this mode; `None` when it can.
     pub(crate) fn refused(&self, message: &Message) -> Option<&'static str> {
         // The phone runs a service or shows on the fly. It doesn't plan.
-        if let Message::Remote(command) = message {
+        if let Message::Remote(RemoteMsg::Command(command)) = message {
             let harmless = matches!(
                 command,
                 lantern_remote::Command::Hello | lantern_remote::Command::Search { .. }
@@ -441,11 +442,11 @@ impl App {
         self.service.starting = None;
         self.service.rehearsal = None;
         self.service.rehearsed = None;
-        self.filling = None;
-        self.plan_panel = false;
+        self.side_panel.filling = None;
+        self.side_panel.plan_panel = false;
         self.rail.ring = None;
         self.rail.pull = None;
-        self.plan_typed = None;
+        self.side_panel.plan_typed = None;
         match (self.service.mode, to) {
             (from, to) if from == to => {}
             (Mode::Run, _) | (_, Mode::Run) => {}
@@ -518,12 +519,12 @@ impl App {
         }
         self.service.rehearsal = None;
         self.service.rehearsed = None;
-        self.filling = None;
-        self.plan_panel = false;
+        self.side_panel.filling = None;
+        self.side_panel.plan_panel = false;
         self.rail.ring = None;
         self.rail.pull = None;
-        self.plan_typed = None;
-        self.editing = None;
+        self.side_panel.plan_typed = None;
+        self.plan_edit.editing = None;
         self.selected = None;
         self.searching.search.unpick();
         self.searching.open = false;
@@ -566,7 +567,7 @@ impl App {
         }
         self.service.unlocked = match self.service.unlocked {
             Some(_) => {
-                self.editing = None;
+                self.plan_edit.editing = None;
                 None
             }
             None => Some(self.engine.0.current_step().map(|step| step.id)),

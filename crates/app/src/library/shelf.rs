@@ -23,6 +23,7 @@ use iced::{Alignment, Color, Element, Fill, Length, Padding, Task};
 use lantern_engine::{Action, Bang, Location, Query, Resource, ResourceId};
 
 use crate::dashboard::bang_about;
+use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::library::gallery;
 use crate::library::search::SearchMsg;
 use crate::own::OWN_SOURCES;
@@ -276,7 +277,7 @@ impl Own {
     fn press(&self) -> Message {
         match &self.does {
             Does::Search(bang) => Message::Search(SearchMsg::Bang(bang.clone())),
-            Does::Add(new) => Message::AddStep(*new),
+            Does::Add(new) => Message::PlanEdit(PlanEditMsg::AddStep(*new)),
         }
     }
 }
@@ -357,7 +358,9 @@ impl ShelfRow {
     fn press(&self) -> Message {
         match self {
             ShelfRow::Folder { key, .. } => Message::Shelf(ShelfMsg::Fold(key.clone())),
-            ShelfRow::File { file, .. } => Message::Click(Clicked::Shelf(file.id.clone())),
+            ShelfRow::File { file, .. } => {
+                Message::Pointer(PointerMsg::Click(Clicked::Shelf(file.id.clone())))
+            }
         }
     }
 }
@@ -762,7 +765,7 @@ impl App {
         // The library is one lens of the side panel: the arrows can only
         // go to it while it is the one in sight.
         if self.shelf.in_library {
-            self.lens = crate::library::side::Lens::Add;
+            self.side_panel.lens = crate::library::side::Lens::Add;
         }
         if self.shelf.in_library && self.shelf_at().is_none() {
             return self.shelf_move(Go::First);
@@ -1266,7 +1269,9 @@ impl App {
                     )
                     .width(wide)
                     .padding(TILE_ROOM)
-                    .on_press(Message::Click(Clicked::Shelf(file.id.clone())))
+                    .on_press(Message::Pointer(PointerMsg::Click(Clicked::Shelf(
+                        file.id.clone(),
+                    ))))
                     .style(look::row(p, picked_tone(facts.picked)));
                     track::seen(Key::Shelf(*at), &self.rail.places, self.held(file, pressed))
                 }))
@@ -1342,7 +1347,9 @@ impl App {
                             .width(size.0)
                             .height(size.1)
                             .padding(0)
-                            .on_press(Message::Click(Clicked::Shelf(file.id.clone())))
+                            .on_press(Message::Pointer(PointerMsg::Click(Clicked::Shelf(
+                                file.id.clone(),
+                            ))))
                             .style(|_, _| button::Style::default());
                         track::seen(Key::Shelf(*at), &self.rail.places, self.held(file, pressed))
                     }))

@@ -13,6 +13,7 @@ use iced::widget::{Space, button, container, mouse_area, pin, text, tooltip};
 use iced::{Element, Fill, Length, Point};
 use lantern_engine::{FlowOf, Plan, Repeat, StepId};
 
+use crate::handlers::{PlanEditMsg, SidePanelMsg};
 use crate::plan::track;
 use crate::ui::look::{self, BOLD, Icon, META};
 use crate::ui::widgets::hinted;
@@ -702,7 +703,9 @@ impl App {
                 false,
                 glyph(Icon::Fill, false),
                 "Fill it from the library",
-                Some(Message::Fill(crate::plan::fill::panel::FillEdit::Open(id))),
+                Some(Message::SidePanel(SidePanelMsg::Fill(
+                    crate::plan::fill::panel::FillEdit::Open(id),
+                ))),
             ));
         }
         // A deck or a PDF opens into its pages, while planning or in a
@@ -724,7 +727,7 @@ impl App {
                 &words,
                 pages
                     .filter(|_| self.can_edit())
-                    .map(|_| Message::OpenPages(id)),
+                    .map(|_| Message::PlanEdit(PlanEditMsg::OpenPages(id))),
             ));
         }
         // A section's colour: its swatch, out past the inner row. Pressed,
@@ -810,9 +813,9 @@ impl App {
                 // A section is renamed in its card, under the ring, so
                 // the ring stays.
                 let does = match (section, op) {
-                    (true, crate::keys::Op::Rename) => {
-                        Message::EditStep(Some((id, crate::plan::edit::Part::Name)))
-                    }
+                    (true, crate::keys::Op::Rename) => Message::PlanEdit(PlanEditMsg::EditStep(
+                        Some((id, crate::plan::edit::Part::Name)),
+                    )),
                     _ => Message::Rail(Act::Do(id, op)),
                 };
                 petals.push(petal(
@@ -847,7 +850,7 @@ impl App {
                 has,
                 glyph(Icon::Note, has),
                 if has { "Its note" } else { "A note on it" },
-                Some(Message::NoteFor(vec![on])),
+                Some(Message::PlanEdit(PlanEditMsg::NoteFor(vec![on]))),
             );
             note.seen = Some(crate::plan::track::Key::RingNote);
             petals.push(note);

@@ -17,6 +17,7 @@ use lantern_engine::{
 };
 
 use crate::dashboard::{NAME_BOX, level_tone, op, unit};
+use crate::handlers::{PlanEditMsg, PointerMsg, SidePanelMsg};
 use crate::keys::{self, Op};
 use crate::media::pixels::{Pixels, looks_soft};
 use crate::mode::ModeMsg;
@@ -896,7 +897,7 @@ fn foot_strip<'a>(section: StepId, places: &track::Places) -> Element<'a, Messag
         track::Key::Foot(section),
         places,
         mouse_area(Space::new().width(Fill).height(FOOT))
-            .on_press(Message::PressFoot(section))
+            .on_press(Message::PlanEdit(PlanEditMsg::PressFoot(section)))
             .interaction(mouse::Interaction::ResizingVertically),
     )
 }
@@ -1486,7 +1487,7 @@ impl App {
                 keys::with_key("Your plans", Op::Open),
                 tooltip::Position::Bottom,
             ));
-            let open = self.plan_panel;
+            let open = self.side_panel.plan_panel;
             header = header.push(
                 tooltip(
                     button(look::icon(
@@ -1514,7 +1515,7 @@ impl App {
                 .delay(look::TIP_DELAY),
             );
         } else {
-            let open = self.plan_panel;
+            let open = self.side_panel.plan_panel;
             header = header.push(
                 tooltip(
                     button(row![name].spacing(8).align_y(Alignment::Center))
@@ -1576,13 +1577,14 @@ impl App {
         // The last of the steps picked together has what can be done to
         // them at its end.
         let picked_end = self
+            .plan_edit
             .picked
             .iter()
             .filter_map(|id| plan.position(*id))
             .max()
             .map(|last| (last..plan.group_end(last)).last().unwrap_or(last))
             .filter(|_| {
-                self.picked.len() > 1
+                self.plan_edit.picked.len() > 1
                     && self.can_edit()
                     && self.drag.as_ref().is_none_or(|drag| !drag.moving)
             })
@@ -1793,7 +1795,7 @@ impl App {
         let shut = |id: StepId| self.shut(timing, id);
         // A section's foot being pulled where it can't end says so in the
         // colour of what is wrong.
-        let foot_refused = match self.foot {
+        let foot_refused = match self.plan_edit.foot {
             Some((section, Some(last))) => plan
                 .clone()
                 .reach_section(section, Some(last))
@@ -1861,7 +1863,7 @@ impl App {
                     .id(ROWS)
                     .on_scroll(|seen| Message::PlanScrolled(seen.absolute_offset().y)),
             )
-            .on_exit(Message::LeftPlan)
+            .on_exit(Message::Pointer(PointerMsg::LeftPlan))
             .into();
         }
         // The time of day each step first comes, where the plan has a
@@ -1873,6 +1875,7 @@ impl App {
         // Where a fill's proposed rows go: the end of its section, as far
         // in as that section's steps.
         let fill_of = self
+            .side_panel
             .filling
             .as_ref()
             .and_then(|fill| plan.position(fill.section));
@@ -1918,7 +1921,7 @@ impl App {
                     .filter(|id| plan.position(**id).is_some_and(|at| at < index))
                     .count()
         };
-        let fill_section = self.filling.as_ref().map(|fill| fill.section);
+        let fill_section = self.side_panel.filling.as_ref().map(|fill| fill.section);
         let mut closed = closing.is_none();
         let mut filled = fill_at.is_none();
         for row in &rows_listed {
@@ -2189,7 +2192,7 @@ impl App {
                 },
                 "+",
                 "Add a section".to_string(),
-                Message::AddStep(NewStep::Section),
+                Message::PlanEdit(PlanEditMsg::AddStep(NewStep::Section)),
                 breath,
             ));
         }
@@ -2450,7 +2453,7 @@ impl App {
         // to its last row, or to where its foot would end it, and its line
         // strong. Those inside it are as they are, and the rest step back.
         let carrying = moving.is_some() || held.is_some();
-        let lit = match (self.foot, carrying) {
+        let lit = match (self.plan_edit.foot, carrying) {
             (Some((section, _)), _) => Some(section),
             (None, true) => landing.and(into.first().copied()),
             (None, false) => self
@@ -2465,6 +2468,7 @@ impl App {
         });
         let band = lit.and_then(|section| {
             let pulled = self
+                .plan_edit
                 .foot
                 .filter(|(foot, _)| *foot == section)
                 .and_then(|(_, last)| last);
@@ -2542,6 +2546,7 @@ impl App {
         // The open note's threads: from its card's edge to each thing it
         // is on, where those are now.
         let threads: Vec<(iced::Point, iced::Point)> = self
+            .plan_edit
             .note_open
             .and_then(|id| plan.note(id))
             .map(|note| {
@@ -2618,7 +2623,7 @@ impl App {
                 .iter()
                 .filter_map(|step| {
                     // Its end being pulled: where letting go would put it.
-                    let until = match self.sound_end {
+                    let until = match self.plan_edit.sound_end {
                         Some((owner, Some(to))) if owner == step.id => {
                             Some(to).filter(|to| *to != owner)
                         }
@@ -2636,18 +2641,23 @@ impl App {
             select: (tree && can).then_some(p.primary),
             band_anywhere: tree && can && self.mods.shift(),
             rows: seen_rows,
-            filling: self.filling.is_some(),
+            filling: self.side_panel.filling.is_some(),
         };
         // Leaving the list means letting go would move nothing.
         let mut layers = stack![
             rows,
-            track::over(picture, &places, Message::Marquee, Message::PressSoundEnd,)
+            track::over(
+                picture,
+                &places,
+                |steps| Message::PlanEdit(PlanEditMsg::Marquee(steps)),
+                |owner| Message::PlanEdit(PlanEditMsg::PressSoundEnd(owner)),
+            )
         ]
         .width(Fill);
         // The open note's card, beside the first thing it is on, with a
         // thread to each of them.
         if let Some(card) = self.note_card(plan)
-            && let Some(note) = self.note_open.and_then(|id| plan.note(id))
+            && let Some(note) = self.plan_edit.note_open.and_then(|id| plan.note(id))
         {
             let places = places.borrow();
             let origin = places.get(&track::Key::Canvas).copied();
@@ -2672,7 +2682,7 @@ impl App {
                 .id(ROWS)
                 .on_scroll(|seen| Message::PlanScrolled(seen.absolute_offset().y)),
         )
-        .on_exit(Message::LeftPlan)
+        .on_exit(Message::Pointer(PointerMsg::LeftPlan))
         .into()
     }
 
@@ -2684,7 +2694,7 @@ impl App {
             p,
             button(text("+ Section").size(META).font(BOLD).color(p.primary))
                 .padding([3, 6])
-                .on_press(Message::BracketPicked)
+                .on_press(Message::PlanEdit(PlanEditMsg::BracketPicked))
                 .style(look::pill(p, Tone::Selected)),
             "Make a section of them".to_string(),
             tooltip::Position::Top,
@@ -2694,12 +2704,13 @@ impl App {
             p,
             button(look::icon(Icon::Note, 13.0, crate::plan::notes::INK))
                 .padding([4, 6])
-                .on_press(Message::NoteFor(
-                    self.picked
+                .on_press(Message::PlanEdit(PlanEditMsg::NoteFor(
+                    self.plan_edit
+                        .picked
                         .iter()
                         .map(|id| lantern_engine::NoteOn::Step(*id))
                         .collect(),
-                ))
+                )))
                 .style(look::pill(p, Tone::Selected)),
             "A note on them".to_string(),
             tooltip::Position::Top,
@@ -2765,7 +2776,7 @@ impl App {
                     .top(2.0)
                     .bottom(3.0),
             )
-            .on_press(Message::StepSlide(id, slide))
+            .on_press(Message::PlanEdit(PlanEditMsg::StepSlide(id, slide)))
             .style(look::row(p, Tone::Plain))
             .into()
         };
@@ -2867,10 +2878,10 @@ impl App {
     fn draggable<'a>(&self, id: StepId, row: Element<'a, Message>) -> Element<'a, Message> {
         let half = |half: Half| {
             mouse_area(Space::new().width(Fill).height(Fill))
-                .on_enter(Message::Hover(Some((id, half))))
+                .on_enter(Message::Pointer(PointerMsg::Hover(Some((id, half)))))
         };
         let area = mouse_area(stack![row, column![half(Half::Upper), half(Half::Lower)]])
-            .on_exit(Message::Unhover(id));
+            .on_exit(Message::Pointer(PointerMsg::Unhover(id)));
         if self.drag.as_ref().is_some_and(|drag| drag.moving) {
             area.interaction(mouse::Interaction::Grabbing).into()
         } else if self.balk.is_some_and(|(_, pulled)| pulled) {
@@ -2911,7 +2922,9 @@ impl App {
         };
         let tone = match place {
             Place::Current if shown => Tone::Live,
-            _ if self.selected == Some(step.id) || self.picked.contains(&step.id) => Tone::Selected,
+            _ if self.selected == Some(step.id) || self.plan_edit.picked.contains(&step.id) => {
+                Tone::Selected
+            }
             _ => Tone::Plain,
         };
         // On stage, the row says how far into it the stage is.
@@ -3016,7 +3029,10 @@ impl App {
                 p.on_surface,
             ))
             .padding([2, 6])
-            .on_press(Message::EditStep(Some((step.id, Part::Length))))
+            .on_press(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+                step.id,
+                Part::Length,
+            )))))
             .style(look::pill(p, Tone::Plain))
             .into()
         } else {
@@ -3085,7 +3101,10 @@ impl App {
         // Its notes' marks: pressed, one opens. The step that is on in a
         // service has its notes open under it.
         for (id, n) in noted.iter().filter(|_| !on_now) {
-            line = line.push(crate::plan::notes::mark(*n, Some(Message::OpenNote(*id))));
+            line = line.push(crate::plan::notes::mark(
+                *n,
+                Some(Message::PlanEdit(PlanEditMsg::OpenNote(*id))),
+            ));
         }
         // A step that comes again says so, and how often.
         if let Some(words) = repeat_words(step.flow.repeat) {
@@ -3148,7 +3167,7 @@ impl App {
         let row = button(line)
             .width(Fill)
             .padding(rows.padding())
-            .on_press(Message::Click(Clicked::Step(step.id)))
+            .on_press(Message::Pointer(PointerMsg::Click(Clicked::Step(step.id))))
             .style(look::row_filled(p, fill));
         row.into()
     }
@@ -3495,11 +3514,11 @@ impl App {
         };
         // The time it is meant to take: a minute less or more each press,
         // or typed.
-        let goal: Element<'_, Message> = match &self.target_typed {
+        let goal: Element<'_, Message> = match &self.plan_edit.target_typed {
             Some(typed) => field("45", TARGET_BOX, typed)
                 .width(GOAL_WIDE)
-                .on_input(Message::PlanTarget)
-                .on_submit(Message::TargetDone)
+                .on_input(|text| Message::PlanEdit(PlanEditMsg::PlanTarget(text)))
+                .on_submit(Message::PlanEdit(PlanEditMsg::TargetDone))
                 .into(),
             // As wide as the field, and the same whatever it says, so the
             // + beside it stays where it was pressed.
@@ -3512,14 +3531,14 @@ impl App {
             )
             .width(GOAL_WIDE)
             .padding([2, 0])
-            .on_press_maybe(can.then_some(Message::EditTarget))
+            .on_press_maybe(can.then_some(Message::PlanEdit(PlanEditMsg::EditTarget)))
             .style(look::pill(p, Tone::Plain))
             .into(),
         };
         let goal = row![
-            small("−", Message::PlanGoal(-60)),
+            small("−", Message::PlanEdit(PlanEditMsg::PlanGoal(-60))),
             goal,
-            small("+", Message::PlanGoal(60)),
+            small("+", Message::PlanEdit(PlanEditMsg::PlanGoal(60))),
         ]
         .spacing(3)
         .align_y(Alignment::Center);
@@ -3547,15 +3566,15 @@ impl App {
             );
         }
         // When it starts, typed, and so when it should end.
-        let starts: Element<'_, Message> = match &self.starts_typed {
+        let starts: Element<'_, Message> = match &self.plan_edit.starts_typed {
             Some(typed) => field("10:30", STARTS_BOX, typed)
-                .on_input(Message::PlanStarts)
-                .on_submit(Message::StartsDone)
+                .on_input(|text| Message::PlanEdit(PlanEditMsg::PlanStarts(text)))
+                .on_submit(Message::PlanEdit(PlanEditMsg::StartsDone))
                 .into(),
             None => pressed(
                 plan.starts
                     .map_or("—".to_string(), |starts| starts.to_string()),
-                Message::EditStarts,
+                Message::PlanEdit(PlanEditMsg::EditStarts),
             ),
         };
         let mut starts = row![starts].spacing(8).align_y(Alignment::Center);
@@ -4089,7 +4108,7 @@ impl App {
                 &self.rail.places,
                 button(text(if folded { "▸" } else { "▾" }).size(BODY).color(hue))
                     .padding([0, 4])
-                    .on_press(Message::Fold(id))
+                    .on_press(Message::PlanEdit(PlanEditMsg::Fold(id)))
                     .style(look::row(p, Tone::Plain)),
             ));
         }
@@ -4113,7 +4132,10 @@ impl App {
             line = line.push(container(bar(p, full, color, 0.0)).width(GAUGE));
         }
         for (note, n) in crate::plan::notes::numbers_on(plan, lantern_engine::NoteOn::Step(id)) {
-            line = line.push(crate::plan::notes::mark(n, Some(Message::OpenNote(note))));
+            line = line.push(crate::plan::notes::mark(
+                n,
+                Some(Message::PlanEdit(PlanEditMsg::OpenNote(note))),
+            ));
         }
         line
     }
@@ -4141,7 +4163,7 @@ impl App {
         let id = plan.steps()[index].id;
         let past = self.over(timing, id);
         let line = self.head_line(plan, timing, index, color, folded, 0);
-        let picked = self.selected == Some(id) || self.picked.contains(&id);
+        let picked = self.selected == Some(id) || self.plan_edit.picked.contains(&id);
         let fill = look::row_fill(
             p,
             match picked {
@@ -4157,7 +4179,7 @@ impl App {
         )
         .width(Fill)
         .padding([0, 10])
-        .on_press_maybe((!past).then_some(Message::Click(Clicked::Step(id))))
+        .on_press_maybe((!past).then_some(Message::Pointer(PointerMsg::Click(Clicked::Step(id)))))
         .style(look::row_filled(p, fill));
         // In the dots' column: folded, its stacked dot, level with its
         // name; and from there down, where its section's line starts.
@@ -4188,7 +4210,7 @@ impl App {
             match self.can_edit() && self.service.mode == crate::mode::Mode::Plan && !folded {
                 true => column![
                     mouse_area(Space::new().width(Fill).height(FOOT))
-                        .on_press(Message::PressHead(id))
+                        .on_press(Message::PlanEdit(PlanEditMsg::PressHead(id)))
                         .interaction(mouse::Interaction::ResizingVertically),
                     Space::new().height(room - FOOT),
                 ]
@@ -4242,7 +4264,7 @@ impl App {
         ))
         .padding(0)
         .width(Fill)
-        .on_press(Message::Click(Clicked::Step(section)))
+        .on_press(Message::Pointer(PointerMsg::Click(Clicked::Step(section))))
         .style(|_, _| button::Style::default());
         let mut place = column![container(slot).padding([4, 0])];
         if picked_end {
@@ -4254,8 +4276,11 @@ impl App {
         ];
         // Wherever the pointer is on it, what is carried lands in it.
         let area = mouse_area(place)
-            .on_enter(Message::Hover(Some((section, Half::Lower))))
-            .on_exit(Message::Unhover(section));
+            .on_enter(Message::Pointer(PointerMsg::Hover(Some((
+                section,
+                Half::Lower,
+            )))))
+            .on_exit(Message::Pointer(PointerMsg::Unhover(section)));
         let area = match self.drag.as_ref().is_some_and(|drag| drag.moving) {
             true => area.interaction(mouse::Interaction::Grabbing),
             false => area,
@@ -4285,7 +4310,7 @@ impl App {
     pub(crate) fn shut(&self, timing: &Timing, id: StepId) -> bool {
         match self.over(timing, id) {
             true => !self.service.opened.contains(&id),
-            false => self.folded.contains(&id),
+            false => self.plan_edit.folded.contains(&id),
         }
     }
 
@@ -4336,15 +4361,18 @@ impl App {
             true => self.section_time_field(id, budget),
             false => button(text(goal_words).size(META).font(BOLD).color(p.on_surface))
                 .padding([2, 6])
-                .on_press_maybe(can.then_some(Message::EditStep(Some((id, Part::Length)))))
+                .on_press_maybe(can.then_some(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+                    id,
+                    Part::Length,
+                ))))))
                 .style(look::pill(p, Tone::Plain))
                 .into(),
         };
         let goal = row![
             look::icon(Icon::Target, 12.0, quiet),
-            small("−", Message::SectionGoal(id, -60)),
+            small("−", Message::PlanEdit(PlanEditMsg::SectionGoal(id, -60))),
             goal,
-            small("+", Message::SectionGoal(id, 60)),
+            small("+", Message::PlanEdit(PlanEditMsg::SectionGoal(id, 60))),
         ]
         .spacing(3)
         .align_y(Alignment::Center);
@@ -4353,14 +4381,15 @@ impl App {
         let by: Element<'_, Message> = match self.editing(id, Part::DoneBy) {
             true => text_input(
                 "11:30",
-                self.done_typed
+                self.plan_edit
+                    .done_typed
                     .as_ref()
                     .filter(|(of, _)| *of == id)
                     .map_or("", |(_, typed)| typed.as_str()),
             )
             .id(crate::plan::edit::part_id(id, Part::DoneBy))
-            .on_input(move |typed| Message::DoneBy(id, typed))
-            .on_submit(Message::EditStep(None))
+            .on_input(move |typed| Message::PlanEdit(PlanEditMsg::DoneBy(id, typed)))
+            .on_submit(Message::PlanEdit(PlanEditMsg::EditStep(None)))
             .size(META)
             .width(62)
             .padding([2, 6])
@@ -4372,7 +4401,10 @@ impl App {
                     .color(p.on_surface),
             )
             .padding([2, 8])
-            .on_press_maybe(can.then_some(Message::EditStep(Some((id, Part::DoneBy)))))
+            .on_press_maybe(can.then_some(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+                id,
+                Part::DoneBy,
+            ))))))
             .style(look::pill(p, Tone::Plain))
             .into(),
         };
@@ -4546,7 +4578,7 @@ impl App {
             && self.selected != Some(id)
             && !self.drag.as_ref().is_some_and(|drag| drag.moving)
             && !self.shelf.carried.as_ref().is_some_and(|held| held.moving)
-            && self.editing.is_none()
+            && self.plan_edit.editing.is_none()
             && self.can_edit()
             && (self.service.mode != crate::mode::Mode::Run
                 || self.ahead(&self.engine.0.plan(), id))
@@ -4569,7 +4601,7 @@ impl App {
                 tooltip(
                     button(text("Replace").size(META).font(BOLD).color(p.primary))
                         .padding([0, 8])
-                        .on_press(Message::ReplaceStep(id))
+                        .on_press(Message::PlanEdit(PlanEditMsg::ReplaceStep(id)))
                         .style(look::pill(p, Tone::Selected)),
                     tip(format!("Put “{}” here instead", pick.title)),
                     tooltip::Position::Top,
@@ -4582,7 +4614,7 @@ impl App {
                 tooltip(
                     button(text("✕").size(META).color(p.on_surface_variant))
                         .padding([0, 6])
-                        .on_press(Message::Remove(id))
+                        .on_press(Message::PlanEdit(PlanEditMsg::Remove(id)))
                         .style(look::row(p, Tone::Plain)),
                     tip(keys::with_key("Remove", Op::RemoveStep)),
                     tooltip::Position::Top,
@@ -4617,7 +4649,9 @@ impl App {
         let off = tooltip(
             button(text("✕").size(META).color(p.on_surface_variant))
                 .padding([2, 6])
-                .on_press(Message::Unstandby(resource.id.clone()))
+                .on_press(Message::PlanEdit(PlanEditMsg::Unstandby(
+                    resource.id.clone(),
+                )))
                 .style(look::row(p, Tone::Plain)),
             container(text("Take it off standby").size(META))
                 .padding([4, 8])
@@ -4635,7 +4669,9 @@ impl App {
         button(line)
             .width(Fill)
             .padding([10, 10])
-            .on_press(Message::Click(Clicked::Standby(resource.id.clone())))
+            .on_press(Message::Pointer(PointerMsg::Click(Clicked::Standby(
+                resource.id.clone(),
+            ))))
             .style(look::row(p, tone))
             .into()
     }
@@ -4989,7 +5025,7 @@ pub(crate) fn fade_steppers<'a>(p: Palette, step: &Step, width: Length) -> Eleme
         apart.then_some(Icon::Image),
         step.fade,
         ["Fades in", "Fades out"],
-        move |end, by| Message::SetFade(id, end, by),
+        move |end, by| Message::PlanEdit(PlanEditMsg::SetFade(id, end, by)),
     );
     if apart {
         steppers = steppers.push(crate::plan::sources::sound_fade_chooser(p, step, width));
@@ -4999,7 +5035,7 @@ pub(crate) fn fade_steppers<'a>(p: Palette, step: &Step, width: Length) -> Eleme
                 Some(Icon::Music),
                 fade,
                 ["Its sound fades in", "Its sound fades out"],
-                move |end, by| Message::SoundFade(id, Some((end, by))),
+                move |end, by| Message::SidePanel(SidePanelMsg::SoundFade(id, Some((end, by)))),
             ));
         }
     }

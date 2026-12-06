@@ -10,6 +10,7 @@ use iced::widget::{Space, button, container, row, text, text_input, tooltip};
 use iced::{Alignment, Element, Fill};
 use lantern_engine::{Action, Kind, Plan, Step, StepId};
 
+use crate::handlers::PlanEditMsg;
 use crate::keys::{self, Op};
 use crate::plan::files::PlanFilesMsg;
 use crate::plan::rail;
@@ -17,6 +18,61 @@ use crate::ui::length;
 use crate::ui::look::{self, BODY, Icon, META, Tone};
 use crate::ui::palette::Palette;
 use crate::{App, Message};
+
+/// What editing the plan holds while it is under way: the steps picked
+/// together, the note open, what is typed and not yet taken, the section
+/// ends being pulled, and the plans kept for undo and redo.
+#[derive(Default)]
+pub(crate) struct PlanEditState {
+    /// The steps picked together, with the selected one: Ctrl and a
+    /// click adds or drops one, Shift and a click takes all from the
+    /// selected step to there. Empty when only one is selected.
+    pub(crate) picked: Vec<StepId>,
+    /// The note open, what it says as it is written, and whether an undo
+    /// step was kept for this writing.
+    pub(crate) note_open: Option<lantern_engine::NoteId>,
+    pub(crate) note_text: iced::widget::text_editor::Content,
+    pub(crate) note_kept: bool,
+    /// The time of day a section should be over by, as it is typed.
+    pub(crate) done_typed: Option<(StepId, String)>,
+    /// How many edits have been kept for undo: one more says the plan
+    /// was just edited.
+    pub(crate) edits: u64,
+    /// The foot of a section held: the section, and the row it
+    /// would end at if let go now.
+    pub(crate) foot: Option<(StepId, Option<StepId>)>,
+    /// The end of a sound's line being pulled: the step that set the
+    /// sound, and the row it would stop at (that step itself for its
+    /// step alone), while over one it can.
+    pub(crate) sound_end: Option<(StepId, Option<StepId>)>,
+    /// The head of a section held: the section, the plan as it
+    /// was when it was taken hold of (it is changed as it is pulled, and
+    /// put back where it can't start), and whether it can't start where
+    /// it is now.
+    pub(crate) head: Option<(StepId, Plan, bool)>,
+    /// The plan's start time as typed, while its field is open: it may
+    /// not read as one yet ("10:").
+    pub(crate) starts_typed: Option<String>,
+    /// The plan's target time as typed, while its field is open.
+    pub(crate) target_typed: Option<String>,
+    /// The part of a step being edited in its row.
+    pub(crate) editing: Option<(StepId, Part)>,
+    /// The plan before each edit, newest last, for Ctrl+Z.
+    pub(crate) undo: Vec<Plan>,
+    /// The plans Ctrl+Z took back from, newest last, for doing again.
+    /// A new edit empties it.
+    pub(crate) redo: Vec<Plan>,
+    /// The step whose fields are being typed in, so its keystrokes undo as
+    /// one edit.
+    pub(crate) typing: Option<StepId>,
+    /// Lengths being typed that don't read as one yet ("4:"), by step.
+    pub(crate) drafts: std::collections::HashMap<StepId, String>,
+    /// The slide a step's sound starts at, as it is being typed: it may
+    /// be empty for a moment, on the way from one number to another.
+    pub(crate) from_typed: Option<(StepId, String)>,
+    /// The sections of the plan that are folded away.
+    pub(crate) folded: std::collections::HashSet<StepId>,
+}
 
 const LENGTH_FIELD: f32 = 56.0;
 
@@ -75,7 +131,7 @@ pub fn part_id(id: StepId, part: Part) -> String {
 impl App {
     /// Whether `part` of step `id` is being edited.
     pub(crate) fn editing(&self, id: StepId, part: Part) -> bool {
-        self.editing == Some((id, part))
+        self.plan_edit.editing == Some((id, part))
     }
 
     /// A step's name as a field, in place of its title. Enter is done.
@@ -83,8 +139,8 @@ impl App {
         let id = step.id;
         text_input("Name", &step.label)
             .id(part_id(id, Part::Name))
-            .on_input(move |label| Message::Rename(id, label))
-            .on_submit(Message::EditStep(None))
+            .on_input(move |label| Message::PlanEdit(PlanEditMsg::Rename(id, label)))
+            .on_submit(Message::PlanEdit(PlanEditMsg::EditStep(None)))
             .size(BODY)
             .padding([3, 6])
             .style(look::input(self.palette))
@@ -100,8 +156,8 @@ impl App {
         };
         text_input("searches… (!yt, !b)", typed.unwrap_or_default())
             .id(part_id(id, Part::Search))
-            .on_input(move |text| Message::SlotSearch(id, text))
-            .on_submit(Message::EditStep(None))
+            .on_input(move |text| Message::PlanEdit(PlanEditMsg::SlotSearch(id, text)))
+            .on_submit(Message::PlanEdit(PlanEditMsg::EditStep(None)))
             .size(META)
             .padding([3, 6])
             .style(look::input(self.palette))
@@ -168,7 +224,7 @@ impl App {
                 look::icon(Icon::Search, 13.0, p.primary).into(),
                 Tone::Plain,
                 "What it searches when you get there".into(),
-                Message::EditStep(Some((id, Part::Search))),
+                Message::PlanEdit(PlanEditMsg::EditStep(Some((id, Part::Search)))),
             ));
         }
         if takes_sound(step) {
@@ -189,13 +245,13 @@ impl App {
                         sound.resource.title,
                         sound.from + 1
                     ),
-                    Message::StepSound(id, None),
+                    Message::PlanEdit(PlanEditMsg::StepSound(id, None)),
                 ),
                 (None, Some(sound)) => small(
                     note(p.primary),
                     Tone::Plain,
                     format!("Play {} with this step", sound.title),
-                    Message::StepSound(id, Some(Arc::clone(sound))),
+                    Message::PlanEdit(PlanEditMsg::StepSound(id, Some(Arc::clone(sound)))),
                 ),
                 // Nothing to give it yet: the button says how.
                 (None, None) => tooltip(
@@ -213,12 +269,12 @@ impl App {
                     tooltip(
                         text_input(
                             "1",
-                            &match &self.from_typed {
+                            &match &self.plan_edit.from_typed {
                                 Some((typing, typed)) if *typing == id => typed.clone(),
                                 _ => (sound.from + 1).to_string(),
                             },
                         )
-                        .on_input(move |typed| Message::SoundFrom(id, typed))
+                        .on_input(move |typed| Message::PlanEdit(PlanEditMsg::SoundFrom(id, typed)))
                         .size(META)
                         .padding([2, 4])
                         .width(30)
@@ -265,31 +321,31 @@ impl App {
                 look::icon(Icon::Pencil, 13.0, p.primary).into(),
                 Tone::Plain,
                 keys::with_key("Rename", Op::Rename),
-                Message::EditStep(Some((id, Part::Name))),
+                Message::PlanEdit(PlanEditMsg::EditStep(Some((id, Part::Name)))),
             ))
             .push(small(
                 look::icon(Icon::Note, 13.0, crate::plan::notes::INK).into(),
                 Tone::Plain,
                 "A note on it".to_string(),
-                Message::NoteFor(vec![lantern_engine::NoteOn::Step(id)]),
+                Message::PlanEdit(PlanEditMsg::NoteFor(vec![lantern_engine::NoteOn::Step(id)])),
             ))
             .push(small(
                 sign("↑"),
                 Tone::Plain,
                 keys::with_key("Move up", Op::MoveUp),
-                Message::Move(id, -1),
+                Message::PlanEdit(PlanEditMsg::Move(id, -1)),
             ))
             .push(small(
                 sign("↓"),
                 Tone::Plain,
                 keys::with_key("Move down", Op::MoveDown),
-                Message::Move(id, 1),
+                Message::PlanEdit(PlanEditMsg::Move(id, 1)),
             ))
             .push(small(
                 sign("✕"),
                 Tone::Plain,
                 keys::with_key("Remove", Op::RemoveStep),
-                Message::Remove(id),
+                Message::PlanEdit(PlanEditMsg::Remove(id)),
             ));
         actions.into()
     }
@@ -303,14 +359,15 @@ impl App {
         hint: String,
     ) -> Element<'a, Message> {
         let typed = self
+            .plan_edit
             .drafts
             .get(&id)
             .cloned()
             .unwrap_or_else(|| value.map(length::typed).unwrap_or_default());
         text_input(&hint, &typed)
             .id(part_id(id, Part::Length))
-            .on_input(move |text| Message::Length(id, text))
-            .on_submit(Message::EditStep(None))
+            .on_input(move |text| Message::PlanEdit(PlanEditMsg::Length(id, text)))
+            .on_submit(Message::PlanEdit(PlanEditMsg::EditStep(None)))
             .size(META)
             .padding([3, 6])
             .width(LENGTH_FIELD)

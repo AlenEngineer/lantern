@@ -6,6 +6,7 @@ use iced::widget::{Space, button, column, container, mouse_area, row, text, text
 use iced::{Alignment, Color, Element, Fill, mouse};
 use lantern_engine::{NoteId, NoteOn, Plan, StepId};
 
+use crate::handlers::PlanEditMsg;
 use crate::ui::look::{self, BOLD, Icon, META};
 use crate::ui::palette::Palette;
 use crate::{App, Message};
@@ -145,7 +146,7 @@ impl App {
     /// be written in), and the way to take it away.
     pub(crate) fn note_card<'a>(&'a self, plan: &Plan) -> Option<Element<'a, Message>> {
         let p = self.palette;
-        let id = self.note_open?;
+        let id = self.plan_edit.note_open?;
         let note = plan.note(id)?;
         let n = plan
             .numbered_notes()
@@ -177,15 +178,15 @@ impl App {
             Space::new().width(Fill),
             button(look::icon(Icon::Close, 12.0, p.on_surface_variant))
                 .padding([2, 4])
-                .on_press(Message::NoteGone(id))
+                .on_press(Message::PlanEdit(PlanEditMsg::NoteGone(id)))
                 .style(look::row(p, look::Tone::Plain)),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
-        let words = text_editor(&self.note_text)
+        let words = text_editor(&self.plan_edit.note_text)
             .id(NOTE_FIELD)
             .placeholder("What to remember…")
-            .on_action(Message::NoteEdit)
+            .on_action(|action| Message::PlanEdit(PlanEditMsg::NoteEdit(action)))
             .size(META)
             .padding(6)
             .style(move |theme, status| {
