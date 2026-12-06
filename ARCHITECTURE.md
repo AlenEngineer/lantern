@@ -16,13 +16,16 @@ making structural changes. Update it when you make one.
   network is optional, and a slow source never delays a fast one.
 - **The audience only sees what the operator chose.** The stage is a
   separate output with its own state.
-- **Native.** An in-process library, no server.
+- **Native.** The engine is an in-process library, no server. The two
+  things beside it (the YouTube player and the phone remote) are small and
+  optional, and the engine knows neither (ADR 1).
 
 **Non-goals (for now)**
 
 - Rendering. The engine decides *what* is on stage. Drawing it (decoding
   video, rasterizing PDFs, embedding YouTube) is the UI's job.
-- Networked or multi-operator control.
+- Multi-operator control. One operator drives; a phone is a remote for
+  that operator, not a second one.
 - Editing media (slide authoring, video trimming).
 
 ## The big picture
@@ -31,33 +34,52 @@ making structural changes. Update it when you make one.
                      ┌───────────────────────── Engine ─────────────────────────┐
                      │                                                          │
   Source (local) ──┐ │  ┌──────────── Searcher ────────────┐                    │
-  Source (hymnal) ─┼─┼─▶│ scan ─▶ Index (in memory)        │──▶ Hits            │
-  Source (link) ───┤ │  │ search ─▶ live sources (threads) │──▶ SearchStream    │
-  Source (youtube)─┘ │  └──────────────────────────────────┘                    │
+  Source (bible) ──┤ │  │ scan ─▶ Index (in memory)        │──▶ Hits            │
+  Source (link) ───┼─┼─▶│ search ─▶ live sources (threads) │──▶ SearchStream    │
+  Source (youtube)─┤ │  └──────────────────────────────────┘                    │
+  Source (brave) ──┤ │                                                          │
+  Source (clock) ──┤ │                                                          │
+  Source (text) ───┘ │                                                          │
                      │                                                          │
                      │  ┌──── Session (orchestrator) ────┐   ┌─── Showman ────┐ │
      Dashboard  ◀───▶│  │ Plan: [Show][Live][Blank]...   │──▶│ preview        │ │
      (operator)      │  │ cursor, log                    │   │ program, media │─┼──▶ Stage window
                      │  └────────────────────────────────┘   │ blackout       │◀┼─── (audience)
-                     │                                       └────────────────┘ │  report(id, ..)
-                     └──────────────────────────────────────────────────────────┘
+     Phone remote ◀─▶│                                       └────────────────┘ │  report(id, ..)
+     (HTTP)          └──────────────────────────────────────────────────────────┘
+                                 the dashboard, stage and remote are `crates/app`
+                                 (with `crates/remote`); the engine knows none of them
 ```
 
-Dependency graph (arrows point to dependencies):
+Dependency graph (arrows point to dependencies; all 16 workspace members
+are here):
 
 ```
-engine ──▶ searcher ──────▶ resource ◀── sources/local
-   │                          ▲   ▲ ▲ ▲
-   ├──────▶ orchestrator ─────┘   │ │ └─ sources/link ◀── sources/youtube
-   └──────▶ showman ──────────┘   │ └─── sources/bible
-                                  └───── sources/brave
+app (lantern) ──▶ engine ──┬──▶ searcher ─────────┐
+   │                       ├──▶ orchestrator ──┐  │   (orchestrator also ──▶ showman)
+   │                       └──▶ showman ───────┴──┴──▶ resource
+   │
+   ├──▶ remote       (depends on no lantern crate)
+   ├──▶ web-protocol ◀── web (lantern-web) ──▶ sources/link
+   └──▶ all seven sources, to register them
+
+sources/local, sources/bible, sources/brave,
+sources/clock, sources/text, sources/link ──▶ resource
+sources/youtube ──▶ resource, sources/link
 ```
 
 `resource` is the only crate everybody depends on, and it has no internal
 dependencies. Sources depend only on `resource`, except that `youtube`
 builds its results with `link`'s `youtube_video`, so every YouTube video is
 the same kind of resource wherever it was found. The engine never depends on a
-concrete source. The application decides which sources to register.
+concrete source (its tests do; its normal dependencies don't). Only the app
+knows which sources exist and decides which to register. `remote` knows no
+other lantern crate: the app tells it what to show and what a command does.
+`web` links neither the engine nor the app, only `web-protocol` and `link`.
+
+How to run it is in the [operator guide](docs/GUIDE.md), how to embed the
+engine without the app in [docs/ENGINE.md](docs/ENGINE.md), and what is
+planned in the [roadmap](docs/ROADMAP.md).
 
 ## Core concepts
 
@@ -84,9 +106,9 @@ pub trait Source: Send + Sync {
     fn id(&self) -> &SourceId;
     fn name(&self) -> &str;
     fn capabilities(&self) -> Capabilities;           // { scan, search, on_request }
-    fn bang(&self) -> Option<&str>;                   // "b" for `!b juan 3`
-    fn scan(&self) -> Result<Vec<Resource>, SourceError>;
-    fn search(&self, query: &Query) -> Result<Vec<Resource>, SourceError>;
+    fn bangs(&self) -> Vec<&str>;                     // ["b"] for `!b juan 3`; default is none
+    fn scan(&self) -> Result<Vec<Resource>, SourceError>;   // default: empty
+    fn search(&self, query: &Query) -> Result<Vec<Resource>, SourceError>;  // default: empty
 }
 ```
 
@@ -104,9 +126,10 @@ when the operator chose it, `yt-dlp`; the Brave image API), so typing
 doesn't start a request on every pause. The dashboard
 searches them when Enter is pressed.
 
-**Bangs.** `Searcher::parse(text)` reads a leading `!bang` into a `Query`
-whose source filter holds every source with that bang (all the Bibles share
-`!b`), plus a `Scope` the UI shows. `Searcher::bangs()` lists them for
+**Bangs.** A source names its bangs with `bangs()` (default: none), and may
+answer more than one. `Searcher::parse(text)` reads a leading `!bang` into a
+`Query` whose source filter holds every source with that bang (all the
+Bibles share `!b`), plus a `Scope` the UI shows. `Searcher::bangs()` lists them for
 completion.
 
 The Bible source (`sources/bible`) uses both. One source serves one translation:
@@ -123,6 +146,23 @@ The Bible source (`sources/bible`) uses both. One source serves one translation:
   operator is still typing doesn't break parsing.
 - Book data and reference parsing (`Book`, `Reference`) are public. A future
   online-API source can reuse them and only fetch the text.
+
+### Clocks and typed text (`sources/clock`, `sources/text`)
+
+Two small sources for things the operator makes up on the spot, not finds.
+Both produce `Kind::Text` resources.
+
+- **`sources/clock`** (bang `!t`) is indexed and live. The usual ones
+  (clock, timer, a few countdowns) are scanned, so a plain search finds
+  them. Behind the bang, `!t 7` is a seven-minute countdown and `!t 2:30` is
+  one of two and a half minutes, and also one to half past two. The
+  resource's `clock` meta (`now`, `up`, `down:<seconds>`,
+  `until:<minutes after midnight>`) says what it counts, and `Clock::of`
+  reads it back. The text changes every second, so the app draws it from
+  that and from when it went on stage; the inline text is only a name.
+- **`sources/text`** (bang `!x`) is live only, and answers only behind its
+  bang: `!x Bienvenidos` puts "Bienvenidos" on stage. ` | ` starts a new
+  line and ` || ` a new slide, since the search box has one line.
 
 ### Searcher (`crates/searcher`)
 
@@ -280,6 +320,49 @@ blackout be drawn over it.
   `stage::route` decides, per video, between YouTube's player and yt-dlp,
   with the other as the fallback the mode names.
 
+### The desktop app (`crates/app`)
+
+`lantern-app` builds the `lantern` binary, an [iced](https://iced.rs)
+program with two windows: the operator's **dashboard** and the audience's
+**stage**. It is the only crate that knows every source, and it holds the
+policy the engine leaves out: which sources to register and how (a source
+per configured folder and Bible), the config file (`config.rs`), watching
+the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
+(`youtube.rs`, `web_player.rs`).
+
+- The **dashboard** (`dashboard.rs` and its panels: library, plan, notes,
+  settings) is the operator's view. It searches, edits the plan, and calls
+  the engine's operator methods.
+- The **stage** (`stage.rs`) subscribes to the engine's `StageFeed` and
+  draws what is on program, then tells the engine what it learned with
+  `report`. Drawing is its job and not the engine's, as in the non-goals.
+- It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
+  what they send as it would a key press.
+
+The app's modules are many and small; read `crates/app/src/main.rs` for
+the list. [docs/DESIGN.md](docs/DESIGN.md) says how the screens look, and
+the [operator guide](docs/GUIDE.md) how they are used.
+
+### The phone remote (`crates/remote`)
+
+`lantern-remote` is a small HTTP server for a phone on the same network (or
+a Tailscale one, so it listens on IPv6 too). It is hand-rolled on
+`std::net`, with no async runtime, and knows nothing of the engine: the app
+publishes a `Snapshot` of what there is to show and receives `Command`s,
+which it carries out as if a key had been pressed.
+
+| Route | Does |
+|---|---|
+| `GET /` | the static phone page (`page.html`, embedded); open to anyone, but only a page |
+| `GET /events?t=…` | the snapshot as server-sent events, again on every change |
+| `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `volume`...); anything else is a 400 |
+| `GET /stage.jpg?t=…` | a picture of the stage, made only while a phone keeps asking |
+| `GET /thumb.jpg?t=…&id=…` | a result's picture |
+
+Everything but the page needs the **token**, which the phone gets in the
+address it was given (a QR code in the app's settings). It is not a login:
+anyone with the address can drive the stage. Control stays with one operator.
+
 ## Threading model
 
 - `Engine` is `Send + Sync`. Share one `Arc<Engine>` across the UI.
@@ -299,10 +382,18 @@ blackout be drawn over it.
 
 These are short ADRs. Add new ones at the end.
 
-1. **Libraries, not services.** The original sketch had `orchestrator`,
-   `searcher` and `showman` as separate binaries. They are now in-process
-   crates: a desktop app gains nothing from IPC between its own parts, and
-   loses latency and simplicity. The names stayed.
+1. **Libraries, not services, except at the edge.** The original sketch had
+   `orchestrator`, `searcher` and `showman` as separate binaries. They are
+   now in-process crates: a desktop app gains nothing from IPC between its
+   own parts, and loses latency and simplicity. The names stayed. Two things
+   do cross a process or network boundary, because something outside the
+   process forces it: `lantern-web` is a program of its own, speaking
+   `lantern-web-protocol` as JSON lines on stdin and stdout, because a web
+   view can't live inside iced's window on Wayland and the app shouldn't
+   link WebKitGTK; and `lantern-remote` speaks HTTP, because a phone is on
+   the other end. Both are edges: the engine, searcher, orchestrator and
+   showman still call each other as plain functions, and neither edge crate
+   depends on the engine.
 2. **Synchronous sources, threads for concurrency.** Async would force a
    runtime choice on every extension and on the UI. Searches fan out to at
    most a handful of sources, so a thread each is cheap and keeps the trait
@@ -345,8 +436,8 @@ These are short ADRs. Add new ones at the end.
 1. Create `sources/<name>/` with a crate named `lantern-source-<name>`
    that depends only on `lantern-resource` (plus whatever it needs).
 2. Implement `Source`. Pick `Capabilities::INDEXED`, `LIVE`, or both, or
-   `ON_REQUEST` for a slow or metered live source. Give it a `bang` if the
-   operator should be able to search it alone.
+   `ON_REQUEST` for a slow or metered live source. Return its `bangs()` if
+   the operator should be able to search it alone.
 3. Build ids with `ResourceId::new(self.id(), key)` and a stable key.
 4. Choose the `Kind` by *how it should be presented*. Put source-specific
    data in `meta` and document the keys in the crate docs.
@@ -358,12 +449,20 @@ These are short ADRs. Add new ones at the end.
 
 ## Future work
 
-- **Folder watching**: incremental index updates with `notify`, instead of
-  full rescans.
-- **Configuration**: a persisted config listing folders and enabled sources.
+Planned features are in the [roadmap](docs/ROADMAP.md). What the design
+left open:
+
+- ~~**Folder watching**~~ — done. `crates/app/src/watch.rs` scans a
+  folder's source again once the folder has been quiet for a moment.
+- ~~**Configuration**~~ — done. `crates/app/src/config.rs` reads a TOML file
+  listing the folders, the Bibles and the settings.
 - **Cancellation**: pass a cancellation token to `Source::search` so
   superseded searches stop early instead of being ignored.
 - **Multiple outputs**: named outputs (main stage, stage display for
   musicians showing the next stanza, livestream overlay) with their own
   program and blackout.
-- **Thumbnails and durations**: an optional enrichment step after scanning.
+- **Thumbnails and durations**: partly done. The app makes thumbnails on
+  background threads (`thumbs.rs`) and reads lengths of time the operator
+  types (`length.rs`), and the stage reports a video's duration. Still
+  open: an enrichment step after scanning, in the sources, so a result
+  carries both before it is shown.
