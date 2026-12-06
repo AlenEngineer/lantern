@@ -8,23 +8,23 @@ type video
 wait 800
 select 1
 wait 300
-press ctrl+a
+press ctrl+enter
 type pa
 wait 800
 select 1
 wait 300
-press ctrl+a
+press ctrl+enter
 # A Bible reference: the live source's passage tops its group.
 type juan 3:16-17
 wait 800
 select 1
 wait 300
 shot 2-bible-preview
-press ctrl+a
-# Start the plan: the video goes on program and plays.
-press pagedown
-wait 1000
-press ctrl+space
+press ctrl+enter
+# Start the service: the first step goes on program, and a search in a run
+# leaves the live picture and Up next where they are.
+mode start
+wait 1500
 type image
 wait 800
 select 1

@@ -1,0 +1,58 @@
+# Plan mode, Settings and Run on one screen each, for a look at the
+# labels, empty states and layout a visual change touches: the empty plan
+# and its Run pill, Settings, a plan's look box and fades, a right-click
+# ring, and a search in a run beside Up next. Run it with LANTERN_CONFIG on
+# a copy of scripts/e2e/config.toml: the plan's save writes it.
+wait 2500
+shot 1-fresh-start
+press ctrl+o
+wait 1500
+shot 2-empty-plan
+pointer 1139 36
+wait 1200
+shot 2b-empty-plan-run-pill-reason
+press ctrl+,
+wait 800
+shot 3-settings
+press escape
+wait 400
+section 5 Bienvenida
+add fixtures/image.png
+add fixtures/video.mp4
+section 15 Alabanza
+add fixtures/pages.pdf
+add fixtures/image.png
+section 10 Lecturas
+slot !b jn 3
+fade 2 1 2
+wait 800
+step 2
+wait 1500
+shot 4-plan-fades
+rename Santa Cena
+press ctrl+s
+wait 500
+click-at 173 36 left
+wait 600
+plan-look #5a1830
+wait 600
+shot 5-plan-look-hex
+press escape
+wait 300
+pointer-at-row 3
+pointer-press right
+pointer-release right
+wait 900
+shot 6-right-click-rings
+press escape
+wait 500
+mode start
+wait 2500
+shot 7-run
+type juan 3
+wait 2500
+shot 8-run-search
+press escape
+wait 800
+shot 9-run-after-escape
+quit

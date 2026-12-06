@@ -15,7 +15,7 @@ wait 800
 select 1
 wait 300
 shot 4-bible-only
-press ctrl+a
+press ctrl+enter
 press enter
 wait 500
 type !zz hello
