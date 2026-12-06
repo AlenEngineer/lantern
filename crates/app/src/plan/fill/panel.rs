@@ -538,7 +538,7 @@ impl App {
         }
         let order = switch(vec![
             place(
-                word("↓", fill.order == Order::Held),
+                word("In order", fill.order == Order::Held),
                 fill.order == Order::Held,
                 "In the order the library holds them",
                 edit(FillEdit::Order(Order::Held)),
@@ -569,10 +569,10 @@ impl App {
             )
         };
         let fits = switch(vec![
-            fit(Fit::AtMost, "≤", "Never over the time"),
-            fit(Fit::Exact, "=", "As near the time as can be"),
-            fit(Fit::AtLeast, "≥", "Never under the time"),
-            fit(Fit::Either, "±", "Either side of the time"),
+            fit(Fit::AtMost, "At most", "Never over the time"),
+            fit(Fit::Exact, "Exact", "As near the time as can be"),
+            fit(Fit::AtLeast, "At least", "Never under the time"),
+            fit(Fit::Either, "Either", "Either side of the time"),
         ]);
         let window = Wish {
             time: fill.time_on.then_some(fill.time),
@@ -633,7 +633,7 @@ impl App {
                 .align_y(Alignment::Center),
             );
         }
-        Some(iced::widget::scrollable(card).height(Fill).into())
+        Some(widgets::scrolling(card).into())
     }
 
     /// What the fill proposes, as rows under its section that are not

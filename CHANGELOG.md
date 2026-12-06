@@ -637,6 +637,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Plan mode says things in words. The plan's title reads "Total 11:48 ·
+  Goal 40:00" instead of Σ and ◎, a service's end reads "ends 10:42",
+  and being early or late reads "0:45 late". A total that rests on a
+  guessed length says so with a "~". Right-click rings name their
+  buttons, the Plays options in "This plan" and the rows of Look &
+  timing (Picture, Shown with, Sound, Fade in 0.5 s) are labelled, and
+  Fill's order and fit choices are words, not symbols.
+- An empty plan says how to start: search, drag from the library, or add
+  a section, each with its key. An empty library says what a folder is
+  for and has a button to Settings.
+- "This plan" steps aside while the list of plans is up, its colour boxes
+  fit `#000000`, and its lists use the slim scrollbar. A "tight" pace and
+  a file that changed are neutral warnings, not on-stage amber. The line
+  where Ctrl+Enter adds no longer moves the rows when a search finds
+  something, the key-picked row has a focus ring, hints stand off the
+  row they describe, and badges on pictures are a little larger.
 - The phone remote's source tiles in Live follow the desktop strip's order:
   Bible, your folders, YouTube, Images, Text, Time. Images used to come
   last.

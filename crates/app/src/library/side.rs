@@ -6,7 +6,7 @@
 //! here instead. **Check** is what would go wrong, seen early: what isn't
 //! ready, each section's time, where sound and the stage go.
 
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input, tooltip};
+use iced::widget::{Space, button, column, container, row, text, text_input, tooltip};
 use iced::{Alignment, Element, Fill, Length};
 use lantern_engine::{Look, LookChange, Phase, Plan, Rgb, Step, StepId};
 
@@ -301,14 +301,14 @@ pub(crate) fn look_control<'a>(
     let input = text_input(field.name(), typed)
         .on_input(move |typed| Message::SidePanel(SidePanelMsg::LookEdit(field, typed)))
         .size(META)
-        .padding([4, 8])
+        .padding([4, 6])
         .style(look::input(p));
     match field.colour(look) {
         Some(Rgb([r, g, b])) => row![
             widgets::swatch(iced::Color::from_rgb8(r, g, b), 16.0, 4.0, p.outline),
             input
         ]
-        .spacing(6)
+        .spacing(4)
         .align_y(Alignment::Center)
         .into(),
         None => input.into(),
@@ -326,7 +326,7 @@ pub(crate) fn set_here<'a>(
     hinted(
         p,
         button(text("set here ✕").size(size).font(BOLD).color(p.primary))
-            .padding([3, 8])
+            .padding([3, 6])
             .on_press(Message::SidePanel(SidePanelMsg::LookReset(field)))
             .style(look::pill(p, Tone::Selected)),
         about.to_string(),
@@ -349,7 +349,7 @@ impl App {
     fn look_target(&self) -> Option<StepId> {
         // The plan's own panel edits the plan's look, whatever is selected.
         self.selected
-            .filter(|_| !self.side_panel.plan_panel)
+            .filter(|_| !self.plan_panel_open())
             .filter(|id| self.engine.0.plan().get(*id).is_some())
     }
 
@@ -481,8 +481,8 @@ impl App {
         .align_y(Alignment::Center);
         let body: Element<'_, Message> = match self.side_panel.lens {
             Lens::Add => self.shelf_pane(),
-            Lens::Look => scrollable(self.look_lens(&plan)).height(Fill).into(),
-            Lens::Check => scrollable(self.check_lens(&plan)).height(Fill).into(),
+            Lens::Look => widgets::scrolling(self.look_lens(&plan)).into(),
+            Lens::Check => widgets::scrolling(self.check_lens(&plan)).into(),
         };
         column![top, body].spacing(10).height(Fill).into()
     }

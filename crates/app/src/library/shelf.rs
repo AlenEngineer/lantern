@@ -32,7 +32,7 @@ use crate::plan::pane::{Known, Thumb, kind_word};
 use crate::plan::track::{self, Key};
 use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, Tone};
 use crate::ui::palette::Palette;
-use crate::ui::widgets::{caption, hinted, scrolling, single_line};
+use crate::ui::widgets::{caption, hinted, pill, scrolling, single_line};
 use crate::{App, Clicked, Message};
 
 /// The library pane's own state: its tree, what is typed in its filter,
@@ -523,6 +523,8 @@ fn here(rows: &[ShelfRow], at: Option<&ShelfAt>) -> Option<String> {
 struct Facts {
     /// It is picked, alone or with others.
     picked: bool,
+    /// The arrow keys are on it: the one that Enter or Space acts on.
+    keys: bool,
     /// What is known of it, once it has come near sight.
     known: Option<Known>,
     /// The plan shows it, whole or a page of it.
@@ -928,9 +930,22 @@ impl App {
             rows = rows.push(folders);
             rows = rows.push(
                 container(
-                    text("No media folders yet. Add them in Settings › Library.")
-                        .size(BODY)
-                        .color(p.on_surface_variant),
+                    column![
+                        text("No media folders yet. Add one, and its pictures, videos and sounds show here to drag into the plan.")
+                            .size(BODY)
+                            .color(p.on_surface_variant),
+                        pill(
+                            p,
+                            "Add a folder in Settings",
+                            Tone::Selected,
+                            look::PILL_SMALL,
+                            Some(Message::Key {
+                                op: crate::keys::Op::Settings,
+                                only_if_empty: false,
+                            }),
+                        ),
+                    ]
+                    .spacing(10),
                 )
                 .padding([4, 8]),
             );
@@ -1028,7 +1043,11 @@ impl App {
                             .width(Fill)
                             .padding(indent.top(4.0).bottom(4.0))
                             .on_press(row.press())
-                            .style(look::row(p, picked_tone(facts.picked))),
+                            .style(look::ringed(
+                                p,
+                                facts.keys,
+                                look::row(p, picked_tone(facts.picked)),
+                            )),
                     )
                 }
             }
@@ -1179,6 +1198,7 @@ impl App {
         };
         Facts {
             picked,
+            keys: self.shelf.pick.as_ref() == Some(&file.id),
             known,
             in_plan,
             under,
@@ -1272,7 +1292,11 @@ impl App {
                     .on_press(Message::Pointer(PointerMsg::Click(Clicked::Shelf(
                         file.id.clone(),
                     ))))
-                    .style(look::row(p, picked_tone(facts.picked)));
+                    .style(look::ringed(
+                        p,
+                        facts.keys,
+                        look::row(p, picked_tone(facts.picked)),
+                    ));
                     track::seen(Key::Shelf(*at), &self.rail.places, self.held(file, pressed))
                 }))
                 .spacing(GRID_GAP)
