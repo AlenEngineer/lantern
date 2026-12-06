@@ -10,17 +10,127 @@
 //! ([`App::refused`], [`App::op_in_mode`]), not by hiding buttons: a key, a
 //! script and the phone meet the same wall.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use iced::widget::{Space, button, column, container, row, scrollable, text, tooltip};
 use iced::{Alignment, Element, Fill, Task};
-use lantern_engine::{FlowOf, Plan, StepId};
+use lantern_engine::{FlowOf, Plan, SceneId, StepId};
 
 use crate::keys::{self, Op};
-use crate::plan::files::{self, Notice};
+use crate::output::outputs;
+use crate::plan::files::{self, Notice, PlanFilesMsg};
+use crate::plan::rail;
+use crate::run::{rehearse, road};
 use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, PILL, Tone};
 use crate::ui::widgets::{chip, hinted, pill, single_line};
 use crate::{App, Message, log};
+
+/// What the mode in force holds: which it is, the service's place and
+/// its lock, what Live has shown, and the rehearsal under way.
+pub(crate) struct ModeState {
+    /// What Lantern is being used for: planning, running a plan, or
+    /// showing with none.
+    pub(crate) mode: Mode,
+    /// The running plan is unlocked for a change, and the step the service
+    /// was at when it was: it locks again when the service moves on.
+    pub(crate) unlocked: Option<Option<StepId>>,
+    /// "End the service" was pressed once, and when.
+    pub(crate) ending: Option<Instant>,
+    /// A service was running when Lantern last stopped: the step and the
+    /// slide it was at, until it is picked up there or ended.
+    pub(crate) resuming: Option<(StepId, usize)>,
+    /// What the look round found as the service was asked to start: it
+    /// starts on the next ask, or not at all.
+    pub(crate) starting: Option<Vec<String>>,
+    /// Where sound went as the last service started, for each set of
+    /// connected screens.
+    pub(crate) last_sound: outputs::Memory,
+    /// The place of the running service as it was last written down.
+    pub(crate) kept: Option<files::Running>,
+    /// The plan step the service was at, to notice arriving at a new one.
+    pub(crate) arrived_at: Option<StepId>,
+    /// What's on stage (scene and frame) and since when, to move a still
+    /// step that goes on by itself after its length.
+    pub(crate) shown_since: Option<(Option<SceneId>, usize, Instant)>,
+    /// How much had been shown when Live was entered: its session is what
+    /// was shown since.
+    pub(crate) live_from: usize,
+    /// Sections over in this service that the operator opened again.
+    pub(crate) opened: HashSet<StepId>,
+    /// Run's rail's rows, as they move while the service goes on.
+    pub(crate) road_rows: road::Rows,
+    /// The rehearsal under way.
+    pub(crate) rehearsal: Option<rehearse::Rehearsal>,
+    /// The rehearsal just over: of what, and how long it took.
+    pub(crate) rehearsed: Option<(Option<StepId>, Duration)>,
+}
+
+/// The mode switch, the service's start and end, and the rehearsal.
+#[derive(Debug, Clone)]
+pub(crate) enum ModeMsg {
+    /// The Plan or Live button of the mode switch.
+    Set(Mode),
+    /// From planning to running the plan.
+    Start,
+    /// The look round said something, and the service is not started.
+    NotYet,
+    /// From running back to planning: asked twice.
+    End,
+    /// Makes a plan of what was shown in Live.
+    SaveSession,
+    /// Rehearse a section, or the plan (`None`), in the preview; or stop.
+    Rehearse(Option<StepId>),
+    /// The rehearsal goes on to its next step now.
+    RehearseNext,
+    /// The rehearsal's clock stops, or runs again.
+    RehearsePause,
+    /// The rehearsal's clock runs at its next speed.
+    RehearseSpeed,
+    /// The rehearsal's clock ticked.
+    RehearseTick,
+}
+
+/// What moves through what is on stage: its slides, what they play or
+/// link to, and its timeline. Each reaches the projector, so none is done
+/// while planning ([`Does::Shows`]).
+#[derive(Debug, Clone)]
+pub(crate) enum ShowMsg {
+    /// Back to the plan: shows its current step again.
+    Resume,
+    /// Show slide (verse, stanza, page) N of what's on stage.
+    GotoFrame(usize),
+    /// Shows what the slide on stage plays or links to: the Nth of them.
+    Attachment(usize),
+    /// Back to the deck that was left for one of its attachments: at the
+    /// slide after the one it was left at, or at that one.
+    BackToSlides { next: bool },
+    /// The timeline is being dragged to this many seconds.
+    Scrub(f64),
+    /// The timeline was let go.
+    Scrubbed,
+}
+
+impl ModeState {
+    pub(crate) fn new(last_sound: outputs::Memory) -> Self {
+        ModeState {
+            mode: Mode::Plan,
+            unlocked: None,
+            ending: None,
+            resuming: None,
+            starting: None,
+            last_sound,
+            kept: None,
+            arrived_at: None,
+            shown_since: None,
+            live_from: 0,
+            opened: HashSet::new(),
+            road_rows: road::Rows::default(),
+            rehearsal: None,
+            rehearsed: None,
+        }
+    }
+}
 
 /// What Lantern is being used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,6 +181,7 @@ const PILL_GAP: f32 = 2.0;
 pub(crate) const SWITCH: f32 = Mode::ALL.len() as f32 * (PILL_WIDE + PILL_GAP) - PILL_GAP;
 
 /// What kind of thing a message does, as far as the modes care.
+#[derive(Debug, PartialEq, Eq)]
 enum Does {
     /// Puts something on the projector, or moves what is there.
     Shows,
@@ -87,27 +198,22 @@ enum Does {
 fn does(message: &Message) -> Does {
     use Message as M;
     match message {
-        M::Resume
-        | M::GotoFrame(_)
-        | M::Attachment(_)
-        | M::BackToSlides { .. }
-        | M::Scrub(_)
-        | M::Scrubbed => Does::Shows,
+        M::Show(_) => Does::Shows,
         M::Remove(id)
         | M::Rename(id, _)
-        | M::SetJoined(FlowOf::Step(id), _)
-        | M::SetRepeat(FlowOf::Step(id), _)
-        | M::SetShuffle(FlowOf::Step(id), _)
-        | M::SectionColor(id, _)
         | M::Rail(
-            crate::plan::rail::Act::Unloop(FlowOf::Step(id))
-            | crate::plan::rail::Act::Unshuffle(FlowOf::Step(id))
-            | crate::plan::rail::Act::Ends(FlowOf::Step(id), _),
+            rail::Act::SetJoined(FlowOf::Step(id), _)
+            | rail::Act::SetRepeat(FlowOf::Step(id), _)
+            | rail::Act::SetShuffle(FlowOf::Step(id), _)
+            | rail::Act::SectionColor(id, _)
+            | rail::Act::Unloop(FlowOf::Step(id))
+            | rail::Act::Unshuffle(FlowOf::Step(id))
+            | rail::Act::Ends(FlowOf::Step(id), _),
         )
         | M::StepSound(id, _)
         | M::SetFade(id, ..)
         | M::SoundFade(id, _)
-        | M::KeepCopy(id)
+        | M::PlanFiles(PlanFilesMsg::KeepCopy(id))
         | M::SoundFrom(id, _)
         | M::SlotSearch(id, _)
         | M::Length(id, _)
@@ -122,9 +228,12 @@ fn does(message: &Message) -> Does {
         | M::PlanGoal(_)
         | M::Fill(crate::plan::fill::panel::FillEdit::Accept)
         | M::Rail(
-            crate::plan::rail::Act::Unloop(FlowOf::Plan | FlowOf::Span(_))
-            | crate::plan::rail::Act::Unshuffle(FlowOf::Plan | FlowOf::Span(_))
-            | crate::plan::rail::Act::Ends(FlowOf::Plan | FlowOf::Span(_), _),
+            rail::Act::Unloop(FlowOf::Plan | FlowOf::Span(_))
+            | rail::Act::Unshuffle(FlowOf::Plan | FlowOf::Span(_))
+            | rail::Act::Ends(FlowOf::Plan | FlowOf::Span(_), _)
+            | rail::Act::SetRepeat(FlowOf::Plan | FlowOf::Span(_), _)
+            | rail::Act::SetShuffle(FlowOf::Plan | FlowOf::Span(_), _)
+            | rail::Act::SetJoined(FlowOf::Plan | FlowOf::Span(_), _),
         )
         | M::PlanPanel(
             crate::plan::settings_panel::PlanEdit::Folder(..)
@@ -136,26 +245,25 @@ fn does(message: &Message) -> Does {
         | M::LookEdit(..)
         | M::LookReset(_)
         | M::EditTarget
-        | M::SetRepeat(FlowOf::Plan | FlowOf::Span(_), _)
-        | M::SetShuffle(FlowOf::Plan | FlowOf::Span(_), _)
-        | M::SetJoined(FlowOf::Plan | FlowOf::Span(_), _)
         | M::NoteFor(_)
         | M::NoteEdit(_)
         | M::NoteGone(_) => Does::EditsPlan,
-        M::PlanTemplate(_)
-        | M::DuplicatePlan
-        | M::DeletePlan
-        | M::ToggleImport
-        | M::Import(_)
-        | M::FromTemplate(_)
-        | M::SetTemplate(..)
-        | M::OpenPlan(_)
-        | M::DiscardPlan
-        | M::LeavePlan
-        | M::ClosePlanMode
-        | M::EditPlanName
-        | M::PlanName(_)
-        | M::SubmitPlanName => Does::ManagesPlans,
+        M::PlanFiles(
+            PlanFilesMsg::Template(_)
+            | PlanFilesMsg::Duplicate
+            | PlanFilesMsg::Delete
+            | PlanFilesMsg::ToggleImport
+            | PlanFilesMsg::Import(_)
+            | PlanFilesMsg::FromTemplate(_)
+            | PlanFilesMsg::SetTemplate(..)
+            | PlanFilesMsg::Open(_)
+            | PlanFilesMsg::Discard
+            | PlanFilesMsg::Leave
+            | PlanFilesMsg::Close
+            | PlanFilesMsg::EditName
+            | PlanFilesMsg::Name(_)
+            | PlanFilesMsg::SubmitName,
+        ) => Does::ManagesPlans,
         _ => Does::Neither,
     }
 }
@@ -173,9 +281,9 @@ impl App {
     /// Whether the plan can be changed now: always while planning, and in
     /// a run only once it is unlocked.
     pub(crate) fn can_edit(&self) -> bool {
-        match self.mode {
+        match self.service.mode {
             Mode::Plan => true,
-            Mode::Run => self.unlocked.is_some(),
+            Mode::Run => self.service.unlocked.is_some(),
             Mode::Live => false,
         }
     }
@@ -203,17 +311,17 @@ impl App {
                 command,
                 lantern_remote::Command::Hello | lantern_remote::Command::Search { .. }
             );
-            return (self.mode == Mode::Plan && !harmless)
+            return (self.service.mode == Mode::Plan && !harmless)
                 .then_some("the phone waits until the service starts");
         }
-        match (self.mode, does(message)) {
+        match (self.service.mode, does(message)) {
             (_, Does::Neither) => None,
             (Mode::Plan, Does::Shows) => Some("nothing reaches the projector while planning"),
             (Mode::Plan, _) => None,
             (Mode::Run | Mode::Live, Does::Shows) => None,
             (Mode::Run, Does::ManagesPlans) => Some("end the service first"),
-            (Mode::Run, Does::EditsPlan) if self.unlocked.is_some() => None,
-            (Mode::Run, Does::EditsStep(id)) if self.unlocked.is_some() => (!self
+            (Mode::Run, Does::EditsPlan) if self.service.unlocked.is_some() => None,
+            (Mode::Run, Does::EditsStep(id)) if self.service.unlocked.is_some() => (!self
                 .ahead(&self.engine.0.plan(), id))
             .then_some("only what is still ahead can change"),
             (Mode::Run, _) => Some("the plan is locked while it runs"),
@@ -247,7 +355,7 @@ impl App {
         let manages = matches!(op, Op::New | Op::Open);
         // → and ← are a tree's keys only where nothing they could move
         // is on the projector.
-        let op = match (self.mode, op) {
+        let op = match (self.service.mode, op) {
             (Mode::Run | Mode::Live, Op::In) => Op::Next,
             (Mode::Run | Mode::Live, Op::Out) => Op::Prev,
             (Mode::Run | Mode::Live, Op::Pane) => {
@@ -264,17 +372,17 @@ impl App {
                 .steps()
                 .iter()
                 .any(|step| !step.is_section());
-            return match (self.mode, to) {
+            return match (self.service.mode, to) {
                 (Mode::Run, Mode::Live) => Err("end the service first"),
                 (Mode::Live, Mode::Run) => Err("a service starts from Plan"),
                 (Mode::Plan, Mode::Run) if !runs => Err("the plan has nothing to run yet"),
                 _ => Ok(op),
             };
         }
-        match self.mode {
+        match self.service.mode {
             Mode::Plan
                 if op == Op::Take
-                    && (self.search.picked().is_some() || self.shelf_pick.is_some()) =>
+                    && (self.searching.search.picked().is_some() || self.shelf.pick.is_some()) =>
             {
                 Ok(Op::AddToPlan)
             }
@@ -282,7 +390,7 @@ impl App {
             Mode::Plan if op == Op::Unlock => Err("nothing is locked while planning"),
             Mode::Plan => Ok(op),
             Mode::Run if manages => Err("end the service first"),
-            Mode::Run if edits && self.unlocked.is_none() => {
+            Mode::Run if edits && self.service.unlocked.is_none() => {
                 Err("the plan is locked while it runs")
             }
             Mode::Run
@@ -315,26 +423,30 @@ impl App {
     /// of the service.
     pub(crate) fn sync_lock(&mut self) {
         let now = self.engine.0.current_step().map(|step| step.id);
-        if self.unlocked.is_some_and(|at| at != now) || self.mode != Mode::Run {
-            self.unlocked = None;
+        if self.service.unlocked.is_some_and(|at| at != now) || self.service.mode != Mode::Run {
+            self.service.unlocked = None;
         }
-        if self.ending.is_some_and(|asked| asked.elapsed() > SURE) {
-            self.ending = None;
+        if self
+            .service
+            .ending
+            .is_some_and(|asked| asked.elapsed() > SURE)
+        {
+            self.service.ending = None;
         }
     }
 
     /// The Plan or Live button of the switch. Run is entered by starting
     /// the service and left by ending it.
     pub(crate) fn set_mode(&mut self, to: Mode) -> Task<Message> {
-        self.starting = None;
-        self.rehearsal = None;
-        self.rehearsed = None;
+        self.service.starting = None;
+        self.service.rehearsal = None;
+        self.service.rehearsed = None;
         self.filling = None;
         self.plan_panel = false;
-        self.ring = None;
-        self.pull = None;
+        self.rail.ring = None;
+        self.rail.pull = None;
         self.plan_typed = None;
-        match (self.mode, to) {
+        match (self.service.mode, to) {
             (from, to) if from == to => {}
             (Mode::Run, _) | (_, Mode::Run) => {}
             (_, to) => {
@@ -344,9 +456,9 @@ impl App {
                 self.engine.0.clear_preview();
                 self.engine.0.rewind();
                 self.selected = None;
-                self.search.unpick();
-                self.live_from = self.engine.0.log().len();
-                self.mode = to;
+                self.searching.search.unpick();
+                self.service.live_from = self.engine.0.log().len();
+                self.service.mode = to;
             }
         }
         self.preload()
@@ -355,13 +467,13 @@ impl App {
     /// From planning to running: the plan's first step goes on.
     pub(crate) fn start_service(&mut self) -> Task<Message> {
         let plan = self.engine.0.plan();
-        if self.mode != Mode::Plan || !plan.steps().iter().any(|step| !step.is_section()) {
+        if self.service.mode != Mode::Plan || !plan.steps().iter().any(|step| !step.is_section()) {
             return Task::none();
         }
         // The pane shows the plan's steps, whatever it was showing.
-        if !matches!(self.plans.mode, files::Mode::Steps) {
-            self.plans.cancel();
-            self.plans.mode = files::Mode::Steps;
+        if !matches!(self.plan_files.plans.mode, files::Mode::Steps) {
+            self.plan_files.plans.cancel();
+            self.plan_files.plans.mode = files::Mode::Steps;
         }
         // The look round, once: what it finds is said, and the next ask
         // starts the service anyway.
@@ -376,7 +488,7 @@ impl App {
             })
             .then(crate::run::before::sound)
             .flatten();
-        if self.starting.take().is_none() {
+        if self.service.starting.take().is_none() {
             let issues: Vec<crate::run::before::Trouble> = self
                 .issues(&plan)
                 .into_iter()
@@ -388,36 +500,39 @@ impl App {
                     what: issue.what,
                 })
                 .collect();
-            let last = self.last_sound.of(&self.setup);
+            let last = self.service.last_sound.of(&self.windows.setup);
             let worries = crate::run::before::worries(&issues, sound.as_ref(), last.as_deref());
             if !worries.is_empty() {
                 log(format!("mode: before the service starts: {worries:?}"));
-                self.starting = Some(worries);
+                self.service.starting = Some(worries);
                 return Task::none();
             }
         }
         if let Some(sound) = sound.filter(|sound| !sound.output.is_empty())
-            && let Err(error) = self.last_sound.keep(&self.setup, &sound.output)
+            && let Err(error) = self
+                .service
+                .last_sound
+                .keep(&self.windows.setup, &sound.output)
         {
             log(format!("mode: the sound output was not kept: {error}"));
         }
-        self.rehearsal = None;
-        self.rehearsed = None;
+        self.service.rehearsal = None;
+        self.service.rehearsed = None;
         self.filling = None;
         self.plan_panel = false;
-        self.ring = None;
-        self.pull = None;
+        self.rail.ring = None;
+        self.rail.pull = None;
         self.plan_typed = None;
         self.editing = None;
         self.selected = None;
-        self.search.unpick();
-        self.search_open = false;
+        self.searching.search.unpick();
+        self.searching.open = false;
         self.engine.0.clear_preview();
         self.engine.0.rewind();
-        self.mode = Mode::Run;
-        self.opened.clear();
-        self.unlocked = None;
-        self.ending = None;
+        self.service.mode = Mode::Run;
+        self.service.opened.clear();
+        self.service.unlocked = None;
+        self.service.ending = None;
         log("mode: the service starts");
         self.op(Op::Next)
     }
@@ -425,20 +540,20 @@ impl App {
     /// From running back to planning. Asked twice: the first press only
     /// arms it, so one stray click doesn't empty the projector.
     pub(crate) fn end_service(&mut self) -> Task<Message> {
-        if self.mode != Mode::Run {
+        if self.service.mode != Mode::Run {
             return Task::none();
         }
-        if self.ending.take().is_none() {
-            self.ending = Some(Instant::now());
+        if self.service.ending.take().is_none() {
+            self.service.ending = Some(Instant::now());
             return Task::none();
         }
         self.engine.0.clear();
         self.engine.0.clear_preview();
         self.engine.0.rewind();
         self.selected = None;
-        self.unlocked = None;
-        self.resuming = None;
-        self.mode = Mode::Plan;
+        self.service.unlocked = None;
+        self.service.resuming = None;
+        self.service.mode = Mode::Plan;
         log("mode: the service ended");
         self.preload()
     }
@@ -446,10 +561,10 @@ impl App {
     /// Unlocks the running plan for a change to what is ahead, or locks
     /// it again.
     pub(crate) fn toggle_unlock(&mut self) {
-        if self.mode != Mode::Run {
+        if self.service.mode != Mode::Run {
             return;
         }
-        self.unlocked = match self.unlocked {
+        self.service.unlocked = match self.service.unlocked {
             Some(_) => {
                 self.editing = None;
                 None
@@ -461,12 +576,12 @@ impl App {
     /// Makes a plan of what was shown this session, in the order it was
     /// shown, and opens it for planning.
     pub(crate) fn save_session(&mut self) -> Task<Message> {
-        if self.mode != Mode::Live {
+        if self.service.mode != Mode::Live {
             return Task::none();
         }
         let mut plan = Plan::new(format!("Sesión {}", files::today()));
         let mut last = None;
-        for entry in self.engine.0.log().into_iter().skip(self.live_from) {
+        for entry in self.engine.0.log().into_iter().skip(self.service.live_from) {
             // Shown twice running is one step.
             if last.as_ref() == Some(&entry.resource.id) {
                 continue;
@@ -477,14 +592,18 @@ impl App {
         if plan.is_empty() {
             return Task::none();
         }
-        match self.plans.store().adopt(plan) {
+        match self.plan_files.plans.store().adopt(plan) {
             Ok(path) => {
                 let _ = self.set_mode(Mode::Plan);
-                let replaced = self.plans.switch(&self.engine.0, files::Switch::Open(path));
+                let replaced = self
+                    .plan_files
+                    .plans
+                    .switch(&self.engine.0, files::Switch::Open(path));
                 self.switched(replaced)
             }
             Err(err) => {
-                self.plans.notice = Some(Notice::Failed(format!("Couldn't save it: {err}")));
+                self.plan_files.plans.notice =
+                    Some(Notice::Failed(format!("Couldn't save it: {err}")));
                 Task::none()
             }
         }
@@ -497,21 +616,21 @@ impl App {
         // and the strip has the service's time to show instead.
         let shown: Vec<Mode> = Mode::ALL
             .into_iter()
-            .filter(|mode| self.mode != Mode::Run || *mode == Mode::Run)
+            .filter(|mode| self.service.mode != Mode::Run || *mode == Mode::Run)
             .collect();
         const TALL: f32 = 32.0;
         let place = |mode: Mode| {
             let at = shown.iter().position(|shown| *shown == mode).unwrap_or(0);
             at as f32 * (PILL_WIDE + PILL_GAP)
         };
-        let (fill, ink) = look::pill_colours(p, self.mode.tone());
+        let (fill, ink) = look::pill_colours(p, self.service.mode.tone());
         // On its way from the mode it left: across, and from its colour.
         let (aside, fill) = match self.motion.slide() {
             Some((from, along)) => (
-                crate::ui::motion::between(place(from), place(self.mode), along),
+                crate::ui::motion::between(place(from), place(self.service.mode), along),
                 crate::ui::motion::blend(look::pill_colours(p, from.tone()).0, fill, along),
             ),
-            None => (place(self.mode), fill),
+            None => (place(self.service.mode), fill),
         };
         // Until the light arrives, the mode it is going to keeps a plain
         // pill's ground and takes its ink as the light comes: dark ink on
@@ -525,7 +644,7 @@ impl App {
             None => (ink, None),
         };
         let ground = row![
-            Space::new().width(place(self.mode)),
+            Space::new().width(place(self.service.mode)),
             container(Space::new().width(PILL_WIDE).height(TALL)).style(move |_| {
                 container::Style {
                     background: waiting.map(Into::into),
@@ -563,7 +682,7 @@ impl App {
             .iter()
             .any(|step| !step.is_section());
         let buttons = shown.iter().map(|&mode| {
-            let on = mode == self.mode;
+            let on = mode == self.service.mode;
             // Run is reached by starting the service: pressed, it starts
             // it, as Start the service does. The mode it is in is
             // pressable too, to no effect: unpressable, it would look
@@ -583,8 +702,8 @@ impl App {
                 .height(TALL)
                 .padding(0)
                 .on_press_maybe(match starts {
-                    true => can_start.then_some(Message::StartService),
-                    false => Some(Message::SetMode(mode)),
+                    true => can_start.then_some(Message::Mode(ModeMsg::Start)),
+                    false => Some(Message::Mode(ModeMsg::Set(mode))),
                 });
             let pill: Element<'_, Message> = match on {
                 true => pill.style(look::pill_clear(ink)).into(),
@@ -609,9 +728,9 @@ impl App {
         ]]
         .spacing(8)
         .align_y(Alignment::Center);
-        match self.mode {
+        match self.service.mode {
             Mode::Run => {
-                let sure = self.ending.is_some();
+                let sure = self.service.ending.is_some();
                 switch = switch.push(hinted(
                     p,
                     button(
@@ -625,7 +744,7 @@ impl App {
                         .wrapping(text::Wrapping::None),
                     )
                     .padding([6, 14])
-                    .on_press(Message::EndService)
+                    .on_press(Message::Mode(ModeMsg::End))
                     .style(look::pill(p, if sure { Tone::Alarm } else { Tone::Plain })),
                     keys::with_key("Back to planning", Op::Mode(Mode::Plan)),
                     tooltip::Position::Bottom,
@@ -643,7 +762,7 @@ impl App {
     pub(crate) fn mode_note(&self) -> Element<'_, Message> {
         let p = self.palette;
         // The look round found something: what, and the two ways on.
-        if let Some(worries) = &self.starting {
+        if let Some(worries) = &self.service.starting {
             let mut card = column![
                 text("Before you start")
                     .size(META)
@@ -661,10 +780,17 @@ impl App {
                         "Start anyway",
                         Tone::Live,
                         PILL,
-                        Some(Message::StartService)
+                        Some(Message::Mode(ModeMsg::Start))
                     )
                     .width(Fill),
-                    pill(p, "Not yet", Tone::Plain, PILL, Some(Message::NotYet)).width(Fill),
+                    pill(
+                        p,
+                        "Not yet",
+                        Tone::Plain,
+                        PILL,
+                        Some(Message::Mode(ModeMsg::NotYet))
+                    )
+                    .width(Fill),
                 ]
                 .spacing(6),
             );
@@ -681,7 +807,7 @@ impl App {
                 .into();
         }
         // A service cut short: where it was, and the way back to it.
-        if let Some((step, frame)) = self.resuming {
+        if let Some((step, frame)) = self.service.resuming {
             let label = self
                 .engine
                 .0
@@ -729,7 +855,7 @@ impl App {
         // its head once. A refusal with nothing to see reads as a fault.
         // Outside a run it has no room of its own: a refusal is said
         // over the pane ([`Self::refusal_over`]), so nothing under it moves.
-        if self.mode != Mode::Run {
+        if self.service.mode != Mode::Run {
             return Space::new().height(0).into();
         }
         self.note_line(false)
@@ -740,7 +866,7 @@ impl App {
     /// let them back up as it went. Nothing, in a run or with nothing
     /// refused.
     pub(crate) fn refusal_over(&self) -> Element<'_, Message> {
-        if self.mode == Mode::Run || self.motion.why().is_none() {
+        if self.service.mode == Mode::Run || self.motion.why().is_none() {
             return Space::new().height(0).into();
         }
         container(self.note_line(true)).padding([10, 12]).into()
@@ -786,8 +912,8 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        if self.mode == Mode::Run {
-            let (label, does, tone) = match self.unlocked {
+        if self.service.mode == Mode::Run {
+            let (label, does, tone) = match self.service.unlocked {
                 Some(_) => ("Done", "Lock the plan again", Tone::Solid),
                 None => ("Unlock", "Change what is still ahead", Tone::Selected),
             };
@@ -832,7 +958,7 @@ impl App {
             .0
             .log()
             .into_iter()
-            .skip(self.live_from)
+            .skip(self.service.live_from)
             .collect();
         let on = self.stage.program.as_ref().map(|scene| &scene.resource.id);
         let mut rows = column![].spacing(2);
@@ -887,7 +1013,7 @@ impl App {
                 "Save these as a plan",
                 Tone::Selected,
                 PILL,
-                (count > 0).then_some(Message::SaveSession),
+                (count > 0).then_some(Message::Mode(ModeMsg::SaveSession)),
             )
             .width(Fill),
         ]
@@ -898,5 +1024,119 @@ impl App {
             .width(Fill)
             .height(Fill)
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use lantern_engine::{Action, FlowOf, Plan, Repeat};
+
+    use super::{Does, Mode, ModeMsg, ShowMsg, does};
+    use crate::Message;
+    use crate::library::search::SearchMsg;
+    use crate::library::shelf::ShelfMsg;
+    use crate::plan::files::PlanFilesMsg;
+    use crate::plan::rail::Act;
+    use crate::windows::WindowMsg;
+
+    #[test]
+    fn every_move_through_the_stage_reaches_the_projector() {
+        for show in [
+            ShowMsg::Resume,
+            ShowMsg::GotoFrame(2),
+            ShowMsg::Attachment(0),
+            ShowMsg::BackToSlides { next: true },
+            ShowMsg::Scrub(1.5),
+            ShowMsg::Scrubbed,
+        ] {
+            assert_eq!(does(&Message::Show(show.clone())), Does::Shows, "{show:?}");
+        }
+    }
+
+    #[test]
+    fn a_rail_edit_changes_its_step_or_the_plan() {
+        let step = Plan::default().insert(0, "Black", Action::Blank);
+        for act in [
+            Act::SetJoined(FlowOf::Step(step), true),
+            Act::SetRepeat(FlowOf::Step(step), Repeat::Forever),
+            Act::SetShuffle(FlowOf::Step(step), true),
+            Act::SectionColor(step, 3),
+        ] {
+            assert_eq!(
+                does(&Message::Rail(act.clone())),
+                Does::EditsStep(step),
+                "{act:?}"
+            );
+        }
+        for act in [
+            Act::SetJoined(FlowOf::Plan, true),
+            Act::SetRepeat(FlowOf::Plan, Repeat::Forever),
+            Act::SetShuffle(FlowOf::Plan, false),
+        ] {
+            assert_eq!(
+                does(&Message::Rail(act.clone())),
+                Does::EditsPlan,
+                "{act:?}"
+            );
+        }
+        let typed = Message::Rail(Act::RepeatUntil("10:30".into()));
+        assert_eq!(does(&typed), Does::Neither, "typing holds nothing yet");
+    }
+
+    #[test]
+    fn plan_files_are_managed_only_outside_a_service() {
+        let step = Plan::default().insert(0, "Black", Action::Blank);
+        let path = PathBuf::from("plan.json");
+        for manage in [
+            PlanFilesMsg::Template(true),
+            PlanFilesMsg::Duplicate,
+            PlanFilesMsg::Delete,
+            PlanFilesMsg::ToggleImport,
+            PlanFilesMsg::Import(None),
+            PlanFilesMsg::FromTemplate(path.clone()),
+            PlanFilesMsg::SetTemplate(path.clone(), true),
+            PlanFilesMsg::Open(path.clone()),
+            PlanFilesMsg::Discard,
+            PlanFilesMsg::Leave,
+            PlanFilesMsg::Close,
+            PlanFilesMsg::EditName,
+            PlanFilesMsg::Name("Easter".into()),
+            PlanFilesMsg::SubmitName,
+        ] {
+            let message = Message::PlanFiles(manage.clone());
+            assert_eq!(does(&message), Does::ManagesPlans, "{manage:?}");
+        }
+        let keep = Message::PlanFiles(PlanFilesMsg::KeepCopy(step));
+        assert_eq!(does(&keep), Does::EditsStep(step));
+        for free in [
+            PlanFilesMsg::Settings,
+            PlanFilesMsg::Export,
+            PlanFilesMsg::Exported(Ok(String::new())),
+            PlanFilesMsg::ImportPath(String::new()),
+            PlanFilesMsg::Imported(Ok(path.clone())),
+            PlanFilesMsg::CheckFiles,
+            PlanFilesMsg::KeptCopy(step, Ok(path.clone())),
+        ] {
+            let message = Message::PlanFiles(free.clone());
+            assert_eq!(does(&message), Does::Neither, "{free:?}");
+        }
+    }
+
+    #[test]
+    fn the_switch_the_search_the_library_and_the_windows_are_free_in_every_mode() {
+        for message in [
+            Message::Mode(ModeMsg::Set(Mode::Live)),
+            Message::Mode(ModeMsg::Start),
+            Message::Mode(ModeMsg::End),
+            Message::Mode(ModeMsg::Rehearse(None)),
+            Message::Search(SearchMsg::Query("amazing".into())),
+            Message::Search(SearchMsg::PickOnYoutube),
+            Message::Shelf(ShelfMsg::Fold("Hymns".into())),
+            Message::Window(WindowMsg::CheckOutputs),
+        ] {
+            assert_eq!(does(&message), Does::Neither, "{message:?}");
+        }
     }
 }

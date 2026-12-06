@@ -139,6 +139,7 @@ impl App {
                 let (planned, budget) = self.section_room(section);
                 let any_used = self
                     .shelf
+                    .folders
                     .iter()
                     .flat_map(|folder| &folder.files)
                     .any(|file| self.usage.times(&file.id) > 0);
@@ -268,6 +269,7 @@ impl App {
         // left out, and with a length when it is something that plays.
         let offered: Vec<(Arc<Resource>, Thing)> = self
             .shelf
+            .folders
             .get(fill.folder)
             .map(|folder| folder.files.as_slice())
             .unwrap_or_default()
@@ -501,7 +503,7 @@ impl App {
         ]);
         // Where from: each folder of the library.
         let mut folders = column![].spacing(2);
-        for (at, folder) in self.shelf.iter().enumerate() {
+        for (at, folder) in self.shelf.folders.iter().enumerate() {
             let on = at == fill.folder;
             let colour = if on { p.primary } else { p.on_surface };
             folders = folders.push(

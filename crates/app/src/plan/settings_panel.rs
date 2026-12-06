@@ -14,6 +14,7 @@ use iced::{Alignment, Element, Fill};
 
 use crate::library;
 use crate::library::side::{self, Field, From};
+use crate::plan::files::PlanFilesMsg;
 use crate::ui::look::{self, BODY, BOLD, Icon, META, Tone};
 use crate::ui::widgets;
 use crate::{App, Message};
@@ -52,13 +53,13 @@ impl App {
                 self.filling = None;
                 self.look_typed = None;
                 self.plan_typed = None;
-                self.deleting_plan = false;
+                self.plan_files.deleting_plan = false;
             }
             PlanEdit::Close => {
                 self.keep_typed();
                 self.plan_panel = false;
                 self.look_typed = None;
-                self.deleting_plan = false;
+                self.plan_files.deleting_plan = false;
             }
             PlanEdit::Folder(at, typed) => {
                 // Another row was being typed in: that one is meant.
@@ -174,7 +175,7 @@ impl App {
 
         let template = button(widgets::switch(p, plan.template))
             .padding(0)
-            .on_press(Message::PlanTemplate(!plan.template))
+            .on_press(Message::PlanFiles(PlanFilesMsg::Template(!plan.template)))
             .style(look::row(p, Tone::Plain));
         let mut about = column![].spacing(8);
         for (called, field) in self.plan_fields(&plan) {
@@ -332,24 +333,28 @@ impl App {
                 .style(look::pill(p, tone))
         };
         let foot = row![
-            act("Make a copy", Tone::Plain, Some(Message::DuplicatePlan)),
             act(
-                if self.copying {
+                "Make a copy",
+                Tone::Plain,
+                Some(Message::PlanFiles(PlanFilesMsg::Duplicate))
+            ),
+            act(
+                if self.plan_files.copying {
                     "Exporting…"
                 } else {
                     "Export"
                 },
                 Tone::Plain,
-                (!self.copying).then_some(Message::ExportPlan)
+                (!self.plan_files.copying).then_some(Message::PlanFiles(PlanFilesMsg::Export))
             ),
             act(
-                if self.deleting_plan {
+                if self.plan_files.deleting_plan {
                     "For good?"
                 } else {
                     "Delete"
                 },
                 Tone::Danger,
-                Some(Message::DeletePlan)
+                Some(Message::PlanFiles(PlanFilesMsg::Delete))
             ),
         ]
         .spacing(8);

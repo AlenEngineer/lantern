@@ -726,7 +726,7 @@ impl App {
             .align_y(Alignment::Center)
             .into(),
         };
-        let screen = match &self.place {
+        let screen = match &self.windows.place {
             Some(Place::Preferred(name) | Place::Remembered(name) | Place::Spare(name)) => {
                 (name.clone(), p.on_surface)
             }
@@ -738,6 +738,7 @@ impl App {
                 row![
                     look::icon(
                         if self
+                            .windows
                             .place
                             .as_ref()
                             .is_some_and(|place| *place != Place::Nowhere)

@@ -11,6 +11,8 @@ use iced::{Alignment, Element, Fill};
 use lantern_engine::{Action, Kind, Plan, Step, StepId};
 
 use crate::keys::{self, Op};
+use crate::plan::files::PlanFilesMsg;
+use crate::plan::rail;
 use crate::ui::length;
 use crate::ui::look::{self, BODY, Icon, META, Tone};
 use crate::ui::palette::Palette;
@@ -137,7 +139,7 @@ impl App {
         let id = step.id;
         // Nothing to do to a step the mode won't let change: a locked
         // plan, or in a run a step the service has reached or passed.
-        let running = self.mode == crate::mode::Mode::Run;
+        let running = self.service.mode == crate::mode::Mode::Run;
         if !self.can_edit() || (running && !self.ahead(&self.engine.0.plan(), id)) {
             return Space::new().into();
         }
@@ -171,6 +173,7 @@ impl App {
         }
         if takes_sound(step) {
             let picked = self
+                .searching
                 .search
                 .picked()
                 .filter(|resource| resource.kind == Kind::Audio);
@@ -234,7 +237,7 @@ impl App {
                 text("keep a copy").size(META).color(p.tertiary).into(),
                 Tone::Plain,
                 "This file is outside your media folders. Copy it to where Lantern keeps plans' media, so the plan still has it if the original moves".into(),
-                Message::KeepCopy(id),
+                Message::PlanFiles(PlanFilesMsg::KeepCopy(id)),
             ));
         }
         // A step comes once, or again: a section has that on its row.
@@ -247,14 +250,14 @@ impl App {
                     Tone::Selected
                 },
                 "Comes again, or once. Right click its dot for how often".into(),
-                Message::SetRepeat(
+                Message::Rail(rail::Act::SetRepeat(
                     lantern_engine::FlowOf::Step(id),
                     if step.flow.repeat == lantern_engine::Repeat::Once {
                         lantern_engine::Repeat::Times(2)
                     } else {
                         lantern_engine::Repeat::Once
                     },
-                ),
+                )),
             ));
         }
         actions = actions

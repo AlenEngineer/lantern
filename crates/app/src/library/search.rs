@@ -11,10 +11,84 @@
 //! the latest live search's events are kept.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use lantern_engine::{
     Bang, Engine, Hit, Kind, Origin, Query, Resource, ResourceId, Scope, SearchEvent, SearchStream,
 };
+
+use crate::keys::Op;
+use crate::media::web_player::WebPlayer;
+use crate::media::yt_titles;
+
+/// The dashboard's search: the box and its results, whether it is open,
+/// what typing does next, and the YouTube picker beside it.
+#[derive(Default)]
+pub(crate) struct SearchState {
+    pub(crate) search: Search,
+    /// The search is open in the middle pane. Closed, the middle shows
+    /// the keys, and the arrows and Enter are the plan pane's.
+    pub(crate) open: bool,
+    /// Something just went on stage and nothing's been typed since: the
+    /// arrows step its slides even with text in the search box.
+    pub(crate) stepping: bool,
+    /// When a letter was last typed with the search closed, where it goes
+    /// nowhere.
+    pub(crate) stray: Option<Instant>,
+    /// A search result just went on stage: what's typed next starts a new
+    /// search instead of adding to the old one.
+    pub(crate) spent: bool,
+    /// The library's change count the search last followed.
+    pub(crate) index_changes: u64,
+    /// The picker, YouTube's own site in a window, while it's open, and
+    /// whether its window is on the dashboard's screen yet.
+    pub(crate) picker: Option<WebPlayer>,
+    pub(crate) picker_placed: bool,
+}
+
+impl SearchState {
+    /// What text typed into the open search makes of the query: a new
+    /// query once a result went on stage, else more of the one there.
+    /// The arrows are the box's again.
+    pub(crate) fn typed_query(&mut self, typed: String) -> String {
+        self.stepping = false;
+        if std::mem::take(&mut self.spent) {
+            typed
+        } else {
+            format!("{}{typed}", self.search.query)
+        }
+    }
+}
+
+/// What is typed into the search, what it finds, and the YouTube picker.
+#[derive(Debug, Clone)]
+pub(crate) enum SearchMsg {
+    /// The search box changed.
+    Query(String),
+    /// The pause after this edit of the query is over.
+    Paused(u64),
+    /// An event from the live search with this ticket.
+    Searched(u64, Arc<SearchEvent>),
+    /// Every source answered the live search with this ticket.
+    Done(u64),
+    /// A result was picked, which previews it.
+    Pick(ResourceId),
+    /// A bang was clicked: start a query with it.
+    Bang(String),
+    /// Text typed while the search box didn't have focus: it goes there.
+    Type(String),
+    /// A key that types while the search is open and acts once it is
+    /// closed: Space, which goes on to what is next.
+    KeyIfClosed { op: Op, typed: String },
+    /// Time to see whether a watched folder changed the index.
+    CheckIndex,
+    /// Open the picker on YouTube's search for what's typed.
+    PickOnYoutube,
+    /// A video picked on YouTube's site, by id (from the picker, or a script).
+    Picked(String),
+    /// What YouTube says a picked video is called.
+    PickTitled(String, Result<yt_titles::Title, String>),
+}
 
 /// Results from one source, under its display name.
 #[derive(Debug, Clone, PartialEq)]
@@ -772,5 +846,22 @@ mod tests {
         assert_eq!(search.scope, Scope::Everything);
         search.clear(&engine);
         assert_eq!(search.query, "");
+    }
+
+    #[test]
+    fn typing_after_a_result_went_on_stage_starts_a_new_query() {
+        let mut state = SearchState::default();
+        state.search.query = "amazing".into();
+        state.stepping = true;
+        assert_eq!(
+            state.typed_query(" g".into()),
+            "amazing g",
+            "more of the query"
+        );
+        assert!(!state.stepping, "the arrows are the box's again");
+        state.spent = true;
+        assert_eq!(state.typed_query("h".into()), "h", "a new query");
+        assert!(!state.spent, "only the first letter after starts anew");
+        assert_eq!(state.typed_query("o".into()), "amazingo");
     }
 }

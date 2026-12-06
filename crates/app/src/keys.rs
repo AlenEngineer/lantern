@@ -19,6 +19,7 @@ use iced::event;
 use iced::keyboard::{self, Key, key::Named};
 
 use crate::Message;
+use crate::library::search::SearchMsg;
 use crate::mode::Mode;
 
 /// What the operator can do from a key, a button or a script's `press`.
@@ -759,11 +760,11 @@ pub fn key_event(
                 .map(|text| text.to_string());
             return match (used, repeat, typed) {
                 (true, ..) => None,
-                (false, true, typed) => typed.map(Message::Type),
-                (false, false, typed) => Some(Message::KeyIfClosed {
+                (false, true, typed) => typed.map(|typed| Message::Search(SearchMsg::Type(typed))),
+                (false, false, typed) => Some(Message::Search(SearchMsg::KeyIfClosed {
                     op,
                     typed: typed.unwrap_or_default(),
-                }),
+                })),
             };
         }
         let repeats = matches!(op, Op::PickNext | Op::PickPrev);
@@ -773,7 +774,7 @@ pub fn key_event(
         });
     }
     let typed = text.filter(|text| !text.chars().any(char::is_control))?;
-    (!used && !ctrl && !alt).then(|| Message::Type(typed.to_string()))
+    (!used && !ctrl && !alt).then(|| Message::Search(SearchMsg::Type(typed.to_string())))
 }
 
 #[cfg(test)]
@@ -849,7 +850,7 @@ mod tests {
     #[test]
     fn letters_and_space_type_instead_of_acting() {
         assert!(
-            matches!(press(Key::Character("b".into()), NONE, FREE), Some(Message::Type(t)) if t == "b")
+            matches!(press(Key::Character("b".into()), NONE, FREE), Some(Message::Search(SearchMsg::Type(t))) if t == "b")
         );
         assert!(
             press(Key::Character("b".into()), NONE, TYPING).is_none(),
@@ -864,7 +865,7 @@ mod tests {
         // search is open.
         assert!(matches!(
             press(Key::Character(" ".into()), NONE, FREE),
-            Some(Message::KeyIfClosed { op: Op::Next, typed }) if typed == " "
+            Some(Message::Search(SearchMsg::KeyIfClosed { op: Op::Next, typed })) if typed == " "
         ));
         assert!(
             press(Key::Character(" ".into()), NONE, TYPING).is_none(),

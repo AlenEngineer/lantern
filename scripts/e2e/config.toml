@@ -1,12 +1,12 @@
-# The config every e2e run uses. Relative paths are relative to this file.
-# The colours are a copy of a Matugen palette, so screenshots show roles.
-colors = "fixtures/colors.json"
+# Lantern's config, written by its settings (Ctrl+,).
+
+colors = "/home/alen/.t3/worktrees/chorquest/t3-3c6feba1-891f4804cbe5c9ce/scripts/e2e/fixtures/colors.json"
 
 [[folders]]
-path = "fixtures"
+path = "/home/alen/.t3/worktrees/chorquest/t3-3c6feba1-891f4804cbe5c9ce/scripts/e2e/fixtures"
 label = "Fixtures"
 
 [[bibles]]
 lang = "es"
-path = "../../sources/bible/fixtures/sample.tsv"
+path = "/home/alen/.t3/worktrees/chorquest/t3-3c6feba1-891f4804cbe5c9ce/scripts/e2e/../../sources/bible/fixtures/sample.tsv"
 name = "RV1909"

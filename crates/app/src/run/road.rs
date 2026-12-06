@@ -444,13 +444,13 @@ impl App {
             return (timed.position, duration.saturating_sub(timed.position));
         }
         let length = self.estimate(step).length;
-        let up = match (scene, self.shown_since) {
+        let up = match (scene, self.service.shown_since) {
             (Some(scene), Some((Some(shown), frame, since))) if shown == scene.id => {
                 let frames = crate::frame_count(scene).max(1);
                 length / u32::try_from(frames).unwrap_or(1) * u32::try_from(frame).unwrap_or(0)
                     + since.elapsed()
             }
-            _ => match self.shown_since {
+            _ => match self.service.shown_since {
                 Some((None, _, since)) => since.elapsed(),
                 _ => Duration::ZERO,
             },
@@ -562,9 +562,9 @@ impl App {
         );
         let colors = plan.section_colors();
         let hue = |id: StepId| crate::plan::pane::section_hue(p, &colors, id);
-        let places = self.places.clone();
+        let places = self.rail.places.clone();
         let motion = &self.motion;
-        let rows = &self.road_rows;
+        let rows = &self.service.road_rows;
         let shown = road.shown();
         let whos: Vec<Who> = shown.iter().map(|row| road.who(*row)).collect();
         // Just gone on: what comes in grows, and what went closes up.
@@ -875,7 +875,7 @@ impl App {
             Space::new().width(RAIL),
             column![Space::new().height(LEVEL - HEAD_LINE / 2.0), line],
         ];
-        mouse_area(track::seen(key, &self.places, head))
+        mouse_area(track::seen(key, &self.rail.places, head))
             .on_double_click(Message::Fold(section))
             .interaction(mouse::Interaction::Pointer)
             .into()
