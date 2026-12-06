@@ -1,0 +1,27 @@
+# The strip in a run on a 1280x720 dashboard: whole parts only, the time
+# of day always there, and the stage window closed only on a second F7.
+starts 20:48
+section 0:20 Alabanza
+add fixtures/video.mp4
+add fixtures/image.png
+section 1:00 Palabra
+add fixtures/pages.pdf
+wait 1500
+shot 1-planning
+mode start
+wait 2500
+shot 2-running
+press f7
+wait 300
+shot 3-again-to-close
+press f7
+wait 1000
+shot 4-stage-closed
+press f7
+wait 1500
+press ctrl+b
+wait 300
+shot 5-blackout-on
+press ctrl+b
+wait 300
+shot 6-blackout-off
