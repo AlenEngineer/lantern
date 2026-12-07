@@ -9,10 +9,10 @@ shot 1-plan
 step 2
 type image
 wait 800
-press ctrl+a
+press ctrl+enter
 type !b juan 3:16-17
 wait 800
-press ctrl+a
+press ctrl+enter
 wait 500
 shot 2-added-in-place
 press alt+up
