@@ -247,3 +247,17 @@ fn an_empty_search_never_offers_the_selected_steps_acts() {
         "the panel shows no step, so no Remove"
     );
 }
+
+#[test]
+fn the_phone_gets_a_sections_time_exact_not_rough() {
+    let home = tempfile::tempdir().unwrap();
+    let app = app(home.path());
+    let mut plan = lantern_engine::Plan::new("Sunday");
+    plan.section("Sermon", Some(Duration::from_secs(240)));
+    plan.section("Open", None);
+    let [sermon, open] = plan.steps() else {
+        panic!("two sections")
+    };
+    assert_eq!(app.remote_detail(sermon), "4:00");
+    assert_eq!(app.remote_detail(open), "");
+}

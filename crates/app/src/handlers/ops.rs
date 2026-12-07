@@ -650,6 +650,9 @@ impl App {
                 }
             }
             Op::Open => {
+                // The panel is for the plan, not the list: it is put
+                // away, so it isn't back when the list is closed.
+                self.side_panel.plan_panel = false;
                 self.plan_files.list_pick = None;
                 self.plan_files.plans.browse();
             }
@@ -780,6 +783,33 @@ mod tests {
         assert!(
             app.service.closing_stage.is_none(),
             "the strip stops asking for the second press"
+        );
+    }
+
+    #[test]
+    fn opening_your_plans_puts_this_plan_away_for_good() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let _ = app.plan_edit(crate::plan::settings_panel::PlanEdit::Toggle);
+        assert!(app.plan_panel_open());
+
+        let open = |app: &mut App| {
+            let _ = app.update(Message::Key {
+                op: Op::Open,
+                only_if_empty: false,
+            });
+        };
+        open(&mut app);
+        assert!(!app.plan_panel_open(), "the list covers the plan");
+        assert!(
+            !app.side_panel.plan_panel,
+            "and the panel is closed, not hidden"
+        );
+
+        open(&mut app);
+        assert!(
+            !app.plan_panel_open(),
+            "closing the list doesn't bring This plan back"
         );
     }
 }

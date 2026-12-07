@@ -1046,12 +1046,12 @@ impl App {
 
     /// The few words at the end of a row: what kind of step it is, else
     /// how long it takes.
-    fn remote_detail(&self, step: &Step) -> String {
+    pub(crate) fn remote_detail(&self, step: &Step) -> String {
         match &step.action {
             Action::Live { hint, shown } => slot_detail(hint.as_ref(), shown.len()),
             Action::Blank => "black".to_string(),
             Action::Note => "note".to_string(),
-            Action::Section { budget, .. } => budget.map(length::rough).unwrap_or_default(),
+            Action::Section { budget, .. } => budget.map(length::clock).unwrap_or_default(),
             Action::Show { .. } => self.step_length(step),
         }
     }
