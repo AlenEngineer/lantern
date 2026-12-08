@@ -21,6 +21,7 @@ lantern-source-local.workspace = true
 lantern-source-bible.workspace = true
 lantern-source-youtube.workspace = true
 lantern-web-protocol.workspace = true
+lantern-ui.workspace = true
 lantern-source-brave.workspace = true
 iced.workspace = true
 iced_video_player.workspace = true

@@ -409,16 +409,6 @@ impl App {
         let glyph = |icon: Icon, on: bool| -> Element<'static, Message> {
             look::icon(icon, 16.0, ink(on)).into()
         };
-        let round = |label: &'static str, message: Message| {
-            button(
-                container(text(label).size(BODY).color(p.on_surface))
-                    .center_x(26)
-                    .center_y(26),
-            )
-            .padding(0)
-            .on_press(message)
-            .style(look::pill(p, Tone::Plain))
-        };
         // The two things to fill to, each with its switch and its steps.
         let target = |icon: Icon,
                       on: bool,
@@ -445,14 +435,24 @@ impl App {
                     ]
                     .align_y(Alignment::Center),
                     row![
-                        round("−", edit(fewer)),
+                        lantern_ui::stepper_button(
+                            p,
+                            lantern_ui::StepDir::Minus,
+                            format!("Decrease {about}"),
+                            Some(edit(fewer)),
+                        ),
                         container(text(shown).size(20).font(BOLD).color(if on {
                             p.on_surface
                         } else {
                             p.on_surface_variant
                         }))
                         .center_x(Fill),
-                        round("+", edit(more)),
+                        lantern_ui::stepper_button(
+                            p,
+                            lantern_ui::StepDir::Plus,
+                            format!("Increase {about}"),
+                            Some(edit(more)),
+                        ),
                     ]
                     .align_y(Alignment::Center),
                 ]
@@ -581,9 +581,19 @@ impl App {
         }
         .window();
         let mut margin = row![
-            round("−", edit(FillEdit::Margin(false))),
+            lantern_ui::stepper_button(
+                p,
+                lantern_ui::StepDir::Minus,
+                "Narrower time margin",
+                Some(edit(FillEdit::Margin(false))),
+            ),
             text(length::clock(fill.margin)).size(BODY).font(BOLD),
-            round("+", edit(FillEdit::Margin(true))),
+            lantern_ui::stepper_button(
+                p,
+                lantern_ui::StepDir::Plus,
+                "Wider time margin",
+                Some(edit(FillEdit::Margin(true))),
+            ),
             Space::new().width(Fill),
         ]
         .spacing(10)
@@ -604,10 +614,7 @@ impl App {
                 look::icon(Icon::Fill, 16.0, p.primary),
                 text("Fill").size(BODY).font(BOLD).color(p.primary),
                 Space::new().width(Fill),
-                button(text("✕").size(META).color(p.on_surface_variant))
-                    .padding([2, 6])
-                    .on_press(edit(FillEdit::Close))
-                    .style(look::row(p, Tone::Plain)),
+                lantern_ui::close_button(p, "Close Fill", Some(edit(FillEdit::Close))),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -723,10 +730,7 @@ impl App {
                 tooltip::Position::Top,
             ),
             Space::new().width(Fill),
-            button(text("✕").size(BODY).color(p.on_surface_variant))
-                .padding([6, 12])
-                .on_press(edit(FillEdit::Close))
-                .style(look::row(p, Tone::Plain)),
+            lantern_ui::close_button(p, "Discard proposals", Some(edit(FillEdit::Close))),
             button(
                 row![
                     look::icon(Icon::Check, 16.0, p.on_primary),
@@ -770,6 +774,14 @@ impl App {
             .unwrap_or_default();
             // Newly drawn, it drops in after the one before it.
             let dropped = self.motion.dropping(&pick.id).unwrap_or(1.0);
+            let usage_tip = match (times, weeks) {
+                (0, _) => "Never used before".to_string(),
+                (1, Some(0)) => "Used once, this week".to_string(),
+                (1, Some(w)) => format!("Used once, {w}w ago"),
+                (n, Some(0)) => format!("Used {n} times, last this week"),
+                (n, Some(w)) => format!("Used {n} times, last {w}w ago"),
+                (n, None) => format!("Used {n} times"),
+            };
             rows = rows.push(
                 container(drawn::dashed(
                     container(
@@ -783,8 +795,17 @@ impl App {
                             )
                             .width(Fill)
                             .clip(true),
-                            meter(level, colour, p.outline_variant),
-                            text(since).size(META).color(colour),
+                            lantern_ui::indicator(
+                                p,
+                                row![
+                                    meter(level, colour, p.outline_variant),
+                                    text(since).size(META).color(colour),
+                                ]
+                                .spacing(6)
+                                .align_y(Alignment::Center),
+                                None,
+                                Some((usage_tip.as_str(), tooltip::Position::Top)),
+                            ),
                             text(long).size(META).color(p.on_surface_variant),
                             hinted(
                                 p,
@@ -806,10 +827,11 @@ impl App {
                                 },
                                 tooltip::Position::Top,
                             ),
-                            button(text("✕").size(META).color(p.on_surface_variant))
-                                .padding([2, 6])
-                                .on_press(edit(FillEdit::Out(pick.id.clone())))
-                                .style(look::row(p, Tone::Plain)),
+                            lantern_ui::close_button(
+                                p,
+                                "Remove from proposal",
+                                Some(edit(FillEdit::Out(pick.id.clone()))),
+                            ),
                         ]
                         .spacing(8)
                         .align_y(Alignment::Center),

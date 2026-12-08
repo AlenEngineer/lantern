@@ -39,24 +39,8 @@ pub const LIFT: Duration = Duration::from_millis(160);
 /// How long a ring takes to open, all its buttons popped out.
 pub const BUBBLE: Duration = Duration::from_millis(420);
 
-/// How far out the `n`th of `of` buttons of a ring is when it has
-/// opened `t` of the way: each pops out a little after the one before,
-/// past where it goes and back, like a bubble. 0 before it starts, 1
-/// once it has settled.
-pub fn bubble(t: f32, n: usize, of: usize) -> f32 {
-    // Each takes this much of the time; the rest is how late the last
-    // one starts.
-    const POP: f32 = 0.6;
-    let late = match of {
-        0 | 1 => 0.0,
-        of => (1.0 - POP) * n as f32 / (of - 1) as f32,
-    };
-    let x = ((t - late) / POP).clamp(0.0, 1.0);
-    // An overshoot that settles: easing out "back".
-    const BACK: f32 = 1.9;
-    let x = x - 1.0;
-    1.0 + (BACK + 1.0) * x * x * x + BACK * x * x
-}
+use lantern_ui::animate::shake;
+pub use lantern_ui::animate::{Glide, between, blend, bubble, ease};
 /// A search result travelling to its row in the plan.
 pub const FLIGHT: Duration = Duration::from_millis(420);
 /// Each thing a fill proposes dropping in, one after another.
@@ -598,105 +582,6 @@ impl Motion {
                 .refused
                 .as_ref()
                 .is_some_and(|(_, light, _)| light.running(Instant::now()))
-    }
-}
-
-/// A shake of the head over `t` from 0 to 1: five pixels one way, back,
-/// fewer the other way, and still at the end.
-fn shake(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    -5.0 * (t * std::f32::consts::TAU).sin() * (1.0 - t)
-}
-
-/// `from` to `to`, `t` of the way, each part of the colour by itself.
-pub fn blend(from: iced::Color, to: iced::Color, t: f32) -> iced::Color {
-    iced::Color {
-        r: between(from.r, to.r, t),
-        g: between(from.g, to.g, t),
-        b: between(from.b, to.b, t),
-        a: between(from.a, to.a, t),
-    }
-}
-
-/// `from` to `to`, `t` of the way.
-pub fn between(from: f32, to: f32, t: f32) -> f32 {
-    from + (to - from) * t
-}
-
-/// Fast at first, slowing to a stop.
-pub fn ease(far: f32) -> f32 {
-    1.0 - (1.0 - far.clamp(0.0, 1.0)).powi(3)
-}
-
-/// A number on its way from where it was to where it should be: evenly,
-/// or fast at first and settling.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Glide {
-    from: f32,
-    pub to: f32,
-    since: Instant,
-    length: Duration,
-    eased: bool,
-}
-
-impl Glide {
-    /// Already where it should be.
-    pub fn at(to: f32, now: Instant) -> Glide {
-        Glide {
-            from: to,
-            to,
-            since: now,
-            length: Duration::ZERO,
-            eased: false,
-        }
-    }
-
-    /// From `from` to `to` over `length`, set off at `now`.
-    pub fn new(from: f32, to: f32, now: Instant, length: Duration, eased: bool) -> Glide {
-        Glide {
-            from,
-            to,
-            since: now,
-            length,
-            eased,
-        }
-    }
-
-    /// From where it is at `now` on to `to` instead.
-    pub fn towards(self, to: f32, now: Instant, length: Duration, eased: bool) -> Glide {
-        Glide::new(self.shown(now), to, now, length, eased)
-    }
-
-    /// How far along its way it is, 0 to 1.
-    fn far(&self, now: Instant) -> f32 {
-        match self.length.is_zero() {
-            true => 1.0,
-            false => (now.saturating_duration_since(self.since).as_secs_f32()
-                / self.length.as_secs_f32())
-            .clamp(0.0, 1.0),
-        }
-    }
-
-    /// Where it is shown at `now`.
-    pub fn shown(&self, now: Instant) -> f32 {
-        let far = self.far(now);
-        between(self.from, self.to, if self.eased { ease(far) } else { far })
-    }
-
-    pub fn moving(&self, now: Instant) -> bool {
-        self.far(now) < 1.0
-    }
-
-    /// When it will have gone `least` further than where it is at `now`:
-    /// at once while eased, as it goes fast at first. `None` once there.
-    pub fn when_moved(&self, least: f32, now: Instant) -> Option<Instant> {
-        self.moving(now).then_some(())?;
-        if self.eased {
-            return Some(now);
-        }
-        let speed = (self.to - self.from).abs() / self.length.as_secs_f32();
-        let wait = Duration::try_from_secs_f32(least / speed).unwrap_or(self.length);
-        Some((now + wait).min(self.since + self.length))
     }
 }
 

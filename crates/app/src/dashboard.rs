@@ -1138,7 +1138,10 @@ impl App {
         };
         // Asked once to close in a run or Live: it says the next press
         // closes it.
-        let closing = self.service.closing_stage.is_some();
+        let closing = self
+            .service
+            .closing_stage
+            .is_armed(std::time::Instant::now());
         let stage_label = if closing { "Again to close" } else { "" };
         let act_wide = match layout.strip {
             Strip::Planning => 15.0 + 8.0 + crate::ui::widgets::steady(START, BODY) + 28.0,
@@ -1249,19 +1252,15 @@ impl App {
                         .into(),
                 };
             let about = bang_about(&bang);
-            right = right.push(
-                iced::widget::tooltip(
-                    button(face)
-                        .padding([9, 10])
-                        .on_press(Message::Search(SearchMsg::Bang(bang.bang.clone())))
-                        .style(look::strip_item(p, tone)),
-                    container(text(about).size(META))
-                        .padding([4, 8])
-                        .style(look::tip(p)),
-                    iced::widget::tooltip::Position::Bottom,
-                )
-                .delay(look::TIP_DELAY),
-            );
+            right = right.push(hinted(
+                p,
+                button(face)
+                    .padding([9, 10])
+                    .on_press(Message::Search(SearchMsg::Bang(bang.bang.clone())))
+                    .style(look::strip_item(p, tone)),
+                about,
+                iced::widget::tooltip::Position::Bottom,
+            ));
         }
         let search_tone = if self.searching.open {
             Tone::Selected

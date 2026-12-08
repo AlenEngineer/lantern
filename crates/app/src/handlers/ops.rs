@@ -742,14 +742,20 @@ mod tests {
                 app.windows.stage.is_some(),
                 "{mode:?}: the first press arms"
             );
-            assert!(app.service.closing_stage.is_some(), "{mode:?}: it says so");
+            assert!(
+                app.service.closing_stage.is_armed(Instant::now()),
+                "{mode:?}: it says so"
+            );
             press(&mut app);
             assert!(app.windows.stage.is_none(), "{mode:?}: the second closes");
             assert!(
                 !app.windows.stage_lost,
                 "{mode:?}: closed by hand, no alarm"
             );
-            assert!(app.service.closing_stage.is_none(), "{mode:?}: disarmed");
+            assert!(
+                !app.service.closing_stage.is_armed(Instant::now()),
+                "{mode:?}: disarmed"
+            );
         }
     }
 
@@ -775,17 +781,17 @@ mod tests {
     fn a_first_press_to_close_the_stage_is_forgotten_after_a_while() {
         let (_home, mut app) = opened(Mode::Run);
         let long_ago = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
-        app.service.closing_stage = Some(long_ago);
+        app.service.closing_stage.arm(long_ago);
         press(&mut app);
         assert!(app.windows.stage.is_some(), "a late second press only arms");
-        assert!(app.service.closing_stage.is_some());
+        assert!(app.service.closing_stage.is_armed(Instant::now()));
 
-        app.service.closing_stage = Some(long_ago);
+        app.service.closing_stage.arm(long_ago);
         let _ = app.update(Message::Pointer(crate::handlers::PointerMsg::Button(
             None, false,
         )));
         assert!(
-            app.service.closing_stage.is_none(),
+            !app.service.closing_stage.is_armed(Instant::now()),
             "the strip stops asking for the second press"
         );
     }

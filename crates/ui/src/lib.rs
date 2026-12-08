@@ -1,0 +1,32 @@
+//! Shared UI tokens, animation primitives, and reusable iced widgets for
+//! Lantern.
+//!
+//! This crate has zero dependency on `lantern-app` or `lantern-engine`: every
+//! control is generic over `Message` and derives its colours from [`Palette`]
+//! and [`Tone`].
+
+pub mod animate;
+pub mod palette;
+pub mod tokens;
+pub mod widgets;
+
+pub use animate::{
+    Glide, HOVER_DURATION, HoverPress, MotionConfig, PRESS_DURATION, between, blend, bubble, ease,
+    shake,
+};
+pub use palette::{
+    APART, EDGE, NOTE_INK, NOTE_ON_INK, NOTE_SURFACE, Palette, SECTION_SLOTS, SOUND_LINE,
+    Source as PaletteSource, delta_e,
+};
+pub use tokens::{
+    BADGE, BODY, BOLD, CARD_RADIUS, COMPACT, CTA, ControlSize, DISABLED, FOCUS, HEADING, MEDIUM,
+    META, PILL, PILL_RADIUS, PILL_SMALL, PRESS_VEIL, ROW_RADIUS, SCROLLBAR, SCROLLBAR_GAP,
+    SCROLLBAR_GUTTER, SELECTED, THUMB_RADIUS, TIP_DELAY, TIP_GAP, TIP_MAX_WIDTH, TITLE, Tone, UI,
+    VEIL, animated_fill, focus_ring, ghost, pill, ringed, row, scrollbar, styled, theme, tip, veil,
+    veil_at,
+};
+pub use widgets::{
+    Button, ConfirmState, DEFAULT_CONFIRM_WINDOW, IconButton, StepDir, caption, chip, close_button,
+    confirm_button, hinted, hinted_if, indicator, list_row, place, place_ink, places, rule,
+    scroll_area, segmented, stepper_button, swatch, switch, toggle,
+};

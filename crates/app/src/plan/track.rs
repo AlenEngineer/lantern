@@ -1126,7 +1126,7 @@ fn paint(
                 },
                 ..Stroke::default()
                     .with_width(1.2)
-                    .with_color(Color::from_rgba(0.953, 0.835, 0.541, 0.8))
+                    .with_color(lantern_ui::Palette::tint(lantern_ui::NOTE_INK, 0.8))
             },
         );
     }
@@ -1233,7 +1233,7 @@ fn dot(frame: &mut Frame, stop: &Stop, middle: Point, moves: &Moves) {
 
 /// A note's mark, numbered `n`, its middle at `at`.
 fn note_mark(frame: &mut Frame, at: Point, n: usize) {
-    const INK: Color = Color::from_rgb(0.953, 0.835, 0.541);
+    const INK: Color = lantern_ui::NOTE_INK;
     frame.fill(
         &Path::rounded_rectangle(
             Point::new(at.x - 6.5, at.y - 6.5),
@@ -1245,7 +1245,7 @@ fn note_mark(frame: &mut Frame, at: Point, n: usize) {
     frame.fill_text(canvas::Text {
         content: n.to_string(),
         position: at,
-        color: Color::from_rgb(0.09, 0.09, 0.11),
+        color: lantern_ui::NOTE_ON_INK,
         size: 9.0.into(),
         font: crate::ui::look::BOLD,
         align_x: iced::widget::text::Alignment::Center,

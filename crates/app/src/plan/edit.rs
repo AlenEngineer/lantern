@@ -13,7 +13,6 @@ use lantern_engine::{Action, Kind, Plan, Step, StepId};
 use crate::handlers::PlanEditMsg;
 use crate::keys::{self, Op};
 use crate::plan::files::PlanFilesMsg;
-use crate::plan::pane::TIP_GAP;
 use crate::ui::length;
 use crate::ui::look::{self, Icon, META, Tone};
 use crate::ui::palette::Palette;
@@ -219,18 +218,9 @@ impl App {
             return Space::new().into();
         }
         let small = |icon: Icon, about: String, message| {
-            tooltip(
-                button(look::icon(icon, 13.0, p.primary))
-                    .padding([2, 6])
-                    .on_press(message)
-                    .style(look::row(p, Tone::Plain)),
-                container(text(about).size(META))
-                    .padding([4, 8])
-                    .style(look::tip(p)),
-                tooltip::Position::Top,
-            )
-            .delay(look::TIP_DELAY)
-            .gap(TIP_GAP)
+            lantern_ui::IconButton::new(p, look::icon(icon, 13.0, p.primary), about)
+                .position(tooltip::Position::Top)
+                .on_press(message)
         };
         row![
             small(
@@ -259,22 +249,16 @@ impl App {
         if !self.row_changes(id) {
             return None;
         }
-        let tip = |about: String| {
-            container(text(about).size(META))
-                .padding([4, 8])
-                .style(look::tip(p))
-        };
         let small = |content: Element<'static, Message>, tone, about: String, message| {
-            tooltip(
+            lantern_ui::hinted(
+                p,
                 button(content)
                     .padding([1, 6])
                     .on_press(message)
                     .style(look::row(p, tone)),
-                tip(about),
+                about,
                 tooltip::Position::Top,
             )
-            .delay(look::TIP_DELAY)
-            .gap(TIP_GAP)
         };
         let worded = |icon: Icon, words: &'static str, color| -> Element<'static, Message> {
             row![
@@ -319,28 +303,23 @@ impl App {
                         Message::PlanEdit(PlanEditMsg::StepSound(id, None)),
                     ));
                     // Where in the step it starts: the slide's number.
-                    actions = actions.push(
-                        tooltip(
-                            text_input(
-                                "1",
-                                &match &self.plan_edit.from_typed {
-                                    Some((typing, typed)) if *typing == id => typed.clone(),
-                                    _ => (sound.from + 1).to_string(),
-                                },
-                            )
-                            .on_input(move |typed| {
-                                Message::PlanEdit(PlanEditMsg::SoundFrom(id, typed))
-                            })
-                            .size(META)
-                            .padding([1, 4])
-                            .width(30)
-                            .style(look::input(p)),
-                            tip("The slide the sound starts at".into()),
-                            tooltip::Position::Top,
+                    actions = actions.push(lantern_ui::hinted(
+                        p,
+                        text_input(
+                            "1",
+                            &match &self.plan_edit.from_typed {
+                                Some((typing, typed)) if *typing == id => typed.clone(),
+                                _ => (sound.from + 1).to_string(),
+                            },
                         )
-                        .delay(look::TIP_DELAY)
-                        .gap(TIP_GAP),
-                    );
+                        .on_input(move |typed| Message::PlanEdit(PlanEditMsg::SoundFrom(id, typed)))
+                        .size(META)
+                        .padding([1, 4])
+                        .width(30)
+                        .style(look::input(p)),
+                        "The slide the sound starts at",
+                        tooltip::Position::Top,
+                    ));
                 }
                 (None, Some(sound)) => {
                     any = true;

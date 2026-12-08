@@ -1308,20 +1308,14 @@ impl App {
             };
             // Only a changed key has something to put back.
             let reset: Element<'a, Message> = if key != action.key {
-                iced::widget::tooltip(
-                    button(text("↺").size(BODY).color(p.primary))
-                        .padding([4, 8])
-                        .on_press(settings(Edit::ResetKey(at)))
-                        .style(look::row(p, Tone::Plain)),
-                    iced::widget::container(
-                        text(format!("Back to {}", keys::shown(action.key))).size(META),
-                    )
-                    .padding([4, 8])
-                    .style(look::tip(p)),
-                    iced::widget::tooltip::Position::Top,
+                lantern_ui::IconButton::new(
+                    p,
+                    text("↺").size(BODY).color(p.primary),
+                    format!("Back to {}", keys::shown(action.key)),
                 )
-                .delay(look::TIP_DELAY)
-                .into()
+                .position(iced::widget::tooltip::Position::Top)
+                .on_press(settings(Edit::ResetKey(at)))
+                .into_element()
             } else {
                 Space::new().width(28).into()
             };
@@ -1940,11 +1934,7 @@ fn output_row<'a>(p: Palette, draft: &Draft) -> Element<'a, Message> {
 }
 
 fn remove(p: Palette, edit: Edit) -> Element<'static, Message> {
-    button(text("✕").size(META).color(p.on_surface_variant))
-        .padding([6, 8])
-        .on_press(settings(edit))
-        .style(look::row(p, Tone::Plain))
-        .into()
+    lantern_ui::close_button(p, "Remove", Some(settings(edit)))
 }
 
 fn add<'a>(p: Palette, label: &str, edit: Edit) -> Element<'a, Message> {

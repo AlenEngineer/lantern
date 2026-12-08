@@ -41,10 +41,6 @@ use crate::{App, Clicked, FadeEnd, Message};
 /// How wide the column of keys is in what an empty plan says.
 const KEY_WIDE: f32 = 92.0;
 
-/// How far a hint stands off what it describes, so it doesn't cover the
-/// row or the button under the pointer.
-pub(crate) const TIP_GAP: f32 = 12.0;
-
 /// The id of the pane's rows, to scroll them.
 pub const ROWS: &str = "plan-rows";
 
@@ -818,7 +814,7 @@ impl App {
 }
 
 /// The colour of a sound that keeps going under the steps after its own.
-pub(crate) const SOUND_LINE: iced::Color = iced::Color::from_rgb(0.557, 0.773, 1.0);
+pub(crate) const SOUND_LINE: iced::Color = lantern_ui::SOUND_LINE;
 
 /// How wide the plan's goal is in its settings, pressed or typed.
 const GOAL_WIDE: f32 = 54.0;
@@ -1589,51 +1585,39 @@ impl App {
                 tooltip::Position::Bottom,
             ));
             let open = self.plan_panel_open();
-            header = header.push(
-                tooltip(
-                    button(look::icon(
-                        Icon::Tune,
-                        15.0,
-                        if open {
-                            p.primary
-                        } else {
-                            p.on_surface_variant
-                        },
-                    ))
-                    .padding([9, 10])
-                    .on_press(Message::PlanFiles(PlanFilesMsg::Settings))
-                    .style(look::strip_item(
+            header = header.push(hinted(
+                p,
+                button(look::icon(
+                    Icon::Tune,
+                    15.0,
+                    if open {
+                        p.primary
+                    } else {
+                        p.on_surface_variant
+                    },
+                ))
+                .padding([9, 10])
+                .on_press(Message::PlanFiles(PlanFilesMsg::Settings))
+                .style(look::strip_item(
+                    p,
+                    if open { Tone::Selected } else { Tone::Plain },
+                )),
+                "This plan: its name, times, media, look, copy, delete".to_string(),
+                tooltip::Position::Bottom,
+            ));
+        } else {
+            let open = self.plan_panel_open();
+            header = header.push(hinted(
+                p,
+                button(row![name].spacing(8).align_y(Alignment::Center))
+                    .padding([4, 10])
+                    .style(look::pill(
                         p,
                         if open { Tone::Selected } else { Tone::Plain },
                     )),
-                    container(
-                        text("This plan: its name, times, media, look, copy, delete").size(META),
-                    )
-                    .padding([4, 8])
-                    .style(look::tip(p)),
-                    tooltip::Position::Bottom,
-                )
-                .delay(look::TIP_DELAY)
-                .gap(TIP_GAP),
-            );
-        } else {
-            let open = self.plan_panel_open();
-            header = header.push(
-                tooltip(
-                    button(row![name].spacing(8).align_y(Alignment::Center))
-                        .padding([4, 10])
-                        .style(look::pill(
-                            p,
-                            if open { Tone::Selected } else { Tone::Plain },
-                        )),
-                    container(text("This plan: media, look, copy, delete").size(META))
-                        .padding([4, 8])
-                        .style(look::tip(p)),
-                    tooltip::Position::Bottom,
-                )
-                .delay(look::TIP_DELAY)
-                .gap(TIP_GAP),
-            );
+                "This plan: media, look, copy, delete".to_string(),
+                tooltip::Position::Bottom,
+            ));
             // Where the service is shows only once it's running.
             let at = self
                 .engine
@@ -3594,13 +3578,6 @@ impl App {
             .style(look::pill(p, Tone::Plain))
             .into(),
         };
-        let small = |label: &'static str, does: Message| -> Element<'_, Message> {
-            button(text(label).size(META).font(BOLD).color(p.on_surface))
-                .padding([1, 4])
-                .on_press_maybe(can.then_some(does))
-                .style(look::pill(p, Tone::Plain))
-                .into()
-        };
         let pressed = |words: String, does: Message| -> Element<'_, Message> {
             button(text(words).size(META).font(BOLD).color(p.on_surface))
                 .padding([2, 6])
@@ -3640,9 +3617,19 @@ impl App {
             .into(),
         };
         let goal = row![
-            small("−", Message::PlanEdit(PlanEditMsg::PlanGoal(-60))),
+            widgets::stepper_button(
+                p,
+                widgets::StepDir::Minus,
+                "1 minute less",
+                can.then_some(Message::PlanEdit(PlanEditMsg::PlanGoal(-60))),
+            ),
             goal,
-            small("+", Message::PlanEdit(PlanEditMsg::PlanGoal(60))),
+            widgets::stepper_button(
+                p,
+                widgets::StepDir::Plus,
+                "1 minute more",
+                can.then_some(Message::PlanEdit(PlanEditMsg::PlanGoal(60))),
+            ),
         ]
         .spacing(3)
         .align_y(Alignment::Center);
@@ -4032,28 +4019,21 @@ impl App {
                 && (self.service.mode != crate::mode::Mode::Run || self.ahead(plan, step.id))
         };
         let pressed = |part: Element<'a, Message>, of: &Step, goes: bool| -> Element<'a, Message> {
-            tooltip(
+            hinted(
+                p,
                 mouse_area(part)
                     .on_press(Message::Rail(rail::Act::SetJoined(
                         FlowOf::Step(of.id),
                         !goes,
                     )))
                     .interaction(mouse::Interaction::Pointer),
-                container(
-                    text(if goes {
-                        "Goes straight on. Click to make it wait"
-                    } else {
-                        "Waits for you. Click to make it go straight on"
-                    })
-                    .size(META),
-                )
-                .padding([4, 8])
-                .style(look::tip(p)),
+                if goes {
+                    "Goes straight on. Click to make it wait".to_string()
+                } else {
+                    "Waits for you. Click to make it go straight on".to_string()
+                },
                 tooltip::Position::Right,
             )
-            .delay(look::TIP_DELAY)
-            .gap(TIP_GAP)
-            .into()
         };
         let ahead = matches!(place, Place::Next | Place::Later);
         // A right click on the dot or on the line opens the ring of
@@ -4103,25 +4083,18 @@ impl App {
                 .on_press(press)
                 .interaction(mouse::Interaction::Pointer)
                 .into(),
-            (Some(_), _) => tooltip(
+            (Some(_), _) => hinted(
+                p,
                 mouse_area(lower)
                     .on_press(press)
                     .interaction(mouse::Interaction::Pointer),
-                container(
-                    text(if goes {
-                        "Goes straight on. Click to make it wait"
-                    } else {
-                        "Waits for you. Click to make it go straight on"
-                    })
-                    .size(META),
-                )
-                .padding([4, 8])
-                .style(look::tip(p)),
+                if goes {
+                    "Goes straight on. Click to make it wait".to_string()
+                } else {
+                    "Waits for you. Click to make it go straight on".to_string()
+                },
                 tooltip::Position::Right,
-            )
-            .delay(look::TIP_DELAY)
-            .gap(TIP_GAP)
-            .into(),
+            ),
         };
         let upper: Element<'a, Message> = container(above).center_x(RAIL).into();
         let upper = match before.map(|before| &steps[before]) {
@@ -4507,13 +4480,6 @@ impl App {
         .clip(true);
         let can = self.can_edit();
         let quiet = p.on_surface_variant;
-        let small = |label: &'static str, does: Message| -> Element<'_, Message> {
-            button(text(label).size(META).font(BOLD).color(p.on_surface))
-                .padding([1, 4])
-                .on_press_maybe(can.then_some(does))
-                .style(look::pill(p, Tone::Plain))
-                .into()
-        };
         // The time it is given: a minute less or more each press, or
         // typed.
         let goal_words = match budget {
@@ -4532,10 +4498,25 @@ impl App {
                 .into(),
         };
         let goal = row![
-            look::icon(Icon::Target, 12.0, quiet),
-            small("−", Message::PlanEdit(PlanEditMsg::SectionGoal(id, -60))),
+            lantern_ui::indicator(
+                p,
+                look::icon(Icon::Target, 12.0, quiet),
+                None,
+                Some(("Section time goal", tooltip::Position::Top)),
+            ),
+            widgets::stepper_button(
+                p,
+                widgets::StepDir::Minus,
+                "1 minute less",
+                can.then_some(Message::PlanEdit(PlanEditMsg::SectionGoal(id, -60))),
+            ),
             goal,
-            small("+", Message::PlanEdit(PlanEditMsg::SectionGoal(id, 60))),
+            widgets::stepper_button(
+                p,
+                widgets::StepDir::Plus,
+                "1 minute more",
+                can.then_some(Message::PlanEdit(PlanEditMsg::SectionGoal(id, 60))),
+            ),
         ]
         .spacing(3)
         .align_y(Alignment::Center);
@@ -4556,6 +4537,7 @@ impl App {
             .size(META)
             .width(62)
             .padding([2, 6])
+            .style(look::input(p))
             .into(),
             false => button(
                 text(done_by.map_or("—".to_string(), |time| time.to_string()))
@@ -4571,9 +4553,17 @@ impl App {
             .style(look::pill(p, Tone::Plain))
             .into(),
         };
-        let by = row![look::icon(Icon::Clock, 13.0, quiet), by]
-            .spacing(4)
-            .align_y(Alignment::Center);
+        let by = row![
+            lantern_ui::indicator(
+                p,
+                look::icon(Icon::Clock, 13.0, quiet),
+                None,
+                Some(("Finish by clock time", tooltip::Position::Top)),
+            ),
+            by,
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
         let took = match timing.map(|timing| timing.phase) {
             Some(Phase::Running { elapsed, .. }) => elapsed,
             Some(Phase::Done { took }) => took.unwrap_or_default(),
@@ -4759,40 +4749,30 @@ impl App {
     /// else is picked, and ✕ to take the step out.
     fn pointed_actions(&self, id: StepId) -> Element<'_, Message> {
         let p = self.palette;
-        let tip = |about: String| {
-            container(text(about).size(META))
-                .padding([4, 8])
-                .style(look::tip(p))
-        };
         // No taller than the name beside them: a row that grew under the
         // pointer pushed every row below it down.
         let mut actions = row![].spacing(2).align_y(Alignment::Center);
         if let Some((_, pick)) = self.replaceable_at(id) {
-            actions = actions.push(
-                tooltip(
-                    button(text("Replace").size(META).font(BOLD).color(p.primary))
-                        .padding([0, 8])
-                        .on_press(Message::PlanEdit(PlanEditMsg::ReplaceStep(id)))
-                        .style(look::pill(p, Tone::Selected)),
-                    tip(format!("Put “{}” here instead", pick.title)),
-                    tooltip::Position::Top,
-                )
-                .delay(look::TIP_DELAY)
-                .gap(TIP_GAP),
-            );
+            actions = actions.push(hinted(
+                p,
+                button(text("Replace").size(META).font(BOLD).color(p.primary))
+                    .padding([0, 8])
+                    .on_press(Message::PlanEdit(PlanEditMsg::ReplaceStep(id)))
+                    .style(look::pill(p, Tone::Selected)),
+                format!("Put “{}” here instead", pick.title),
+                tooltip::Position::Top,
+            ));
         }
         actions
             .push(
-                tooltip(
-                    button(text("✕").size(META).color(p.on_surface_variant))
-                        .padding([0, 6])
-                        .on_press(Message::PlanEdit(PlanEditMsg::Remove(id)))
-                        .style(look::row(p, Tone::Plain)),
-                    tip(keys::with_key("Remove", Op::RemoveStep)),
-                    tooltip::Position::Top,
+                lantern_ui::IconButton::new(
+                    p,
+                    text("×").size(15.0).font(BOLD),
+                    keys::with_key("Remove", Op::RemoveStep),
                 )
-                .delay(look::TIP_DELAY)
-                .gap(TIP_GAP),
+                .position(tooltip::Position::Top)
+                .size(20.0)
+                .on_press(Message::PlanEdit(PlanEditMsg::Remove(id))),
             )
             .into()
     }
@@ -4819,20 +4799,12 @@ impl App {
             .size(BODY)
             .font(if tone == Tone::Plain { MEDIUM } else { BOLD })
             .color(color);
-        let off = tooltip(
-            button(text("✕").size(META).color(p.on_surface_variant))
-                .padding([2, 6])
+        let off =
+            lantern_ui::IconButton::new(p, text("×").size(15.0).font(BOLD), "Take it off standby")
+                .position(tooltip::Position::Top)
                 .on_press(Message::PlanEdit(PlanEditMsg::Unstandby(
                     resource.id.clone(),
-                )))
-                .style(look::row(p, Tone::Plain)),
-            container(text("Take it off standby").size(META))
-                .padding([4, 8])
-                .style(look::tip(p)),
-            tooltip::Position::Top,
-        )
-        .delay(look::TIP_DELAY)
-        .gap(TIP_GAP);
+                )));
         let line = row![
             Space::new().width(16),
             container(label).width(Fill).clip(true),
@@ -5225,12 +5197,6 @@ fn fade_pair<'a>(
     names: [&'static str; 2],
     set: impl Fn(FadeEnd, i64) -> Message + Copy + 'a,
 ) -> iced::widget::Column<'a, Message> {
-    let small = move |label: &'static str, does: Option<Message>| {
-        button(text(label).size(META).font(BOLD).color(p.on_surface))
-            .padding([1, 4])
-            .on_press_maybe(does)
-            .style(look::pill(p, Tone::Plain))
-    };
     // Its ramp says which end it is, as on the row: up in, down out.
     let one = move |name: &'static str, end: FadeEnd, now: Option<FadeTime>| {
         let shown = now.map_or("—".to_string(), |time| format!("{} s", time.secs()));
@@ -5250,9 +5216,19 @@ fn fade_pair<'a>(
             ]
             .spacing(4)
             .align_y(Alignment::Center),
-            small("−", now.map(|_| set(end, -1))),
+            widgets::stepper_button(
+                p,
+                widgets::StepDir::Minus,
+                format!("Shorter {name}"),
+                now.map(|_| set(end, -1)),
+            ),
             container(text(shown).size(META).font(BOLD).color(p.on_surface)).center_x(34),
-            small("+", (now != Some(FadeTime::LONGEST)).then(|| set(end, 1))),
+            widgets::stepper_button(
+                p,
+                widgets::StepDir::Plus,
+                format!("Longer {name}"),
+                (now != Some(FadeTime::LONGEST)).then(|| set(end, 1)),
+            ),
         ]
         .spacing(5)
         .align_y(Alignment::Center)
@@ -5423,7 +5399,8 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
         picked,
         look::row(p, if picked { Tone::Selected } else { Tone::Plain }),
     ));
-    let star = tooltip(
+    let star = hinted(
+        p,
         button(
             text(if template { "★" } else { "☆" })
                 .size(BODY)
@@ -5435,22 +5412,14 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
                 .then(|| Message::PlanFiles(PlanFilesMsg::SetTemplate(path.clone(), !template))),
         )
         .style(look::row(p, Tone::Plain)),
-        container(
-            text(if template {
-                "Make it a plan again"
-            } else {
-                "Make it a template"
-            })
-            .size(META)
-            .color(p.on_surface),
-        )
-        .padding([4, 8])
-        .style(look::tip(p)),
+        if template {
+            "Make it a plan again".to_string()
+        } else {
+            "Make it a template".to_string()
+        },
         // Above the star: to its left it covered the Edit button.
         tooltip::Position::Top,
-    )
-    .delay(look::TIP_DELAY)
-    .gap(TIP_GAP);
+    );
     let mut line = row![main].spacing(4).align_y(Alignment::Center);
     if template {
         line = line.push(pill(
