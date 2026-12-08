@@ -640,6 +640,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   can be scoped to folders (`Query::with_folder`), and `Searcher::folders`
   and `Searcher::folder_resources` list the folder tree and what is in
   each folder. Plans saved before keep working.
+- Dragging a folder from `YOUR FOLDERS` into the plan creates a bounded
+  section named after the folder holding its files, while clicking the
+  folder still folds and unfolds it.
+- Plan files carry an explicit `schema_version` (legacy files load as v1
+  and unknown future versions fail with a clear error), `Plan::settle`
+  returns a structured `SettleReport`, and `lantern-orchestrator` and
+  `lantern-engine` expose typed `PlanCommand` operations with dry-run
+  `preview_command` and `apply_command`.
 
 ### Changed
 
@@ -1038,6 +1046,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   each, none over another: a name is as wide as its words, "Rename" sits
   over its button, and the colour swatch moved clear of it. A name that
   would cover a button, such as a colour fanned out, isn't shown.
+- A loop over steps inside a section now counts in the section's header
+  time, its end time, and the service end, not only in the plan's total.
+- Naming a new plan returns to the library on Enter or Escape instead of
+  leaving This plan covering the library, Look has its own palette icon
+  on named lens tabs separate from the find box, Brave is labeled "Web
+  images" with a globe icon, SEARCH and ADD A STEP are compact filtered
+  chip groups so YOUR FOLDERS stays above the fold, opening search keeps
+  the plan readable, and hovering a step no longer hides its title behind
+  seven buttons.
 - "Make a copy" in This plan has room either side of its words. Opening
   Your plans puts This plan away, so closing the list no longer pops it
   back open, and the phone remote shows a section's time as the exact

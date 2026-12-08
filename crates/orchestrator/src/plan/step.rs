@@ -154,9 +154,6 @@ impl Meets {
 
 /// Where what a step shows comes from, when it is not what the step is.
 /// The step's own sound, when it has one, plays apart from it.
-// A picture is a resource, kept inline: boxing it would change the
-// public enum every caller matches on, for no measured gain.
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[allow(
