@@ -3048,15 +3048,13 @@ impl App {
             (_, tone) => tone.text(p),
         };
         // The name is edited where it's read.
-        let title: Element<'_, Message> = if self.editing(step.id, Part::Name) {
-            self.name_field(step)
-        } else {
+        let title = self.inline_name_or_text(step, BODY, || {
             single_line(step.label.clone())
                 .size(BODY)
                 .font(if tone == Tone::Plain { MEDIUM } else { BOLD })
                 .color(label_color)
                 .into()
-        };
+        });
         // One short thing at the row's end, the most pressing there is:
         // what's wrong with the step, how far the stage is into it, when
         // it goes on by itself, what kind it is; else how long it takes.
@@ -4148,8 +4146,9 @@ impl App {
         (rail, stop)
     }
 
-    /// The line of a section's header: its name in `color`, as quiet as
-    /// what has played once it is over in a service, and what it takes
+    /// The line of a section's header: its name in `color` (a field
+    /// while it is renamed), as quiet as what has played once it is over
+    /// in a service, and what it takes
     /// against the time it is given, with a gauge while planning and in
     /// its pace's tint in a service; or, heading the service's `round`th
     /// time round it (from 0), which round. Folded, it says how many steps
@@ -4236,14 +4235,20 @@ impl App {
                 .into(),
         };
         let pointed = self.hovered.is_some_and(|(over, _)| over == id);
-        let mut title = row![
+        // Its name is edited where it's read, as a step's is: once, on
+        // the heading of its first time round.
+        let read = || {
             single_line(step.label.clone())
                 .size(NAME)
                 .font(BOLD)
                 .color(hue)
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
+                .into()
+        };
+        let name = match round {
+            0 => self.inline_name_or_text(step, NAME, read),
+            _ => read(),
+        };
+        let mut title = row![name].spacing(6).align_y(Alignment::Center);
         if folded || pointed {
             title = title.push(track::seen(
                 track::Key::Chevron(id),
@@ -4286,8 +4291,9 @@ impl App {
     /// in. Folded, it stands for all it holds: they are a stacked dot on
     /// the line. Its words start where the steps' pictures do, so the
     /// lines down the dots pass them by. Pressed it is picked, held and
-    /// moved it is carried, twice or by its arrow it folds or opens, and a
-    /// right click opens its ring.
+    /// moved it is carried, twice its name is typed over where it is (in
+    /// a service it folds or opens instead), by its arrow it folds or
+    /// opens, and a right click opens its ring.
     #[allow(clippy::too_many_arguments)]
     fn header<'a>(
         &self,
@@ -4456,8 +4462,8 @@ impl App {
         }
     }
 
-    /// What a section's ring shows under it: its name (a field while it
-    /// is renamed), the time it is given, the time of day it should be
+    /// What a section's ring shows under it: its name (renamed on its
+    /// header, not here), the time it is given, the time of day it should be
     /// over by, what it takes, and when it is expected to end. In `p`,
     /// the ring's colours, bright over the plan gone dim.
     pub(crate) fn section_card(
@@ -4472,18 +4478,14 @@ impl App {
             Action::Section { budget, .. } => budget.filter(|budget| !budget.is_zero()),
             _ => None,
         };
-        let name: Element<'_, Message> = match self.editing(id, Part::Name) {
-            true => self.name_field(step),
-            false => container(
-                single_line(step.label.clone())
-                    .size(BODY)
-                    .font(BOLD)
-                    .color(p.primary),
-            )
-            .width(Fill)
-            .clip(true)
-            .into(),
-        };
+        let name = container(
+            single_line(step.label.clone())
+                .size(BODY)
+                .font(BOLD)
+                .color(p.primary),
+        )
+        .width(Fill)
+        .clip(true);
         let can = self.can_edit();
         let quiet = p.on_surface_variant;
         let small = |label: &'static str, does: Message| -> Element<'_, Message> {
@@ -5601,6 +5603,103 @@ mod tests {
 
     const MIN: Duration = Duration::from_secs(60);
     const SECOND: Duration = Duration::from_secs(1);
+
+    /// The ids of the fields in `element` that can take the typing, laid
+    /// out as on a window, with no window: what focusing one by its id
+    /// would find.
+    fn fields(mut element: Element<'_, Message>) -> Vec<iced::advanced::widget::Id> {
+        use iced::advanced::renderer::Headless;
+        use iced::advanced::widget::operation::Focusable;
+        use iced::advanced::widget::{Id, Operation, Tree};
+        use iced::advanced::{Layout, layout};
+        struct Fields(Vec<Id>);
+        impl Operation for Fields {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+            fn focusable(&mut self, id: Option<&Id>, _: iced::Rectangle, _: &mut dyn Focusable) {
+                self.0.extend(id.cloned());
+            }
+        }
+        let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("a renderer that needs no window");
+        let mut tree = Tree::new(element.as_widget());
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(1280.0, 720.0));
+        let node = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let mut fields = Fields(Vec::new());
+        element
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &renderer, &mut fields);
+        fields.0
+    }
+
+    #[test]
+    fn a_sections_name_is_typed_in_its_header_as_a_steps_is_in_its_row() {
+        use iced::advanced::widget::Id;
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        // In the plan, not in the list of plans the app starts on.
+        app.plan_files.plans.mode = files::Mode::Steps;
+        let add = |app: &mut App, new: NewStep| {
+            let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(new)));
+            app.selected.expect("what is added is selected")
+        };
+        let section = add(&mut app, NewStep::Section);
+        let name = |id: StepId| Id::from(crate::plan::edit::part_id(id, Part::Name));
+        // The header's own line: the field that a rename focuses is on
+        // it while the section is renamed, and only then.
+        let head = |app: &App| {
+            let plan = app.engine.0.plan();
+            let at = plan.position(section).unwrap();
+            fields(
+                app.head_line(&plan, &app.timing(), at, iced::Color::WHITE, false, 0)
+                    .into(),
+            )
+        };
+        assert_eq!(app.plan_edit.editing, Some((section, Part::Name)));
+        assert_eq!(head(&app), [name(section)]);
+        // On the whole dashboard it is there once: one field takes the
+        // typing, not two.
+        let count = |app: &App, id: StepId| {
+            fields(app.dashboard_view())
+                .into_iter()
+                .filter(|field| *field == name(id))
+                .count()
+        };
+        assert_eq!(count(&app, section), 1);
+        // Heading a later round of a service, it is only read.
+        let plan = app.engine.0.plan();
+        let later = app.head_line(&plan, &app.timing(), 0, iced::Color::WHITE, false, 1);
+        assert!(fields(later.into()).is_empty());
+        // Done, it is read again.
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(None)));
+        assert!(head(&app).is_empty());
+        assert_eq!(count(&app, section), 0);
+        // A step's row says its name through the same: its field is
+        // there while it is renamed, and the section's is not.
+        let step = add(&mut app, NewStep::BlackScreen);
+        assert_eq!(app.plan_edit.editing, Some((step, Part::Name)));
+        assert_eq!(count(&app, step), 1);
+        assert_eq!(count(&app, section), 0);
+        // With the section's ring open its name is still typed in its
+        // header: its card under the ring only reads it.
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+            section,
+            Part::Name,
+        )))));
+        app.rail.ring = Some(crate::plan::rail::Ring {
+            on: crate::plan::rail::RingOn::All(section),
+            at: iced::Point::new(640.0, 360.0),
+            colors: false,
+        });
+        assert_eq!(count(&app, section), 1);
+    }
 
     #[test]
     fn the_title_says_a_plans_steps_its_sum_its_goal_and_its_times() {

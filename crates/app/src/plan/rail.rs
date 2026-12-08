@@ -10,12 +10,13 @@
 //! step can come again but has no order to draw; a loop has both.
 
 use iced::widget::{Space, button, container, mouse_area, pin, text, tooltip};
-use iced::{Element, Fill, Length, Point};
+use iced::{Element, Fill, Length, Point, Rectangle, Size};
 use lantern_engine::{FlowOf, Plan, Repeat, StepId};
 
 use crate::handlers::{PlanEditMsg, SidePanelMsg};
 use crate::plan::track;
 use crate::ui::look::{self, BOLD, Icon, META};
+use crate::ui::palette::Palette;
 use crate::ui::widgets::hinted;
 use crate::{App, Message};
 
@@ -134,9 +135,11 @@ pub(crate) struct RailState {
     pub(crate) places: track::Places,
 }
 
-/// Where a section's swatch sits on its ring, out past the inner row,
-/// how big it is, and how far round it its colours fan out.
-const SWATCH_ANGLE: f32 = -69.0;
+/// Where a section's swatch sits on its ring, out past the inner row:
+/// between the name over the ring's top button and the first of the
+/// inner row, clear of both. How big it is, and how far round it its
+/// colours fan out.
+const SWATCH_ANGLE: f32 = -56.0;
 const SWATCH_FAR: f32 = 88.0;
 const SWATCH: f32 = 26.0;
 const FAN_FAR: f32 = 40.0;
@@ -147,22 +150,37 @@ const PETAL: f32 = 34.0;
 /// How far out the buttons on a ring's left are (what is done to it,
 /// its note, its pages), 45° apart: far enough that two never touch.
 const LEFT: f32 = 58.0;
-/// How far a ring reaches out from its middle, its buttons and a
-/// little room: the middle is kept this far in from the window's sides
-/// and from the strip.
-const REACH: f32 = LEFT + PETAL / 2.0 + 8.0;
-/// How wide the name beside a button is, and so how much more room the
-/// ring keeps from the window's sides for the names to be read.
-const NAME_WIDE: f32 = 62.0;
+/// How far out a section's inner row is, on its right: what holds for
+/// all of it. How far round they are from each other is worked out
+/// from that, see [`apart`].
+const ROW: f32 = 50.0;
+/// Where a step's two are, on its right: how far out, and how far round
+/// from level.
+const DOT_ROW: f32 = 46.0;
+const DOT_TURN: f32 = 30.0;
+/// The least room between two buttons of a row.
+const BETWEEN: f32 = 6.0;
+/// The name beside a button: how tall it is, how much room its words
+/// keep from its ends, and how far it stands off its button. It is as
+/// wide as its words are, see [`name_wide`].
 const NAME_TALL: f32 = 22.0;
-const REACH_SIDE: f32 = REACH + NAME_WIDE + 6.0;
+const NAME_PAD: f32 = 8.0;
+const NAME_OFF: f32 = 4.0;
+/// The least room between a name and another name, or a button not its
+/// own.
+const CLEAR: f32 = 2.0;
+/// How far a ring's buttons and names are kept in from the window's
+/// sides and from the strip.
+const EDGE: f32 = 8.0;
 /// How tall the pills are that say how often, and how far the card
 /// round the time stands off its pill.
 const PILL: f32 = 30.0;
 const CARD: f32 = 6.0;
-/// How wide the card is that says how a step fades.
-/// How wide a section's card is under its ring.
+/// How wide a section's card is under its ring, how far under the
+/// ring's middle it hangs, and how wide the card is that says how a
+/// step fades.
 const CARD_WIDE: f32 = 170.0;
+const UNDER: f32 = LEFT + PETAL / 2.0 + 6.0;
 const FADES: f32 = 300.0;
 
 impl App {
@@ -420,71 +438,19 @@ impl App {
             .into()
     }
 
-    /// The ring that is open, as layers over the dashboard: something
-    /// behind it to press to close it, then each of its buttons where it
-    /// goes. Empty when none is open, or what it was about is gone.
-    pub(crate) fn ring_layers(&self) -> Vec<Element<'_, Message>> {
-        let Some(ring) = self.rail.ring else {
-            return Vec::new();
-        };
-        // The ring keeps its colours while all under it goes dim. A
-        // section's is in the section's colour.
-        let plan = self.engine.0.plan();
-        let p = match ring.on {
-            RingOn::All(id) => {
-                let hue = crate::plan::pane::section_hue(self.bright, &plan.section_colors(), id);
-                crate::ui::palette::Palette {
-                    primary: hue,
-                    ..self.bright
-                }
-            }
-            _ => self.bright,
-        };
-        // They fan out from the middle as it opens.
-        let out = self.motion.lift();
-        let close = Message::Rail(Act::RingClose);
-        let mut layers: Vec<Element<'_, Message>> = vec![
-            mouse_area(Space::new().width(Fill).height(Fill))
-                .on_press(close.clone())
-                .on_right_press(close)
-                .into(),
-        ];
-        // Kept on the window and under the strip: near an edge the ring
-        // moves in, all of its buttons in sight.
-        let (wide, tall) = (
-            self.windows.dashboard_size.width,
-            self.windows.dashboard_size.height,
-        );
-        let under_strip = crate::dashboard::EDGE + crate::dashboard::STRIP;
-        // A section's colours fan out above it: further in from the top.
-        let top = match ring.colors {
-            true => under_strip + SWATCH_FAR + FAN_FAR + FAN / 2.0 + 8.0,
-            false => under_strip + REACH,
-        };
-        let middle = Point::new(
-            ring.at
-                .x
-                .clamp(REACH_SIDE, (wide - REACH_SIDE).max(REACH_SIDE)),
-            ring.at.y.clamp(top, (tall - 120.0).max(top)),
-        );
+    /// The buttons of the ring `ring`, in the order they pop out, each
+    /// with where it goes round the middle: only what fits the thing the
+    /// ring is about. `None` when what it was about is gone. In `p`, the
+    /// ring's colours.
+    fn ring_petals(&self, ring: Ring, plan: &Plan, p: Palette) -> Option<Vec<Petal>> {
         let mut petals: Vec<Petal> = Vec::new();
         let ink = |lit: bool| if lit { p.on_primary } else { p.on_surface };
         let glyph = |icon: Icon, lit: bool| -> Element<'static, Message> {
             look::icon(icon, 16.0, ink(lit)).into()
         };
-        // Where a button of the ring sits, from the ring's middle.
-        let place = |angle: f32, far: f32| {
-            let (sin, cos) = angle.to_radians().sin_cos();
-            Point::new(middle.x + far * out * cos, middle.y + far * out * sin)
-        };
-        // What comes again, and where its button is: how often is set
-        // beside it.
-        let mut again_at: Option<(FlowOf, lantern_engine::Flow, Point)> = None;
         match ring.on {
             RingOn::Dot(id) => {
-                let Some(at) = plan.position(id) else {
-                    return Vec::new();
-                };
+                let at = plan.position(id)?;
                 let step = &plan.steps()[at];
                 let goes = plan.goes_on(at);
                 let again = step.flow.repeat != Repeat::Once;
@@ -493,8 +459,8 @@ impl App {
                     && (goes || plan.next_step(at).is_some());
                 petals.push(
                     petal(
-                        -30.0,
-                        46.0,
+                        -DOT_TURN,
+                        DOT_ROW,
                         PETAL,
                         goes,
                         glyph(Icon::Joined, goes),
@@ -509,8 +475,8 @@ impl App {
                 );
                 petals.push(
                     petal(
-                        30.0,
-                        46.0,
+                        DOT_TURN,
+                        DOT_ROW,
                         PETAL,
                         again,
                         glyph(Icon::Repeat, again),
@@ -531,40 +497,9 @@ impl App {
                     // Once it comes again, its choices are beside it instead.
                     .named(if again { "" } else { "Repeat" }),
                 );
-                if again {
-                    again_at = Some((FlowOf::Step(id), step.flow, place(30.0, 46.0)));
-                }
-                // How it fades, under the ring and clear of its buttons:
-                // in and out, a second a press.
-                if matches!(step.action, lantern_engine::Action::Show { .. }) {
-                    let card = container(crate::plan::pane::fade_steppers(p, step, Length::Shrink))
-                        .padding([6, 12])
-                        .center_x(FADES)
-                        .style(move |_| container::Style {
-                            background: Some(p.surface_container.into()),
-                            border: iced::Border {
-                                radius: (PILL / 2.0).into(),
-                                ..iced::Border::default()
-                            },
-                            shadow: iced::Shadow {
-                                color: iced::Color::BLACK.scale_alpha(0.45),
-                                offset: iced::Vector::new(0.0, 2.0),
-                                blur_radius: 8.0,
-                            },
-                            ..container::Style::default()
-                        });
-                    layers.push(
-                        pin(card)
-                            .x((middle.x - FADES / 2.0).max(8.0))
-                            .y(middle.y + LEFT + PETAL / 2.0 + 4.0)
-                            .into(),
-                    );
-                }
             }
             RingOn::Line(id) => {
-                let Some(at) = plan.position(id) else {
-                    return Vec::new();
-                };
+                let at = plan.position(id)?;
                 let goes = plan.goes_on(at);
                 petals.push(
                     petal(
@@ -594,24 +529,12 @@ impl App {
             // A loop's line holds only how often it comes: there, by the
             // pointer, with no button of the ring to hang from.
             RingOn::Loop(of) => {
-                let Some(flow) = plan.flow_of(of) else {
-                    return Vec::new();
-                };
-                if flow.repeat == Repeat::Once {
-                    return Vec::new();
-                }
-                layers.push(
-                    pin(self.how_often(&plan, of, flow))
-                        .x(middle.x + 14.0)
-                        .y(middle.y - PILL / 2.0 - CARD)
-                        .into(),
-                );
+                plan.flow_of(of)
+                    .filter(|flow| flow.repeat != Repeat::Once)?;
             }
             // A drawn order's line holds one thing: that it is there.
             RingOn::Shuffle(of) => {
-                if !plan.flow_of(of).is_some_and(|flow| flow.shuffle) {
-                    return Vec::new();
-                }
+                plan.flow_of(of).filter(|flow| flow.shuffle)?;
                 petals.push(
                     petal(
                         0.0,
@@ -626,17 +549,17 @@ impl App {
                 );
             }
             // A section: what holds for all of it, the span attached to
-            // it. How often it comes again is its loop's line's.
+            // it. How often it comes again is its loop's line's. The
+            // three are a row on its right, as close round as they go.
             RingOn::All(of) => {
-                let Some(flow) = plan.flow_of(of) else {
-                    return Vec::new();
-                };
+                let flow = plan.flow_of(of)?;
                 let of_flow = FlowOf::from(of);
                 let again = flow.repeat != Repeat::Once;
+                let turn = apart(ROW, PETAL);
                 petals.push(
                     petal(
-                        -48.0,
-                        50.0,
+                        -turn,
+                        ROW,
                         PETAL,
                         flow.joined,
                         glyph(Icon::Joined, flow.joined),
@@ -652,7 +575,7 @@ impl App {
                 petals.push(
                     petal(
                         0.0,
-                        50.0,
+                        ROW,
                         PETAL,
                         again,
                         glyph(Icon::Repeat, again),
@@ -670,8 +593,8 @@ impl App {
                 );
                 petals.push(
                     petal(
-                        48.0,
-                        50.0,
+                        turn,
+                        ROW,
                         PETAL,
                         flow.shuffle,
                         glyph(Icon::Shuffle, flow.shuffle),
@@ -689,42 +612,7 @@ impl App {
                 );
             }
         }
-        // A section's ring has its card under it: its name, its times,
-        // what it takes. Its fill is a button of the ring, while planning.
-        let timing = self.timing();
-        let card = match ring.on {
-            RingOn::All(id) => plan.get(id).map(|step| {
-                let section = timing.sections.iter().find(|section| section.id == id);
-                self.section_card(p, &plan, step, section)
-            }),
-            _ => None,
-        };
-        // The card comes last, rising into place as the buttons settle.
-        let rise = crate::ui::motion::bubble(self.motion.ring_open(), 1, 2);
-        if let Some(card) = card.filter(|_| rise > 0.05) {
-            let card = container(card)
-                .padding([8, 12])
-                .width(CARD_WIDE)
-                .style(move |_| container::Style {
-                    background: Some(p.surface_container.into()),
-                    border: iced::Border {
-                        radius: 12.0.into(),
-                        ..iced::Border::default()
-                    },
-                    shadow: iced::Shadow {
-                        color: iced::Color::BLACK.scale_alpha(0.45),
-                        offset: iced::Vector::new(0.0, 2.0),
-                        blur_radius: 8.0,
-                    },
-                    ..container::Style::default()
-                });
-            layers.push(
-                pin(card)
-                    .x((middle.x - CARD_WIDE / 2.0).max(8.0))
-                    .y(middle.y + LEFT + PETAL / 2.0 + 6.0 + 16.0 * (1.0 - rise))
-                    .into(),
-            );
-        }
+        // A section's fill is a button of its ring, while planning.
         if let RingOn::All(id) = ring.on
             && self.service.mode == crate::mode::Mode::Plan
         {
@@ -746,7 +634,7 @@ impl App {
         // A deck or a PDF opens into its pages, while planning or in a
         // service, once its pages are known.
         if let RingOn::Dot(id) = ring.on
-            && let Some(resource) = crate::plan::edit::paged(&plan, id)
+            && let Some(resource) = crate::plan::edit::paged(plan, id)
         {
             let pages = self.media.pages(&resource.id).filter(|pages| *pages > 1);
             let words = match pages {
@@ -816,7 +704,9 @@ impl App {
             }
         }
         // A step's ring and a section's have, on the left, what is done
-        // to it: renamed, copied, taken away. Its note is between.
+        // to it: renamed, copied, taken away. Its note is between. Each
+        // closes the ring: a name is typed in its row, a step's or a
+        // section's.
         if let RingOn::Dot(id) | RingOn::All(id) = ring.on {
             let section = matches!(ring.on, RingOn::All(_));
             for (angle, icon, name, words, op) in [
@@ -851,14 +741,6 @@ impl App {
                     crate::keys::Op::RemoveStep,
                 ),
             ] {
-                // A section is renamed in its card, under the ring, so
-                // the ring stays.
-                let does = match (section, op) {
-                    (true, crate::keys::Op::Rename) => Message::PlanEdit(PlanEditMsg::EditStep(
-                        Some((id, crate::plan::edit::Part::Name)),
-                    )),
-                    _ => Message::Rail(Act::Do(id, op)),
-                };
                 petals.push(
                     petal(
                         angle,
@@ -867,7 +749,7 @@ impl App {
                         false,
                         glyph(icon, false),
                         words,
-                        Some(does),
+                        Some(Message::Rail(Act::Do(id, op))),
                     )
                     .named(name),
                 );
@@ -899,6 +781,153 @@ impl App {
             note.seen = Some(crate::plan::track::Key::RingNote);
             petals.push(note.named("Note"));
         }
+        Some(petals)
+    }
+
+    /// The ring that is open, as layers over the dashboard: something
+    /// behind it to press to close it, then each of its buttons where it
+    /// goes, and its name where [`lay_out`] found it room. Empty when
+    /// none is open, or what it was about is gone.
+    pub(crate) fn ring_layers(&self) -> Vec<Element<'_, Message>> {
+        let Some(ring) = self.rail.ring else {
+            return Vec::new();
+        };
+        // The ring keeps its colours while all under it goes dim. A
+        // section's is in the section's colour.
+        let plan = self.engine.0.plan();
+        let p = match ring.on {
+            RingOn::All(id) => {
+                let hue = crate::plan::pane::section_hue(self.bright, &plan.section_colors(), id);
+                crate::ui::palette::Palette {
+                    primary: hue,
+                    ..self.bright
+                }
+            }
+            _ => self.bright,
+        };
+        let Some(petals) = self.ring_petals(ring, &plan, p) else {
+            return Vec::new();
+        };
+        let spots: Vec<Spot> = petals.iter().map(Petal::spot).collect();
+        let laid = lay_out(&spots);
+        // They fan out from the middle as it opens.
+        let out = self.motion.lift();
+        let close = Message::Rail(Act::RingClose);
+        let mut layers: Vec<Element<'_, Message>> = vec![
+            mouse_area(Space::new().width(Fill).height(Fill))
+                .on_press(close.clone())
+                .on_right_press(close)
+                .into(),
+        ];
+        // Kept on the window and under the strip: near an edge the ring
+        // moves in, as far as its buttons and their names reach, all of
+        // them in sight.
+        let (wide, tall) = (
+            self.windows.dashboard_size.width,
+            self.windows.dashboard_size.height,
+        );
+        let under_strip = crate::dashboard::EDGE + crate::dashboard::STRIP;
+        let reach = laid.reach;
+        let top = under_strip + EDGE - reach.y;
+        let (left, right) = (EDGE - reach.x, wide - EDGE - (reach.x + reach.width));
+        let middle = Point::new(
+            ring.at.x.clamp(left, right.max(left)),
+            ring.at.y.clamp(top, (tall - 120.0).max(top)),
+        );
+        // What comes again, and where its button is: how often is set
+        // beside it.
+        let mut again_at: Option<(FlowOf, lantern_engine::Flow, Point)> = None;
+        match ring.on {
+            RingOn::Dot(id) => {
+                let Some(step) = plan.get(id) else {
+                    return Vec::new();
+                };
+                if step.flow.repeat != Repeat::Once {
+                    let (sin, cos) = DOT_TURN.to_radians().sin_cos();
+                    let at = Point::new(
+                        middle.x + DOT_ROW * out * cos,
+                        middle.y + DOT_ROW * out * sin,
+                    );
+                    again_at = Some((FlowOf::Step(id), step.flow, at));
+                }
+                // How it fades, under the ring and clear of its buttons:
+                // in and out, a second a press.
+                if matches!(step.action, lantern_engine::Action::Show { .. }) {
+                    let card = container(crate::plan::pane::fade_steppers(p, step, Length::Shrink))
+                        .padding([6, 12])
+                        .center_x(FADES)
+                        .style(move |_| container::Style {
+                            background: Some(p.surface_container.into()),
+                            border: iced::Border {
+                                radius: (PILL / 2.0).into(),
+                                ..iced::Border::default()
+                            },
+                            shadow: iced::Shadow {
+                                color: iced::Color::BLACK.scale_alpha(0.45),
+                                offset: iced::Vector::new(0.0, 2.0),
+                                blur_radius: 8.0,
+                            },
+                            ..container::Style::default()
+                        });
+                    layers.push(
+                        pin(card)
+                            .x((middle.x - FADES / 2.0).max(8.0))
+                            .y(middle.y + LEFT + PETAL / 2.0 + 4.0)
+                            .into(),
+                    );
+                }
+            }
+            // A loop's line holds only how often it comes: there, by the
+            // pointer, with no button of the ring to hang from.
+            RingOn::Loop(of) => {
+                let Some(flow) = plan.flow_of(of) else {
+                    return Vec::new();
+                };
+                layers.push(
+                    pin(self.how_often(&plan, of, flow))
+                        .x(middle.x + 14.0)
+                        .y(middle.y - PILL / 2.0 - CARD)
+                        .into(),
+                );
+            }
+            _ => {}
+        }
+        // A section's ring has its card under it: its name, its times,
+        // what it takes.
+        let timing = self.timing();
+        let card = match ring.on {
+            RingOn::All(id) => plan.get(id).map(|step| {
+                let section = timing.sections.iter().find(|section| section.id == id);
+                self.section_card(p, &plan, step, section)
+            }),
+            _ => None,
+        };
+        // The card comes last, rising into place as the buttons settle.
+        let rise = crate::ui::motion::bubble(self.motion.ring_open(), 1, 2);
+        if let Some(card) = card.filter(|_| rise > 0.05) {
+            let card = container(card)
+                .padding([8, 12])
+                .width(CARD_WIDE)
+                .style(move |_| container::Style {
+                    background: Some(p.surface_container.into()),
+                    border: iced::Border {
+                        radius: 12.0.into(),
+                        ..iced::Border::default()
+                    },
+                    shadow: iced::Shadow {
+                        color: iced::Color::BLACK.scale_alpha(0.45),
+                        offset: iced::Vector::new(0.0, 2.0),
+                        blur_radius: 8.0,
+                    },
+                    ..container::Style::default()
+                });
+            layers.push(
+                pin(card)
+                    .x((middle.x - CARD_WIDE / 2.0).max(8.0))
+                    .y(middle.y + UNDER + 16.0 * (1.0 - rise))
+                    .into(),
+            );
+        }
         if let Some((of, flow, at)) = again_at {
             let clear = (at.x + PETAL / 2.0 + 8.0).max(middle.x + 50.0 + PETAL / 2.0 + 8.0);
             layers.push(
@@ -928,7 +957,7 @@ impl App {
         // They pop out one after another, like bubbles.
         let open = self.motion.ring_open();
         let count = petals.len();
-        for (n, petal) in petals.into_iter().enumerate() {
+        for (n, (petal, named)) in petals.into_iter().zip(laid.names).enumerate() {
             let pop = crate::ui::motion::bubble(open, n, count);
             let Petal {
                 angle,
@@ -1001,40 +1030,165 @@ impl App {
                     .y(at_y - size / 2.0)
                     .into(),
             );
-            // Its name, on the side away from the middle, once it is
-            // out: the right of the ring's buttons say theirs to the
-            // right, the left's to the left.
-            if let Some(name) = name.filter(|_| pop > 0.95) {
-                let leftwards = cos < -0.3;
+            // Its name, once it is out, where it was found room: as wide
+            // as its words on one line, which never break.
+            if let Some((name, at)) = name.zip(named).filter(|_| pop > 0.95) {
+                let words = text(name)
+                    .size(META)
+                    .font(BOLD)
+                    .color(p.on_surface)
+                    .wrapping(iced::advanced::text::Wrapping::None);
                 let tag = container(
-                    container(text(name).size(META).font(BOLD).color(p.on_surface))
-                        .padding([2, 6])
+                    container(words)
+                        .padding([2.0, NAME_PAD])
                         .style(look::tip(p)),
                 )
-                .width(NAME_WIDE)
-                .height(NAME_TALL)
-                .center_y(NAME_TALL)
-                .align_x(if leftwards {
-                    iced::alignment::Horizontal::Right
-                } else {
-                    iced::alignment::Horizontal::Left
-                });
-                let x = match leftwards {
-                    true => at_x - size / 2.0 - 4.0 - NAME_WIDE,
-                    false => at_x + size / 2.0 + 4.0,
-                };
-                // Straight under the ring, its name is let down clear of the
-                // button beside it.
-                let down = if cos.abs() <= 0.3 && sin > 0.0 {
-                    8.0
-                } else {
-                    0.0
-                };
-                layers.push(pin(tag).x(x).y(at_y - NAME_TALL / 2.0 + down).into());
+                .center_x(at.width)
+                .center_y(at.height);
+                layers.push(pin(tag).x(middle.x + at.x).y(middle.y + at.y).into());
             }
         }
         layers
     }
+}
+
+/// How far round from each other, in degrees, the buttons of a row are:
+/// `size` big and `far` out, as close as leaves [`BETWEEN`] between two.
+fn apart(far: f32, size: f32) -> f32 {
+    let half = ((size + BETWEEN) / (2.0 * far)).min(1.0);
+    (2.0 * half.asin()).to_degrees()
+}
+
+/// How wide the name `name` is beside its button: its words as they are
+/// drawn, on one line, and the room at their ends.
+fn name_wide(name: &str) -> f32 {
+    use iced::advanced::text::{self, Paragraph as _};
+    let line = iced::advanced::graphics::text::Paragraph::with_text(text::Text {
+        content: name,
+        bounds: Size::new(f32::INFINITY, f32::INFINITY),
+        size: iced::Pixels(META),
+        line_height: text::LineHeight::default(),
+        font: BOLD,
+        align_x: text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::default(),
+        wrapping: text::Wrapping::None,
+    });
+    (line.min_bounds().width + 2.0 * NAME_PAD).ceil()
+}
+
+/// One button of a ring as it is laid out: where it is round the middle
+/// once it is out (`angle` in degrees from the right, `far` out), how
+/// big, and how wide its name is, if it has one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Spot {
+    angle: f32,
+    far: f32,
+    size: f32,
+    name: Option<f32>,
+}
+
+impl Spot {
+    /// Its middle, from the ring's.
+    fn at(self) -> Point {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        Point::new(self.far * cos, self.far * sin)
+    }
+
+    /// The square it is drawn in.
+    fn bounds(self) -> Rectangle {
+        let at = self.at();
+        Rectangle::new(
+            Point::new(at.x - self.size / 2.0, at.y - self.size / 2.0),
+            Size::new(self.size, self.size),
+        )
+    }
+
+    /// Whether it, round as it is, comes nearer `name` than [`CLEAR`].
+    fn crowds(self, name: Rectangle) -> bool {
+        let at = self.at();
+        let nearest = Point::new(
+            at.x.clamp(name.x, name.x + name.width),
+            at.y.clamp(name.y, name.y + name.height),
+        );
+        at.distance(nearest) < self.size / 2.0 + CLEAR
+    }
+
+    /// Where its name, `wide` across, would go: on the side of it away
+    /// from the middle. To the right of the ring's right, to the left of
+    /// its left, over its top. Straight under the ring is where a card
+    /// hangs, so the name there is to the right, let down clear of the
+    /// `others` beside it.
+    fn name_at(self, wide: f32, others: impl Iterator<Item = Spot>) -> Rectangle {
+        let at = self.at();
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        let off = self.size / 2.0 + NAME_OFF;
+        let level = at.y - NAME_TALL / 2.0;
+        let (x, y) = match (cos, sin) {
+            (cos, _) if cos > 0.3 => (at.x + off, level),
+            (cos, _) if cos < -0.3 => (at.x - off - wide, level),
+            (_, sin) if sin < 0.0 => (at.x - wide / 2.0, at.y - off - NAME_TALL),
+            _ => {
+                let beside =
+                    Rectangle::new(Point::new(at.x + off, level), Size::new(wide, NAME_TALL));
+                let down = others
+                    .filter(|other| other.crowds(beside))
+                    .map(|other| other.at().y + other.size / 2.0 + CLEAR)
+                    .fold(level, f32::max);
+                (at.x + off, down)
+            }
+        };
+        Rectangle::new(Point::new(x, y), Size::new(wide, NAME_TALL))
+    }
+}
+
+/// A ring laid out: where the name of each of its buttons goes, from
+/// the ring's middle, or `None` for one that has none or no room; and
+/// how far the buttons and names reach, to keep them on the window.
+#[derive(Debug, Clone, PartialEq)]
+struct Laid {
+    names: Vec<Option<Rectangle>>,
+    reach: Rectangle,
+}
+
+/// Lays a ring's names out beside its buttons, see [`Spot::name_at`]. A
+/// name gives way: one that would come nearer than [`CLEAR`] to a button
+/// not its own, or to a name before it, is not said. No button is ever
+/// under a name, and no name cut by another. (A section's ring says all
+/// nine of its names; with its colours fanned out, those in their way
+/// give way.)
+fn lay_out(spots: &[Spot]) -> Laid {
+    let mut names: Vec<Option<Rectangle>> = Vec::with_capacity(spots.len());
+    for (n, spot) in spots.iter().enumerate() {
+        let others = || {
+            spots
+                .iter()
+                .enumerate()
+                .filter(move |(other, _)| *other != n)
+                .map(|(_, other)| *other)
+        };
+        let name = spot
+            .name
+            .map(|wide| spot.name_at(wide, others()))
+            .filter(|name| {
+                !others().any(|other| other.crowds(*name))
+                    && !names
+                        .iter()
+                        .flatten()
+                        .any(|taken| taken.expand(CLEAR).intersects(name))
+            });
+        names.push(name);
+    }
+    // The middle has room of its own: what hangs level with it, with no
+    // button to hang from.
+    let own = PILL / 2.0 + CARD;
+    let middle = Rectangle::new(Point::new(-own, -own), Size::new(2.0 * own, 2.0 * own));
+    let reach = spots
+        .iter()
+        .map(|spot| spot.bounds())
+        .chain(names.iter().flatten().copied())
+        .fold(middle, |reach, part| reach.union(&part));
+    Laid { names, reach }
 }
 
 /// One button of a ring: where it is round the middle (`angle` in
@@ -1061,6 +1215,16 @@ impl Petal {
     fn named(mut self, name: &'static str) -> Self {
         self.name = Some(name).filter(|name| !name.is_empty());
         self
+    }
+
+    /// Where it goes, and how wide its name is, to be laid out.
+    fn spot(&self) -> Spot {
+        Spot {
+            angle: self.angle,
+            far: self.far,
+            size: self.size,
+            name: self.name.map(name_wide),
+        }
     }
 }
 
@@ -1267,9 +1431,215 @@ impl Pull {
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
+
+    use iced::advanced::text::{self, Paragraph as _};
     use lantern_engine::Action;
 
     use super::*;
+    use crate::plan::edit::NewStep;
+
+    /// Inter, as the app loads it when it starts: a name is measured in
+    /// the font it is drawn in.
+    fn fonts() {
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("the font system");
+        for font in look::FONTS {
+            system.load_font(Cow::Borrowed(font));
+        }
+    }
+
+    /// How many lines a name's words take in `room`, were they let break
+    /// as they were before a name was as wide as its words.
+    fn lines(name: &str, room: f32) -> f32 {
+        let line_height = text::LineHeight::default();
+        let set = iced::advanced::graphics::text::Paragraph::with_text(text::Text {
+            content: name,
+            bounds: Size::new(room, f32::INFINITY),
+            size: iced::Pixels(META),
+            line_height,
+            font: BOLD,
+            align_x: text::Alignment::Default,
+            align_y: iced::alignment::Vertical::Top,
+            shaping: text::Shaping::default(),
+            wrapping: text::Wrapping::Word,
+        });
+        let line = line_height.to_absolute(iced::Pixels(META)).0;
+        (set.min_bounds().height / line).round()
+    }
+
+    /// The ring of a `new` step or section, the only thing in a plan,
+    /// with its colours fanned out or not: the names of its buttons,
+    /// where the buttons go, and where their names do.
+    fn ring_of(new: NewStep, colors: bool) -> (Vec<Option<&'static str>>, Vec<Spot>, Laid) {
+        fonts();
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(new)));
+        let id = app.selected.expect("what is added is selected");
+        let on = match new {
+            NewStep::Section => RingOn::All(id),
+            _ => RingOn::Dot(id),
+        };
+        let ring = Ring {
+            on,
+            at: Point::new(640.0, 360.0),
+            colors,
+        };
+        let petals = app
+            .ring_petals(ring, &app.engine.0.plan(), app.bright)
+            .expect("it is in the plan");
+        let spots: Vec<Spot> = petals.iter().map(Petal::spot).collect();
+        let laid = lay_out(&spots);
+        (petals.iter().map(|petal| petal.name).collect(), spots, laid)
+    }
+
+    /// The names that are said, in the ring's order.
+    fn said(names: &[Option<&'static str>], laid: &Laid) -> Vec<&'static str> {
+        names
+            .iter()
+            .zip(&laid.names)
+            .filter_map(|(name, at)| name.filter(|_| at.is_some()))
+            .collect()
+    }
+
+    /// Whether `reach` takes all of `part` in, to a hair.
+    fn reaches(reach: Rectangle, part: Rectangle) -> bool {
+        let hair = 0.01;
+        part.x >= reach.x - hair
+            && part.y >= reach.y - hair
+            && part.x + part.width <= reach.x + reach.width + hair
+            && part.y + part.height <= reach.y + reach.height + hair
+    }
+
+    /// Nothing of a ring is in the way of anything else of it: no two
+    /// buttons touch, no name is on a button or on another name, and all
+    /// of it is within what the ring says it reaches.
+    fn assert_clear(spots: &[Spot], laid: &Laid) {
+        for (n, one) in spots.iter().enumerate() {
+            for other in &spots[n + 1..] {
+                assert!(
+                    one.at().distance(other.at()) >= (one.size + other.size) / 2.0,
+                    "two buttons touch: {one:?} and {other:?}"
+                );
+            }
+            assert!(reaches(laid.reach, one.bounds()), "{one:?}");
+        }
+        let names: Vec<Rectangle> = laid.names.iter().flatten().copied().collect();
+        for (n, name) in names.iter().enumerate() {
+            for spot in spots {
+                assert!(!spot.crowds(*name), "{name:?} is on {spot:?}");
+            }
+            for other in &names[n + 1..] {
+                assert!(!name.intersects(other), "{name:?} is on {other:?}");
+            }
+            assert!(reaches(laid.reach, *name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_sections_ring_says_its_nine_names_each_on_one_line_and_none_in_anothers_way() {
+        let (names, spots, laid) = ring_of(NewStep::Section, false);
+        assert_eq!(
+            said(&names, &laid),
+            [
+                "All go on",
+                "Repeat",
+                "Shuffle",
+                "Fill",
+                "Colour",
+                "Rename",
+                "Copy",
+                "Remove",
+                "Note"
+            ],
+            "every button of the nine has a name, and room for it"
+        );
+        assert_eq!(spots.len(), 9);
+        for (name, at) in names.iter().zip(&laid.names) {
+            let (name, at) = (name.unwrap(), at.unwrap());
+            assert_eq!(at.height, NAME_TALL, "{name}");
+            // As wide as its words and the room at their ends: in the
+            // room its words have, they take one line.
+            let room = at.width - 2.0 * NAME_PAD;
+            assert_eq!(lines(name, room), 1.0, "{name} breaks in {room}");
+        }
+        // The room every name had once, whatever its words: the longest
+        // broke in two there, over the name behind it.
+        assert_eq!(lines("All go on", 50.0), 2.0);
+        assert_clear(&spots, &laid);
+    }
+
+    #[test]
+    fn a_sections_colours_fanned_out_are_never_under_a_name() {
+        let (names, spots, laid) = ring_of(NewStep::Section, true);
+        assert_eq!(spots.len(), 9 + usize::from(lantern_engine::COLORS));
+        assert_clear(&spots, &laid);
+        // The names in the colours' way give way; the others are said.
+        let said = said(&names, &laid);
+        for name in ["Repeat", "Shuffle", "Fill", "Copy", "Remove", "Note"] {
+            assert!(said.contains(&name), "{name} is clear of the colours");
+        }
+    }
+
+    #[test]
+    fn a_steps_ring_says_all_its_names_too() {
+        let (names, spots, laid) = ring_of(NewStep::BlackScreen, false);
+        assert_eq!(
+            said(&names, &laid),
+            ["Goes on", "Repeat", "Rename", "Copy", "Remove", "Note"]
+        );
+        assert_clear(&spots, &laid);
+    }
+
+    #[test]
+    fn a_name_goes_on_the_side_away_from_the_middle_and_gives_way_to_a_button() {
+        let spot = |angle: f32, far: f32, name: Option<f32>| Spot {
+            angle,
+            far,
+            size: PETAL,
+            name,
+        };
+        let at = |angle: f32| {
+            let laid = lay_out(&[spot(angle, LEFT, Some(40.0))]);
+            laid.names[0].expect("alone, it has room")
+        };
+        let edge = LEFT + PETAL / 2.0 + NAME_OFF;
+        // To the right of the right, to the left of the left, over the
+        // top; and to the right of the one straight under.
+        assert_eq!(at(0.0).x, edge);
+        assert_eq!(at(180.0).x + 40.0, -edge);
+        let over = at(-90.0);
+        assert!((over.x + 20.0).abs() < 0.001 && (over.y + NAME_TALL + edge).abs() < 0.001);
+        let under = at(90.0);
+        assert!((under.x - (PETAL / 2.0 + NAME_OFF)).abs() < 0.001);
+        assert!((under.y - (LEFT - NAME_TALL / 2.0)).abs() < 0.001);
+        // Under the ring, beside a button of the right's row, it is let
+        // down clear of that one.
+        let turn = apart(ROW, PETAL);
+        let row = spot(turn, ROW, None);
+        let laid = lay_out(&[spot(90.0, LEFT, Some(40.0)), row]);
+        let let_down = laid.names[0].expect("let down, it has room");
+        assert_eq!(let_down.y, row.at().y + PETAL / 2.0 + CLEAR);
+        // A button where the name would go: the name is not said, the
+        // button is not hidden.
+        let laid = lay_out(&[spot(0.0, LEFT, Some(40.0)), spot(0.0, LEFT + 50.0, None)]);
+        assert_eq!(laid.names, [None, None]);
+        // And a name where another is already: the second gives way.
+        let laid = lay_out(&[spot(0.0, LEFT, Some(40.0)), spot(10.0, LEFT, Some(40.0))]);
+        assert!(laid.names[0].is_some() && laid.names[1].is_none());
+    }
+
+    #[test]
+    fn the_buttons_of_a_row_are_as_close_round_as_leaves_room_between_them() {
+        let turn = apart(ROW, PETAL).to_radians();
+        let chord = 2.0 * ROW * (turn / 2.0).sin();
+        assert!((chord - (PETAL + BETWEEN)).abs() < 0.001, "{chord}");
+        // Too big to be that far apart so near the middle: across from
+        // each other is as far as they go.
+        assert_eq!(apart(10.0, PETAL), 180.0);
+    }
 
     #[test]
     fn the_way_a_pull_goes_says_which_line_it_draws() {

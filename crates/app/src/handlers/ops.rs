@@ -537,6 +537,9 @@ impl App {
                     || matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) => {}
             Op::Rename => match self.selected {
                 Some(step) => {
+                    // A step's name or a section's is typed in its row:
+                    // a ring open over the plan would be in the way.
+                    self.rail.ring = None;
                     return self.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
                         step,
                         edit::Part::Name,

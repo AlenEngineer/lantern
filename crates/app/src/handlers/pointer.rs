@@ -476,8 +476,9 @@ impl App {
                 if !double {
                     self.last_click = Some((target.clone(), now));
                 }
-                // Twice on a section folds it; in a service it must not
-                // also go live.
+                // Twice on a section renames it where its name is, while
+                // planning: its arrow folds it. In a service it folds, and
+                // must not also go live.
                 let section = match &target {
                     Clicked::Step(id) => Some(*id)
                         .filter(|id| self.engine.0.plan().get(*id).is_some_and(Step::is_section)),
@@ -517,10 +518,12 @@ impl App {
                     }
                 };
                 if double && let Some(section) = section {
-                    return Task::batch([
-                        lined_up,
-                        self.update(Message::PlanEdit(PlanEditMsg::Fold(section))),
-                    ]);
+                    let planning = self.service.mode == mode::Mode::Plan && self.can_edit();
+                    let does = match planning {
+                        true => PlanEditMsg::EditStep(Some((section, edit::Part::Name))),
+                        false => PlanEditMsg::Fold(section),
+                    };
+                    return Task::batch([lined_up, self.update(Message::PlanEdit(does))]);
                 }
                 if double
                     && self.shelf.many.len() < 2

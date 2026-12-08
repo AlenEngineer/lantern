@@ -16,7 +16,7 @@ use crate::plan::files::PlanFilesMsg;
 use crate::plan::pane::TIP_GAP;
 use crate::plan::rail;
 use crate::ui::length;
-use crate::ui::look::{self, BODY, Icon, META, Tone};
+use crate::ui::look::{self, Icon, META, Tone};
 use crate::ui::palette::Palette;
 use crate::{App, Message};
 
@@ -135,14 +135,26 @@ impl App {
         self.plan_edit.editing == Some((id, part))
     }
 
-    /// A step's name as a field, in place of its title. Enter is done.
-    pub(crate) fn name_field(&self, step: &Step) -> Element<'_, Message> {
+    /// A step's name or a section's, where it is read: `read`, the name
+    /// as its row says it, or while it is renamed the field that takes
+    /// it, `size` large, in the same place. Enter is done. Rows and
+    /// headers both say their names through this, so the field a rename
+    /// focuses is there to be focused whichever it is.
+    pub(crate) fn inline_name_or_text<'a>(
+        &self,
+        step: &Step,
+        size: f32,
+        read: impl FnOnce() -> Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        if !self.editing(step.id, Part::Name) {
+            return read();
+        }
         let id = step.id;
         text_input("Name", &step.label)
             .id(part_id(id, Part::Name))
             .on_input(move |label| Message::PlanEdit(PlanEditMsg::Rename(id, label)))
             .on_submit(Message::PlanEdit(PlanEditMsg::EditStep(None)))
-            .size(BODY)
+            .size(size)
             .padding([3, 6])
             .style(look::input(self.palette))
             .into()
