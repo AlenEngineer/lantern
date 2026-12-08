@@ -198,8 +198,37 @@ impl App {
             PointerMsg::Button(_, false) if self.shelf.carried.is_some() => {
                 // Where it would land, asked while it is still held.
                 let plan = self.engine.0.plan();
+                let was_moving = self
+                    .shelf
+                    .carried
+                    .as_ref()
+                    .is_some_and(|carried| carried.moving);
                 let landing = self.carried_place(&plan);
                 let carried = self.shelf.let_go();
+                // Dropping a single audio file directly onto a picture/still
+                // step pairs the sound with that step instead of inserting a
+                // separate audio step.
+                if let Some(carried) = carried.as_ref()
+                    && carried.more.is_empty()
+                    && let shelf::Held::File(audio) = &carried.what
+                    && audio.kind == lantern_engine::Kind::Audio
+                    && let Some((target_id, _)) = self.hovered
+                    && plan
+                        .get(target_id)
+                        .is_some_and(crate::plan::edit::takes_sound)
+                {
+                    self.remember(None);
+                    self.engine.0.edit_plan(|plan| {
+                        if let Some(step) = plan.get_mut(target_id) {
+                            self.plan_edit.from_typed = None;
+                            step.sound = Some(lantern_engine::StepSound::new((**audio).clone()));
+                        }
+                    });
+                    self.selected = Some(target_id);
+                    self.plan_edit.picked = Vec::new();
+                    self.motion.changed(target_id);
+                    return self.preload();
+                }
                 // A folder goes in as a section of its own, named for it,
                 // that holds its files and none of the rows after them.
                 if let Some((carried, (at, section))) = carried.as_ref().zip(landing)
@@ -216,6 +245,10 @@ impl App {
                         Err(why) => self.refuse(why.why()),
                     }
                     return self.preload();
+                }
+                if was_moving && landing.is_none() {
+                    self.refuse("Drop inside the plan");
+                    return Task::none();
                 }
                 if let Some((carried, (at, section))) = carried.zip(landing) {
                     self.remember(None);
@@ -415,6 +448,7 @@ impl App {
                 if self.plan_edit.foot.is_none()
                     && self.plan_edit.sound_end.is_none()
                     && self.plan_edit.head.is_none()
+                    && self.plan_edit.editing.is_none()
                     && !self.mods.shift()
                 {
                     self.drag = self

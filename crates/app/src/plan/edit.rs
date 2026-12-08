@@ -448,7 +448,7 @@ pub fn insertion_words() -> String {
 
 /// Whether a step can have a sound play with it: one that shows something
 /// still. A video or a sound has its own.
-fn takes_sound(step: &Step) -> bool {
+pub(crate) fn takes_sound(step: &Step) -> bool {
     matches!(&step.action, Action::Show { .. })
 }
 

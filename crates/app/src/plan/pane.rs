@@ -617,6 +617,7 @@ impl App {
                     )
                 };
                 SectionPart {
+                    id: section.id,
                     wide: section.budget.unwrap_or(planned).as_secs().clamp(1, 60_000) as u16,
                     colour,
                     over,
@@ -643,11 +644,17 @@ impl App {
                         .into()
                 }))
                 .spacing(WORD_GAP);
-                column![
-                    ribbon_bar(part.colour, part.over, error),
-                    container(label).width(Fill).clip(true),
-                ]
-                .spacing(5)
+                container(
+                    mouse_area(
+                        column![
+                            ribbon_bar(part.colour, part.over, error),
+                            container(label).width(Fill).clip(true),
+                        ]
+                        .spacing(5),
+                    )
+                    .on_press(Message::PlanEdit(PlanEditMsg::Select(part.id)))
+                    .interaction(mouse::Interaction::Pointer),
+                )
                 .width(Length::FillPortion(part.wide))
                 .into()
             }))
@@ -663,6 +670,7 @@ impl App {
 /// bar's colour and the share of it that is over its time, and the words
 /// under it, each in its colour and weight.
 struct SectionPart {
+    id: StepId,
     wide: u16,
     colour: iced::Color,
     over: f32,

@@ -445,9 +445,9 @@ impl App {
             // In a search Home and End are the box's own.
             Op::PickFirst | Op::PickLast => {}
             Op::ClearSearch if self.settings.is_some() => return self.op(Op::Settings),
-            // Esc lets go of a drag without moving anything.
-            Op::ClearSearch if self.drag.is_some() => self.drag = None,
-            Op::ClearSearch if self.rail.pull.is_some() => self.rail.pull = None,
+            // Esc cancels any active pointer gesture (row drag, library carry,
+            // rail pull, section head/foot, sound line, seam) without mutating.
+            Op::ClearSearch if self.cancel_active_gesture() => {}
             Op::ClearSearch if self.rail.ring.is_some() => {
                 self.rail.ring = None;
                 self.rail.repeat_until.clear();
