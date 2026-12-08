@@ -3158,7 +3158,7 @@ impl App {
         };
         // What can be done to the selected row comes up while the pointer
         // is on it, and never where its name is: rename and remove, small,
-        // at its end before its length, and what only this step offers
+        // between its name and its length, and what only this step offers
         // under its name. At rest it is as the other rows are, and so it
         // is while its name or length is typed: the field has the room.
         let acting = selected
@@ -3195,12 +3195,21 @@ impl App {
             line = line.push(self.row_picture(&facts.thumb, PICTURE));
         }
         let mut line = line.push(container(label).width(Fill).clip(true));
-        // Under the pointer, a row that can change says so, in its
-        // length's place so its name keeps its room: what would replace
-        // it, and the way to take it out. The selected row has all of
-        // that on its second line already.
-        let pointed = self.pointed(step.id);
-        if pointed {
+        // Under the pointer, a row that can change says so in a place of
+        // its own, between its name and its marks: what would replace
+        // it, and the way to take it out. Its length stays where it is
+        // read, so the pointer never takes its place. The selected row
+        // has all of that on its second line already; there, under the
+        // pointer, the same place has rename and remove. Its name comes
+        // first: in a plan too narrow for both, those give way, and the
+        // ring and the keys still do it all.
+        let controls_least = match facts {
+            Some(_) => CONTROLS_LEAST_TALL,
+            None => CONTROLS_LEAST_LINE,
+        };
+        if acting && self.plan_width() >= controls_least {
+            line = line.push(self.step_controls(step));
+        } else if self.pointed(step.id) {
             line = line.push(self.pointed_actions(step.id));
         }
         if place == Place::Current && shown && self.motion.by_phone() && self.motion.rung_by_phone()
@@ -3236,20 +3245,9 @@ impl App {
             )),
             None => line,
         };
-        // Its name comes first: in a plan too narrow for both, the
-        // controls give way, and the ring and the keys still do it all.
-        let controls_least = match facts {
-            Some(_) => CONTROLS_LEAST_TALL,
-            None => CONTROLS_LEAST_LINE,
-        };
-        let line = match (acting, pointed) {
-            (true, _) if self.plan_width() >= controls_least => {
-                line.push(self.step_controls(step)).push(end)
-            }
-            (true, _) => line.push(end),
-            (false, true) => line,
-            (false, false) => line.push(end),
-        };
+        // Its length last, in the same place on every row, under the
+        // pointer or not.
+        let line = line.push(end);
         // Its row is lit a shade more as it goes up, and settles.
         let fill = look::row_fill(p, tone);
         let fill = match ring {

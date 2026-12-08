@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 use lantern_resource::Resource;
 use serde::{Deserialize, Serialize};
 
-use crate::{Action, Ending, Flow, FlowOf, Place, Plan, Repeat, SpanId, Step, StepId};
+use crate::{Action, Ending, Flow, FlowOf, Place, Plan, Repeat, SpanId, Step, StepId, timing};
 
 /// Something that was put on stage.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +72,74 @@ type Rounds = Vec<(FlowOf, Option<u16>)>;
 /// A span, or the plan, as what its rounds are counted for.
 fn counted(group: Group) -> FlowOf {
     group.map_or(FlowOf::Plan, FlowOf::Span)
+}
+
+/// A section on the road ahead that holds out for a time of its own.
+#[derive(Debug, Clone)]
+struct Held {
+    /// Its heading.
+    id: StepId,
+    /// The rows it holds.
+    rows: std::ops::Range<usize>,
+    /// When, from now, its time is up.
+    until: Duration,
+}
+
+/// Going on from the row `from` (none: not started) to the row `to` of
+/// `plan`, `after` from now: each section in `held` left behind ends,
+/// and what follows waits till its time is up; each section with a time
+/// of its own that `to` is in begins, and one with no steps passed over
+/// on the way begins and ends again. Going back, as a loop or the plan coming again does, it
+/// only leaves what `to` is not in and begins what it is in.
+fn pass(plan: &Plan, held: &mut Vec<Held>, from: Option<usize>, to: usize, after: &mut Duration) {
+    let leave = |held: &mut Vec<Held>, row: usize, after: &mut Duration| {
+        held.retain(|section| {
+            let inside = section.rows.contains(&row);
+            if !inside {
+                *after = (*after).max(section.until);
+            }
+            inside
+        });
+    };
+    let begin = |held: &mut Vec<Held>, heading: usize, after: Duration| {
+        let id = plan.steps()[heading].id;
+        if held.iter().any(|section| section.id == id) {
+            return;
+        }
+        if let Some(own) = timing::own_time(plan, heading) {
+            held.push(Held {
+                id,
+                rows: heading + 1..plan.group_end(heading),
+                until: after + own,
+            });
+        }
+    };
+    let first = match from {
+        None => Some(0),
+        Some(from) if from < to => Some(from + 1),
+        Some(_) => None,
+    };
+    // Passed over going on: only a section with no steps, which takes
+    // its time all the same. One with steps begins at its first that
+    // comes.
+    let steps = plan.steps();
+    let empty = |heading: usize| {
+        steps[heading + 1..plan.group_end(heading)]
+            .iter()
+            .all(Step::is_section)
+    };
+    for row in first.map_or(to..to, |first| first..to) {
+        leave(held, row, after);
+        if steps[row].is_section() && empty(row) {
+            begin(held, row, *after);
+        }
+    }
+    leave(held, to, after);
+    for id in plan.within(to) {
+        if let Some(heading) = plan.position(id) {
+            begin(held, heading, *after);
+        }
+    }
 }
 
 impl Session {
@@ -184,13 +252,20 @@ impl Session {
 
     /// The road ahead: what comes after the step that is on, in the
     /// order the service will reach it, at most `most` of them. `length`
-    /// is how long a step takes, and `left` how long the step that is on
-    /// has still to go. The time of day moves on with the steps, so a
-    /// repeat until a time ends where it will.
+    /// is how long a step takes, `left` how long the step that is on
+    /// has still to go, and `now` the time it is, for how long a section
+    /// under way has been going. The time of day moves on with the
+    /// steps, so a repeat until a time ends where it will.
+    ///
+    /// A section with a time of its own ([`timing::own_time`]) holds
+    /// what follows it until that is up, where its steps are over
+    /// sooner: the same rule the [timing](timing::timing) of the service
+    /// goes by, so the road and the sections' ends agree.
     pub fn ahead(
         &self,
         length: impl Fn(&Step) -> Duration,
         left: Duration,
+        now: SystemTime,
         most: usize,
     ) -> Vec<Coming> {
         let mut road = Session {
@@ -208,19 +283,58 @@ impl Session {
             Some(_) => (Duration::ZERO, left),
             None => (Duration::ZERO, Duration::ZERO),
         };
+        // The sections under way that hold out for a time of their own,
+        // and when from now it is up.
+        let mut held: Vec<Held> = self
+            .current_index()
+            .map(|at| self.plan.within(at))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|id| {
+                let heading = self.plan.position(id)?;
+                let own = timing::own_time(&self.plan, heading)?;
+                let stop = self.plan.group_end(heading);
+                let began = self.plan.steps()[heading + 1..stop]
+                    .iter()
+                    .filter_map(|step| self.entered(step.id))
+                    .min();
+                let elapsed = began
+                    .and_then(|began| now.duration_since(began).ok())
+                    .unwrap_or_default();
+                Some(Held {
+                    id,
+                    rows: heading + 1..stop,
+                    until: own.saturating_sub(elapsed),
+                })
+            })
+            .collect();
         let mut found = Vec::new();
         while found.len() < most {
             // Cut off there and then: what is on ends at that time.
             if let (Some(base), Some(cut)) = (base, road.cut_at()) {
                 after = after.min(cut.saturating_sub(base).max(start));
             }
-            road.now = base.map(|base| base + after);
-            let joined = road.current_index().is_some_and(|at| road.plan.goes_on(at));
+            let from = road.current_index();
+            // Where it goes is told by the time it gets there: after any
+            // section it leaves has had its time.
+            let before = after;
+            if let Some((to, _)) = road.following() {
+                let mut trial = held.clone();
+                let mut when = before;
+                pass(&road.plan, &mut trial, from, to, &mut when);
+                road.now = base.map(|base| base + when);
+            }
+            let joined = from.is_some_and(|at| road.plan.goes_on(at));
             let Some(step) = road.next() else {
                 break;
             };
             let id = step.id;
             let took = length(step);
+            let Some(to) = road.current_index() else {
+                break;
+            };
+            after = before;
+            pass(&road.plan, &mut held, from, to, &mut after);
             found.push(Coming {
                 step: id,
                 round: road.counting(id).map_or(0, |(_, round)| round),
@@ -944,7 +1058,12 @@ mod tests {
 
     fn road(session: &Session, left: u64, most: usize) -> String {
         session
-            .ahead(|_| Duration::from_secs(60), Duration::from_secs(left), most)
+            .ahead(
+                |_| Duration::from_secs(60),
+                Duration::from_secs(left),
+                SystemTime::now(),
+                most,
+            )
             .iter()
             .map(|coming| {
                 let label = &session.plan().get(coming.step).unwrap().label;
@@ -984,7 +1103,12 @@ mod tests {
         session.next();
         session.next();
         let ahead: Vec<StepId> = session
-            .ahead(|_| Duration::from_secs(60), Duration::ZERO, 100)
+            .ahead(
+                |_| Duration::from_secs(60),
+                Duration::ZERO,
+                SystemTime::now(),
+                100,
+            )
             .iter()
             .map(|coming| coming.step)
             .collect();
@@ -1044,10 +1168,20 @@ mod tests {
         let mut joined = session.clone();
         joined.edit(|plan| plan.flow.joined = true);
         joined.next();
-        let ahead = joined.ahead(|_| Duration::from_secs(60), Duration::ZERO, 2);
+        let ahead = joined.ahead(
+            |_| Duration::from_secs(60),
+            Duration::ZERO,
+            SystemTime::now(),
+            2,
+        );
         assert!(ahead.iter().all(|coming| coming.joined));
         session.next();
-        let ahead = session.ahead(|_| Duration::from_secs(60), Duration::ZERO, 2);
+        let ahead = session.ahead(
+            |_| Duration::from_secs(60),
+            Duration::ZERO,
+            SystemTime::now(),
+            2,
+        );
         assert!(ahead.iter().all(|coming| !coming.joined));
     }
 
