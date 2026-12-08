@@ -19,24 +19,25 @@ use crate::ui::palette::Palette;
 use crate::{App, Message};
 
 /// What editing the plan holds while it is under way: the steps picked
-/// together, the note open, what is typed and not yet taken, the section
-/// ends being pulled, and the plans kept for undo and redo.
+/// together, the note open, what is typed and not yet taken, and the
+/// section ends being pulled. The plans kept for undo and redo are the
+/// engine's ([`lantern_engine::History`]).
 #[derive(Default)]
 pub(crate) struct PlanEditState {
     /// The steps picked together, with the selected one: Ctrl and a
     /// click adds or drops one, Shift and a click takes all from the
     /// selected step to there. Empty when only one is selected.
     pub(crate) picked: Vec<StepId>,
-    /// The note open, what it says as it is written, and whether an undo
-    /// step was kept for this writing.
+    /// The note open, and what it says as it is written.
     pub(crate) note_open: Option<lantern_engine::NoteId>,
     pub(crate) note_text: iced::widget::text_editor::Content,
-    pub(crate) note_kept: bool,
     /// The time of day a section should be over by, as it is typed.
     pub(crate) done_typed: Option<(StepId, String)>,
-    /// How many edits have been kept for undo: one more says the plan
-    /// was just edited.
-    pub(crate) edits: u64,
+    /// What was just taken off the plan, for the banner that offers to
+    /// bring it back, and the engine's count of edits
+    /// ([`lantern_engine::Engine::plan_edits`]) once it was: another edit
+    /// after it puts the banner away.
+    pub(crate) removed: Option<(String, u64)>,
     /// The foot of a section held: the section, and the row it
     /// would end at if let go now.
     pub(crate) foot: Option<(StepId, Option<StepId>)>,
@@ -56,14 +57,6 @@ pub(crate) struct PlanEditState {
     pub(crate) target_typed: Option<String>,
     /// The part of a step being edited in its row.
     pub(crate) editing: Option<(StepId, Part)>,
-    /// The plan before each edit, newest last, for Ctrl+Z.
-    pub(crate) undo: Vec<Plan>,
-    /// The plans Ctrl+Z took back from, newest last, for doing again.
-    /// A new edit empties it.
-    pub(crate) redo: Vec<Plan>,
-    /// The step whose fields are being typed in, so its keystrokes undo as
-    /// one edit.
-    pub(crate) typing: Option<StepId>,
     /// Lengths being typed that don't read as one yet ("4:"), by step.
     pub(crate) drafts: std::collections::HashMap<StepId, String>,
     /// The slide a step's sound starts at, as it is being typed: it may

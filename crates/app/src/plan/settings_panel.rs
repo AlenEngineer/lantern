@@ -89,29 +89,32 @@ impl App {
                 let typing = self.side_panel.plan_typed.take();
                 let folders = self.engine.0.plan().folders.len();
                 if at < folders {
-                    self.remember(None);
-                    self.engine.0.edit_plan(|plan| {
-                        plan.folders.remove(at);
-                    });
+                    self.engine.0.edit_plan_as(
+                        lantern_engine::Edit::new("Remove folder"),
+                        |plan| {
+                            plan.folders.remove(at);
+                        },
+                    );
                     self.sync_library();
                 } else if typing.as_ref().map(|(typing, _)| *typing) != Some(at) {
                     self.side_panel.plan_typed = typing;
                 }
             }
             PlanEdit::Bible(name) => {
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| {
-                    match plan
-                        .bibles
-                        .iter()
-                        .position(|bible| bible.eq_ignore_ascii_case(&name))
-                    {
-                        Some(at) => {
-                            plan.bibles.remove(at);
+                self.engine
+                    .0
+                    .edit_plan_as(lantern_engine::Edit::new("Set Bibles"), |plan| {
+                        match plan
+                            .bibles
+                            .iter()
+                            .position(|bible| bible.eq_ignore_ascii_case(&name))
+                        {
+                            Some(at) => {
+                                plan.bibles.remove(at);
+                            }
+                            None => plan.bibles.push(name),
                         }
-                        None => plan.bibles.push(name),
-                    }
-                });
+                    });
                 self.sync_library();
             }
         }
@@ -180,14 +183,15 @@ impl App {
         let Some(now) = now else {
             return;
         };
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| match now {
-            Some(path) if at < plan.folders.len() => plan.folders[at] = path.into(),
-            Some(path) => plan.folders.push(path.into()),
-            None => {
-                plan.folders.remove(at);
-            }
-        });
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set folder"), |plan| match now {
+                Some(path) if at < plan.folders.len() => plan.folders[at] = path.into(),
+                Some(path) => plan.folders.push(path.into()),
+                None => {
+                    plan.folders.remove(at);
+                }
+            });
         self.sync_library();
     }
 

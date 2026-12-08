@@ -413,8 +413,14 @@ impl App {
         let plans = Plans::start(store, &engine.0);
         // YouTube's titles in saved plans are kept no longer than YouTube
         // allows: the old ones are fetched again, off to the side.
+        let titles = Arc::new(yt_titles::Titles::with_cache(
+            &plans.store().data().join(yt_titles::CACHE),
+        ));
         let (saved, open) = (plans.store().clone(), plans.file().map(Path::to_path_buf));
-        std::thread::spawn(move || yt_titles::refresh_saved(&saved, open.as_deref()));
+        let refreshing = titles.clone();
+        std::thread::spawn(move || {
+            yt_titles::refresh_saved(&refreshing, &saved, open.as_deref());
+        });
         let mut app = App {
             media: Stage::new(downloads.0.clone()),
             engine,
@@ -426,7 +432,7 @@ impl App {
             slides: fit::Splitter::new(&config.stage),
             look: config.stage.clone(),
             thumbs: thumbs::Thumbs::start(),
-            titles: Arc::default(),
+            titles,
             lengths,
             usage,
             plan_scrolled: 0.0,
@@ -517,7 +523,7 @@ impl App {
         // the phone.
         // What going on would go back round, and where the service is:
         // after, a step that went back round lights its line.
-        let edits = self.plan_edit.edits;
+        let edits = self.engine.0.plan_edits();
         let round = self.engine.0.follows_back();
         let was_at = self.engine.0.current_step().map(|step| step.id);
         let task = match self.refused(&message) {
@@ -536,15 +542,15 @@ impl App {
             self.side_panel.look_and_timing = None;
         }
         // An edit that put a section over its time shows it tipping.
-        if self.plan_edit.edits != edits
-            && let Some(before) = self.plan_edit.undo.last()
+        if self.engine.0.plan_edits() != edits
+            && let Some(before) = self.engine.0.plan_before_edit()
         {
             let after = self.engine.0.plan();
             // What each section holds, as the plan's total counts it.
             let told = |plan: &Plan| {
                 lantern_engine::timing::schedule(plan, &|step| self.loaded_length(step))
             };
-            let (holds, held) = (told(&after), told(before));
+            let (holds, held) = (told(&after), told(&before));
             let over = |told: &lantern_engine::Schedule, section: &Step| match section.action {
                 Action::Section {
                     budget: Some(budget),

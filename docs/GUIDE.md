@@ -472,9 +472,19 @@ rename it. **Save** (Ctrl+S) writes it to
 plan that already has a file saves over it, and a new plan never replaces
 another one with the same name (`sunday-service-2.json`). **Save** shows
 in the strip while it has changes since. **Open** (Ctrl+O) lists the saved plans, newest
-first. **New** (Ctrl+N) starts an empty one. Leaving a plan saves it first if
-it has a file, and otherwise asks before discarding it. The app reopens the
-last plan you opened or saved, and says why if it can't.
+first. **New** (Ctrl+N) starts an empty one. Leaving a plan with changes
+never saves or loses them by itself: it asks whether to **Save** them first,
+**Discard** them, or **Keep editing**. Nothing is written to a plan's file
+unless you save it. The app reopens the last plan you opened or saved, and
+says why if it can't.
+
+**Undo.** Every edit of the plan can be taken back: its name, start and
+target times, whether it's a template, a step's name, sound or length, a
+removal, a move. The ↶ and ↷ beside the plan's name undo and redo (Ctrl+Z,
+Ctrl+Shift+Z), and their hints say what they would take back ("Undo: Remove
+step"). A step taken off with its ✕ leaves "Removed “Prayer”" with an
+**Undo** button until the next edit. Typing in one field undoes as one edit;
+the last 50 edits are kept, and opening another plan starts afresh.
 
 **Templates.** The ☆ beside a saved plan makes it a template, such as
 "Domingo" with its sections, times, live slots and notes. Templates sit at
@@ -544,7 +554,7 @@ colour so the words read; an empty stage shows it as it is.
 Settings: click the plan's name in the header and its panel opens where the
 side panel is. It has the plan's name, when it starts, its target time,
 whether it is a template, its own media, its own look, **Make a copy**
-(saves the plan and opens a copy), **Export** and **Delete** (press twice;
+(saves the plan as it is now to a file of its own and opens it; the plan's own file keeps what was last saved in it), **Export** and **Delete** (press twice;
 Ctrl+Z right after brings the plan back). Settings keeps what holds for
 this computer and for every plan.
 

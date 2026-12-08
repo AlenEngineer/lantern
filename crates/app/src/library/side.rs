@@ -549,8 +549,8 @@ impl App {
             _ => (typed.clone(), Some(typed)),
         };
         if let Some(typed) = value.filter(|value| field.put(&mut change, value)) {
-            self.remember(None);
-            self.engine.0.edit_plan(|plan| match target {
+            let edit = lantern_engine::Edit::new("Set look");
+            self.engine.0.edit_plan_as(edit, |plan| match target {
                 Some(id) => {
                     if let Some(step) = plan.get_mut(id) {
                         field.put(step.look.get_or_insert_with(LookChange::default), &typed);
@@ -575,27 +575,29 @@ impl App {
         let target = self.look_target();
         let usual = self.config.stage.clone();
         self.side_panel.look_typed = None;
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| match target {
-            Some(id) => {
-                if let Some(step) = plan.get_mut(id) {
-                    if let Some(change) = &mut step.look {
-                        field.clear(change);
-                    }
-                    if step.look.as_ref().is_some_and(LookChange::is_empty) {
-                        step.look = None;
-                    }
-                }
-            }
-            None => {
-                if let Some(own) = &mut plan.look {
-                    field.copy(own, &usual);
-                    if *own == usual {
-                        plan.look = None;
+        self.engine.0.edit_plan_as(
+            lantern_engine::Edit::new("Reset look"),
+            |plan| match target {
+                Some(id) => {
+                    if let Some(step) = plan.get_mut(id) {
+                        if let Some(change) = &mut step.look {
+                            field.clear(change);
+                        }
+                        if step.look.as_ref().is_some_and(LookChange::is_empty) {
+                            step.look = None;
+                        }
                     }
                 }
-            }
-        });
+                None => {
+                    if let Some(own) = &mut plan.look {
+                        field.copy(own, &usual);
+                        if *own == usual {
+                            plan.look = None;
+                        }
+                    }
+                }
+            },
+        );
     }
 
     /// The panel, `wide` inside its padding: its three lenses by name,

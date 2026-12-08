@@ -3,7 +3,7 @@
 
 use iced::Task;
 use iced::widget::{operation, scrollable};
-use lantern_engine::{Action, Plan, StepId};
+use lantern_engine::{Action, Plan, PlanCommand, StepId};
 
 use crate::dashboard::SEARCH_BOX;
 use crate::handlers::PlanEditMsg;
@@ -267,14 +267,15 @@ impl App {
             // Results picked together go in together, in their order,
             // after the selected step.
             Op::AddToPlan if self.searching() && !self.searching.search.together().is_empty() => {
-                self.remember(None);
-                let mut after = self.selected;
-                let mut ids = Vec::new();
-                for resource in self.searching.search.together() {
-                    let id = engine.add_resource(after, &resource);
-                    after = Some(id);
-                    ids.push(id);
-                }
+                let together: Vec<lantern_engine::Resource> = self
+                    .searching
+                    .search
+                    .together()
+                    .into_iter()
+                    .map(|resource| (*resource).clone())
+                    .collect();
+                // One undo takes them all back.
+                let ids = engine.add_resources(self.selected, &together);
                 self.motion.rows_came(ids.clone());
                 self.selected = ids.first().copied();
                 self.plan_edit.picked = ids;
@@ -294,7 +295,6 @@ impl App {
                         .or_else(|| self.searching.search.first())
                 };
                 if let Some(resource) = resource {
-                    self.remember(None);
                     let id = engine.add_resource(self.selected, &resource);
                     self.selected = Some(id);
                     // It travels from where it was found, or looked at, to
@@ -327,12 +327,9 @@ impl App {
                     found.or_else(|| engine.stage().preview.map(|scene| scene.resource.clone()));
                 if let Some(resource) = resource {
                     let resource = (*resource).clone();
-                    let kept =
-                        engine.edit_plan(|plan| plan.standby.iter().any(|r| r.id == resource.id));
-                    if !kept {
-                        self.remember(None);
-                        engine.edit_plan(|plan| plan.keep_ready(resource));
-                    }
+                    engine.edit_plan_as(lantern_engine::Edit::new("Put on standby"), |plan| {
+                        plan.keep_ready(resource)
+                    });
                     return self.preload();
                 }
             }
@@ -526,8 +523,10 @@ impl App {
                 if ids.is_empty() {
                     return Task::none();
                 }
-                self.remember(None);
-                let copies = engine.edit_plan(|plan| plan.duplicate(&ids));
+                let copies = engine
+                    .apply_command(PlanCommand::DuplicateSteps { ids })
+                    .map(|delta| delta.created)
+                    .unwrap_or_default();
                 if let Some(first) = copies.first() {
                     self.motion.changed(*first);
                     self.selected = Some(*first);
@@ -546,9 +545,8 @@ impl App {
             // all back.
             Op::RemoveStep if !self.searching() => {
                 if let Some(line) = self.rail.line_picked.take() {
-                    self.remember(None);
                     // A section's join is on the same span, and stays.
-                    engine.edit_plan(|plan| {
+                    engine.edit_plan_as(lantern_engine::Edit::new("Remove line"), |plan| {
                         plan.unloop(line);
                         plan.unshuffle(line);
                     });
@@ -561,8 +559,16 @@ impl App {
                 };
                 if !ids.is_empty() {
                     let whole = self.mods.shift();
-                    self.remember(None);
-                    engine.edit_plan(|plan| {
+                    let named = engine.read_plan(|plan| match ids.as_slice() {
+                        [one] => plan.get(*one).map(crate::handlers::plan_edit::removed_name),
+                        many => Some(format!("{} steps", many.len())),
+                    });
+                    let edit = lantern_engine::Edit::new(match ids.len() {
+                        1 => "Remove step".to_string(),
+                        n => format!("Remove {n} steps"),
+                    });
+                    let edits = engine.plan_edits();
+                    engine.edit_plan_as(edit, |plan| {
                         for id in &ids {
                             let section = plan.get(*id).is_some_and(|step| step.is_section());
                             match (section, whole) {
@@ -589,6 +595,11 @@ impl App {
                             }
                         }
                     });
+                    if engine.plan_edits() != edits
+                        && let Some(named) = named
+                    {
+                        self.removed(named);
+                    }
                     self.selected = None;
                     self.plan_edit.picked.clear();
                     self.close_note();
@@ -603,20 +614,13 @@ impl App {
             // With no edit to take back, a plan just deleted comes back.
             Op::RemoveStep => {}
             Op::Undo
-                if self.plan_edit.undo.is_empty() && self.plan_files.plans.undelete(&engine) =>
+                if engine.undo_label().is_none() && self.plan_files.plans.undelete(&engine) =>
             {
                 return self.switched(true);
             }
-            Op::Undo => {
-                if let Some(before) = self.plan_edit.undo.pop() {
-                    self.plan_edit.redo.push(engine.plan());
-                    return self.put_back(before);
-                }
-            }
-            Op::Redo => {
-                if let Some(after) = self.plan_edit.redo.pop() {
-                    self.plan_edit.undo.push(engine.plan());
-                    return self.put_back(after);
+            Op::Undo | Op::Redo => {
+                if self.step_history(op == Op::Redo) {
+                    return self.preload();
                 }
             }
             Op::Open => {

@@ -22,12 +22,14 @@
 //! This crate knows nothing about screens; the engine connects it to the stage.
 
 pub mod fill;
+mod history;
 mod note;
 mod plan;
 mod rehearse;
 mod session;
 pub mod timing;
 
+pub use history::{Edit, History, Merge, UNDO_DEPTH};
 pub use note::{Note, NoteId, NoteOn};
 pub use plan::{
     Action, BracketError, COLORS, CURRENT_SCHEMA_VERSION, Carried, Carry, CarryError, DEEPEST,
