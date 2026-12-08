@@ -35,6 +35,7 @@ use crate::plan::drag::DropTarget;
 use crate::plan::edit::NewStep;
 use crate::plan::pane::{Known, Thumb, kind_word};
 use crate::plan::track::{self, Key};
+use crate::popover::{PopoverMsg, TextGoes};
 use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, Tone};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{caption, hinted, pill, scrolling, single_line};
@@ -360,19 +361,25 @@ pub(crate) enum Does {
     /// its slop, it is carried into the plan like a file, and letting go
     /// adds nothing more.
     Add(NewStep),
+    /// A box opens to write a text slide in, which goes after the
+    /// `selected` step once written. It is not carried: there is nothing
+    /// to carry until it is written.
+    Write,
 }
 
 impl Own {
-    fn press(&self) -> Message {
+    /// What a press does, with `selected` the step selected.
+    fn press(&self, selected: Option<lantern_engine::StepId>) -> Message {
         match &self.does {
             Does::Search(bang) => Message::Search(SearchMsg::Bang(bang.clone())),
             Does::Add(new) => Message::PlanEdit(PlanEditMsg::AddStep(*new)),
+            Does::Write => Message::Popover(PopoverMsg::OpenText(TextGoes::NewAfter(selected))),
         }
     }
 
     /// Whether it puts a step into the plan, rather than opening a search.
     fn adds(&self) -> bool {
-        matches!(self.does, Does::Add(_))
+        matches!(self.does, Does::Add(_) | Does::Write)
     }
 
     /// Whether `typed`, folded, is in its name or in what answers it, or
@@ -380,7 +387,7 @@ impl Own {
     fn has(&self, typed: &str) -> bool {
         let bang = match &self.does {
             Does::Search(bang) => typed.trim_start_matches('!') == bang,
-            Does::Add(_) => false,
+            Does::Add(_) | Does::Write => false,
         };
         bang || lantern_engine::fold(self.name).contains(typed)
             || lantern_engine::fold(&self.detail).contains(typed)
@@ -434,10 +441,10 @@ fn own_sources(bangs: &[Bang]) -> Vec<Own> {
         .collect()
 }
 
-/// The steps the library always has to add: a live slot and a black
-/// screen.
-fn own_steps() -> [Own; 2] {
-    [
+/// The steps the library always has to add: a live slot, a black
+/// screen and a text slide written here.
+fn own_steps() -> [Own; 3] {
+    let steps = [
         (
             NewStep::LiveSlot,
             "Live",
@@ -455,7 +462,16 @@ fn own_steps() -> [Own; 2] {
         detail: String::new(),
         about: about.to_string(),
         does: Does::Add(new),
-    })
+    });
+    let [live, black] = steps;
+    let text = Own {
+        icon: Icon::Pencil,
+        name: "Text slide",
+        detail: String::new(),
+        about: "Write words to show, a blank line before each new slide".to_string(),
+        does: Does::Write,
+    };
+    [live, black, text]
 }
 
 /// A row of the library tree, as it is drawn.
@@ -1702,7 +1718,7 @@ impl App {
             .own_rows()
             .into_iter()
             .find(|own| own.name.eq_ignore_ascii_case(name))
-            .map(|own| own.press());
+            .map(|own| own.press(self.selected));
         own.or_else(|| {
             let (tree, _) = self.shelf_rows();
             tree.iter()
@@ -1719,12 +1735,12 @@ impl App {
         let p = self.palette;
         let can = match own.does {
             Does::Search(_) => true,
-            Does::Add(_) => self.can_edit(),
+            Does::Add(_) | Does::Write => self.can_edit(),
         };
         // A step's row can be pulled into the plan as well as pressed: its
         // click goes by the shelf, which knows whether it was pulled.
         let press = can.then(|| match own.does {
-            Does::Search(_) => own.press(),
+            Does::Search(_) | Does::Write => own.press(self.selected),
             Does::Add(new) => Message::Shelf(ShelfMsg::Add(new)),
         });
         let mut line = row![].spacing(5).align_y(Alignment::Center);
@@ -1744,6 +1760,7 @@ impl App {
         let about = match &own.does {
             Does::Search(_) => format!("Search {}", own.about),
             Does::Add(_) => format!("{}. Press it, or pull it into the plan", own.about),
+            Does::Write => own.about.clone(),
         };
         let tipped = hinted(p, pressed, about, tooltip::Position::Bottom);
         let Does::Add(new) = own.does else {
@@ -1844,7 +1861,7 @@ mod tests {
             "the others are named for what they are"
         );
         assert!(
-            matches!(rows[0].press(), Message::Search(SearchMsg::Bang(b)) if b == "b"),
+            matches!(rows[0].press(None), Message::Search(SearchMsg::Bang(b)) if b == "b"),
             "it opens the search on its bang"
         );
         let without_a_bible = own_sources(&bangs[1..]);
@@ -1884,7 +1901,8 @@ mod tests {
                 "Text",
                 "Time",
                 "Live",
-                "Black screen"
+                "Black screen",
+                "Text slide"
             ],
             "nothing typed, all of them"
         );
@@ -1896,11 +1914,25 @@ mod tests {
         assert_eq!(left("kjv"), ["Bible"], "by what answers it");
         assert_eq!(left("!yt"), ["YouTube"], "by its bang");
         assert_eq!(left("black"), ["Black screen"]);
-        assert_eq!(left("t"), ["YouTube", "Text", "Time"], "a bang or a name");
+        assert_eq!(
+            left("t"),
+            ["YouTube", "Text", "Time", "Text slide"],
+            "a bang or a name"
+        );
+        assert_eq!(left("slide"), ["Text slide"]);
         // What adds a step is told from what opens a search.
         let (adds, searches): (Vec<_>, Vec<_>) = own().into_iter().partition(|own| own.adds());
         let names = |rows: &[super::Own]| rows.iter().map(|own| own.name).collect::<Vec<_>>();
-        assert_eq!(names(&adds), ["Live", "Black screen"]);
+        assert_eq!(names(&adds), ["Live", "Black screen", "Text slide"]);
+        // A text slide opens its box after the selected step; it is
+        // written there, not carried.
+        let text = own_steps().into_iter().last().unwrap();
+        assert!(matches!(
+            text.press(None),
+            Message::Popover(crate::popover::PopoverMsg::OpenText(
+                crate::popover::TextGoes::NewAfter(None)
+            ))
+        ));
         assert_eq!(
             names(&searches),
             ["Bible", "YouTube", "Web images", "Text", "Time"]

@@ -861,6 +861,10 @@ impl App {
         for layer in self.ring_layers() {
             layers = layers.push(layer);
         }
+        // A popover over it all: it has the keyboard.
+        for layer in self.popover_layers() {
+            layers = layers.push(layer);
+        }
         layers.into()
     }
 
