@@ -159,6 +159,10 @@ impl Meets {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a step holds the resource it shows whole already; one more is no worse, and a box would change every place that names it"
+)]
 pub enum Picture {
     /// What the step is: as ever.
     #[default]

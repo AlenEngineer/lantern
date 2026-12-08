@@ -11,7 +11,13 @@ impl App {
     pub(crate) fn handle_shelf(&mut self, message: ShelfMsg) -> Task<Message> {
         match message {
             ShelfMsg::Scrolled(down) => self.shelf.scrolled = down,
-            ShelfMsg::Fold(folder) => self.shelf.fold(folder),
+            ShelfMsg::Fold(folder) => {
+                // Pulled far enough to be carried, the press was no click:
+                // the folder stays as it was, open or closed.
+                if self.shelf.clicked() {
+                    self.shelf.fold(folder);
+                }
+            }
             ShelfMsg::Hover(grip) => self.shelf.hover = Some(grip),
             ShelfMsg::Left(grip) => self.shelf.left(&grip),
             ShelfMsg::Layout(layout) => {

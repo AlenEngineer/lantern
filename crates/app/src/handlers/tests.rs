@@ -6,7 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iced::{Point, Rectangle, Size, window};
-use lantern_engine::{Action, Engine, StepId};
+use lantern_engine::{
+    Action, Capabilities, Engine, FolderPath, Kind, Location, Resource, ResourceId, Source,
+    SourceError, SourceId, StepId,
+};
 
 use crate::dashboard::Side;
 use crate::handlers::gesture::{Phase, PointerGesture};
@@ -513,4 +516,396 @@ fn the_phone_gets_a_sections_time_exact_not_rough() {
     };
     assert_eq!(app.remote_detail(sermon), "4:00");
     assert_eq!(app.remote_detail(open), "");
+}
+
+/// Files on disk, each found in a folder: what the local folders give
+/// the library.
+struct OnDisk(SourceId, Vec<Resource>);
+
+impl Source for OnDisk {
+    fn id(&self) -> &SourceId {
+        &self.0
+    }
+    fn name(&self) -> &str {
+        "on disk"
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::INDEXED
+    }
+    fn scan(&self) -> Result<Vec<Resource>, SourceError> {
+        Ok(self.1.clone())
+    }
+}
+
+/// Puts the files `titles` in the library, found in `folder`, and has
+/// the library's tree read them.
+fn shelve(app: &mut App, folder: &FolderPath, titles: &[&str]) {
+    let source = SourceId::new("disk").unwrap();
+    let files = titles
+        .iter()
+        .map(|title| {
+            Resource::new(
+                ResourceId::new(&source, title),
+                *title,
+                Kind::Image,
+                Location::File(format!("/media/{title}.jpg").into()),
+            )
+            .with_folder(folder.clone())
+        })
+        .collect();
+    app.engine.0.add_source(OnDisk(source, files)).unwrap();
+    app.engine.0.reindex();
+    app.shelf.read = None;
+    app.sync_shelf();
+    assert_eq!(
+        app.shelf_folder_files(folder).len(),
+        titles.len(),
+        "the tree has them under their folder"
+    );
+}
+
+/// Presses on the row of `folder` in the library's tree and pulls it to
+/// `to`.
+fn pull_folder(app: &mut App, folder: &FolderPath, to: Point) {
+    app.shelf.hover = Some(Grip::Folder(folder.clone()));
+    let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+    let _ = app.update(cursor(Point::new(900.0, 300.0)));
+    let _ = app.update(cursor(to));
+}
+
+/// What a folder's row of the library tells when it is clicked.
+fn folder_clicked(key: &str) -> Message {
+    Message::Shelf(ShelfMsg::Fold(key.to_string()))
+}
+
+/// Each row of the plan with the sections it is in, by their names,
+/// outermost first.
+fn held_by(app: &App) -> Vec<(String, Vec<String>)> {
+    let plan = app.engine.0.plan();
+    let name = |id: StepId| plan.get(id).unwrap().label.clone();
+    (0..plan.len())
+        .map(|at| {
+            let within = plan.within(at).into_iter().map(name).collect();
+            (plan.steps()[at].label.clone(), within)
+        })
+        .collect()
+}
+
+fn row(label: &str, within: &[&str]) -> (String, Vec<String>) {
+    let within = within.iter().map(|name| name.to_string()).collect();
+    (label.to_string(), within)
+}
+
+#[test]
+fn a_folder_of_the_library_clicked_opens_and_closes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let hymns = FolderPath::new("Hymns");
+    shelve(&mut app, &hymns, &["One", "Two"]);
+    laid_out(&mut app, &[]);
+    app.shelf.hover = Some(Grip::Folder(hymns.clone()));
+    let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+    assert_eq!(
+        app.gesture(),
+        Some((PointerGesture::Carry, Phase::Armed)),
+        "held, and a click still"
+    );
+    // A shaky hand: not as far as its slop.
+    let _ = app.update(cursor(Point::new(900.0, 300.0)));
+    let _ = app.update(cursor(Point::new(903.0, 301.0)));
+    assert!(!app.is_gesture_active());
+    let _ = app.update(folder_clicked("Hymns"));
+    let _ = app.update(release());
+    assert!(app.shelf.open.contains("Hymns"), "it opens");
+    assert!(labels(&app).is_empty(), "and nothing goes into the plan");
+    assert_eq!(app.gesture(), None);
+    // Clicked again, it closes.
+    let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+    let _ = app.update(folder_clicked("Hymns"));
+    let _ = app.update(release());
+    assert!(!app.shelf.open.contains("Hymns"), "it closes");
+    assert!(labels(&app).is_empty());
+}
+
+#[test]
+fn a_folder_of_the_library_pulled_is_carried_and_does_not_open() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let folder = FolderPath::new("Sem-Consagración");
+    shelve(
+        &mut app,
+        &folder,
+        &["H1", "H2", "H3", "H4", "H5", "H6", "H7"],
+    );
+    laid_out(&mut app, &[]);
+    pull_folder(&mut app, &folder, Point::new(200.0, 300.0));
+    assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Active)));
+    let carried = app.shelf.carried.as_ref().expect("it is held");
+    assert!(
+        matches!(&carried.what, Held::Folder { folder: held, items } if *held == folder && items.len() == 7),
+        "the folder, with its files"
+    );
+    assert_eq!(
+        carried.title(),
+        "Sem-Consagración (7)",
+        "what follows the pointer says its name and how many"
+    );
+    assert_eq!(carried.target, Some(DropTarget::EmptyPlan));
+    // Back over its own row and let go there: the row tells a click,
+    // before the button's coming up, as iced tells them. It was pulled:
+    // no click, so it stays closed, and nothing lands off the plan.
+    let _ = app.update(Message::Pointer(PointerMsg::LeftPlan));
+    let _ = app.update(cursor(Point::new(900.0, 302.0)));
+    let _ = app.update(folder_clicked("Sem-Consagración"));
+    let _ = app.update(release());
+    assert!(app.shelf.open.is_empty(), "pulled, it does not open");
+    assert!(
+        labels(&app).is_empty(),
+        "let go off the plan, nothing lands"
+    );
+    // Or the button's coming up first, over the plan, then a click.
+    pull_folder(&mut app, &folder, Point::new(200.0, 300.0));
+    let _ = app.update(release());
+    let _ = app.update(folder_clicked("Sem-Consagración"));
+    assert!(app.shelf.open.is_empty(), "still closed");
+    assert_eq!(labels(&app).len(), 8, "let go on the plan, it is in it");
+    // The next press on its row is a click again.
+    app.shelf.hover = Some(Grip::Folder(folder.clone()));
+    let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+    let _ = app.update(folder_clicked("Sem-Consagración"));
+    let _ = app.update(release());
+    assert!(app.shelf.open.contains("Sem-Consagración"));
+    assert_eq!(labels(&app).len(), 8);
+}
+
+#[test]
+fn a_folder_let_go_on_an_empty_plan_is_a_section_named_for_it_with_its_files() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let folder = FolderPath::new("Música").child("Sem-Consagración");
+    shelve(&mut app, &folder, &["Himno 1", "Himno 2", "Himno 10"]);
+    laid_out(&mut app, &[]);
+    pull_folder(&mut app, &folder, Point::new(200.0, 300.0));
+    let plan = app.engine.0.plan();
+    assert_eq!(app.carry_target(&plan), Some((0, 0, None)));
+    let _ = app.update(release());
+    assert_eq!(
+        held_by(&app),
+        [
+            row("Sem-Consagración", &[]),
+            row("Himno 1", &["Sem-Consagración"]),
+            row("Himno 2", &["Sem-Consagración"]),
+            row("Himno 10", &["Sem-Consagración"]),
+        ],
+        "named for the folder itself, not the folders it is in"
+    );
+    let plan = app.engine.0.plan();
+    assert!(plan.steps()[0].is_section());
+    assert_eq!(
+        app.selected,
+        Some(plan.steps()[0].id),
+        "its heading is selected"
+    );
+    assert_eq!(app.gesture(), None);
+    // One edit: Ctrl+Z takes the section and its files back together.
+    assert_eq!(app.plan_edit.undo.len(), 1);
+    assert!(app.plan_edit.undo[0].is_empty());
+}
+
+#[test]
+fn a_folder_let_go_under_the_last_row_is_a_section_after_what_is_there() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let (a, b) = app
+        .engine
+        .0
+        .edit_plan(|plan| (plan.push("A", Action::Note), plan.push("B", Action::Note)));
+    let songs = FolderPath::new("Songs");
+    shelve(&mut app, &songs, &["One", "Two"]);
+    laid_out(&mut app, &[a, b]);
+    // Under B, in the pane's empty room.
+    pull_folder(&mut app, &songs, Point::new(200.0, 400.0));
+    assert_eq!(
+        app.shelf.carried.as_ref().and_then(|held| held.target),
+        Some(DropTarget::EndOfPlan)
+    );
+    let _ = app.update(release());
+    assert_eq!(
+        held_by(&app),
+        [
+            row("A", &[]),
+            row("B", &[]),
+            row("Songs", &[]),
+            row("One", &["Songs"]),
+            row("Two", &["Songs"]),
+        ],
+        "A and B are in no section; Songs holds its own two"
+    );
+    // Let go under the last row again: the next section, beside Songs
+    // and not a part of it, though Songs runs to the plan's end.
+    let ids: Vec<StepId> = app.engine.0.plan().steps().iter().map(|s| s.id).collect();
+    laid_out(&mut app, &ids);
+    pull_folder(&mut app, &songs, Point::new(200.0, 400.0));
+    let plan = app.engine.0.plan();
+    assert_eq!(
+        app.carry_target(&plan),
+        Some((5, 0, None)),
+        "the place opens at the plan's own level"
+    );
+    let _ = app.update(release());
+    assert_eq!(
+        held_by(&app)[2..],
+        [
+            row("Songs", &[]),
+            row("One", &["Songs"]),
+            row("Two", &["Songs"]),
+            row("Songs", &[]),
+            row("One", &["Songs"]),
+            row("Two", &["Songs"]),
+        ]
+    );
+    let plan = app.engine.0.plan();
+    assert_eq!(
+        plan.within(6),
+        [plan.steps()[5].id],
+        "the second's own files"
+    );
+    assert_eq!(
+        plan.within(3),
+        [plan.steps()[2].id],
+        "the first's are its own still"
+    );
+}
+
+#[test]
+fn a_folder_let_go_between_steps_takes_in_none_of_the_steps_after_it() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let (a, b, c) = app.engine.0.edit_plan(|plan| {
+        (
+            plan.push("A", Action::Note),
+            plan.push("B", Action::Note),
+            plan.push("C", Action::Note),
+        )
+    });
+    let songs = FolderPath::new("Songs");
+    shelve(&mut app, &songs, &["One", "Two"]);
+    laid_out(&mut app, &[a, b, c]);
+    // On B's upper half: between A and B.
+    pull_folder(&mut app, &songs, Point::new(200.0, 45.0));
+    assert_eq!(
+        app.shelf.carried.as_ref().and_then(|held| held.target),
+        Some(DropTarget::Before(b))
+    );
+    let _ = app.update(release());
+    assert_eq!(
+        held_by(&app),
+        [
+            row("A", &[]),
+            row("Songs", &[]),
+            row("One", &["Songs"]),
+            row("Two", &["Songs"]),
+            row("B", &[]),
+            row("C", &[]),
+        ],
+        "B and C are where they were, in no section"
+    );
+    let plan = app.engine.0.plan();
+    let section = plan.steps()[1].id;
+    assert_eq!(plan.last_of(section), Some(plan.steps()[3].id));
+    assert!(plan.ends_shut(1), "it ends at its last file");
+    // On B's lower half: under B, and still before C.
+    let ids: Vec<StepId> = plan.steps().iter().map(|s| s.id).collect();
+    laid_out(&mut app, &ids);
+    pull_folder(&mut app, &songs, Point::new(200.0, 4.0 * 40.0 + 30.0));
+    assert_eq!(
+        app.shelf.carried.as_ref().and_then(|held| held.target),
+        Some(DropTarget::After(b))
+    );
+    let _ = app.update(release());
+    assert_eq!(
+        held_by(&app)[4..],
+        [
+            row("B", &[]),
+            row("Songs", &[]),
+            row("One", &["Songs"]),
+            row("Two", &["Songs"]),
+            row("C", &[]),
+        ]
+    );
+}
+
+#[test]
+fn a_folder_let_go_on_a_sections_header_is_a_section_in_it() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let (notices, after) = app.engine.0.edit_plan(|plan| {
+        let notices = plan.section("Notices", None);
+        let after = plan.push("After", Action::Note);
+        // Notices ends at its own header: After is not in it.
+        plan.reach_section(notices, Some(notices)).unwrap();
+        (notices, after)
+    });
+    let slides = FolderPath::new("Slides");
+    shelve(&mut app, &slides, &["One", "Two"]);
+    // Notices' header, its empty place, then After.
+    laid_out(&mut app, &[notices]);
+    {
+        let rect = |y: f32, tall: f32| Rectangle::new(Point::new(0.0, y), Size::new(400.0, tall));
+        let mut places = app.rail.places.borrow_mut();
+        places.insert(Key::Place(notices), rect(40.0, 50.0));
+        places.insert(Key::Whole(after), rect(90.0, 40.0));
+    }
+    app.plan_rows.replace(vec![
+        Key::Whole(notices),
+        Key::Place(notices),
+        Key::Whole(after),
+    ]);
+    pull_folder(&mut app, &slides, Point::new(200.0, 70.0));
+    let plan = app.engine.0.plan();
+    assert_eq!(
+        app.carry_target(&plan),
+        Some((1, 1, Some(notices))),
+        "the place opens in Notices, a level in"
+    );
+    let _ = app.update(release());
+    assert_eq!(
+        held_by(&app),
+        [
+            row("Notices", &[]),
+            row("Slides", &["Notices"]),
+            row("One", &["Notices", "Slides"]),
+            row("Two", &["Notices", "Slides"]),
+            row("After", &[]),
+        ],
+        "in the section it was let go in; After is where it was"
+    );
+}
+
+#[test]
+fn a_folder_with_nothing_in_it_is_not_carried() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let songs = FolderPath::new("Songs");
+    shelve(&mut app, &songs, &["One"]);
+    laid_out(&mut app, &[]);
+    // A folder the tree has nothing under: its press holds nothing.
+    let gone = FolderPath::new("Gone");
+    pull_folder(&mut app, &gone, Point::new(200.0, 300.0));
+    assert!(app.shelf.carried.is_none());
+    let _ = app.update(release());
+    assert!(labels(&app).is_empty(), "no heading of nothing is put in");
+    assert!(
+        app.plan_edit.undo.is_empty(),
+        "and there is nothing to undo"
+    );
+    // Filtered to what a folder doesn't have, the same.
+    app.shelf.filter = "nothing has this".into();
+    pull_folder(&mut app, &songs, Point::new(200.0, 300.0));
+    assert!(app.shelf.carried.is_none());
+    // Filtered to some of it, those come.
+    app.shelf.filter = "on".into();
+    pull_folder(&mut app, &songs, Point::new(200.0, 300.0));
+    let _ = app.update(release());
+    assert_eq!(labels(&app), ["Songs", "One"]);
 }

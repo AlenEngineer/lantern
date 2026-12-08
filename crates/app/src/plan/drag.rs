@@ -17,8 +17,9 @@
 //! a plan with no rows at all.
 
 use iced::{Point, Rectangle};
-use lantern_engine::{BracketError, DEEPEST, Plan, Step, StepId};
+use lantern_engine::{Action, BracketError, DEEPEST, Place, Plan, Resource, Step, StepId};
 
+use crate::plan::edit::NewStep;
 use crate::plan::track::{Key, Places};
 
 /// Which half of a row the pointer is over.
@@ -300,6 +301,97 @@ pub fn resolve_drop(cursor: Point, frames: &Frames, plan: &Plan) -> Option<DropT
         last = Some((*row, foot));
     }
     Some(DropTarget::EndOfPlan)
+}
+
+/// Why a folder of the library is not put in the plan as a section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoFolder {
+    /// It has no files: a section of nothing is not put in.
+    Empty,
+    /// Its heading would be further in than sections go.
+    TooDeep,
+    /// The place it was let go on is gone.
+    Nowhere,
+}
+
+impl NoFolder {
+    /// What is said of it where it can be seen.
+    pub fn why(self) -> &'static str {
+        match self {
+            NoFolder::Empty => "That folder has nothing to put in",
+            NoFolder::TooDeep => "Sections go no deeper than that",
+            NoFolder::Nowhere => "It can't go in there",
+        }
+    }
+}
+
+/// Where a folder's section lands in `plan`, let go at `at`: in the
+/// section named for it (`into`), or else in the one that holds the row
+/// there now. A section that only ends at `at` is not that one: the
+/// folder comes after it, beside it, and not inside it, so one folder
+/// let go under another is the next section and not a part of the last.
+pub fn folder_place(plan: &Plan, at: usize, into: Option<StepId>) -> Place {
+    let around = || plan.within(at).last().copied();
+    Place {
+        index: at,
+        section: into.or_else(around),
+    }
+}
+
+/// How far in a folder's heading would be, landing at `place`: one
+/// further than the section it lands in.
+pub fn folder_level(plan: &Plan, place: Place) -> u8 {
+    place
+        .section
+        .and_then(|section| plan.get(section))
+        .and_then(Step::depth)
+        .map_or(0, |depth| depth + 1)
+}
+
+/// Puts a folder of the library in `plan` as a section of its own: a
+/// heading named `name` at `at` (see [`folder_place`]), and under it
+/// each of `items`, shown, in their order. The section ends at the last
+/// of them: the rows that were after `at` are after it still, and none
+/// of them is in it. Returns the heading's id and then each item's, or
+/// with nothing changed, why it is not put in.
+pub fn lay_folder(
+    plan: &mut Plan,
+    at: usize,
+    into: Option<StepId>,
+    name: &str,
+    items: &[Resource],
+) -> Result<Vec<StepId>, NoFolder> {
+    if items.is_empty() {
+        return Err(NoFolder::Empty);
+    }
+    let place = folder_place(plan, at, into);
+    if folder_level(plan, place) > DEEPEST {
+        return Err(NoFolder::TooDeep);
+    }
+    let mut next = plan.clone();
+    let (_, heading) = NewStep::Section.step();
+    let section = next
+        .insert_at(place, name, heading)
+        .map_err(|_| NoFolder::Nowhere)?;
+    let first = next.position(section).ok_or(NoFolder::Nowhere)? + 1;
+    let mut ids = vec![section];
+    for (n, item) in items.iter().enumerate() {
+        // At the section's end, and in it: it grows by each, and so
+        // does every section around it that ended where it did.
+        let to = Place {
+            index: first + n,
+            section: Some(section),
+        };
+        let shown = Action::Show {
+            resource: item.clone(),
+        };
+        let id = next
+            .insert_at(to, item.title.clone(), shown)
+            .map_err(|_| NoFolder::Nowhere)?;
+        ids.push(id);
+    }
+    *plan = next;
+    Ok(ids)
 }
 
 impl Drag {
@@ -1025,5 +1117,231 @@ mod tests {
         assert_eq!(held(song), vec![word, worship]);
         assert_eq!(held(hymn), vec![word, worship]);
         assert_eq!(held(more), vec![word]);
+    }
+
+    /// The files of a folder of the library, named `titles`.
+    fn files(titles: &[&str]) -> Vec<Resource> {
+        titles.iter().map(|title| resource(title)).collect()
+    }
+
+    /// The sections each row of `plan` is in, by their names, outermost
+    /// first: what it holds and where it ends, said row by row.
+    fn held_by(plan: &Plan) -> Vec<(String, Vec<String>)> {
+        let name = |id: StepId| plan.get(id).unwrap().label.clone();
+        (0..plan.len())
+            .map(|at| {
+                let within = plan.within(at).into_iter().map(name).collect();
+                (plan.steps()[at].label.clone(), within)
+            })
+            .collect()
+    }
+
+    fn row(label: &str, within: &[&str]) -> (String, Vec<String>) {
+        let within = within.iter().map(|name| name.to_string()).collect();
+        (label.to_string(), within)
+    }
+
+    #[test]
+    fn a_folder_let_go_on_an_empty_plan_is_a_section_of_its_files() {
+        let mut plan = Plan::new("Sunday");
+        let consagracion = files(&["Himno 1", "Himno 2", "Lectura"]);
+        let ids = lay_folder(&mut plan, 0, None, "Sem-Consagración", &consagracion).unwrap();
+        assert_eq!(ids.len(), 4, "its heading, then each file");
+        assert_eq!(plan.position(ids[0]), Some(0));
+        assert!(plan.steps()[0].is_section());
+        assert_eq!(
+            held_by(&plan),
+            [
+                row("Sem-Consagración", &[]),
+                row("Himno 1", &["Sem-Consagración"]),
+                row("Himno 2", &["Sem-Consagración"]),
+                row("Lectura", &["Sem-Consagración"]),
+            ]
+        );
+        assert!(
+            plan.steps()[1..].iter().all(
+                |step| matches!(&step.action, Action::Show { resource } if resource.title == step.label)
+            ),
+            "each file is shown, under its own name"
+        );
+    }
+
+    #[test]
+    fn a_folder_let_go_under_the_last_row_comes_after_what_is_there() {
+        // Two steps of the plan's own, then the folder.
+        let mut plan = Plan::new("Sunday");
+        plan.show(resource("Welcome"));
+        plan.show(resource("Notices"));
+        let at = DropTarget::EndOfPlan.index(&plan).unwrap();
+        lay_folder(&mut plan, at, None, "Songs", &files(&["One", "Two"])).unwrap();
+        assert_eq!(
+            held_by(&plan),
+            [
+                row("Welcome", &[]),
+                row("Notices", &[]),
+                row("Songs", &[]),
+                row("One", &["Songs"]),
+                row("Two", &["Songs"]),
+            ]
+        );
+        // Another under it is the next section, not a part of the last,
+        // though the last runs to the plan's end.
+        let at = DropTarget::EndOfPlan.index(&plan).unwrap();
+        lay_folder(&mut plan, at, None, "Videos", &files(&["Film"])).unwrap();
+        assert_eq!(
+            held_by(&plan)[2..],
+            [
+                row("Songs", &[]),
+                row("One", &["Songs"]),
+                row("Two", &["Songs"]),
+                row("Videos", &[]),
+                row("Film", &["Videos"]),
+            ]
+        );
+        assert_eq!(plan.level(plan.len() - 2), 0, "beside Songs, as far out");
+    }
+
+    #[test]
+    fn a_folder_let_go_between_steps_takes_in_none_of_the_steps_after_it() {
+        let mut plan = Plan::new("Sunday");
+        plan.show(resource("Welcome"));
+        let sermon = plan.show(resource("Sermon"));
+        plan.show(resource("Blessing"));
+        let at = DropTarget::Before(sermon).index(&plan).unwrap();
+        let ids = lay_folder(&mut plan, at, None, "Songs", &files(&["One", "Two"])).unwrap();
+        assert_eq!(
+            held_by(&plan),
+            [
+                row("Welcome", &[]),
+                row("Songs", &[]),
+                row("One", &["Songs"]),
+                row("Two", &["Songs"]),
+                row("Sermon", &[]),
+                row("Blessing", &[]),
+            ],
+            "Sermon and Blessing are where they were, in no section"
+        );
+        assert_eq!(
+            plan.last_of(ids[0]),
+            Some(ids[2]),
+            "it ends at its last file"
+        );
+        assert!(plan.ends_shut(1), "and what is put after that is not in it");
+        // A step put in right after it later is not in it either.
+        let after = plan.position(sermon).unwrap();
+        plan.insert(after, "Prayer", Action::Blank);
+        assert!(plan.within(after).is_empty());
+    }
+
+    #[test]
+    fn a_folder_let_go_inside_a_section_is_a_section_in_it_and_splits_nothing() {
+        // Welcome; Worship [Song, Hymn]; Word [Reading].
+        let (mut plan, [_, _, _, hymn, ..]) = sunday();
+        let at = DropTarget::Before(hymn).index(&plan).unwrap();
+        lay_folder(&mut plan, at, None, "Kids", &files(&["Clap"])).unwrap();
+        assert_eq!(
+            held_by(&plan),
+            [
+                row("Welcome", &[]),
+                row("Worship", &[]),
+                row("Song", &["Worship"]),
+                row("Kids", &["Worship"]),
+                row("Clap", &["Worship", "Kids"]),
+                row("Hymn", &["Worship"]),
+                row("Word", &[]),
+                row("Reading", &["Word"]),
+            ],
+            "Hymn is still Worship's, and not the folder's"
+        );
+        // Under Worship's last step, where Worship ends at Word's
+        // heading: after Worship and beside it.
+        let (mut plan, [_, _, _, hymn, ..]) = sunday();
+        let at = DropTarget::After(hymn).index(&plan).unwrap();
+        lay_folder(&mut plan, at, None, "Kids", &files(&["Clap"])).unwrap();
+        assert_eq!(
+            held_by(&plan)[1..],
+            [
+                row("Worship", &[]),
+                row("Song", &["Worship"]),
+                row("Hymn", &["Worship"]),
+                row("Kids", &[]),
+                row("Clap", &["Kids"]),
+                row("Word", &[]),
+                row("Reading", &["Word"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_let_go_on_a_sections_header_is_in_that_section() {
+        // Notices holds nothing and ends at its own header; After is
+        // outside it.
+        let mut plan = Plan::new("Sunday");
+        let notices = plan.section("Notices", None);
+        plan.show(resource("After"));
+        plan.reach_section(notices, Some(notices)).unwrap();
+        let target = DropTarget::IntoSection(notices);
+        let at = target.index(&plan).unwrap();
+        lay_folder(
+            &mut plan,
+            at,
+            target.section(),
+            "Slides",
+            &files(&["One", "Two"]),
+        )
+        .unwrap();
+        assert_eq!(
+            held_by(&plan),
+            [
+                row("Notices", &[]),
+                row("Slides", &["Notices"]),
+                row("One", &["Notices", "Slides"]),
+                row("Two", &["Notices", "Slides"]),
+                row("After", &[]),
+            ]
+        );
+        // And first in a section that holds something already.
+        let (mut plan, [_, worship, ..]) = sunday();
+        let target = DropTarget::IntoSection(worship);
+        let at = target.index(&plan).unwrap();
+        lay_folder(&mut plan, at, target.section(), "Kids", &files(&["Clap"])).unwrap();
+        assert_eq!(
+            held_by(&plan)[1..6],
+            [
+                row("Worship", &[]),
+                row("Kids", &["Worship"]),
+                row("Clap", &["Worship", "Kids"]),
+                row("Song", &["Worship"]),
+                row("Hymn", &["Worship"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_that_cant_be_a_section_changes_nothing() {
+        let (mut plan, [_, _, song, ..]) = sunday();
+        let was = plan.clone();
+        let at = plan.position(song).unwrap();
+        assert_eq!(
+            lay_folder(&mut plan, at, None, "Empty", &[]),
+            Err(NoFolder::Empty),
+            "a section of nothing is not put in"
+        );
+        assert_eq!(plan, was);
+        // Three levels of section are all there are.
+        let mut deep = Plan::new("Deep");
+        let mut at = 0;
+        for name in ["One", "Two", "Three"] {
+            lay_folder(&mut deep, at, None, name, &files(&[name, "more"])).unwrap();
+            // Between its two files: inside it.
+            at += 2;
+        }
+        assert_eq!(deep.level(at), DEEPEST + 1, "a step of the innermost");
+        let was = deep.clone();
+        assert_eq!(
+            lay_folder(&mut deep, at, None, "Four", &files(&["x"])),
+            Err(NoFolder::TooDeep)
+        );
+        assert_eq!(deep, was);
     }
 }

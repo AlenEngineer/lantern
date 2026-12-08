@@ -145,13 +145,25 @@ impl App {
                 self.aim();
                 self.aim_pull();
             }
-            // Pressed on a file of the library, or on a step it always
-            // has: it may be carried into the plan. Until it is pulled past
-            // its slop it is a click still, and its row's to take.
+            // Pressed on a file of the library, on a step it always has,
+            // or on a folder of its tree: it may be carried into the plan.
+            // Until it is pulled past its slop it is a click still, and
+            // its row's to take.
             PointerMsg::Button(_, true) if self.shelf.hover.is_some() && self.can_edit() => {
                 let held = match &self.shelf.hover {
                     Some(shelf::Grip::File(id)) => self.shelf_file(id).map(shelf::Held::File),
                     Some(shelf::Grip::New(new)) => Some(shelf::Held::New(*new)),
+                    // A folder with its files, as its row counts them. One
+                    // with none has nothing to carry: its press is a click.
+                    Some(shelf::Grip::Folder(folder)) => {
+                        let items: Vec<_> = self
+                            .shelf_folder_files(folder)
+                            .iter()
+                            .map(|file| (**file).clone())
+                            .collect();
+                        let folder = folder.clone();
+                        (!items.is_empty()).then_some(shelf::Held::Folder { folder, items })
+                    }
                     None => None,
                 }
                 .map(shelf::Carried::new);
@@ -184,6 +196,23 @@ impl App {
                 let plan = self.engine.0.plan();
                 let landing = self.carried_place(&plan);
                 let carried = self.shelf.let_go();
+                // A folder goes in as a section of its own, named for it,
+                // that holds its files and none of the rows after them.
+                if let Some((carried, (at, section))) = carried.as_ref().zip(landing)
+                    && let shelf::Held::Folder { folder, items } = &carried.what
+                {
+                    let laid = self.checked_edit(|plan| {
+                        drag::lay_folder(plan, at, section, folder.name(), items)
+                    });
+                    match laid {
+                        Ok(ids) => {
+                            self.selected = ids.first().copied();
+                            self.plan_edit.picked = Vec::new();
+                        }
+                        Err(why) => self.refuse(why.why()),
+                    }
+                    return self.preload();
+                }
                 if let Some((carried, (at, section))) = carried.zip(landing) {
                     self.remember(None);
                     let steps = carried.steps();
@@ -225,6 +254,8 @@ impl App {
                                 edit::Part::Name,
                             )))));
                         }
+                        // Put in above, as a section.
+                        shelf::Held::Folder { .. } => {}
                     }
                 }
             }
@@ -617,7 +648,8 @@ impl App {
     /// would be a part of. Steps land as [`App::carry_place`] puts them, a
     /// section as a dry run of its drop has it, and a file from the
     /// library in the section that holds where it goes in; a section that
-    /// ends shut takes nothing at its end.
+    /// ends shut takes nothing at its end. A folder from the library
+    /// lands as [`drag::folder_place`] puts its section.
     pub(crate) fn carry_target(&self, plan: &Plan) -> Option<(usize, u8, Option<StepId>)> {
         let level = |section: Option<StepId>| {
             section
@@ -627,6 +659,17 @@ impl App {
         };
         let Some(drag) = self.drag.as_ref().filter(|drag| drag.moving) else {
             let (at, into) = self.carried_place(plan)?;
+            // A folder lands as a section: beside the one that ends
+            // there, not in it.
+            let folder = self
+                .shelf
+                .carried
+                .as_ref()
+                .is_some_and(|carried| matches!(carried.what, shelf::Held::Folder { .. }));
+            if folder {
+                let place = drag::folder_place(plan, at, into);
+                return Some((at, drag::folder_level(plan, place), place.section));
+            }
             // In the section the pointer names, or else the one that
             // holds where it goes in.
             let (level, section) = match into.and_then(|id| plan.get(id)).and_then(Step::depth) {
