@@ -381,37 +381,39 @@ impl App {
     /// else a text still to type.
     pub(crate) fn set_layout(&mut self, id: StepId, choice: LayoutChoice) {
         let picked = self.picked_second();
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            let Some(step) = plan.get_mut(id) else {
-                return;
-            };
-            let second = step
-                .layout
-                .second()
-                .cloned()
-                .or_else(|| picked.map(|file| (*file).clone()))
-                .unwrap_or_else(|| typed(id, ""));
-            step.layout = match choice {
-                LayoutChoice::Alone => Layout::One,
-                LayoutChoice::Beside => Layout::Beside(second),
-                LayoutChoice::LowerThird => Layout::LowerThird(second),
-            };
-        });
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set layout"), |plan| {
+                let Some(step) = plan.get_mut(id) else {
+                    return;
+                };
+                let second = step
+                    .layout
+                    .second()
+                    .cloned()
+                    .or_else(|| picked.map(|file| (*file).clone()))
+                    .unwrap_or_else(|| typed(id, ""));
+                step.layout = match choice {
+                    LayoutChoice::Alone => Layout::One,
+                    LayoutChoice::Beside => Layout::Beside(second),
+                    LayoutChoice::LowerThird => Layout::LowerThird(second),
+                };
+            });
     }
 
     /// Puts `second` in the step `id`'s layout, as it is laid out.
     pub(crate) fn set_second(&mut self, id: StepId, second: Resource) {
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(step) = plan.get_mut(id) {
-                step.layout = match &step.layout {
-                    Layout::One => Layout::One,
-                    Layout::Beside(_) => Layout::Beside(second),
-                    Layout::LowerThird(_) => Layout::LowerThird(second),
-                };
-            }
-        });
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set second picture"), |plan| {
+                if let Some(step) = plan.get_mut(id) {
+                    step.layout = match &step.layout {
+                        Layout::One => Layout::One,
+                        Layout::Beside(_) => Layout::Beside(second),
+                        Layout::LowerThird(_) => Layout::LowerThird(second),
+                    };
+                }
+            });
     }
 
     /// The picture or text picked, laid out with the step `id`.
@@ -437,31 +439,36 @@ impl App {
 
     /// Sets how far the step `id`'s sound keeps going.
     pub(crate) fn set_until(&mut self, id: StepId, until: Option<StepId>) {
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
-                sound.until = until;
-            }
-        });
+        self.engine.0.edit_plan_as(
+            lantern_engine::Edit::new("Set how far the sound goes"),
+            |plan| {
+                if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
+                    sound.until = until;
+                }
+            },
+        );
     }
 
     /// Sets what the step `id`'s sound does under a step with a sound of
     /// its own.
     pub(crate) fn set_meets(&mut self, id: StepId, meets: Meets) {
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
-                sound.meets = meets;
-            }
-        });
+        self.engine.0.edit_plan_as(
+            lantern_engine::Edit::new("Set how the sound meets"),
+            |plan| {
+                if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
+                    sound.meets = meets;
+                }
+            },
+        );
     }
 
     /// Sets how the step `id`'s sound apart fades: with its picture,
     /// or on its own (starting from the picture's fade), one end
     /// longer or shorter.
     pub(crate) fn set_sound_fade(&mut self, id: StepId, change: Option<(FadeEnd, i64)>) {
-        self.remember(Some(id));
-        self.engine.0.edit_plan(|plan| {
+        let edit =
+            lantern_engine::Edit::new("Set sound fade").merging(lantern_engine::Merge::Step(id));
+        self.engine.0.edit_plan_as(edit, |plan| {
             let Some(step) = plan.get_mut(id) else {
                 return;
             };
@@ -495,12 +502,13 @@ impl App {
                 }
             },
         };
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(step) = plan.get_mut(id) {
-                step.picture = picture;
-            }
-        });
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set picture"), |plan| {
+                if let Some(step) = plan.get_mut(id) {
+                    step.picture = picture;
+                }
+            });
     }
 
     /// Sets where the step `id`'s sound comes from: its own, the sound
@@ -511,28 +519,29 @@ impl App {
             self.refuse_on(id, "Pick a sound or a video in search or the library first");
             return;
         }
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            let Some(step) = plan.get_mut(id) else {
-                return;
-            };
-            match choice {
-                SoundChoice::Own => {
-                    step.sound = None;
-                    step.silent = false;
-                }
-                SoundChoice::None => {
-                    step.sound = None;
-                    step.silent = true;
-                }
-                SoundChoice::File(_) => {
-                    if let Some(file) = picked {
-                        step.sound = Some(StepSound::new((*file).clone()));
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set sound"), |plan| {
+                let Some(step) = plan.get_mut(id) else {
+                    return;
+                };
+                match choice {
+                    SoundChoice::Own => {
+                        step.sound = None;
                         step.silent = false;
                     }
+                    SoundChoice::None => {
+                        step.sound = None;
+                        step.silent = true;
+                    }
+                    SoundChoice::File(_) => {
+                        if let Some(file) = picked {
+                            step.sound = Some(StepSound::new((*file).clone()));
+                            step.silent = false;
+                        }
+                    }
                 }
-            }
-        });
+            });
     }
 }
 

@@ -8,6 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Undo and Redo buttons (↶ ↷) beside the plan's name, whose hints say what
+  they would take back ("Undo: Remove step"), and a "Removed “Prayer”" banner
+  with an Undo button after a step is taken off the plan. Every edit of the
+  plan is undone the same way, now including its start time, target and
+  template, which Ctrl+Z used to skip; typing in one field undoes as one.
+
 - Pictures and videos say their size in the corner of their picture
   ("1920×1080"), and the preview says it too. One that the stage has
   to blow up to fill the screen it shows on says so in amber, with a ⚠:
@@ -651,6 +657,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Opening another plan with unsaved changes asks whether to save them, discard
+  them or keep editing, for a plan with a file too: it no longer saves it
+  without asking. **Make a copy** no longer saves the original first.
+- Lantern writes a plan's file only when you save it. Reopening the last plan
+  at startup no longer rewrites `last-plan`, and YouTube titles fetched again
+  are kept in `youtube-titles.json` beside the plans instead of being written
+  into saved plans; a plan takes them as it opens, without showing as edited.
 - Shared UI controls, colour tokens, and modal overlays now live in the
   `lantern-ui` crate: scroll areas keep a permanent scrollbar gutter (no
   horizontal shift when overflow toggles), dropdowns open downward when

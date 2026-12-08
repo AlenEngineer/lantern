@@ -351,7 +351,6 @@ impl App {
         if fill.picks.is_empty() {
             return;
         }
-        self.remember(None);
         // Unfold the target section (and any outer sections holding it) so
         // accepted proposals are immediately visible.
         self.plan_edit.folded.remove(&fill.section);
@@ -363,34 +362,37 @@ impl App {
             self.plan_edit.folded.remove(&holder);
         }
         let each = fill.chosen.each_still;
-        let added = self.engine.0.edit_plan(|plan| {
-            let at = plan.position(fill.section)?;
-            let mut all = Vec::new();
-            for (end, pick) in (plan.group_end(at)..).zip(&fill.picks) {
-                let action = Action::Show {
-                    resource: (**pick).clone(),
-                };
-                // In the section at its end, though it was given one.
-                let to = Place {
-                    index: end,
-                    section: Some(fill.section),
-                };
-                let id = plan
-                    .insert_at(to, pick.title.clone(), action.clone())
-                    .unwrap_or_else(|_| plan.insert(end, pick.title.clone(), action));
-                if let Some(step) = plan.get_mut(id) {
-                    // Put here by the fill, not picked: showing it says
-                    // nothing of what is usually used.
-                    step.filled = true;
-                    // Something still gets its share of the time.
-                    if pick.kind == Kind::Image {
-                        step.estimate = each;
+        let added = self
+            .engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Fill section"), |plan| {
+                let at = plan.position(fill.section)?;
+                let mut all = Vec::new();
+                for (end, pick) in (plan.group_end(at)..).zip(&fill.picks) {
+                    let action = Action::Show {
+                        resource: (**pick).clone(),
+                    };
+                    // In the section at its end, though it was given one.
+                    let to = Place {
+                        index: end,
+                        section: Some(fill.section),
+                    };
+                    let id = plan
+                        .insert_at(to, pick.title.clone(), action.clone())
+                        .unwrap_or_else(|_| plan.insert(end, pick.title.clone(), action));
+                    if let Some(step) = plan.get_mut(id) {
+                        // Put here by the fill, not picked: showing it says
+                        // nothing of what is usually used.
+                        step.filled = true;
+                        // Something still gets its share of the time.
+                        if pick.kind == Kind::Image {
+                            step.estimate = each;
+                        }
                     }
+                    all.push(id);
                 }
-                all.push(id);
-            }
-            Some(all)
-        });
+                Some(all)
+            });
         if let Some(steps) = added {
             self.motion.accepted(steps);
         }

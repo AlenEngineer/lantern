@@ -64,7 +64,10 @@ impl App {
                     let pulled = pull_head(was, *section, over);
                     *refused = pulled.is_none();
                     let to = pulled.unwrap_or_else(|| was.clone());
-                    self.engine.0.edit_plan(|plan| *plan = to);
+                    // The whole pull, press to release, is one edit.
+                    let edit = lantern_engine::Edit::new("Move section start")
+                        .merging(lantern_engine::Merge::Gesture);
+                    self.engine.0.edit_plan_as(edit, |plan| *plan = to);
                 }
                 // A sound's line pulled over a row: it stops there, where
                 // it can, under a step after its own.
@@ -217,13 +220,14 @@ impl App {
                         .get(target_id)
                         .is_some_and(crate::plan::edit::takes_sound)
                 {
-                    self.remember(None);
-                    self.engine.0.edit_plan(|plan| {
-                        if let Some(step) = plan.get_mut(target_id) {
-                            self.plan_edit.from_typed = None;
-                            step.sound = Some(lantern_engine::StepSound::new((**audio).clone()));
-                        }
-                    });
+                    let sound = Some(Box::new(lantern_engine::StepSound::new((**audio).clone())));
+                    let set = lantern_engine::PlanCommand::SetStepSound {
+                        id: target_id,
+                        sound,
+                    };
+                    if self.engine.0.apply_command(set).is_ok() {
+                        self.plan_edit.from_typed = None;
+                    }
                     self.selected = Some(target_id);
                     self.plan_edit.picked = Vec::new();
                     self.motion.changed(target_id);
@@ -234,7 +238,7 @@ impl App {
                 if let Some((carried, (at, section))) = carried.as_ref().zip(landing)
                     && let shelf::Held::Folder { folder, items } = &carried.what
                 {
-                    let laid = self.checked_edit(|plan| {
+                    let laid = self.checked_edit("Add folder", |plan| {
                         drag::lay_folder(plan, at, section, folder.name(), items)
                     });
                     match laid {
@@ -251,9 +255,12 @@ impl App {
                     return Task::none();
                 }
                 if let Some((carried, (at, section))) = carried.zip(landing) {
-                    self.remember(None);
                     let steps = carried.steps();
-                    let ids = self.engine.0.edit_plan(|plan| {
+                    let edit = lantern_engine::Edit::new(match steps.len() {
+                        1 => "Add step".to_string(),
+                        n => format!("Add {n} steps"),
+                    });
+                    let ids = self.engine.0.edit_plan_as(edit, |plan| {
                         steps
                             .into_iter()
                             .enumerate()
@@ -306,13 +313,12 @@ impl App {
                     if refused {
                         self.refuse("It can't start there");
                     }
-                    // Nothing changed: no step to undo. Colours said or
-                    // not, the same.
+                    // The pull is over: the next edit is one of its own.
+                    // Pulled back where it began, it left nothing to undo.
+                    self.engine.0.seal_edit();
                     let mut now = self.engine.0.plan();
                     now.keep_section_colors();
-                    if now == was {
-                        self.plan_edit.undo.pop();
-                    } else {
+                    if now != was {
                         self.motion.changed(section);
                     }
                     return self.preload();
@@ -339,7 +345,9 @@ impl App {
             // pulled to.
             PointerMsg::Button(_, false) if self.plan_edit.foot.is_some() => {
                 if let Some((section, Some(last))) = self.plan_edit.foot.take() {
-                    match self.checked_edit(|plan| plan.reach_section(section, Some(last))) {
+                    match self.checked_edit("End section", |plan| {
+                        plan.reach_section(section, Some(last))
+                    }) {
                         Ok(()) => self.motion.changed(section),
                         Err(why) => self.refuse(match why {
                             lantern_engine::BracketError::HalfOver(_) => {
@@ -381,7 +389,7 @@ impl App {
                     // Out of the loop whose line it began on.
                     (true, Some(rail::Would::Rub { first, last }), _) if pull.rubs => {
                         if let Some(line) = pull.line {
-                            let rubbed = self.try_edit(|plan| {
+                            let rubbed = self.try_edit("Take out of loop", |plan| {
                                 let (a, b) = (plan.steps()[first].id, plan.steps()[last].id);
                                 plan.rub_loop(line, a, b)
                             });
@@ -392,7 +400,7 @@ impl App {
                         return self.preload();
                     }
                     (true, Some(rail::Would::Loop { first, last }), _) => {
-                        let looped = self.try_edit(|plan| {
+                        let looped = self.try_edit("Repeat", |plan| {
                             let (a, b) = (plan.steps()[last].id, plan.steps()[first].id);
                             plan.loop_by_hand(a, b)
                         });
@@ -402,7 +410,7 @@ impl App {
                         return self.preload();
                     }
                     (true, Some(rail::Would::Join { first, last }), _) => {
-                        self.try_edit(|plan| {
+                        self.try_edit("Join", |plan| {
                             let (a, b) = (plan.steps()[first].id, plan.steps()[last].id);
                             plan.join_over(a, b)
                         });
@@ -414,7 +422,7 @@ impl App {
                         ),
                         _,
                     ) => {
-                        let drawn = self.try_edit(|plan| {
+                        let drawn = self.try_edit("Shuffle", |plan| {
                             let (a, b) = (plan.steps()[first].id, plan.steps()[last].id);
                             plan.draw_over(a, b)
                         });
@@ -521,7 +529,7 @@ impl App {
                         let plan = self.engine.0.plan();
                         let (place, how) = (self.carry_place(&plan, &drag, at), self.carry_how());
                         let carried =
-                            self.checked_edit(|plan| plan.carry(&drag.carried, place, how));
+                            self.checked_edit("Move", |plan| plan.carry(&drag.carried, place, how));
                         if let Err(why) = carried {
                             // The plan's own words for this don't name the keys.
                             let spans = match why {
@@ -554,7 +562,7 @@ impl App {
                         self.alarm = (drag.carried.clone(), cuts);
                         return Task::none();
                     }
-                    let placed = self.try_edit(|plan| {
+                    let placed = self.try_edit("Move section", |plan| {
                         drag::place_section(plan, &drag.carried, at, drag.level, among)
                     });
                     if placed.is_none() {

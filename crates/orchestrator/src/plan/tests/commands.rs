@@ -665,3 +665,175 @@ fn a_command_on_an_unsettled_plan_reports_what_settling_fixed() {
     assert_eq!(delta.gone, [SpanId(0)]);
     assert!(plan.settle_report().is_empty());
 }
+
+// ----- Edits of steps and of the plan, as commands ------------------------
+
+#[test]
+fn removing_steps_by_command_takes_them_out_and_says_so() {
+    let mut plan = Plan::new("T");
+    let music = plan.section("Music", None);
+    let a = plan.push("a", Action::Note);
+    let b = plan.push("b", Action::Note);
+    let delta = plan
+        .apply_command(PlanCommand::RemoveSteps {
+            ids: vec![b, music],
+        })
+        .unwrap();
+    assert_eq!(delta.removed, [b, music]);
+    assert_eq!(plan.steps().len(), 1, "a section's own steps stay");
+    assert_eq!(plan.steps()[0].id, a);
+
+    let before = plan.clone();
+    assert_eq!(
+        plan.apply_command(PlanCommand::RemoveSteps { ids: vec![a, b] }),
+        Err(PlanCommandError::NoStep(b)),
+        "one gone, none taken"
+    );
+    assert_eq!(plan, before);
+    assert_eq!(
+        plan.apply_command(PlanCommand::RemoveSteps { ids: vec![] }),
+        Err(PlanCommandError::Empty)
+    );
+}
+
+#[test]
+fn a_step_is_renamed_given_a_sound_and_changed_where_it_is() {
+    let mut plan = Plan::new("T");
+    let a = plan.push("a", Action::Note);
+    let b = plan.push("b", Action::Note);
+    let delta = plan
+        .apply_command(PlanCommand::RenameStep {
+            id: a,
+            label: "Welcome".into(),
+        })
+        .unwrap();
+    assert_eq!(delta.changed, [a]);
+    assert_eq!(plan.get(a).unwrap().label, "Welcome");
+
+    let sound = StepSound::new(resource("Hymn"));
+    plan.apply_command(PlanCommand::SetStepSound {
+        id: b,
+        sound: Some(Box::new(sound.clone())),
+    })
+    .unwrap();
+    assert_eq!(plan.get(b).unwrap().sound, Some(sound));
+    plan.apply_command(PlanCommand::SetStepSound { id: b, sound: None })
+        .unwrap();
+    assert_eq!(plan.get(b).unwrap().sound, None);
+
+    let mut step = plan.get(b).unwrap().clone();
+    step.estimate = Some(std::time::Duration::from_secs(90));
+    step.label = "Prayer".into();
+    plan.apply_command(PlanCommand::ReplaceStep {
+        step: Box::new(step.clone()),
+    })
+    .unwrap();
+    assert_eq!(plan.get(b), Some(&step));
+    assert_eq!(plan.position(b), Some(1), "where it was");
+
+    assert_eq!(
+        plan.apply_command(PlanCommand::RenameStep {
+            id: StepId(99),
+            label: "x".into()
+        }),
+        Err(PlanCommandError::NoStep(StepId(99)))
+    );
+}
+
+#[test]
+fn the_plans_own_fields_are_set_by_command() {
+    let mut plan = Plan::new("T");
+    let starts = crate::timing::TimeOfDay::parse("10:30");
+    let target = Some(std::time::Duration::from_secs(90 * 60));
+    for command in [
+        PlanCommand::SetTitle {
+            title: "Domingo".into(),
+        },
+        PlanCommand::SetStarts { starts },
+        PlanCommand::SetTarget { target },
+        PlanCommand::SetTemplate { template: true },
+    ] {
+        assert_eq!(plan.apply_command(command), Ok(PlanDelta::default()));
+    }
+    assert_eq!(plan.title, "Domingo");
+    assert_eq!(plan.starts, starts);
+    assert_eq!(plan.target, target);
+    assert!(plan.template);
+}
+
+#[test]
+fn a_note_is_written_in_and_taken_away_by_command() {
+    let mut plan = Plan::new("T");
+    let a = plan.push("a", Action::Note);
+    let note = plan.add_note(&[NoteOn::Step(a)], "").unwrap();
+    plan.apply_command(PlanCommand::SetNoteText {
+        id: note,
+        text: "Mic 2".into(),
+    })
+    .unwrap();
+    assert_eq!(plan.note(note).unwrap().text, "Mic 2");
+    plan.apply_command(PlanCommand::RemoveNote { id: note })
+        .unwrap();
+    assert!(plan.note(note).is_none());
+    assert_eq!(
+        plan.apply_command(PlanCommand::RemoveNote { id: note }),
+        Err(PlanCommandError::NoNote(note))
+    );
+}
+
+#[test]
+fn steps_are_copied_by_command() {
+    let mut plan = Plan::new("T");
+    let a = plan.push("a", Action::Note);
+    let delta = plan
+        .apply_command(PlanCommand::DuplicateSteps { ids: vec![a] })
+        .unwrap();
+    assert_eq!(delta.created.len(), 1);
+    assert_eq!(plan.position(delta.created[0]), Some(1));
+    assert_eq!(
+        plan.apply_command(PlanCommand::DuplicateSteps {
+            ids: vec![StepId(42)]
+        }),
+        Err(PlanCommandError::NoStep(StepId(42)))
+    );
+}
+
+#[test]
+fn each_command_is_named_for_undo_and_typing_runs_together() {
+    let a = StepId(1);
+    let named = |command: PlanCommand| command.edit();
+    assert_eq!(
+        named(PlanCommand::RemoveSteps { ids: vec![a] }).label,
+        "Remove step"
+    );
+    assert_eq!(
+        named(PlanCommand::RemoveSteps {
+            ids: vec![a, StepId(2)]
+        })
+        .label,
+        "Remove 2 steps"
+    );
+    let rename = named(PlanCommand::RenameStep {
+        id: a,
+        label: "x".into(),
+    });
+    assert_eq!(rename.label, "Rename");
+    assert_eq!(rename.merge, Some(crate::Merge::Step(a)));
+    assert_eq!(
+        named(PlanCommand::SetStarts { starts: None }).merge,
+        Some(crate::Merge::Starts)
+    );
+    assert_eq!(
+        named(PlanCommand::SetTemplate { template: true }).label,
+        "Make template"
+    );
+    assert_eq!(
+        named(PlanCommand::MoveSection {
+            section: a,
+            to: at(0, None)
+        })
+        .merge,
+        None,
+        "a move is undone by itself"
+    );
+}

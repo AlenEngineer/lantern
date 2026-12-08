@@ -708,8 +708,15 @@ fn a_folder_let_go_on_an_empty_plan_is_a_section_named_for_it_with_its_files() {
     );
     assert_eq!(app.gesture(), None);
     // One edit: Ctrl+Z takes the section and its files back together.
-    assert_eq!(app.plan_edit.undo.len(), 1);
-    assert!(app.plan_edit.undo[0].is_empty());
+    assert_eq!(app.engine.0.undo_label().as_deref(), Some("Add folder"));
+    assert!(
+        app.engine
+            .0
+            .plan_before_edit()
+            .is_some_and(|plan| plan.is_empty())
+    );
+    assert!(app.engine.0.undo().is_some());
+    assert!(app.engine.0.plan().is_empty(), "all of it in one undo");
 }
 
 #[test]
@@ -896,7 +903,7 @@ fn a_folder_with_nothing_in_it_is_not_carried() {
     let _ = app.update(release());
     assert!(labels(&app).is_empty(), "no heading of nothing is put in");
     assert!(
-        app.plan_edit.undo.is_empty(),
+        app.engine.0.undo_label().is_none(),
         "and there is nothing to undo"
     );
     // Filtered to what a folder doesn't have, the same.
@@ -908,4 +915,108 @@ fn a_folder_with_nothing_in_it_is_not_carried() {
     pull_folder(&mut app, &songs, Point::new(200.0, 300.0));
     let _ = app.update(release());
     assert_eq!(labels(&app), ["Songs", "One"]);
+}
+
+#[test]
+fn a_step_taken_off_with_its_cross_can_be_brought_back_from_the_banner() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let (a, _) = app.engine.0.edit_plan(|plan| {
+        (
+            plan.push("Prayer", Action::Blank),
+            plan.push("Offering", Action::Blank),
+        )
+    });
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::Remove(a)));
+    assert_eq!(labels(&app), ["Offering"]);
+    assert_eq!(
+        app.plan_edit
+            .removed
+            .as_ref()
+            .map(|(what, _)| what.as_str()),
+        Some("“Prayer”")
+    );
+    assert!(app.removed_banner().is_some(), "Undo is offered on screen");
+    assert_eq!(app.engine.0.undo_label().as_deref(), Some("Remove step"));
+    // The banner's button is Undo.
+    let _ = app.op(Op::Undo);
+    assert_eq!(labels(&app), ["Prayer", "Offering"]);
+    assert!(app.removed_banner().is_none());
+    let _ = app.op(Op::Redo);
+    assert_eq!(labels(&app), ["Offering"]);
+
+    // Another edit puts the banner away.
+    let b = app.engine.0.plan().steps()[0].id;
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::Remove(b)));
+    assert!(app.removed_banner().is_some());
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(
+        NewStep::BlackScreen,
+    )));
+    assert!(app.removed_banner().is_none());
+}
+
+#[test]
+fn the_start_time_target_and_template_are_undone_like_any_edit() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let start = app.engine.0.plan();
+    // Typed key by key, each field is one edit.
+    for typed in ["9", "9:", "9:3", "9:30"] {
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::PlanStarts(typed.into())));
+    }
+    for typed in ["1", "1:", "1:3", "1:30"] {
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::PlanTarget(typed.into())));
+    }
+    let _ = app.update(Message::PlanFiles(
+        crate::plan::files::PlanFilesMsg::Template(true),
+    ));
+    let plan = app.engine.0.plan();
+    assert_eq!(plan.starts.map(|t| t.to_string()).as_deref(), Some("9:30"));
+    assert_eq!(plan.target, Some(Duration::from_secs(90)));
+    assert!(plan.template);
+    assert!(app.plan_files.plans.is_dirty(&app.engine.0));
+
+    let mut undone = Vec::new();
+    while let Some(label) = app.engine.0.undo_label() {
+        undone.push(label);
+        let _ = app.op(Op::Undo);
+    }
+    assert_eq!(undone, ["Make template", "Set target", "Set start time"]);
+    assert_eq!(app.engine.0.plan(), start);
+    assert!(!app.plan_files.plans.is_dirty(&app.engine.0));
+}
+
+#[test]
+fn a_name_typed_into_a_step_is_one_undo() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let a = app.engine.0.edit_plan(|plan| plan.push("A", Action::Blank));
+    app.engine.0.seal_edit();
+    for typed in ["W", "We", "Wel"] {
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::Rename(a, typed.into())));
+    }
+    assert_eq!(app.engine.0.undo_label().as_deref(), Some("Rename"));
+    let _ = app.op(Op::Undo);
+    assert_eq!(labels(&app), ["A"]);
+    assert_eq!(app.engine.0.undo_label().as_deref(), Some("Edit"));
+}
+
+#[test]
+fn a_note_opened_and_let_go_empty_leaves_nothing_to_undo() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let a = app.engine.0.edit_plan(|plan| plan.push("A", Action::Blank));
+    let before = app.engine.0.plan();
+    let edits = app.engine.0.undo_label();
+    let on = vec![lantern_engine::NoteOn::Step(a)];
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::NoteFor(on)));
+    assert_eq!(app.engine.0.plan().notes().len(), 1);
+    app.close_note();
+    assert_eq!(app.engine.0.plan().notes().len(), 0, "an empty note goes");
+    assert_eq!(
+        app.engine.0.undo_label(),
+        edits,
+        "and leaves nothing to undo"
+    );
+    assert!(app.engine.0.plan().steps() == before.steps());
 }

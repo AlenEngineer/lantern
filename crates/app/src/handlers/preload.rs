@@ -91,8 +91,17 @@ impl App {
                 self.downloads.0.fetch(video);
             }
         }
-        self.titles
-            .ask(yt_titles::due(&plan, yt_titles::now(), true));
+        // What the cache has newer than the plan goes in first, and is not
+        // asked for again.
+        let now = yt_titles::now();
+        let mut plan = plan;
+        if self.titles.overlay(&mut plan, now) {
+            let titles = self.titles.clone();
+            self.engine
+                .0
+                .amend_plan(move |plan| titles.overlay(plan, now));
+        }
+        self.titles.ask(yt_titles::due(&plan, now, true));
         self.media.set_youtube(self.config.youtube);
         self.media.plan_videos(
             planned.into_iter().map(|video| video.id).collect(),

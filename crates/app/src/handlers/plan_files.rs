@@ -49,8 +49,11 @@ impl App {
                 };
                 match pages {
                     Ok(pages) => {
-                        self.remember(None);
-                        self.engine.0.edit_plan(|plan| plan.repage(&file, pages));
+                        self.engine
+                            .0
+                            .edit_plan_as(lantern_engine::Edit::new("Take in file"), |plan| {
+                                plan.repage(&file, pages)
+                            });
                         self.media.forget_pages(&file);
                         self.plan_files
                             .files_changed
@@ -69,7 +72,10 @@ impl App {
                 return self.plan_edit(settings_panel::PlanEdit::Toggle);
             }
             PlanFilesMsg::Template(template) => {
-                self.engine.0.edit_plan(|plan| plan.template = template);
+                let _ = self
+                    .engine
+                    .0
+                    .apply_command(lantern_engine::PlanCommand::SetTemplate { template });
             }
             PlanFilesMsg::Duplicate => {
                 self.rail.ring = None;
@@ -239,22 +245,25 @@ impl App {
                 self.plan_files.copying = false;
                 match kept {
                     Ok(copy) => {
-                        self.remember(None);
-                        let title = self.engine.0.edit_plan(|plan| {
-                            let step = plan.get_mut(id)?;
-                            let Action::Show { resource } = &mut step.action else {
-                                return None;
-                            };
-                            // The same thing, at the copy: the step keeps
-                            // its name, its length and its sound.
-                            resource.id = ResourceId::new(
-                                &lantern_engine::SourceId::new("link").expect("a valid source id"),
-                                &copy.to_string_lossy(),
-                            );
-                            resource.location = lantern_engine::Location::File(copy.clone());
-                            resource.subtitle = Some("Kept with the plan".into());
-                            Some(resource.title.clone())
-                        });
+                        let title = self.engine.0.edit_plan_as(
+                            lantern_engine::Edit::new("Keep a copy"),
+                            |plan| {
+                                let step = plan.get_mut(id)?;
+                                let Action::Show { resource } = &mut step.action else {
+                                    return None;
+                                };
+                                // The same thing, at the copy: the step keeps
+                                // its name, its length and its sound.
+                                resource.id = ResourceId::new(
+                                    &lantern_engine::SourceId::new("link")
+                                        .expect("a valid source id"),
+                                    &copy.to_string_lossy(),
+                                );
+                                resource.location = lantern_engine::Location::File(copy.clone());
+                                resource.subtitle = Some("Kept with the plan".into());
+                                Some(resource.title.clone())
+                            },
+                        );
                         if let Some(title) = title {
                             log(format!(
                                 "plan: kept a copy of {title} at {}",
@@ -288,6 +297,10 @@ impl App {
             }
             PlanFilesMsg::Discard => {
                 let replaced = self.plan_files.plans.discard(&self.engine.0);
+                return self.switched(replaced);
+            }
+            PlanFilesMsg::SaveFirst => {
+                let replaced = self.plan_files.plans.save_first(&self.engine.0);
                 return self.switched(replaced);
             }
             PlanFilesMsg::Close => {
@@ -361,11 +374,10 @@ impl App {
     /// Preloads for a plan that replaced the last one.
     pub(crate) fn preload_if(&mut self, replaced: bool) -> Task<Message> {
         if replaced {
-            // Ctrl+Z never reaches back into the plan that was open before.
+            // Ctrl+Z never reaches back into the plan that was open before:
+            // the engine forgot its edits as it took the new one.
             self.plan_edit.editing = None;
-            self.plan_edit.undo.clear();
-            self.plan_edit.redo.clear();
-            self.plan_edit.typing = None;
+            self.plan_edit.removed = None;
             self.preload()
         } else {
             Task::none()
@@ -422,19 +434,21 @@ impl App {
         let each = plan
             .get(step)
             .map(|deck| (self.estimate(deck).length / pages as u32).max(Duration::from_secs(5)));
-        self.remember(None);
-        match self.engine.0.edit_plan(|plan| {
-            // Its pages remember the file as it is, to tell when it changes.
-            if let Some(Step {
-                action: Action::Show { resource },
-                ..
-            }) = plan.get_mut(step)
-                && let Some(stamp) = stage::stamp(resource)
-            {
-                resource.meta.insert(stage::STAMP.to_string(), stamp);
-            }
-            plan.open_pages(step, pages, each)
-        }) {
+        match self
+            .engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Open pages"), |plan| {
+                // Its pages remember the file as it is, to tell when it changes.
+                if let Some(Step {
+                    action: Action::Show { resource },
+                    ..
+                }) = plan.get_mut(step)
+                    && let Some(stamp) = stage::stamp(resource)
+                {
+                    resource.meta.insert(stage::STAMP.to_string(), stamp);
+                }
+                plan.open_pages(step, pages, each)
+            }) {
             Ok(section) => {
                 self.rail.ring = None;
                 let plan = self.engine.0.plan();

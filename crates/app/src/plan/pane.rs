@@ -1451,8 +1451,11 @@ impl App {
         {
             status = status.push(readiness);
         }
-        if let Some(notice) = self.plan_notice(&plan) {
+        if let Some(notice) = self.plan_notice() {
             status = status.push(notice);
+        }
+        if let Some(banner) = self.removed_banner() {
+            pane = pane.push(banner);
         }
         // While planning, a section carried says at the foot how to set
         // how far in it goes, past what the row under the pointer says.
@@ -1521,7 +1524,7 @@ impl App {
         )
         .clip(true);
         let items: Vec<&Step> = plan.steps().iter().filter(|s| !s.is_section()).collect();
-        let save: Option<Element<'_, Message>> = if self.plan_files.plans.is_dirty(plan) {
+        let save: Option<Element<'_, Message>> = if self.plan_files.plans.is_dirty(&self.engine.0) {
             // In a run an icon, clear of the run's own buttons.
             let act: Element<'_, Message> = match planning {
                 true => pill(p, "Save", Tone::Selected, PILL_SMALL, Some(op(Op::Save))).into(),
@@ -1558,14 +1561,19 @@ impl App {
             // The sliders' button, and Save or its tick: the name keeps
             // them their room.
             const TUNE: f32 = 35.0;
-            let saving = match (self.plan_files.plans.is_dirty(plan), save.is_some()) {
+            // Undo and Redo.
+            const HISTORY: f32 = 62.0;
+            let saving = match (
+                self.plan_files.plans.is_dirty(&self.engine.0),
+                save.is_some(),
+            ) {
                 (true, _) => widgets::steady("Save", BODY) + 32.0,
                 (false, true) => 34.0,
                 (false, false) => 0.0,
             };
             // The pill round the name: its padding and the chevron.
             const AROUND: f32 = 40.0;
-            let name_room = room - TUNE - saving - 18.0 - AROUND;
+            let name_room = room - TUNE - HISTORY - saving - 18.0 - AROUND;
             // Pressed, the list of plans takes the plan's place, the name
             // lit while it shows; pressed again, the plan is back.
             let chevron = look::icon(Icon::Down, 14.0, p.primary).rotation(match browsing {
@@ -1592,6 +1600,7 @@ impl App {
                 keys::with_key("Your plans", Op::Open),
                 tooltip::Position::Bottom,
             ));
+            header = header.push(self.history_buttons());
             let open = self.plan_panel_open();
             header = header.push(hinted(
                 p,
@@ -1643,13 +1652,79 @@ impl App {
         header.push(save).into()
     }
 
+    /// "Removed “Prayer” · Undo", right after a step was taken off the
+    /// plan and until the next edit: the way back without knowing the key.
+    pub(crate) fn removed_banner(&self) -> Option<Element<'_, Message>> {
+        let p = self.palette;
+        let (what, at) = self.plan_edit.removed.as_ref()?;
+        if *at != self.engine.0.plan_edits() || self.engine.0.undo_label().is_none() {
+            return None;
+        }
+        let undo = hinted(
+            p,
+            pill(p, "Undo", Tone::Selected, PILL_SMALL, Some(op(Op::Undo))),
+            keys::with_key("Bring it back", Op::Undo),
+            tooltip::Position::Top,
+        );
+        Some(
+            container(
+                row![
+                    text(format!("Removed {what}"))
+                        .size(META)
+                        .color(p.on_surface_variant)
+                        .width(Fill),
+                    undo,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .padding([0, 8])
+            .into(),
+        )
+    }
+
+    /// Undo and Redo, as buttons beside the plan's name, each saying in
+    /// its hint what it would take back or do again. Dim when there is
+    /// nothing to.
+    fn history_buttons(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let button_for = |icon, label: Option<String>, what: &str, key: Op| {
+            let color = match label.is_some() {
+                true => p.on_surface_variant,
+                false => iced::Color {
+                    a: 0.35,
+                    ..p.on_surface_variant
+                },
+            };
+            let hint = match &label {
+                Some(label) => keys::with_key(&format!("{what}: {label}"), key),
+                None => format!("Nothing to {}", what.to_lowercase()),
+            };
+            hinted(
+                p,
+                button(look::icon(icon, 15.0, color))
+                    .padding([9, 8])
+                    .on_press_maybe(label.map(|_| op(key)))
+                    .style(look::strip_item(p, Tone::Plain)),
+                hint,
+                tooltip::Position::Bottom,
+            )
+        };
+        row![
+            button_for(Icon::Undo, self.engine.0.undo_label(), "Undo", Op::Undo),
+            button_for(Icon::Redo, self.engine.0.redo_label(), "Redo", Op::Redo),
+        ]
+        .spacing(0)
+        .into()
+    }
+
     /// The last save or open: its error, or that it worked while nothing
     /// has changed since.
-    fn plan_notice(&self, plan: &Plan) -> Option<Element<'_, Message>> {
+    fn plan_notice(&self) -> Option<Element<'_, Message>> {
         let p = self.palette;
         let (message, color) = match self.plan_files.plans.notice.as_ref()? {
             Notice::Failed(why) => (why, p.error),
-            Notice::Done(_) if self.plan_files.plans.is_dirty(plan) => return None,
+            Notice::Done(_) if self.plan_files.plans.is_dirty(&self.engine.0) => return None,
             Notice::Done(what) => (what, p.on_surface_variant),
         };
         // On as many lines as it takes: an export's result or an error's
@@ -4962,7 +5037,7 @@ impl App {
         let open = self.engine.0.plan();
         if self.plan_files.plans.has_plan(&open) {
             let steps = open.steps().iter().filter(|s| !s.is_section()).count();
-            let detail = if self.plan_files.plans.is_dirty(&open) {
+            let detail = if self.plan_files.plans.is_dirty(&self.engine.0) {
                 format!("{} · unsaved changes", count(steps, "step"))
             } else {
                 count(steps, "step")
@@ -5442,7 +5517,8 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
 }
 
 /// Asks before `switch` replaces the plan: `leaving` a plan that's
-/// running, or else discarding one that was never saved.
+/// running, or else what to do with changes that aren't saved: save
+/// them first, discard them, or keep the plan.
 fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Element<'a, Message> {
     let then = match switch {
         Switch::New => "start a new one",
@@ -5459,27 +5535,39 @@ fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Eleme
         )
     } else {
         (
-            format!("“{}” was never saved. Discard it and {then}?", plan.title),
-            format!("{} saves it instead.", keys::label(Op::Save)),
+            format!(
+                "“{}” has changes that aren't saved. Save them and {then}?",
+                plan.title
+            ),
+            "Discard loses them; Keep editing stays on this plan.".to_string(),
             "Discard",
             Message::PlanFiles(PlanFilesMsg::Discard),
-            "Keep it",
+            "Keep editing",
         )
     };
+    let mut choices = row![].spacing(4);
+    if !leaving {
+        choices = choices.push(wide(pill(
+            p,
+            "Save",
+            Tone::Selected,
+            PILL_SMALL,
+            Some(Message::PlanFiles(PlanFilesMsg::SaveFirst)),
+        )));
+    }
+    let choices = choices
+        .push(wide(pill(p, yes, Tone::Danger, PILL_SMALL, Some(go))))
+        .push(wide(pill(
+            p,
+            no,
+            Tone::Plain,
+            PILL_SMALL,
+            Some(Message::PlanFiles(PlanFilesMsg::Close)),
+        )));
     column![
         text(ask).size(BODY),
         text(more).size(META).color(p.on_surface_variant),
-        row![
-            wide(pill(p, yes, Tone::Danger, PILL_SMALL, Some(go))),
-            wide(pill(
-                p,
-                no,
-                Tone::Plain,
-                PILL_SMALL,
-                Some(Message::PlanFiles(PlanFilesMsg::Close))
-            )),
-        ]
-        .spacing(4),
+        choices,
     ]
     .spacing(10)
     .padding([4, 8])

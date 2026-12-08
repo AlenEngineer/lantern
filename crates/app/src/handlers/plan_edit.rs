@@ -7,12 +7,22 @@ use std::time::Duration;
 
 use iced::Task;
 use iced::widget::{operation, scrollable};
-use lantern_engine::{Action, Plan, Query, ResourceId, Step, StepId};
+use lantern_engine::{Action, Edit, Merge, Plan, PlanCommand, Query, ResourceId, Step, StepId};
 
 use crate::dashboard::RESULTS;
 use crate::plan::{edit, notes, pane};
 use crate::ui::length;
 use crate::{App, FadeEnd, Message, log, mode};
+
+/// How the banner names a step taken off the plan: its name, quoted, or
+/// what it is when it has none.
+pub(crate) fn removed_name(step: &Step) -> String {
+    match step.label.trim() {
+        "" if step.is_section() => "a section".into(),
+        "" => "a step".into(),
+        label => format!("“{label}”"),
+    }
+}
 
 /// A change to the plan's steps, their notes and times, made in the plan pane.
 #[derive(Debug, Clone)]
@@ -107,29 +117,30 @@ impl App {
                 let Some((step, pick)) = self.replaceable_at(id) else {
                     return Task::none();
                 };
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| {
-                    let Some(step) = plan.get_mut(id) else {
-                        return;
-                    };
-                    // Picked by hand now, whatever put the step there.
-                    step.filled = false;
-                    // A step named after what it showed is named after
-                    // what it shows now; a name the operator gave stays.
-                    let named_after = matches!(
-                        &step.action,
-                        Action::Show { resource } if resource.title == step.label
-                    );
-                    if named_after || step.label.is_empty() {
-                        step.label.clone_from(&pick.title);
-                    }
-                    // The sound that played with it stays with the step;
-                    // a length set for the old content doesn't fit the new.
-                    step.estimate = None;
-                    step.action = Action::Show {
-                        resource: (*pick).clone(),
-                    };
-                });
+                self.engine
+                    .0
+                    .edit_plan_as(Edit::new("Replace step"), |plan| {
+                        let Some(step) = plan.get_mut(id) else {
+                            return;
+                        };
+                        // Picked by hand now, whatever put the step there.
+                        step.filled = false;
+                        // A step named after what it showed is named after
+                        // what it shows now; a name the operator gave stays.
+                        let named_after = matches!(
+                            &step.action,
+                            Action::Show { resource } if resource.title == step.label
+                        );
+                        if named_after || step.label.is_empty() {
+                            step.label.clone_from(&pick.title);
+                        }
+                        // The sound that played with it stays with the step;
+                        // a length set for the old content doesn't fit the new.
+                        step.estimate = None;
+                        step.action = Action::Show {
+                            resource: (*pick).clone(),
+                        };
+                    });
                 log(format!("plan: {} replaced with {}", step.label, pick.title));
                 self.searching.search.unpick();
                 self.shelf.pick = None;
@@ -201,7 +212,8 @@ impl App {
             }
             PlanEditMsg::PressHead(section) => {
                 self.drag = None;
-                self.remember(None);
+                // The pull is one edit, from press to release.
+                self.engine.0.seal_edit();
                 // Each section keeps the colour it has as the head moves:
                 // the plan it is pulled from has them all said.
                 let mut was = self.engine.0.plan();
@@ -233,7 +245,6 @@ impl App {
                     .unwrap_or_default();
                 self.plan_edit.note_text = iced::widget::text_editor::Content::with_text(&text);
                 self.plan_edit.note_open = Some(id);
-                self.plan_edit.note_kept = false;
                 self.rail.ring = None;
                 return iced::widget::operation::focus(notes::NOTE_FIELD);
             }
@@ -245,13 +256,17 @@ impl App {
                 {
                     return self.update(Message::PlanEdit(PlanEditMsg::OpenNote(note.id)));
                 }
-                self.remember(None);
-                let made = self.engine.0.edit_plan(|plan| plan.add_note(&on, ""));
+                self.close_note();
+                // Made and written in, it is one edit: what it says is
+                // undone with it.
+                let made = self
+                    .engine
+                    .0
+                    .edit_plan_as(Edit::new("Add note"), |plan| plan.add_note(&on, ""));
                 self.plan_edit.picked.clear();
                 if let Some(id) = made {
                     let opened = self.update(Message::PlanEdit(PlanEditMsg::OpenNote(id)));
-                    // Made just now: what it says is its first undo step.
-                    self.plan_edit.note_kept = true;
+                    self.engine.0.continue_edit(Merge::Note(id));
                     return opened;
                 }
             }
@@ -262,27 +277,25 @@ impl App {
                 let edits = action.is_edit();
                 self.plan_edit.note_text.perform(action);
                 if edits {
-                    if !self.plan_edit.note_kept {
-                        self.remember(None);
-                        self.plan_edit.note_kept = true;
-                    }
                     let words = self.plan_edit.note_text.text();
-                    let words = words.trim_end_matches('\n').to_string();
-                    self.engine
+                    let text = words.trim_end_matches('\n').to_string();
+                    let _ = self
+                        .engine
                         .0
-                        .edit_plan(|plan| plan.set_note_text(id, words));
+                        .apply_command(PlanCommand::SetNoteText { id, text });
                 }
             }
             PlanEditMsg::PlanGoal(by) => {
-                self.remember(None);
-                self.engine
+                let target = length::stepped(self.engine.0.read_plan(|plan| plan.target), by);
+                let _ = self
+                    .engine
                     .0
-                    .edit_plan(|plan| plan.target = length::stepped(plan.target, by));
+                    .apply_command(PlanCommand::SetTarget { target });
             }
             PlanEditMsg::SectionGoal(id, by) => {
                 // One undo for a run of presses on the same section.
-                self.remember(Some(id));
-                self.engine.0.edit_plan(|plan| {
+                let edit = Edit::new("Set section time").merging(Merge::Step(id));
+                self.engine.0.edit_plan_as(edit, |plan| {
                     if let Some(Step {
                         action: Action::Section { budget, .. },
                         ..
@@ -294,8 +307,8 @@ impl App {
             }
             PlanEditMsg::SetFade(id, end, by) => {
                 // One undo for a run of presses on the same step.
-                self.remember(Some(id));
-                self.engine.0.edit_plan(|plan| {
+                let edit = Edit::new("Set fade").merging(Merge::Step(id));
+                self.engine.0.edit_plan_as(edit, |plan| {
                     if let Some(step) = plan.get_mut(id) {
                         let fade = match end {
                             FadeEnd::In => &mut step.fade.fade_in,
@@ -316,8 +329,8 @@ impl App {
                     text => lantern_engine::TimeOfDay::parse(text).map(Some),
                 };
                 if let Some(to) = to {
-                    self.remember(Some(id));
-                    self.engine.0.edit_plan(|plan| {
+                    let edit = Edit::new("Set end time").merging(Merge::Step(id));
+                    self.engine.0.edit_plan_as(edit, |plan| {
                         if let Some(Step {
                             action: Action::Section { done_by, .. },
                             ..
@@ -330,8 +343,9 @@ impl App {
                 self.plan_edit.done_typed = Some((id, typed));
             }
             PlanEditMsg::NoteGone(id) => {
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| plan.remove_note(id));
+                // Taken away by hand, it is an edit of its own.
+                self.engine.0.seal_edit();
+                let _ = self.engine.0.apply_command(PlanCommand::RemoveNote { id });
                 self.plan_edit.note_open = None;
             }
             // With Ctrl, a section is added to what is picked, or dropped.
@@ -380,7 +394,6 @@ impl App {
                 // is in it.
                 let last = (*last..plan.group_end(*last)).last().unwrap_or(*last);
                 let (first, last) = (plan.steps()[*first].id, plan.steps()[last].id);
-                self.remember(None);
                 match self.engine.0.bracket_over(first, last, "New section") {
                     Ok(section) => {
                         self.plan_edit.picked.clear();
@@ -476,10 +489,11 @@ impl App {
                 return self.preload();
             }
             PlanEditMsg::Unstandby(id) => {
-                self.remember(None);
                 self.engine
                     .0
-                    .edit_plan(|plan| plan.standby.retain(|resource| resource.id != id));
+                    .edit_plan_as(Edit::new("Take off standby"), |plan| {
+                        plan.standby.retain(|resource| resource.id != id)
+                    });
                 // It was the one lined up: nothing is now.
                 let preview = self.engine.0.stage().preview;
                 if self.selected.is_none() && preview.is_some_and(|scene| scene.resource.id == id) {
@@ -492,13 +506,22 @@ impl App {
                     self.selected = None;
                 }
                 self.plan_edit.editing = None;
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| plan.remove(step));
+                let label = self
+                    .engine
+                    .0
+                    .read_plan(|plan| plan.get(step).map(removed_name));
+                if self
+                    .engine
+                    .0
+                    .apply_command(PlanCommand::RemoveSteps { ids: vec![step] })
+                    .is_ok()
+                {
+                    self.removed(label.unwrap_or_default());
+                }
                 return self.preload();
             }
             PlanEditMsg::AddStep(new) => {
                 let (label, action) = new.step();
-                self.remember(None);
                 let id = self.engine.0.add(self.selected, label, action);
                 // A new step opens on its name, a new section too: all of
                 // it picked, so what is typed next is its name.
@@ -544,8 +567,8 @@ impl App {
                 ]);
             }
             PlanEditMsg::SlotSearch(id, text) => {
-                self.remember(Some(id));
-                self.engine.0.edit_plan(|plan| {
+                let edit = Edit::new("Set search").merging(Merge::Step(id));
+                self.engine.0.edit_plan_as(edit, |plan| {
                     if let Some(Step {
                         action: Action::Live { hint, .. },
                         ..
@@ -568,28 +591,31 @@ impl App {
                 if length::typeable(&text) {
                     let starts = lantern_engine::TimeOfDay::parse(&text);
                     if starts.is_some() || text.trim().is_empty() {
-                        self.engine.0.edit_plan(|plan| plan.starts = starts);
+                        let _ = self
+                            .engine
+                            .0
+                            .apply_command(PlanCommand::SetStarts { starts });
                     }
                     self.plan_edit.starts_typed = Some(text);
                 }
             }
             PlanEditMsg::Rename(id, label) => {
-                self.remember(Some(id));
-                self.engine.0.edit_plan(|plan| {
-                    if let Some(step) = plan.get_mut(id) {
-                        step.label = label;
-                    }
-                })
+                let _ = self
+                    .engine
+                    .0
+                    .apply_command(PlanCommand::RenameStep { id, label });
             }
             PlanEditMsg::StepSound(id, sound) => {
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| {
-                    if let Some(step) = plan.get_mut(id) {
-                        self.plan_edit.from_typed = None;
-                        step.sound = sound
-                            .map(|resource| lantern_engine::StepSound::new((*resource).clone()));
-                    }
-                })
+                let sound = sound
+                    .map(|resource| Box::new(lantern_engine::StepSound::new((*resource).clone())));
+                if self
+                    .engine
+                    .0
+                    .apply_command(PlanCommand::SetStepSound { id, sound })
+                    .is_ok()
+                {
+                    self.plan_edit.from_typed = None;
+                }
             }
             PlanEditMsg::SoundFrom(id, typed) => {
                 // A slide's number: digits, a few. Anything else isn't
@@ -599,8 +625,8 @@ impl App {
                     return Task::none();
                 }
                 let from = typed.parse::<usize>().unwrap_or(1).max(1);
-                self.remember(Some(id));
-                self.engine.0.edit_plan(|plan| {
+                let edit = Edit::new("Set sound start").merging(Merge::Step(id));
+                self.engine.0.edit_plan_as(edit, |plan| {
                     if let Some(sound) = plan.get_mut(id).and_then(|s| s.sound.as_mut()) {
                         sound.from = from - 1;
                     }
@@ -618,7 +644,10 @@ impl App {
                 // plan has no target.
                 if length::typeable(&text) {
                     if let Some(target) = length::parse(&text) {
-                        self.engine.0.edit_plan(|plan| plan.target = target);
+                        let _ = self
+                            .engine
+                            .0
+                            .apply_command(PlanCommand::SetTarget { target });
                     }
                     self.plan_edit.target_typed = Some(text);
                 }
@@ -628,8 +657,10 @@ impl App {
             PlanEditMsg::Length(_, typed) if !length::typeable(typed.trim()) => {}
             PlanEditMsg::Length(id, typed) => {
                 if let Some(value) = length::parse(&typed) {
-                    self.remember(Some(id));
-                    self.engine.0.edit_plan(|plan| set_length(plan, id, value));
+                    let edit = Edit::new("Set length").merging(Merge::Step(id));
+                    self.engine
+                        .0
+                        .edit_plan_as(edit, |plan| set_length(plan, id, value));
                 }
                 self.plan_edit.drafts.insert(id, typed);
             }
@@ -638,8 +669,7 @@ impl App {
                 let reached = (self.service.mode == mode::Mode::Run)
                     .then(|| self.engine.0.current_step())
                     .flatten();
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| {
+                self.engine.0.edit_plan_as(Edit::new("Move step"), |plan| {
                     let floor = reached
                         .and_then(|step| plan.position(step.id))
                         .map_or(0, |reached| reached + 1);
@@ -661,8 +691,11 @@ impl App {
                         false => "it is as far out as it goes",
                     });
                 } else {
-                    self.remember(None);
-                    self.engine.0.edit_plan(|plan| {
+                    let edit = Edit::new(match inward {
+                        true => "Move section in",
+                        false => "Move section out",
+                    });
+                    self.engine.0.edit_plan_as(edit, |plan| {
                         plan.nest(id, inward);
                     });
                 }
@@ -671,48 +704,23 @@ impl App {
         Task::none()
     }
 
-    /// Keeps the plan as it is, before an edit, for Ctrl+Z. Keystrokes in
-    /// one step's fields (`typing`) are kept once, so they undo together.
-    pub(crate) fn remember(&mut self, typing: Option<StepId>) {
-        self.plan_edit.edits += 1;
-        if typing.is_some() && typing == self.plan_edit.typing {
-            return;
-        }
-        self.plan_edit.typing = typing;
-        let was = self.engine.0.plan();
-        self.keep(was);
-    }
-
-    /// Keeps `was`, the plan before an edit, for Ctrl+Z.
-    fn keep(&mut self, was: Plan) {
-        if self.plan_edit.undo.len() == UNDO_DEPTH {
-            self.plan_edit.undo.remove(0);
-        }
-        self.plan_edit.undo.push(was);
-        // A new edit: what was undone before it can't follow it.
-        self.plan_edit.redo.clear();
-    }
-
-    /// Makes an edit that may be refused. It is kept for Ctrl+Z only once
-    /// it is made: refused, undo and redo are as they were.
+    /// Makes an edit that may be refused, kept for undo as `label` once
+    /// it changes the plan: refused, undo and redo are as they were.
     pub(crate) fn checked_edit<T, E>(
         &mut self,
+        label: &'static str,
         edit: impl FnOnce(&mut Plan) -> Result<T, E>,
     ) -> Result<T, E> {
-        let was = self.engine.0.plan();
-        let done = self.engine.0.edit_plan(edit)?;
-        self.plan_edit.edits += 1;
-        self.plan_edit.typing = None;
-        self.keep(was);
-        Ok(done)
+        self.engine.0.edit_plan_as(Edit::new(label), edit)
     }
 
     /// The same, saying why in the edit's own words when it is refused.
     pub(crate) fn try_edit<T, E: std::fmt::Display>(
         &mut self,
+        label: &'static str,
         edit: impl FnOnce(&mut Plan) -> Result<T, E>,
     ) -> Option<T> {
-        match self.checked_edit(edit) {
+        match self.checked_edit(label, edit) {
             Ok(done) => Some(done),
             Err(why) => {
                 self.refuse(why.to_string());
@@ -721,17 +729,48 @@ impl App {
         }
     }
 
-    /// Makes the plan `to`, for an undo or a redo: nothing is mid-edit
-    /// any more, and a step that is gone isn't selected.
-    pub(crate) fn put_back(&mut self, to: Plan) -> Task<Message> {
+    /// Something called `what` was just taken off the plan: a banner
+    /// offers to bring it back, until the next edit.
+    pub(crate) fn removed(&mut self, what: String) {
+        self.plan_edit.removed = Some((what, self.engine.0.plan_edits()));
+    }
+
+    /// Undoes the newest edit of the plan (`redo`: does the newest undone
+    /// again). Nothing is mid-edit any more, and a step that is gone isn't
+    /// selected. Returns whether there was one.
+    pub(crate) fn step_history(&mut self, redo: bool) -> bool {
+        let done = match redo {
+            true => self.engine.0.redo(),
+            false => self.engine.0.undo(),
+        };
+        let Some(label) = done else {
+            return false;
+        };
+        log(format!(
+            "plan: {} {label}",
+            if redo { "redid" } else { "undid" }
+        ));
         self.plan_edit.editing = None;
-        self.plan_edit.typing = None;
         self.plan_edit.drafts.clear();
         self.plan_edit.from_typed = None;
-        self.engine.0.edit_plan(|plan| *plan = to);
+        self.plan_edit.removed = None;
+        // A note written in, or the head being pulled, is as it was.
+        if let Some(id) = self.plan_edit.note_open {
+            match self
+                .engine
+                .0
+                .read_plan(|plan| plan.note(id).map(|n| n.text.clone()))
+            {
+                Some(text) => {
+                    self.plan_edit.note_text = iced::widget::text_editor::Content::with_text(&text);
+                }
+                None => self.plan_edit.note_open = None,
+            }
+        }
         let plan = self.engine.0.plan();
         self.selected = self.selected.filter(|id| plan.get(*id).is_some());
-        self.preload()
+        self.plan_edit.picked.retain(|id| plan.get(*id).is_some());
+        true
     }
 
     pub(crate) fn close_note(&mut self) {
@@ -744,8 +783,10 @@ impl App {
             .plan()
             .note(id)
             .is_some_and(|note| note.text.trim().is_empty());
+        // Left empty, it is not kept: undone with the writing that
+        // emptied it, or with its making when nothing was written.
         if empty {
-            self.engine.0.edit_plan(|plan| plan.remove_note(id));
+            let _ = self.engine.0.apply_command(PlanCommand::RemoveNote { id });
         }
     }
 
@@ -777,9 +818,6 @@ impl App {
         }
     }
 }
-
-/// How many plan edits Ctrl+Z can take back.
-pub(crate) const UNDO_DEPTH: usize = 50;
 
 /// What was typed into `old` to make `new`: the text between what the two
 /// share at the start and at the end. `None` when nothing was added to a

@@ -271,6 +271,7 @@ fn does(message: &Message) -> Does {
             | PlanFilesMsg::SetTemplate(..)
             | PlanFilesMsg::Open(_)
             | PlanFilesMsg::Discard
+            | PlanFilesMsg::SaveFirst
             | PlanFilesMsg::Leave
             | PlanFilesMsg::Close
             | PlanFilesMsg::EditName
@@ -1160,6 +1161,7 @@ mod tests {
             PlanFilesMsg::SetTemplate(path.clone(), true),
             PlanFilesMsg::Open(path.clone()),
             PlanFilesMsg::Discard,
+            PlanFilesMsg::SaveFirst,
             PlanFilesMsg::Leave,
             PlanFilesMsg::Close,
             PlanFilesMsg::EditName,

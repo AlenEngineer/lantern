@@ -120,7 +120,11 @@ impl App {
             }
             PointerGesture::Head => {
                 if let Some((_, was, _)) = self.plan_edit.head.take() {
-                    self.engine.0.edit_plan(|plan| *plan = was);
+                    // Put back as it was: with the pull, nothing to undo.
+                    let edit = lantern_engine::Edit::new("Move section start")
+                        .merging(lantern_engine::Merge::Gesture);
+                    self.engine.0.edit_plan_as(edit, |plan| *plan = was);
+                    self.engine.0.seal_edit();
                 }
             }
             PointerGesture::SoundEnd => {
