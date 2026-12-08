@@ -3519,29 +3519,11 @@ impl App {
     /// left out, so it is what has been put in so far; that with
     /// sections' times; and whether something comes again with no end.
     fn plan_sums(&self, plan: &Plan) -> PlanSums {
-        let length = |step: &Step| self.loaded_length(step);
-        let total = lantern_engine::timing::schedule(plan, &length).total;
-        let mut bare = plan.clone();
-        let sections: Vec<StepId> = bare
-            .steps()
-            .iter()
-            .filter(|step| step.is_section())
-            .map(|step| step.id)
-            .collect();
-        for id in sections {
-            if let Some(Step {
-                action: Action::Section { budget, .. },
-                ..
-            }) = bare.get_mut(id)
-            {
-                *budget = None;
-            }
-        }
-        let filled = lantern_engine::timing::schedule(&bare, &length);
+        let schedule = lantern_engine::timing::schedule(plan, &|step| self.loaded_length(step));
         PlanSums {
-            filled: filled.total,
-            total,
-            open: filled.open,
+            filled: schedule.filled,
+            total: schedule.total,
+            open: schedule.open,
             guessed: plan
                 .steps()
                 .iter()

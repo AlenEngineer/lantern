@@ -535,18 +535,23 @@ impl App {
             && let Some(before) = self.plan_edit.undo.last()
         {
             let after = self.engine.0.plan();
-            let over = |plan: &Plan, section: &Step| match section.action {
+            // What each section holds, as the plan's total counts it.
+            let told = |plan: &Plan| {
+                lantern_engine::timing::schedule(plan, &|step| self.loaded_length(step))
+            };
+            let (holds, held) = (told(&after), told(before));
+            let over = |told: &lantern_engine::Schedule, section: &Step| match section.action {
                 Action::Section {
                     budget: Some(budget),
                     ..
-                } if !budget.is_zero() => self.planned(plan, section.id) > budget,
+                } if !budget.is_zero() => told.held_of(section.id).unwrap_or_default() > budget,
                 _ => false,
             };
             let tipped: Vec<StepId> = after
                 .steps()
                 .iter()
-                .filter(|section| over(&after, section))
-                .filter(|section| before.get(section.id).is_none_or(|was| !over(before, was)))
+                .filter(|section| over(&holds, section))
+                .filter(|section| before.get(section.id).is_none_or(|was| !over(&held, was)))
                 .map(|section| section.id)
                 .collect();
             if !tipped.is_empty() {

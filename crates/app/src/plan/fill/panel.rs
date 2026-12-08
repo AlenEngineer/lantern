@@ -97,7 +97,8 @@ impl App {
             .is_some_and(|fill| fill.measuring > 0)
     }
 
-    /// How long the steps of `section` add up to, and its time.
+    /// What the steps of `section` come to, as often as they come
+    /// ([`App::planned`]), and its time.
     fn section_room(&self, section: StepId) -> (Duration, Option<Duration>) {
         let plan = self.engine.0.plan();
         let budget = match plan.get(section).map(|step| &step.action) {
