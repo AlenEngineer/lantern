@@ -7,15 +7,26 @@
 //! first step was reached; its pace adds what's left of the current step
 //! and the lengths of the steps after it, and compares that with the budget.
 //! Nothing here stops the service: it only reports.
+//!
+//! Every length of more than one step is added up in one place, the walk
+//! of [`Told`]: a step as often as it comes itself, a loop over steps or
+//! round a section as often as it comes, a section in another. The
+//! [schedule] is that walk over the whole plan and the [timing] of a
+//! service under way is that walk over what is ahead, so what the plan
+//! comes to, what a section says it holds and when each ends can't
+//! disagree. What a section with a time of its own counts for is said
+//! once too, in [`Counts`].
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::{Add, Mul};
 use std::time::{Duration, SystemTime};
 
 use lantern_resource::{Kind, Resource};
 use serde::{Deserialize, Serialize};
 
-use crate::{Action, FlowOf, Plan, Repeat, Step, StepId};
+use crate::{Action, FlowOf, Over, Plan, Repeat, Step, StepId};
 
 /// Guesses for steps nobody gave a length.
 const PER_SLIDE: Duration = Duration::from_secs(30);
@@ -162,11 +173,20 @@ pub struct Schedule {
     /// Each section's marker and how long after the start it ends, the
     /// first time round: for its budget, or without one its steps.
     pub ends: Vec<(StepId, Duration)>,
+    /// Each section's marker and what its steps come to: each as often
+    /// as it comes itself and as the loops in the section, and the one
+    /// attached to it, have it come. No section's own time counts, its
+    /// own or that of one in it; nor does a loop that takes in steps
+    /// outside it.
+    pub held: Vec<(StepId, Duration)>,
     /// Each step and how long after the start it first comes.
     pub steps: Vec<(StepId, Duration)>,
     /// From the start to the end. What repeats a number of times counts
     /// that many times.
     pub total: Duration,
+    /// What the steps alone come to, as often as they come: the total
+    /// with every section's own time left out.
+    pub filled: Duration,
     /// Something in the plan repeats with no number to it (until the
     /// operator goes elsewhere, or until a time): the total counts it
     /// once and the service may take longer.
@@ -189,6 +209,15 @@ impl Schedule {
             .iter()
             .find(|(section, _)| *section == id)
             .map(|(_, after)| *after)
+    }
+
+    /// What the steps of the section `id` come to, as often as they
+    /// come: see [`Schedule::held`].
+    pub fn held_of(&self, id: StepId) -> Option<Duration> {
+        self.held
+            .iter()
+            .find(|(section, _)| *section == id)
+            .map(|(_, held)| *held)
     }
 
     /// How long after the start `id` first comes: a section, or a step.
@@ -321,100 +350,258 @@ pub fn lands(
 
 /// The schedule of `plan`. `loaded` is a step's media length, once loaded.
 pub fn schedule(plan: &Plan, loaded: &dyn Fn(&Step) -> Option<Duration>) -> Schedule {
-    // A join takes no time of its own, and may lie across the rest.
-    let spans = plan
-        .span_ranges()
-        .into_iter()
-        .filter_map(|(id, first, last)| {
-            let flow = plan.span(id)?.flow;
-            flow.shapes().then_some((first, last, flow.repeat))
-        })
-        .collect();
-    let mut told = Told {
-        plan,
-        loaded,
-        spans,
-        next: 0,
-        schedule: Schedule::default(),
-    };
-    let total = told.takes(0, plan.len(), Duration::ZERO);
-    let mut schedule = told.schedule;
-    // A section a span cuts across ends when what follows it begins.
-    for (at, step) in plan.steps().iter().enumerate() {
-        if !step.is_section() || schedule.end_of(step.id).is_some() {
-            continue;
-        }
-        let end = plan.group_end(at);
-        let after = plan.steps()[end..]
-            .iter()
-            .find_map(|next| schedule.first_at(next.id))
-            .unwrap_or(total);
-        schedule.ends.push((step.id, after));
-    }
+    let mut told = Told::new(plan, loaded, Counts::Meant);
+    let took = told.takes(0, plan.len(), Took::default());
+    let mut schedule = told.told(0, took);
     schedule.open |= plan.flow.repeat.open();
-    schedule.total = total * plan.flow.repeat.times();
+    let times = plan.flow.repeat.times();
+    schedule.total = took.time * times;
+    schedule.filled = took.steps * times;
     schedule
 }
 
-/// A schedule as it is told, row by row.
+/// What a section with a time of its own counts for. Without one it
+/// counts for what it holds, either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Counts {
+    /// Its time, whatever its steps come to: the plan as it was meant to
+    /// go, which a service is held against.
+    Meant,
+    /// Its time, or what it holds where that takes longer: what to
+    /// expect of a service under way. The time is the section's to use.
+    Expected,
+}
+
+impl Counts {
+    /// What a section given `budget` counts for, holding `held`.
+    fn section(self, budget: Option<Duration>, held: Duration) -> Duration {
+        match (self, budget) {
+            (_, None) => held,
+            (Counts::Meant, Some(budget)) => budget,
+            (Counts::Expected, Some(budget)) => budget.max(held),
+        }
+    }
+}
+
+/// How long some rows take, both ways it is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Took {
+    /// What their steps come to, as often as they come: every section's
+    /// own time left out.
+    steps: Duration,
+    /// That, with each section that has a time of its own counting as
+    /// [`Counts`] has it.
+    time: Duration,
+}
+
+impl Add for Took {
+    type Output = Took;
+    fn add(self, more: Took) -> Took {
+        Took {
+            steps: self.steps + more.steps,
+            time: self.time + more.time,
+        }
+    }
+}
+
+impl Mul<u32> for Took {
+    type Output = Took;
+    fn mul(self, times: u32) -> Took {
+        Took {
+            steps: self.steps * times,
+            time: self.time * times,
+        }
+    }
+}
+
+/// A section the service is in.
+#[derive(Debug, Clone, Copy)]
+struct UnderWay {
+    id: StepId,
+    /// The row after the last it holds.
+    stop: usize,
+    /// How long from now it lasts at the least: what is left of its
+    /// time, where it has one that is its own.
+    at_least: Duration,
+}
+
+/// Every span of `plan` that has its steps come again or in a drawn
+/// order, with its first and its last row and how often it comes,
+/// outermost first. A join takes no time of its own, and may lie across
+/// the rest. A section's span is round all the section holds, from the
+/// row after its heading: the headings before its first step too, so a
+/// section in it is wholly in it.
+fn shaping(plan: &Plan) -> Vec<(usize, usize, Repeat)> {
+    let mut spans: Vec<(usize, usize, Repeat)> = plan
+        .span_ranges()
+        .into_iter()
+        .filter_map(|(id, first, last)| {
+            let span = plan.span(id)?;
+            let first = match span.over {
+                Over::Section(heading) => plan.position(heading)? + 1,
+                Over::Steps { .. } => first,
+            };
+            span.flow
+                .shapes()
+                .then_some((first, last, span.flow.repeat))
+        })
+        .collect();
+    // As they were among those over the very same rows: outermost first.
+    spans.sort_by_key(|&(first, last, _)| (first, Reverse(last)));
+    spans
+}
+
+/// A schedule as it is told, row by row: the one place lengths are added
+/// up.
 struct Told<'a> {
     plan: &'a Plan,
     loaded: &'a dyn Fn(&Step) -> Option<Duration>,
-    /// Every span's first and last step and how often it comes,
+    /// What a section with a time of its own counts for.
+    counts: Counts,
+    /// Every span's first and last row and how often it comes,
     /// outermost first.
     spans: Vec<(usize, usize, Repeat)>,
     /// The first span not come to yet.
     next: usize,
+    /// The sections the service is in and has not come to the end of,
+    /// outermost first. None, telling the whole plan.
+    under_way: Vec<UnderWay>,
+    /// Each section under way come to the end of, and what was left of
+    /// its steps.
+    left: Vec<(StepId, Duration)>,
     schedule: Schedule,
 }
 
-impl Told<'_> {
-    /// How long the rows from `from` up to `to` take, starting `start`
-    /// into the service: each step with its repeats, each span as many
-    /// times as it comes, each section for its budget or without one for
-    /// what it holds. Notes when each step and section first comes.
-    fn takes(&mut self, from: usize, to: usize, start: Duration) -> Duration {
+impl<'a> Told<'a> {
+    /// Ready to tell `plan` from its first row.
+    fn new(
+        plan: &'a Plan,
+        loaded: &'a dyn Fn(&Step) -> Option<Duration>,
+        counts: Counts,
+    ) -> Told<'a> {
+        Told {
+            plan,
+            loaded,
+            counts,
+            spans: shaping(plan),
+            next: 0,
+            under_way: Vec::new(),
+            left: Vec::new(),
+            schedule: Schedule::default(),
+        }
+    }
+
+    /// How long the rows from `from` up to `to` take, coming after
+    /// `start`: each step with its repeats, each span as many times as
+    /// it comes, each section for what it holds and, where it has a time
+    /// of its own, as [`Counts`] has it. Notes when each step and
+    /// section first comes, what each section holds, and when it ends.
+    fn takes(&mut self, from: usize, to: usize, start: Took) -> Took {
         let steps = self.plan.steps();
-        let mut took = Duration::ZERO;
+        let mut took = Took::default();
         let mut at = from;
         while at < to {
+            self.close(at, start, &mut took);
             let step = &steps[at];
             // A span that starts here: all of it, as often as it comes.
             let span = self.spans.get(self.next).copied();
             if let Some((_, last, repeat)) = span.filter(|(first, ..)| *first == at) {
                 self.next += 1;
                 self.schedule.open |= repeat.open();
-                took += self.takes(at, last + 1, start + took) * repeat.times();
+                took = took + self.takes(at, last + 1, start + took) * repeat.times();
                 at = last + 1;
             } else if let Action::Section { budget, .. } = step.action {
-                self.schedule.sections.push((step.id, start + took));
+                self.schedule.sections.push((step.id, (start + took).time));
                 let end = self.plan.group_end(at);
                 if self.cut_across(at, end) {
                     // Only a heading here: its steps count as they come.
+                    let held = self.held_alone(at, end);
+                    self.schedule.held.push((step.id, held));
                     at += 1;
                 } else {
                     // A section's time is for all of it, however often
                     // it comes round.
                     let held = self.takes(at + 1, end, start + took);
-                    took += budget.unwrap_or(held);
-                    self.schedule.ends.push((step.id, start + took));
+                    took.steps += held.steps;
+                    took.time += self.counts.section(budget, held.time);
+                    self.schedule.held.push((step.id, held.steps));
+                    self.schedule.ends.push((step.id, (start + took).time));
                     at = end;
                 }
             } else {
-                self.schedule.steps.push((step.id, start + took));
+                self.schedule.steps.push((step.id, (start + took).time));
                 self.schedule.open |= step.flow.repeat.open();
-                let once = estimate(step, (self.loaded)(step)).length;
-                took += once * step.flow.repeat.times();
+                let all = estimate(step, (self.loaded)(step)).length * step.flow.repeat.times();
+                took.steps += all;
+                took.time += all;
                 at += 1;
             }
         }
         took
     }
 
+    /// Ends each section under way that holds the rows up to `at`,
+    /// innermost first, `took` after `start`: it is over when its steps
+    /// are, or when its time is up where that is later, and what comes
+    /// after it waits till then.
+    fn close(&mut self, at: usize, start: Took, took: &mut Took) {
+        while let Some(section) = self.under_way.pop_if(|section| section.stop == at) {
+            let so_far = start + *took;
+            let end = so_far.time.max(section.at_least);
+            took.time += end - so_far.time;
+            self.left.push((section.id, so_far.steps));
+            self.schedule.ends.push((section.id, end));
+        }
+    }
+
+    /// What the steps of the section at `at`, which holds the rows up to
+    /// `end`, come to where a span cuts across it: told by themselves,
+    /// with the spans wholly in it and not the one that takes in steps
+    /// outside it.
+    fn held_alone(&self, at: usize, end: usize) -> Duration {
+        let mut alone = Told {
+            plan: self.plan,
+            loaded: self.loaded,
+            counts: self.counts,
+            spans: self
+                .spans
+                .iter()
+                .copied()
+                .filter(|&(from, to, _)| at < from && to < end)
+                .collect(),
+            next: 0,
+            under_way: Vec::new(),
+            left: Vec::new(),
+            schedule: Schedule::default(),
+        };
+        alone.takes(at + 1, end, Took::default()).steps
+    }
+
+    /// What was told of the rows from `from` on, which `all` is the
+    /// length of. A section a span cuts across ends when what follows it
+    /// begins.
+    fn told(self, from: usize, all: Took) -> Schedule {
+        let (plan, mut schedule) = (self.plan, self.schedule);
+        for (at, step) in plan.steps().iter().enumerate().skip(from) {
+            if !step.is_section() || schedule.end_of(step.id).is_some() {
+                continue;
+            }
+            let end = plan.group_end(at);
+            let after = plan.steps()[end..]
+                .iter()
+                .find_map(|next| schedule.first_at(next.id))
+                .unwrap_or(all.time);
+            schedule.ends.push((step.id, after));
+        }
+        schedule.total = all.time;
+        schedule.filled = all.steps;
+        schedule
+    }
+
     /// Whether a span takes in some of the steps of the section at
     /// `at`, which holds the rows up to `end`, and steps outside it: one
-    /// neither wholly in the section nor round all of it from before its
-    /// heading.
+    /// neither wholly in the section nor round all of it, from its
+    /// heading or before.
     fn cut_across(&self, at: usize, end: usize) -> bool {
         let steps = self.plan.steps();
         let step = |row: &usize| !steps[*row].is_section();
@@ -424,8 +611,8 @@ impl Told<'_> {
         };
         self.spans.iter().any(|&(from, to, _)| {
             let apart = to < first || last < from;
-            let within = first <= from && to <= last;
-            let round = from < at && last <= to;
+            let within = at < from && to <= last;
+            let round = from <= at && last <= to;
             !apart && !within && !round
         })
     }
@@ -474,7 +661,8 @@ impl Pace {
 pub enum Phase {
     /// Not reached yet.
     Coming {
-        /// The sum of its steps' lengths.
+        /// What its steps come to, as often as they come: as the
+        /// schedule has it ([`Schedule::held`]).
         planned: Duration,
     },
     /// Under way: `elapsed` since its first step was reached, and the
@@ -482,7 +670,10 @@ pub enum Phase {
     Running {
         /// Since its first step was reached.
         elapsed: Duration,
-        /// The total, once the rest of it is done.
+        /// The total, once the rest of its steps are done: what is left
+        /// of the step that is on and the steps after it, each as often
+        /// as it comes. A loop the service is in counts for the rest of
+        /// this time round.
         expected: Duration,
     },
     /// Over.
@@ -507,9 +698,11 @@ pub struct SectionTiming {
     pub done_by: Option<TimeOfDay>,
     /// The time of day it is over, to the minute below: as planned from
     /// the plan's start time before the service runs, as expected from
-    /// now while it runs, and once done, when it was. `None` where that
-    /// can't be told: no start time before the service, or no time of
-    /// day while it runs.
+    /// now while it runs, and once done, when it was. While it runs, a
+    /// section with a time of its own is over when that is up, or when
+    /// its steps are where they take longer, as the end of the service
+    /// has it ([`Timing::end`]). `None` where that can't be told: no
+    /// start time before the service, or no time of day while it runs.
     pub ends: Option<TimeOfDay>,
 }
 
@@ -543,9 +736,10 @@ impl SectionTiming {
 pub struct Timing {
     /// Every section, in order.
     pub sections: Vec<SectionTiming>,
-    /// When the service is expected to end, once it has started. A section
-    /// under way or still to come counts for its budget or its steps,
-    /// whichever is more.
+    /// When the service is expected to end, once it has started: when
+    /// its last section does, or its last step. A section under way or
+    /// still to come counts for its budget or its steps, whichever is
+    /// more.
     pub end: Option<SystemTime>,
 }
 
@@ -582,25 +776,21 @@ fn of_day(since_midnight: Duration) -> TimeOfDay {
 }
 
 /// The time of day each section of `plan` is over, where that can be
-/// told. Before the service it is as the [schedule] has it from the
-/// plan's start time. While the service runs it is from now: what is
-/// left of the step that is on, the steps after it, and each section
-/// still to come for its budget, or for its steps where they take
-/// longer; a section done says when it was.
+/// told. Before the service, at no step, it is as the [schedule] `told`
+/// has it from the plan's start time. While the service runs it is from
+/// now, as `told` has what is [ahead]; a section done says when it was.
 fn section_ends(
     plan: &Plan,
     clock: &Clock<'_>,
     at: Option<usize>,
-    current_left: Option<Duration>,
-    length: &dyn Fn(&Step) -> Duration,
+    told: &Schedule,
 ) -> HashMap<StepId, TimeOfDay> {
     let steps = plan.steps();
     let mut found = HashMap::new();
     let Some(at) = at else {
         if let Some(starts) = plan.starts {
-            let schedule = schedule(plan, clock.loaded);
-            for (id, after) in schedule.ends {
-                found.insert(id, starts.plus(after));
+            for (id, after) in &told.ends {
+                found.insert(*id, starts.plus(*after));
             }
         }
         return found;
@@ -623,118 +813,119 @@ fn section_ends(
             found.insert(step.id, of_day(now + day - since(ended).min(day)));
         }
     }
-    // Those under way, innermost first, then all that comes after.
-    let mut after = HashMap::new();
-    let mut from = at + 1;
-    let mut took = current_left.unwrap_or_default();
-    let within = plan.within(at);
-    for id in within.iter().rev() {
-        let Some(stop) = plan.position(*id).map(|start| plan.group_end(start)) else {
-            continue;
-        };
-        took += ahead(plan, length, from, stop, took, &mut after);
-        after.insert(*id, took);
-        from = stop;
-    }
-    ahead(plan, length, from, steps.len(), took, &mut after);
-    for (id, after) in after {
-        found.insert(id, of_day(now + after));
+    // Those under way, and all that comes after.
+    for (id, after) in &told.ends {
+        found.insert(*id, of_day(now + *after));
     }
     found
 }
 
-/// How long the rows from `from` up to `to` take, from `start` on: each
-/// step for its length, each section for its budget or for its steps
-/// where they take longer, as often as the span attached to it has it
-/// come. Notes in `ends` when each section ends, from the same start.
-fn ahead(
-    plan: &Plan,
-    length: &dyn Fn(&Step) -> Duration,
-    from: usize,
-    to: usize,
-    start: Duration,
-    ends: &mut HashMap<StepId, Duration>,
-) -> Duration {
-    let steps = plan.steps();
-    let mut took = Duration::ZERO;
-    let mut at = from;
-    while at < to {
-        let step = &steps[at];
-        if let Action::Section { budget, .. } = step.action {
-            let stop = plan.group_end(at).min(to);
-            let times = plan.flow_of(step.id).unwrap_or_default().repeat.times();
-            let held = ahead(plan, length, at + 1, stop, start + took, ends) * times;
-            took += budget.map_or(held, |budget| budget.max(held));
-            ends.insert(step.id, start + took);
-            at = stop.max(at + 1);
-        } else {
-            took += length(step);
-            at += 1;
-        }
-    }
-    took
+/// What is ahead of a service that is at a step.
+struct Ahead {
+    /// From now, as the [schedule] is from the start: when each section
+    /// still to come begins, what it holds, when it and each section
+    /// under way ends, and as its total how long until the service ends.
+    schedule: Schedule,
+    /// Each section under way and what is left of its steps: of the step
+    /// that is on, and the steps after it.
+    left: Vec<(StepId, Duration)>,
 }
 
-/// The timing of every section of `plan`.
+/// What is ahead of a service that is at the row `at` of `plan`: what is
+/// left of the step that is on, then the rows after it as the [schedule]
+/// counts them, loops and all, but each section with a time of its own
+/// for that or for what it holds, whichever is more ([`Counts::Expected`]).
+/// A section under way is over when its steps are, or when the time it
+/// was given is up where that is later. A loop the service is in counts
+/// for the rest of this time round: the clock doesn't say which round it
+/// is.
+fn ahead(plan: &Plan, clock: &Clock<'_>, at: usize) -> Ahead {
+    let steps = plan.steps();
+    let since = |time: SystemTime| clock.now.duration_since(time).unwrap_or_default();
+    let on = &steps[at];
+    // What's left of the step that is on: what repeats a number of times
+    // counts that many times.
+    let current_left = clock.current_left.unwrap_or_else(|| {
+        let length = estimate(on, (clock.loaded)(on)).length * on.flow.repeat.times();
+        let spent = (clock.entered)(on.id).map(since).unwrap_or_default();
+        length.saturating_sub(spent)
+    });
+    // At a heading, the section it heads is still to come.
+    let from = if on.is_section() { at } else { at + 1 };
+    let mut told = Told::new(plan, clock.loaded, Counts::Expected);
+    // The loops under way are not gone round again.
+    told.next = told.spans.partition_point(|&(first, ..)| first < from);
+    let under_way = plan
+        .within(at)
+        .into_iter()
+        .filter_map(|id| {
+            let start = plan.position(id)?;
+            let stop = plan.group_end(start);
+            let Action::Section { budget, .. } = steps[start].action else {
+                return None;
+            };
+            let began = steps[start + 1..stop]
+                .iter()
+                .filter_map(|s| (clock.entered)(s.id))
+                .min();
+            let elapsed = began.map(since).unwrap_or_default();
+            // A section a span cuts across has no time of its own.
+            let at_least = budget
+                .filter(|_| !told.cut_across(start, stop))
+                .map_or(Duration::ZERO, |budget| budget.saturating_sub(elapsed));
+            Some(UnderWay { id, stop, at_least })
+        })
+        .collect();
+    told.under_way = under_way;
+    let start = Took {
+        steps: current_left,
+        time: current_left,
+    };
+    let mut took = told.takes(from, steps.len(), start);
+    told.close(steps.len(), start, &mut took);
+    let left = std::mem::take(&mut told.left);
+    Ahead {
+        schedule: told.told(from, start + took),
+        left,
+    }
+}
+
+/// The timing of every section of `plan`: before the service from its
+/// [schedule], and in it from what is [ahead].
 pub fn timing(plan: &Plan, clock: &Clock<'_>) -> Timing {
     let steps = plan.steps();
-    // What repeats a number of times counts that many times.
-    let length =
-        |step: &Step| estimate(step, (clock.loaded)(step)).length * step.flow.repeat.times();
     let since = |time: SystemTime| clock.now.duration_since(time).unwrap_or_default();
     let at = clock.current.and_then(|id| plan.position(id));
-
-    // What's left of the current step.
-    let current_left = at.map(|i| {
-        let step = &steps[i];
-        clock.current_left.unwrap_or_else(|| {
-            let spent = (clock.entered)(step.id).map(since).unwrap_or_default();
-            length(step).saturating_sub(spent)
-        })
-    });
+    let (told, left) = match at {
+        Some(at) => {
+            let Ahead { schedule, left } = ahead(plan, clock, at);
+            (schedule, left)
+        }
+        None => (schedule(plan, clock.loaded), Vec::new()),
+    };
+    let end = at.map(|_| clock.now + told.total);
+    let ends = section_ends(plan, clock, at, &told);
 
     let mut sections = Vec::new();
-    let mut end = at.map(|_| clock.now + current_left.unwrap_or_default());
-    // Steps after the current one at the plan's own level, in no
-    // section, count too.
-    if let Some(i) = at {
-        let rest: Duration = (i + 1..steps.len())
-            .filter(|&row| !steps[row].is_section() && plan.level(row) == 0)
-            .map(|row| length(&steps[row]))
-            .sum();
-        end = end.map(|end| end + rest);
-    }
-    let ends = section_ends(plan, clock, at, current_left, &length);
-
     let markers = steps
         .iter()
         .enumerate()
         .filter_map(|(i, step)| match step.action {
-            Action::Section { budget, depth, .. } => Some((i, step, budget, depth)),
+            Action::Section { budget, .. } => Some((i, step, budget)),
             _ => None,
         });
-    for (start, step, budget, depth) in markers {
-        // A section holds the sections in it: their steps are its steps.
-        // Only the plan's own sections add to when the service ends, or
-        // a section in another would be counted twice.
-        let outer = depth == 0;
+    for (start, step, budget) in markers {
         let stop = plan.group_end(start);
+        // A section holds the sections in it: their steps are its steps.
         let members = &steps[start + 1..stop];
-        // As often as the span attached to it has it come.
-        let times = plan.flow_of(step.id).unwrap_or_default().repeat.times();
-        let planned: Duration = members.iter().map(length).sum::<Duration>() * times;
         let began = members.iter().filter_map(|s| (clock.entered)(s.id)).min();
         let phase = match at {
             Some(i) if (start + 1..stop).contains(&i) => {
                 let elapsed = began.map(since).unwrap_or_default();
-                let after: Duration = steps[i + 1..stop].iter().map(length).sum();
-                let left = current_left.unwrap_or_default() + after;
-                // Like one still to come, it counts for its budget when
-                // its steps would end sooner: the time is its to use.
-                let spare = budget.map_or(Duration::ZERO, |b| b.saturating_sub(elapsed + left));
-                if outer {
-                    end = end.map(|end| end + after + spare);
-                }
+                let left = left
+                    .iter()
+                    .find(|(id, _)| *id == step.id)
+                    .map_or(Duration::ZERO, |(_, left)| *left);
                 Phase::Running {
                     elapsed,
                     expected: elapsed + left,
@@ -750,12 +941,9 @@ pub fn timing(plan: &Plan, clock: &Clock<'_>) -> Timing {
                     .map(|(began, ended)| ended.duration_since(began).unwrap_or_default());
                 Phase::Done { took }
             }
-            _ => {
-                if outer {
-                    end = end.map(|end| end + budget.map_or(planned, |b| b.max(planned)));
-                }
-                Phase::Coming { planned }
-            }
+            _ => Phase::Coming {
+                planned: told.held_of(step.id).unwrap_or_default(),
+            },
         };
         sections.push(SectionTiming {
             id: step.id,
@@ -1028,13 +1216,16 @@ mod tests {
         assert_eq!(timing.sections[1].ends, time("10:45"));
         assert_eq!(timing.sections[1].late(), None);
         // Running, from now: B started a minute ago at 10:13, so 3 left
-        // of it and C's 4; then Palabra's 30.
+        // of it and C's 4, till 10:20. Alabanza began 10:06 and its 15
+        // minutes are its to use, till 10:21; then Palabra's 30.
         let now = start + 7 * MIN;
         let entered = HashMap::from([(ids[1], start), (ids[2], start + 6 * MIN)]);
         let timing = at_day(&plan, now, Some(ids[2]), &entered, "10:13");
-        assert_eq!(timing.sections[0].ends, time("10:20"));
-        assert_eq!(timing.sections[0].late(), Some(8 * MIN));
-        assert_eq!(timing.sections[1].ends, time("10:50"));
+        assert_eq!(timing.sections[0].ends, time("10:21"));
+        assert_eq!(timing.sections[0].late(), Some(9 * MIN));
+        assert_eq!(timing.sections[1].ends, time("10:51"));
+        // The service ends when its last section does.
+        assert_eq!(timing.end, Some(now + 38 * MIN));
         // Without the time of day while it runs, it can't be told.
         let timing = at(&plan, now, Some(ids[2]), &entered);
         assert_eq!(timing.sections[0].ends, None);
@@ -1058,9 +1249,11 @@ mod tests {
             timing.end,
             Some(now + 4 * MIN + 4 * MIN + 7 * MIN + 4 * MIN + 30 * MIN)
         );
+        // Each section ends by the same count: Alabanza when its 15
+        // minutes are up, Palabra with the service, 49 minutes on.
         let timing = at_day(&plan, now, Some(ids[1]), &entered, "10:00");
-        assert_eq!(timing.sections[0].ends, TimeOfDay::parse("10:08"));
-        assert_eq!(timing.sections[1].ends, TimeOfDay::parse("10:42"));
+        assert_eq!(timing.sections[0].ends, TimeOfDay::parse("10:15"));
+        assert_eq!(timing.sections[1].ends, TimeOfDay::parse("10:49"));
     }
 
     #[test]
@@ -1345,5 +1538,261 @@ mod tests {
         let got = lands(&plan, outer, at("10:15"), Ending::Round, &|_| None).unwrap();
         assert_eq!(got.round, (2 + 6 * 2) * MIN);
         assert_eq!(got.ends.map(|ends| ends.rounds), Some(2));
+    }
+
+    const SONG: Duration = Duration::from_secs(68);
+
+    /// A welcome (2 min); Worship: three songs of 1:08, so 3:24; Word: a
+    /// sermon (5 min).
+    fn worship() -> (Plan, [StepId; 7]) {
+        let mut plan = Plan::new("Sunday");
+        let welcome = plan.show(video("Welcome", Some(120)));
+        let worship = plan.section("Worship", None);
+        let a = plan.show(video("A", Some(68)));
+        let b = plan.show(video("B", Some(68)));
+        let c = plan.show(video("C", Some(68)));
+        let word = plan.section("Word", None);
+        let sermon = plan.show(video("Sermon", Some(300)));
+        (plan, [welcome, worship, a, b, c, word, sermon])
+    }
+
+    fn give(plan: &mut Plan, section: StepId, time: Option<Duration>) {
+        if let Action::Section { budget, .. } = &mut plan.get_mut(section).unwrap().action {
+            *budget = time;
+        }
+    }
+
+    fn planned(timing: &Timing, id: StepId) -> Duration {
+        match timing.sections.iter().find(|s| s.id == id).unwrap().phase {
+            Phase::Coming { planned } => planned,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_loop_in_a_section_counts_in_the_total_and_in_what_the_section_says() {
+        let (mut plan, [_, worship, a, _, c, word, _]) = worship();
+        plan.starts = TimeOfDay::parse("10:00");
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let none = HashMap::new();
+        // Once through: Worship is its three songs, 3:24.
+        let once = schedule(&plan, &|_| None);
+        assert_eq!(once.total, 7 * MIN + 3 * SONG);
+        assert_eq!(once.held_of(worship), Some(3 * SONG));
+        let timing = at(&plan, now, None, &none);
+        assert_eq!(planned(&timing, worship), 3 * SONG);
+        assert_eq!(timing.sections[0].ends, TimeOfDay::parse("10:05"));
+        // The songs twice round: 6:48, in the plan's total and in what
+        // the section says it holds, and it ends that much later.
+        plan.loop_over(a, c).unwrap();
+        let twice = schedule(&plan, &|_| None);
+        assert_eq!(twice.total, once.total + 3 * SONG);
+        assert_eq!(twice.filled, twice.total);
+        assert_eq!(twice.held_of(worship), Some(6 * SONG));
+        assert_eq!(twice.start_of(word), Some(2 * MIN + 6 * SONG));
+        let timing = at(&plan, now, None, &none);
+        assert_eq!(planned(&timing, worship), 6 * SONG);
+        assert_eq!(planned(&timing, word), 5 * MIN);
+        assert_eq!(timing.sections[0].ends, TimeOfDay::parse("10:08"));
+        assert_eq!(timing.sections[1].ends, TimeOfDay::parse("10:13"));
+    }
+
+    #[test]
+    fn a_loop_ahead_counts_in_a_service_under_way() {
+        let (mut plan, [welcome, worship, a, _, c, word, _]) = worship();
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        // A minute into the welcome, at 10:01: a minute of it is left.
+        let entered = HashMap::from([(welcome, now - MIN)]);
+        let entered_at = |id| entered.get(&id).copied();
+        let loaded = |_: &Step| None;
+        let clock = Clock {
+            now,
+            current: Some(welcome),
+            entered: &entered_at,
+            current_left: None,
+            loaded: &loaded,
+            of_day: None,
+        };
+        let once = ahead(&plan, &clock, 0).schedule;
+        assert_eq!(once.end_of(worship), Some(MIN + 3 * SONG));
+        assert_eq!(once.total, 6 * MIN + 3 * SONG);
+        let end = timing(&plan, &clock).end;
+        assert_eq!(end, Some(now + 6 * MIN + 3 * SONG));
+        // The songs twice round: Worship holds and ends 3:24 more, and
+        // so do what follows it and the service.
+        plan.loop_over(a, c).unwrap();
+        let twice = ahead(&plan, &clock, 0).schedule;
+        assert_eq!(twice.held_of(worship), Some(6 * SONG));
+        assert_eq!(twice.end_of(worship), Some(MIN + 6 * SONG));
+        assert_eq!(twice.end_of(word), Some(6 * MIN + 6 * SONG));
+        assert_eq!(twice.total, once.total + 3 * SONG);
+        let timing = at_day(&plan, now, Some(welcome), &entered, "10:01");
+        assert_eq!(planned(&timing, worship), 6 * SONG);
+        assert_eq!(timing.sections[0].ends, TimeOfDay::parse("10:08"));
+        assert_eq!(timing.sections[1].ends, TimeOfDay::parse("10:13"));
+        assert_eq!(timing.end, Some(now + 6 * MIN + 6 * SONG));
+        // Which is what the schedule has left, a minute in: on time.
+        let total = schedule(&plan, &|_| None).total;
+        assert_eq!(timing.end, Some(now - MIN + total));
+    }
+
+    #[test]
+    fn a_running_section_counts_a_loop_ahead_and_the_rest_of_one_under_way() {
+        let mut plan = Plan::new("Sunday");
+        let worship = plan.section("Worship", None);
+        let intro = plan.show(video("Intro", Some(60)));
+        let a = plan.show(video("A", Some(68)));
+        let b = plan.show(video("B", Some(68)));
+        plan.section("Word", None);
+        plan.show(video("Sermon", Some(300)));
+        plan.loop_over(a, b).unwrap();
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        // At the intro, just begun: its minute, then the songs twice.
+        let entered = HashMap::from([(intro, now)]);
+        let timing = at(&plan, now, Some(intro), &entered);
+        assert_eq!(
+            timing.sections[0].phase,
+            Phase::Running {
+                elapsed: Duration::ZERO,
+                expected: MIN + 4 * SONG
+            }
+        );
+        assert_eq!(timing.end, Some(now + MIN + 4 * SONG + 5 * MIN));
+        // In the loop, at A just begun: the rest of this time round. The
+        // clock doesn't say which round it is.
+        let entered = HashMap::from([(intro, now - MIN), (a, now)]);
+        let timing = at(&plan, now, Some(a), &entered);
+        assert_eq!(
+            timing.sections[0].phase,
+            Phase::Running {
+                elapsed: MIN,
+                expected: MIN + 2 * SONG
+            }
+        );
+        assert_eq!(worship, timing.sections[0].id);
+        assert_eq!(timing.end, Some(now + 2 * SONG + 5 * MIN));
+    }
+
+    #[test]
+    fn every_way_of_coming_again_counts_together() {
+        use crate::{Flow, Repeat};
+        // Music: Praise (A, a minute, twice itself; B, a minute), then C.
+        let mut plan = Plan::new("Sabbath");
+        let music = plan.section("Music", None);
+        let praise = plan.section("Praise", None);
+        let a = plan.show(video("A", Some(60)));
+        let b = plan.show(video("B", Some(60)));
+        let c = plan.show(video("C", Some(60)));
+        assert!(plan.nest(praise, true));
+        plan.reach_section(praise, Some(b)).unwrap();
+        let times = |times| Flow {
+            repeat: Repeat::Times(times),
+            ..Flow::default()
+        };
+        plan.get_mut(a).unwrap().flow.repeat = Repeat::Times(2);
+        // A and B three times round, Praise twice, Music twice.
+        let looped = plan.loop_over(a, b).unwrap();
+        plan.set_flow(looped, times(3)).unwrap();
+        plan.set_flow(praise, times(2)).unwrap();
+        plan.set_flow(music, times(2)).unwrap();
+        // Praise: (2 + 1) x 3 x 2. Music: that and C, twice.
+        let got = schedule(&plan, &|_| None);
+        assert_eq!(got.held_of(praise), Some(18 * MIN));
+        assert_eq!(got.held_of(music), Some(38 * MIN));
+        assert_eq!((got.total, got.filled), (38 * MIN, 38 * MIN));
+        assert_eq!(got.first_at(c), Some(18 * MIN));
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let timing = at(&plan, now, None, &HashMap::new());
+        assert_eq!(planned(&timing, praise), 18 * MIN);
+        assert_eq!(planned(&timing, music), 38 * MIN);
+        // Given 10 minutes, Praise is meant to take them, each time
+        // round Music: it holds what it held.
+        give(&mut plan, praise, Some(10 * MIN));
+        let got = schedule(&plan, &|_| None);
+        assert_eq!(got.first_at(c), Some(10 * MIN));
+        assert_eq!((got.total, got.filled), (22 * MIN, 38 * MIN));
+        assert_eq!(got.held_of(praise), Some(18 * MIN));
+        assert_eq!(got.end_of(praise), Some(10 * MIN));
+    }
+
+    #[test]
+    fn a_section_over_its_time_is_meant_to_take_it_and_expected_to_take_longer() {
+        let (mut plan, [welcome, worship, a, _, c, word, _]) = worship();
+        plan.loop_over(a, c).unwrap();
+        give(&mut plan, worship, Some(5 * MIN));
+        // As it was meant to go: Worship for its 5 minutes, though it
+        // holds 6:48.
+        let got = schedule(&plan, &|_| None);
+        assert_eq!(got.total, 12 * MIN);
+        assert_eq!(got.filled, 7 * MIN + 6 * SONG);
+        assert_eq!(got.held_of(worship), Some(6 * SONG));
+        assert_eq!(got.start_of(word), Some(7 * MIN));
+        // Under way, it is expected to take what it holds: the service
+        // ends 1:48 behind.
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let entered = HashMap::from([(welcome, now)]);
+        let timing = at(&plan, now, Some(welcome), &entered);
+        assert_eq!(planned(&timing, worship), 6 * SONG);
+        assert_eq!(timing.end, Some(now + 7 * MIN + 6 * SONG));
+    }
+
+    #[test]
+    fn the_service_ends_when_its_last_section_does() {
+        // Music holds Praise (10 min: A, 2 min) and Reading (B, 1 min);
+        // then Sermon (C, 5 min).
+        let mut plan = Plan::new("Sabbath");
+        let music = plan.section("Music", None);
+        let praise = plan.section("Praise", Some(10 * MIN));
+        let a = plan.show(video("A", Some(120)));
+        let reading = plan.section("Reading", None);
+        plan.show(video("B", Some(60)));
+        let sermon = plan.section("Sermon", None);
+        plan.show(video("C", Some(300)));
+        assert!(plan.nest(praise, true));
+        assert!(plan.nest(reading, true));
+        // At A, just begun at 10:00: Praise has its 10 minutes, and all
+        // after it waits for them, as the schedule has it.
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let entered = HashMap::from([(a, now)]);
+        let timing = at_day(&plan, now, Some(a), &entered, "10:00");
+        let ends = |id| timing.sections.iter().find(|s| s.id == id).unwrap().ends;
+        assert_eq!(ends(praise), TimeOfDay::parse("10:10"));
+        assert_eq!(ends(reading), TimeOfDay::parse("10:11"));
+        assert_eq!(ends(music), TimeOfDay::parse("10:11"));
+        assert_eq!(ends(sermon), TimeOfDay::parse("10:16"));
+        assert_eq!(timing.end, Some(now + 16 * MIN));
+        assert_eq!(schedule(&plan, &|_| None).total, 16 * MIN);
+        // What Music is expected to take is its steps: 2 and 1.
+        let music = timing.sections.iter().find(|s| s.id == music).unwrap();
+        assert_eq!(
+            music.phase,
+            Phase::Running {
+                elapsed: Duration::ZERO,
+                expected: 3 * MIN
+            }
+        );
+    }
+
+    #[test]
+    fn a_section_a_loop_cuts_across_holds_its_steps_once() {
+        use crate::{Flow, Repeat};
+        let (mut plan, [music, _, b, sermon, c, d]) = two_parts();
+        let looped = plan.loop_over(b, c).unwrap();
+        let thrice = Flow {
+            repeat: Repeat::Times(3),
+            ..Flow::default()
+        };
+        plan.set_flow(looped, thrice).unwrap();
+        // The loop's rounds are neither section's own. A loop wholly in
+        // Sermon is.
+        let got = schedule(&plan, &|_| None);
+        assert_eq!(got.held_of(music), Some(3 * MIN));
+        assert_eq!(got.held_of(sermon), Some(8 * MIN));
+        plan.remove_span(looped);
+        plan.loop_over(c, d).unwrap();
+        let got = schedule(&plan, &|_| None);
+        assert_eq!(got.held_of(sermon), Some(16 * MIN));
+        let timing = at(&plan, SystemTime::UNIX_EPOCH, None, &HashMap::new());
+        assert_eq!(planned(&timing, sermon), 16 * MIN);
     }
 }

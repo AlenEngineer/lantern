@@ -400,17 +400,13 @@ impl App {
             .any(|step| self.guessed_length(step))
     }
 
-    /// What a section's steps add up to.
+    /// What a section's steps come to, as often as they come: as the
+    /// plan's schedule has it ([`lantern_engine::Schedule::held`]), so
+    /// it is what the plan's total counts for them.
     pub(crate) fn planned(&self, plan: &Plan, section: StepId) -> Duration {
-        let Some(start) = plan.position(section) else {
-            return Duration::ZERO;
-        };
-        // All it holds, the steps of what is in it too.
-        plan.steps()[start + 1..plan.group_end(start)]
-            .iter()
-            .filter(|s| !s.is_section())
-            .map(|s| self.estimate(s).length)
-            .sum()
+        lantern_engine::timing::schedule(plan, &|step| self.loaded_length(step))
+            .held_of(section)
+            .unwrap_or_default()
     }
 }
 
