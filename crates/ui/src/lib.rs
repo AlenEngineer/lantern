@@ -26,7 +26,7 @@ pub use tokens::{
     veil_at,
 };
 pub use widgets::{
-    Button, ConfirmState, DEFAULT_CONFIRM_WINDOW, IconButton, StepDir, caption, chip, close_button,
-    confirm_button, hinted, hinted_if, indicator, list_row, place, place_ink, places, rule,
-    scroll_area, segmented, stepper_button, swatch, switch, toggle,
+    Button, ConfirmState, DEFAULT_CONFIRM_WINDOW, Dropdown, IconButton, StepDir, caption, chip,
+    close_button, confirm_button, hinted, hinted_if, indicator, list_row, place, place_ink, places,
+    rule, scrim, scroll_area, segmented, stepper_button, swatch, switch, toggle,
 };

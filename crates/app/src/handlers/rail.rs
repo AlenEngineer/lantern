@@ -26,6 +26,12 @@ impl App {
             rail::Act::Ring(on) => {
                 self.rail.pull = None;
                 self.drag = None;
+                self.hovered = None;
+                if let rail::RingOn::Dot(id) = on {
+                    self.selected = Some(id);
+                    self.plan_edit.picked.clear();
+                    self.rail.line_picked = None;
+                }
                 self.rail.ring = Some(rail::Ring {
                     on,
                     at: pointer_at(),

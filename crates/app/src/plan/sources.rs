@@ -8,7 +8,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, pick_list, row, text, text_input};
+use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Fill, Length};
 use lantern_engine::{
     Action, FadeTime, Kind, Layout, Location, Meets, Picture, Plan, Resource, ResourceId, SourceId,
@@ -597,29 +597,10 @@ fn chooser<'a, T>(
 where
     T: fmt::Display + Clone + PartialEq + 'a,
 {
-    let ground = iced::Border {
-        radius: 8.0.into(),
-        ..iced::Border::default()
-    };
-    let list = pick_list(choices, Some(now), on)
+    let list = lantern_ui::Dropdown::new(p, choices, Some(now), on)
         .width(width)
         .text_size(META)
-        .padding([2, 6])
-        .style(move |_, _| pick_list::Style {
-            text_color: p.on_surface,
-            placeholder_color: p.on_surface_variant,
-            handle_color: p.on_surface_variant,
-            background: p.surface_container_highest.into(),
-            border: ground,
-        })
-        .menu_style(move |_| iced::widget::overlay::menu::Style {
-            background: p.surface_container_highest.into(),
-            border: ground,
-            text_color: p.on_surface,
-            selected_text_color: p.on_primary,
-            selected_background: p.primary.into(),
-            shadow: iced::Shadow::default(),
-        });
+        .padding([2, 6]);
     row![
         look::icon(icon, 12.0, p.on_surface_variant),
         text(name)

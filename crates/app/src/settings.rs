@@ -1895,33 +1895,14 @@ fn output_row<'a>(p: Palette, draft: &Draft) -> Element<'a, Message> {
             .position(|output| output.is(wanted))
             .and_then(|at| choices.get(at + 1).cloned()),
     };
-    let ground = iced::Border {
-        radius: 10.0.into(),
-        ..iced::Border::default()
-    };
-    let list = iced::widget::pick_list(choices, chosen, |choice: Choice| {
+    let list = lantern_ui::Dropdown::new(p, choices, chosen, |choice: Choice| {
         settings(Edit::Output(choice.id))
     })
     // One that isn't connected is still what it prefers.
     .placeholder(draft.output.clone().unwrap_or_default())
     .text_size(BODY)
     .padding([8, 12])
-    .width(420)
-    .style(move |_, _| iced::widget::pick_list::Style {
-        text_color: p.on_surface,
-        placeholder_color: p.on_surface_variant,
-        handle_color: p.on_surface_variant,
-        background: p.surface_container_highest.into(),
-        border: ground,
-    })
-    .menu_style(move |_| iced::widget::overlay::menu::Style {
-        background: p.surface_container_highest.into(),
-        border: ground,
-        text_color: p.on_surface,
-        selected_text_color: p.on_primary,
-        selected_background: p.primary.into(),
-        shadow: iced::Shadow::default(),
-    });
+    .width(420);
     let mut row = column![list].spacing(6);
     if let Some(wanted) = &draft.output
         && !outputs.iter().any(|o| o.is(wanted))

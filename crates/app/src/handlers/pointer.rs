@@ -50,6 +50,10 @@ impl App {
     pub(crate) fn handle_pointer(&mut self, message: PointerMsg) -> Task<Message> {
         match message {
             PointerMsg::Hover(row) => {
+                // Ignore background hover updates while a modal overlay is open.
+                if self.rail.ring.is_some() {
+                    return Task::none();
+                }
                 self.hovered = row;
                 // A section's head pulled over a row: the section starts
                 // there, or where it was if it can't. Its header moves as it

@@ -9,8 +9,8 @@
 //! a ring of what can be done to that one thing: only what fits it. A
 //! step can come again but has no order to draw; a loop has both.
 
-use iced::widget::{Space, button, container, mouse_area, pin, text, tooltip};
-use iced::{Element, Fill, Length, Point, Rectangle, Size};
+use iced::widget::{Space, button, container, pin, text, tooltip};
+use iced::{Element, Length, Point, Rectangle, Size};
 use lantern_engine::{FlowOf, Plan, Repeat, StepId};
 
 use crate::handlers::{PlanEditMsg, SidePanelMsg};
@@ -813,12 +813,7 @@ impl App {
         // They fan out from the middle as it opens.
         let out = self.motion.lift();
         let close = Message::Rail(Act::RingClose);
-        let mut layers: Vec<Element<'_, Message>> = vec![
-            mouse_area(Space::new().width(Fill).height(Fill))
-                .on_press(close.clone())
-                .on_right_press(close)
-                .into(),
-        ];
+        let mut layers: Vec<Element<'_, Message>> = vec![lantern_ui::scrim(close)];
         // Kept on the window and under the strip: near an edge the ring
         // moves in, as far as its buttons and their names reach, all of
         // them in sight.
@@ -1024,8 +1019,19 @@ impl App {
                 None => round.into(),
             };
             let (at_x, at_y) = (middle.x + far * cos, middle.y + far * sin);
+            // Radiate tooltips outward away from the ring centre so they never
+            // cross over inner labels or repeat controls.
+            let tip_pos = if cos < -0.35 {
+                tooltip::Position::Left
+            } else if cos > 0.35 {
+                tooltip::Position::Right
+            } else if sin < 0.0 {
+                tooltip::Position::Top
+            } else {
+                tooltip::Position::Bottom
+            };
             layers.push(
-                pin(hinted(p, round, about, tooltip::Position::Right))
+                pin(hinted(p, round, about, tip_pos))
                     .x(at_x - size / 2.0)
                     .y(at_y - size / 2.0)
                     .into(),

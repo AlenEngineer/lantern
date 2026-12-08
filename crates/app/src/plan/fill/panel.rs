@@ -133,6 +133,9 @@ impl App {
     fn fill_edit_now(&mut self, edit: FillEdit) {
         match edit {
             FillEdit::Open(section) => {
+                // Dismiss any open radial menu before opening the Fill panel.
+                self.rail.ring = None;
+                self.rail.repeat_until.clear();
                 // A fill has the side to itself, and the section's card
                 // closes off what it proposes.
                 if self.selected == Some(section) {
@@ -349,6 +352,16 @@ impl App {
             return;
         }
         self.remember(None);
+        // Unfold the target section (and any outer sections holding it) so
+        // accepted proposals are immediately visible.
+        self.plan_edit.folded.remove(&fill.section);
+        let plan = self.engine.0.plan();
+        for holder in plan
+            .position(fill.section)
+            .map_or_else(Vec::new, |at| plan.within(at))
+        {
+            self.plan_edit.folded.remove(&holder);
+        }
         let each = fill.chosen.each_still;
         let added = self.engine.0.edit_plan(|plan| {
             let at = plan.position(fill.section)?;

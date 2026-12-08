@@ -68,4 +68,28 @@ mod tests {
             "move raw RGB literals into lantern_ui::palette: {offenders:?}"
         );
     }
+
+    #[test]
+    fn dropdowns_use_lantern_ui() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        visit_rs(&src, &mut |path, text| {
+            if path.ends_with("ui/mod.rs") {
+                return;
+            }
+            for (idx, line) in text.lines().enumerate() {
+                let trimmed = line.trim_start();
+                if trimmed.starts_with("//") {
+                    continue;
+                }
+                if trimmed.contains("pick_list(") {
+                    offenders.push(format!("{}:{}", path.display(), idx + 1));
+                }
+            }
+        });
+        assert!(
+            offenders.is_empty(),
+            "use lantern_ui::Dropdown instead of raw pick_list(): {offenders:?}"
+        );
+    }
 }
