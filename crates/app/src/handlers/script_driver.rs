@@ -17,7 +17,7 @@ use crate::library::shelf::ShelfMsg;
 use crate::library::side;
 use crate::media::youtube::Downloads;
 use crate::mode::{ModeMsg, ShowMsg};
-use crate::plan::drag::Half;
+use crate::plan::drag::{Frames, Half, Row};
 use crate::plan::files::PlanFilesMsg;
 use crate::plan::rail;
 use crate::script::{Script, Ui};
@@ -70,7 +70,14 @@ impl App {
                             None,
                             iced::Point::new(260.0, 240.0),
                         )));
-                        self.update(Message::Pointer(PointerMsg::Hover(Some((to.id, half)))))
+                        let hovered =
+                            self.update(Message::Pointer(PointerMsg::Hover(Some((to.id, half)))));
+                        // Where the list is laid out, what is carried is aimed
+                        // by where the pointer is: over that half of the row.
+                        match self.row_half_at(to.id, half) {
+                            Some(at) => self.update(Message::Pointer(PointerMsg::Cursor(None, at))),
+                            None => hovered,
+                        }
                     }
                     _ => {
                         log(format!(
@@ -257,4 +264,22 @@ pub(crate) fn run_script(
             }
         }
     })
+}
+
+impl App {
+    /// The middle of `half` of the plan row `id`, as the list was last
+    /// laid out: `None` where it is not in sight.
+    fn row_half_at(&self, id: lantern_engine::StepId, half: Half) -> Option<iced::Point> {
+        let rows = self.plan_rows.borrow();
+        let frames = Frames::read(&self.rail.places, &rows, self.plan_scrolled)?;
+        let (_, at) = frames
+            .rows
+            .into_iter()
+            .find(|(row, _)| *row == Row::Whole(id))?;
+        let down = match half {
+            Half::Upper => 0.25,
+            Half::Lower => 0.75,
+        };
+        Some(iced::Point::new(at.center_x(), at.y + at.height * down))
+    }
 }

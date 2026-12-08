@@ -211,7 +211,7 @@ impl App {
                 }
             }
             PlanEditMsg::PressHead(section) => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 // The pull is one edit, from press to release.
                 self.engine.0.seal_edit();
                 // Each section keeps the colour it has as the head moves:
@@ -221,11 +221,11 @@ impl App {
                 self.plan_edit.head = Some((section, was, false));
             }
             PlanEditMsg::PressFoot(section) => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.plan_edit.foot = Some((section, None));
             }
             PlanEditMsg::PressSoundEnd(owner) => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 let until = self
                     .engine
                     .0

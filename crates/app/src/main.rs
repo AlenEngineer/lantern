@@ -59,7 +59,7 @@ use crate::media::youtube::Downloads;
 use crate::media::{youtube, yt_titles};
 use crate::mode::{ModeMsg, ShowMsg};
 use crate::output::{fit, outputs};
-use crate::plan::drag::{Drag, Half};
+use crate::plan::drag::{Carry, Half};
 use crate::plan::files::{PlanFilesMsg, Plans, Store};
 use crate::plan::fill::{self, usage};
 use crate::plan::{edit, files, pane, rail, track};
@@ -355,8 +355,10 @@ struct App {
     last_click: Option<(Clicked, Instant)>,
     /// The plan row (and its half) under the pointer.
     hovered: Option<(StepId, Half)>,
-    /// The plan row the button went down on, while it's held.
-    drag: Option<Drag>,
+    /// What the button went down on to carry, while it's held: rows of
+    /// the plan, or a file, folder or step of the library, or results of
+    /// the search, on their way in.
+    carry: Option<Carry>,
     /// What the open plan asked of the library when it was last given it
     /// (its own folders, its Bibles), to notice when another plan or an
     /// edit asks for something else.
@@ -470,7 +472,7 @@ impl App {
             selected: None,
             last_click: None,
             hovered: None,
-            drag: None,
+            carry: None,
             plan_needs: library::PlanNeeds::default(),
             parts: HashMap::new(),
             scrub: None,
@@ -607,25 +609,30 @@ impl App {
         self.motion.mode_is(self.service.mode);
         self.motion.empty_plan(self.engine.0.plan_is_empty());
         // The gap opens where what is held would land, as that moves.
-        match (&self.drag, &self.shelf.carried) {
-            // Just picked up: its gap is where it was, open already.
-            (Some(drag), _) if drag.moving && self.motion.no_gap() => {
-                match drag.landing == Some(drag.home) {
-                    true => self.motion.lands_open(drag.home),
-                    false => self.motion.lands_at(drag.landing),
+        match self.carrying() {
+            // Rows just picked up: their gap is where they were, open
+            // already.
+            Some(rows) if rows.is_rows() && self.motion.no_gap() => {
+                match rows.landing == Some(rows.home) {
+                    true => self.motion.lands_open(rows.home),
+                    false => self.motion.lands_at(rows.landing),
                 }
                 self.motion.picked_up();
             }
-            (Some(drag), _) if drag.moving => self.motion.lands_at(drag.landing),
-            (_, Some(held)) if held.moving => {
-                let landing = self.carry_landing(&self.engine.0.plan());
+            // What is carried in opens a place only where it would go
+            // in: not off the plan, nor where it can't, nor onto a step.
+            Some(carry) => {
+                let landing = match carry.is_rows() {
+                    true => carry.landing,
+                    false => carry.gap().map(|(at, ..)| at),
+                };
                 self.motion.lands_at(landing);
             }
-            _ => self.motion.nothing_held(),
+            None => self.motion.nothing_held(),
         }
         // The gap is as far in as what is held would land, and the
         // section it would be a part of lights up.
-        if let Some((_, level, section)) = self.carry_target(&self.engine.0.plan()) {
+        if let Some((_, level, section)) = self.carry_gap() {
             self.motion.gap_is_in(pane::INDENT * f32::from(level));
             self.motion.hosted_by(section);
         }

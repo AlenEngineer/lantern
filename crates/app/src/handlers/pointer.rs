@@ -1,27 +1,27 @@
 //! The pointer over the dashboard. The button's and the cursor's arms stay
 //! in one match, in the order they are tried: each goes to the first arm
 //! whose guard holds. What happens on the stage window is let be; then a
-//! pane's seam being pulled comes first, then something carried from the
-//! library, a section's head, a sound's line, a section's foot and a rail
-//! pull, and a plan row comes last. [`App::gesture`] says which of them
-//! holds the pointer, in that order.
+//! pane's seam being pulled comes first, then what is carried (from the
+//! library, the search or the plan itself), a section's head, a sound's
+//! line, a section's foot and a rail pull. [`App::gesture`] says which of
+//! them holds the pointer, in that order.
 //!
-//! What is carried from the library lands by where the pointer is among
-//! the plan's rows as they were laid out ([`App::drop_target`]), not by
-//! the row it last came onto: so it lands under the last row too, and in
-//! a plan with no rows.
+//! What is carried lands by where the pointer is among the plan's rows as
+//! they were laid out ([`App::drop_target`]), not by the row it last came
+//! onto: so it lands under the last row too, and in a plan with no rows.
+//! Where it is aimed is worked out as it moves, with what letting go there
+//! would make ([`drag::resolve_drop`]); letting go makes that one command.
 
 use std::time::{Duration, Instant};
 
 use iced::{Task, window};
-use lantern_engine::{Plan, Step, StepId};
+use lantern_engine::{Step, StepId};
 
 use crate::handlers::PlanEditMsg;
 use crate::handlers::plan_edit::{foot_end, pull_head};
 use crate::keys::Op;
 use crate::library::search::SearchMsg;
-use crate::library::shelf;
-use crate::plan::drag::{Drag, Half};
+use crate::plan::drag::{Carry, DragPayload, DragSource, DropCtx, Half, Refusal, Resolved, Verb};
 use crate::plan::{drag, edit, rail};
 use crate::{App, Clicked, Message, mode};
 
@@ -95,11 +95,9 @@ impl App {
                 }
             }
             PointerMsg::LeftPlan => {
-                if let Some(drag) = &mut self.drag {
-                    drag.landing = None;
-                }
-                if let Some(carried) = &mut self.shelf.carried {
-                    carried.target = None;
+                if let Some(carry) = &mut self.carry {
+                    carry.landing = None;
+                    carry.aimed = None;
                 }
             }
             PointerMsg::Button(window, _) | PointerMsg::Cursor(window, _)
@@ -110,7 +108,7 @@ impl App {
             }
             PointerMsg::Button(_, false) if self.windows.resizing.is_some() => {
                 self.windows.resizing = None;
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.keep_layout();
             }
             PointerMsg::Cursor(_, at) => {
@@ -126,25 +124,10 @@ impl App {
                         });
                     }
                 }
-                if let Some(carried) = &mut self.shelf.carried {
-                    carried.to(at);
-                }
-                // What is carried in lands by where the pointer is among
-                // the rows, or under them all.
-                if let Some(aimed) = self
-                    .shelf
-                    .carried
-                    .as_ref()
-                    .filter(|held| held.moving)
-                    .map(|held| held.target)
-                {
-                    let target = self.drop_target(at, &self.engine.0.plan(), aimed);
-                    if let Some(carried) = &mut self.shelf.carried {
-                        carried.target = target;
-                    }
-                }
-                if let Some(drag) = &mut self.drag {
-                    drag.to(at);
+                // What is carried lands by where the pointer is among the
+                // rows, or under them all.
+                if let Some(carry) = &mut self.carry {
+                    carry.to(at);
                 }
                 if let Some(pull) = &mut self.rail.pull {
                     pull.to(at);
@@ -153,156 +136,21 @@ impl App {
                 self.aim_pull();
             }
             // Pressed on a file of the library, on a step it always has,
-            // or on a folder of its tree: it may be carried into the plan.
-            // Until it is pulled past its slop it is a click still, and
-            // its row's to take.
+            // on a folder of its tree, or on a result of the search: it may
+            // be carried into the plan. Until it is pulled past its slop it
+            // is a click still, and its row's to take.
             PointerMsg::Button(_, true) if self.shelf.hover.is_some() && self.can_edit() => {
-                let held = match &self.shelf.hover {
-                    Some(shelf::Grip::File(id)) => self.shelf_file(id).map(shelf::Held::File),
-                    Some(shelf::Grip::New(new)) => Some(shelf::Held::New(*new)),
-                    // A folder with its files, as its row counts them. One
-                    // with none has nothing to carry: its press is a click.
-                    Some(shelf::Grip::Folder(folder)) => {
-                        let items: Vec<_> = self
-                            .shelf_folder_files(folder)
-                            .iter()
-                            .map(|file| (**file).clone())
-                            .collect();
-                        let folder = folder.clone();
-                        (!items.is_empty()).then_some(shelf::Held::Folder { folder, items })
-                    }
-                    None => None,
-                }
-                .map(shelf::Carried::new);
-                self.shelf.press(held);
-                // One of the files picked together carries them all, in
-                // their order.
-                let together: Vec<_> = self
+                let held = self
                     .shelf
-                    .many
-                    .iter()
-                    .filter_map(|id| self.shelf_file(id))
-                    .collect();
-                if let Some(carried) = self.shelf.carried.as_mut()
-                    && let Some(held) = carried.file()
-                    && together.len() > 1
-                    && together.iter().any(|file| file.id == held.id)
-                {
-                    let mut all = together.into_iter();
-                    if let Some(first) = all.next() {
-                        carried.what = shelf::Held::File(first);
-                        carried.more = all.collect();
-                    }
-                }
+                    .hover
+                    .clone()
+                    .and_then(|grip| self.held_payload(&grip));
+                self.held_press(held);
             }
-            // Let go over the plan: it goes in where the gap showed. Pulled
-            // far enough to be carried, it was no click, wherever it was
-            // let go; not pulled, it is its row's click and nothing here.
-            PointerMsg::Button(_, false) if self.shelf.carried.is_some() => {
-                // Where it would land, asked while it is still held.
-                let plan = self.engine.0.plan();
-                let was_moving = self
-                    .shelf
-                    .carried
-                    .as_ref()
-                    .is_some_and(|carried| carried.moving);
-                let landing = self.carried_place(&plan);
-                let carried = self.shelf.let_go();
-                // Dropping a single audio file directly onto a picture/still
-                // step pairs the sound with that step instead of inserting a
-                // separate audio step.
-                if let Some(carried) = carried.as_ref()
-                    && carried.more.is_empty()
-                    && let shelf::Held::File(audio) = &carried.what
-                    && audio.kind == lantern_engine::Kind::Audio
-                    && let Some((target_id, _)) = self.hovered
-                    && plan
-                        .get(target_id)
-                        .is_some_and(crate::plan::edit::takes_sound)
-                {
-                    let sound = Some(Box::new(lantern_engine::StepSound::new((**audio).clone())));
-                    let set = lantern_engine::PlanCommand::SetStepSound {
-                        id: target_id,
-                        sound,
-                    };
-                    if self.engine.0.apply_command(set).is_ok() {
-                        self.plan_edit.from_typed = None;
-                    }
-                    self.selected = Some(target_id);
-                    self.plan_edit.picked = Vec::new();
-                    self.motion.changed(target_id);
-                    return self.preload();
-                }
-                // A folder goes in as a section of its own, named for it,
-                // that holds its files and none of the rows after them.
-                if let Some((carried, (at, section))) = carried.as_ref().zip(landing)
-                    && let shelf::Held::Folder { folder, items } = &carried.what
-                {
-                    let laid = self.checked_edit("Add folder", |plan| {
-                        drag::lay_folder(plan, at, section, folder.name(), items)
-                    });
-                    match laid {
-                        Ok(ids) => {
-                            self.selected = ids.first().copied();
-                            self.plan_edit.picked = Vec::new();
-                        }
-                        Err(why) => self.refuse(why.why()),
-                    }
-                    return self.preload();
-                }
-                if was_moving && landing.is_none() {
-                    self.refuse("Drop inside the plan");
-                    return Task::none();
-                }
-                if let Some((carried, (at, section))) = carried.zip(landing) {
-                    let steps = carried.steps();
-                    let edit = lantern_engine::Edit::new(match steps.len() {
-                        1 => "Add step".to_string(),
-                        n => format!("Add {n} steps"),
-                    });
-                    let ids = self.engine.0.edit_plan_as(edit, |plan| {
-                        steps
-                            .into_iter()
-                            .enumerate()
-                            .map(|(n, (label, action))| {
-                                // In the section it was let go in, where it
-                                // names one: a section that ends shut takes
-                                // nothing put at its end by number alone.
-                                let index = at + n;
-                                let to = lantern_engine::Place { index, section };
-                                section
-                                    .and_then(|_| {
-                                        plan.insert_at(to, label.clone(), action.clone()).ok()
-                                    })
-                                    .unwrap_or_else(|| plan.insert(index, label, action))
-                            })
-                            .collect::<Vec<_>>()
-                    });
-                    self.selected = ids.first().copied();
-                    self.plan_edit.picked = match ids.len() {
-                        1 => Vec::new(),
-                        _ => ids,
-                    };
-                    match carried.what {
-                        shelf::Held::File(file) => {
-                            self.shelf.pick = None;
-                            self.shelf.many.clear();
-                            self.engine.0.preview(file);
-                            return self.preload();
-                        }
-                        // A new step opens on its name, as pressing it does.
-                        shelf::Held::New(_) => {
-                            let id = self.selected.expect("one step was put in");
-                            return self.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
-                                id,
-                                edit::Part::Name,
-                            )))));
-                        }
-                        // Put in above, as a section.
-                        shelf::Held::Folder { .. } => {}
-                    }
-                }
-            }
+            // Let go over the plan: it lands where it was aimed. Pulled far
+            // enough to be carried, it was no click, wherever it was let
+            // go; not pulled, it is its row's click and nothing here.
+            PointerMsg::Button(_, false) if self.carry.is_some() => return self.let_go_carry(),
             // A dot let go: where it was pressed it is a click, and the
             // step goes on or waits. Pulled to another step's, a loop is
             // drawn back up to it, or the steps down to it are joined.
@@ -443,7 +291,7 @@ impl App {
             PointerMsg::Button(_, true) => {
                 // A press off the library: nothing of it is held, and what
                 // the last press there was pulled into is over.
-                self.shelf.press(None);
+                self.held_press(None);
                 let plan = self.engine.0.plan();
                 // Only a step the mode lets change is picked up: in a run,
                 // one still ahead, once the plan is unlocked. A section, by
@@ -459,14 +307,16 @@ impl App {
                     && self.plan_edit.editing.is_none()
                     && !self.mods.shift()
                 {
-                    self.drag = self
+                    // One of the steps picked together carries them all.
+                    let picked = &self.plan_edit.picked;
+                    self.carry = self
                         .hovered
                         .filter(|_| self.rail.over.is_none() && self.rail.pull.is_none())
                         .filter(|(step, _)| {
                             self.can_edit()
                                 && (!running || (self.ahead(&plan, *step) && !section(*step)))
                         })
-                        .map(|(step, _)| Drag::new(&plan, step));
+                        .map(|(step, _)| Carry::rows(&plan, step, picked));
                 }
                 // A section's loop or drawn order picked by its line is
                 // the section's: one of its steps carries the section.
@@ -478,107 +328,24 @@ impl App {
                         lantern_engine::Over::Section(id) => Some(id),
                         _ => None,
                     })
-                    && self
-                        .drag
-                        .as_ref()
-                        .is_some_and(|drag| self.plan_edit.picked.contains(&drag.step))
+                    && self.carry.as_ref().is_some_and(|carry| {
+                        carry
+                            .step
+                            .is_some_and(|step| self.plan_edit.picked.contains(&step))
+                    })
                 {
-                    self.drag = Some(Drag::new(&plan, section));
+                    self.carry = Some(Carry::rows(&plan, section, &[]));
                 }
-                // One of the steps picked together carries them all.
-                if let Some(drag) = self.drag.as_mut()
-                    && !drag.is_section()
-                    && self.plan_edit.picked.len() > 1
-                    && self.plan_edit.picked.contains(&drag.step)
-                {
-                    let mut all: Vec<(usize, StepId)> = self
-                        .plan_edit
-                        .picked
-                        .iter()
-                        .filter_map(|id| Some((plan.position(*id)?, *id)))
-                        .collect();
-                    all.sort_unstable();
-                    drag.carried = all.into_iter().map(|(_, id)| id).collect();
-                }
-                if running && self.drag.is_none() && self.hovered.is_some() {
+                if running && self.carry.is_none() && self.hovered.is_some() {
                     self.balk = Some((None, false));
                 }
             }
-            PointerMsg::Button(_, false) => {
-                let dropped = self.drag.take().filter(|drag| drag.moving);
-                // In a run it lands after the step the service is at, or
-                // not at all.
-                let reached = (self.service.mode == mode::Mode::Run)
-                    .then(|| self.engine.0.current_step())
-                    .flatten()
-                    .and_then(|step| self.engine.0.plan().position(step.id));
-                let dropped = dropped.filter(|drag| {
-                    drag.landing
-                        .is_none_or(|at| reached.is_none_or(|reached| at > reached))
-                });
-                // Let go where it was picked up, nothing moved: unless a
-                // section went in or out a level there.
-                let dropped = dropped
-                    .and_then(|d| d.landing.map(|at| (d, at)))
-                    .filter(|(drag, at)| *at != drag.home || drag.nests());
-                if let Some((drag, at)) = dropped {
-                    // Steps are carried by the rules for what they are in
-                    // a flow with: refused where a loop, a drawn order or
-                    // a join would be cut, unless a key says to cut it.
-                    if !drag.is_section() {
-                        let plan = self.engine.0.plan();
-                        let (place, how) = (self.carry_place(&plan, &drag, at), self.carry_how());
-                        let carried =
-                            self.checked_edit("Move", |plan| plan.carry(&drag.carried, place, how));
-                        if let Err(why) = carried {
-                            // The plan's own words for this don't name the keys.
-                            let spans = match why {
-                                lantern_engine::CarryError::Crosses(spans) => {
-                                    self.refuse(
-                                        "It would cut a loop, a drawn order or a join. Ctrl cuts it loose, Alt strips its flows",
-                                    );
-                                    spans
-                                }
-                                why => {
-                                    self.refuse(why.to_string());
-                                    Vec::new()
-                                }
-                            };
-                            self.alarm = (drag.carried.clone(), spans);
-                            return Task::none();
-                        }
-                        if let Some(first) = drag.carried.first() {
-                            self.motion.changed(*first);
-                        }
-                        return self.preload();
-                    }
-                    // A section laid in amongst the steps of a loop, a
-                    // drawn order or a join would cut it: refused.
-                    let plan = self.engine.0.plan();
-                    let among = drag.among(&plan);
-                    let cuts = drag::section_cuts(&plan, &drag.carried, at, drag.level, among);
-                    if !cuts.is_empty() {
-                        self.refuse("It would cut a loop, a drawn order or a join");
-                        self.alarm = (drag.carried.clone(), cuts);
-                        return Task::none();
-                    }
-                    let placed = self.try_edit("Move section", |plan| {
-                        drag::place_section(plan, &drag.carried, at, drag.level, among)
-                    });
-                    if placed.is_none() {
-                        self.alarm = (drag.carried.clone(), Vec::new());
-                        return Task::none();
-                    }
-                    if let Some(first) = drag.carried.first() {
-                        self.motion.changed(*first);
-                    }
-                    return self.preload();
-                }
-            }
+            PointerMsg::Button(_, false) => {}
             PointerMsg::Click(target) => {
-                // A file's row pulled far enough to be carried was not
-                // clicked, let go on itself or not.
-                if matches!(target, Clicked::Shelf(_)) && !self.shelf.clicked() {
+                // A file's or a result's row pulled far enough to be
+                // carried was not clicked, let go on itself or not.
+                if matches!(target, Clicked::Shelf(_) | Clicked::Result(_)) && !self.held_clicked()
+                {
                     return Task::none();
                 }
                 let now = Instant::now();
@@ -649,93 +416,143 @@ impl App {
         Task::none()
     }
 
-    /// Where in `plan` what is carried from the library would land, and
-    /// the section it would go into where the pointer names one: by where
-    /// the pointer is among the plan's rows. Nowhere while it isn't over
-    /// the plan's list, or isn't being carried. In a run, only after the
-    /// step the service is at.
-    pub(crate) fn carried_place(&self, plan: &Plan) -> Option<(usize, Option<StepId>)> {
-        let target = self
-            .shelf
-            .carried
-            .as_ref()
-            .filter(|carried| carried.moving)?
-            .target?;
-        self.drop_place(plan, target)
-    }
-
-    /// Where in `plan` what is carried from the library would land.
-    pub(crate) fn carry_landing(&self, plan: &Plan) -> Option<usize> {
-        self.carried_place(plan).map(|(at, _)| at)
-    }
-
-    /// Where steps carried to `at` among the rows that stay would land:
-    /// in the section as far in as the drag is held, of those that end
-    /// there, or else the innermost.
-    pub(crate) fn carry_place(&self, plan: &Plan, drag: &Drag, at: usize) -> lantern_engine::Place {
-        let landings = plan.landings(&drag.carried, at);
-        let level = |section: &Option<StepId>| {
-            section
-                .and_then(|id| plan.get(id))
-                .and_then(|step| step.depth())
-                .map_or(0, |depth| depth + 1)
+    /// Lets go of what is carried: where it was pulled into a carry, it
+    /// lands where it was aimed, as the one command letting go there
+    /// makes, or it is refused, saying why. Not pulled, it was a click.
+    fn let_go_carry(&mut self) -> Task<Message> {
+        let carry = match self.carry.as_ref().is_some_and(Carry::is_rows) {
+            true => self.carry.take().filter(|carry| carry.moving),
+            false => self.held_let_go(),
         };
-        let section = landings
-            .iter()
-            .find(|section| level(section) == drag.level)
-            .or(landings.first())
-            .copied()
-            .flatten();
-        lantern_engine::Place { index: at, section }
-    }
-
-    /// Where what is held would land if let go now, as the plan has it:
-    /// the index among the rows that stay, how far in, and the section it
-    /// would be a part of. Steps land as [`App::carry_place`] puts them, a
-    /// section as a dry run of its drop has it, and a file from the
-    /// library in the section that holds where it goes in; a section that
-    /// ends shut takes nothing at its end. A folder from the library
-    /// lands as [`drag::folder_place`] puts its section.
-    pub(crate) fn carry_target(&self, plan: &Plan) -> Option<(usize, u8, Option<StepId>)> {
-        let level = |section: Option<StepId>| {
-            section
-                .and_then(|id| plan.get(id))
-                .and_then(Step::depth)
-                .map_or(0, |depth| depth + 1)
+        let Some(carry) = carry else {
+            return Task::none();
         };
-        let Some(drag) = self.drag.as_ref().filter(|drag| drag.moving) else {
-            let (at, into) = self.carried_place(plan)?;
-            // A folder lands as a section: beside the one that ends
-            // there, not in it.
-            let folder = self
-                .shelf
-                .carried
-                .as_ref()
-                .is_some_and(|carried| matches!(carried.what, shelf::Held::Folder { .. }));
-            if folder {
-                let place = drag::folder_place(plan, at, into);
-                return Some((at, drag::folder_level(plan, place), place.section));
-            }
-            // In the section the pointer names, or else the one that
-            // holds where it goes in.
-            let (level, section) = match into.and_then(|id| plan.get(id)).and_then(Step::depth) {
-                Some(depth) => (depth + 1, into),
-                None => plan.level_put_at(at),
+        // Worked out again on the plan as it is now, which may have
+        // changed since it was aimed.
+        let plan = self.engine.0.plan();
+        let outcome = carry.target().ok_or(Refusal::Nowhere).and_then(|target| {
+            let ctx = DropCtx {
+                plan: &plan,
+                reached: self.reached(&plan),
+                how: self.carry_how(),
+                level: carry.is_rows().then_some(carry.level),
             };
-            return Some((at, level, section));
-        };
-        let at = drag.landing?;
-        if !drag.is_section() {
-            let section = self.carry_place(plan, drag, at).section;
-            return Some((at, level(section), section));
+            drag::resolve_drop(&carry.payload, target, ctx)
+        });
+        match outcome {
+            Ok(resolved) => self.make_drop(carry, resolved),
+            Err(refusal) => {
+                self.refuse_drop(&carry, refusal);
+                Task::none()
+            }
         }
-        let mut after = plan.clone();
-        let placed =
-            drag::place_section(&mut after, &drag.carried, at, drag.level, drag.among(plan));
-        let section = (placed == Ok(true))
-            .then(|| after.within(after.position(drag.step)?).last().copied())
-            .flatten();
-        Some((at, drag.level, section))
+    }
+
+    /// Makes what letting `carry` go made, and picks what came of it.
+    fn make_drop(&mut self, carry: Carry, resolved: Resolved) -> Task<Message> {
+        // A folder and its files are one edit: one undo takes all back.
+        let edit = match carry.payload {
+            DragPayload::Folder { .. } => lantern_engine::Edit::new("Add folder"),
+            _ => resolved.command.edit(),
+        };
+        let command = resolved.command;
+        let made = self
+            .engine
+            .0
+            .edit_plan_as(edit, |plan| plan.apply_command(command));
+        let delta = match made {
+            Ok(delta) => delta,
+            Err(why) => {
+                self.refuse_drop(&carry, Refusal::Command(why));
+                return Task::none();
+            }
+        };
+        match (resolved.verb, &carry.payload) {
+            (Verb::Attach { step, .. }, _) => {
+                self.plan_edit.from_typed = None;
+                self.selected = Some(step);
+                self.plan_edit.picked = Vec::new();
+                self.motion.changed(step);
+            }
+            (Verb::Move, _) => {
+                if let Some(first) = delta.moved.first() {
+                    self.motion.changed(*first);
+                }
+            }
+            (Verb::Insert, DragPayload::Folder { .. }) => {
+                self.selected = delta.section.or(delta.created.first().copied());
+                self.plan_edit.picked = Vec::new();
+            }
+            // A new step opens on its name, as pressing it does.
+            (Verb::Insert, DragPayload::NewStep(_)) => {
+                self.plan_edit.picked = Vec::new();
+                if let Some(id) = delta.created.first().copied() {
+                    self.selected = Some(id);
+                    return self.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+                        id,
+                        edit::Part::Name,
+                    )))));
+                }
+            }
+            (Verb::Insert, payload) => {
+                self.selected = delta.created.first().copied();
+                self.plan_edit.picked = match delta.created.len() {
+                    1 => Vec::new(),
+                    _ => delta.created.clone(),
+                };
+                // What the library carried in is looked at, as its click
+                // would; the search keeps what it has picked.
+                if carry.source == DragSource::Library
+                    && let DragPayload::Resources(files) = payload
+                    && let Some(first) = files.first()
+                {
+                    self.shelf.pick = None;
+                    self.shelf.many.clear();
+                    self.engine.0.preview(first.clone());
+                }
+            }
+        }
+        self.preload()
+    }
+
+    /// Says why letting `carry` go made nothing, where that is worth
+    /// saying: what would be cut shakes and flashes as it is said.
+    fn refuse_drop(&mut self, carry: &Carry, refusal: Refusal) {
+        let cuts = "It would cut a loop, a drawn order or a join";
+        match refusal {
+            // Let go where it was picked up, or off the plan with rows of
+            // it: put back, nothing to say.
+            Refusal::Unchanged => {}
+            Refusal::Nowhere if carry.is_rows() => {}
+            Refusal::Nowhere => self.refuse("Drop inside the plan"),
+            Refusal::Behind => self.refuse("Only what is still ahead can change"),
+            Refusal::EmptyFolder => self.refuse("That folder has nothing to put in"),
+            Refusal::TooDeep => self.refuse("Sections go no deeper than that"),
+            Refusal::Command(lantern_engine::PlanCommandError::Carry(
+                lantern_engine::CarryError::Crosses(spans),
+            )) => {
+                // The plan's own words for this don't name the keys: steps
+                // can be cut loose, or stripped of their flows; a section
+                // can't.
+                match carry.is_section() {
+                    true => self.refuse(cuts),
+                    false => {
+                        self.refuse(format!("{cuts}. Ctrl cuts it loose, Alt strips its flows"))
+                    }
+                }
+                self.alarm = (carry.carried.clone(), spans);
+            }
+            Refusal::Command(lantern_engine::PlanCommandError::Cuts(span)) => {
+                self.refuse(cuts);
+                self.alarm = (carry.carried.clone(), vec![span]);
+            }
+            Refusal::Command(why) => {
+                self.refuse(why.to_string());
+                if carry.is_rows() {
+                    self.alarm = (carry.carried.clone(), Vec::new());
+                }
+            }
+        }
     }
 
     /// How steps are carried, by the keys held: as they are, cut loose
@@ -749,23 +566,28 @@ impl App {
         }
     }
 
-    /// What letting go of the steps being carried would do, where they
-    /// are over a place to land.
-    pub(crate) fn carry_check(
-        &self,
-        plan: &Plan,
-    ) -> Option<Result<lantern_engine::Carried, lantern_engine::CarryError>> {
-        let drag = self.drag.as_ref().filter(|drag| drag.moving)?;
-        let at = drag.landing?;
-        if drag.is_section() {
-            let cuts = drag::section_cuts(plan, &drag.carried, at, drag.level, drag.among(plan));
-            return (!cuts.is_empty()).then_some(Err(lantern_engine::CarryError::Crosses(cuts)));
-        }
-        Some(plan.would_carry(
-            &drag.carried,
-            self.carry_place(plan, drag, at),
-            self.carry_how(),
-        ))
+    /// What is carried, while it is pulled past its slop.
+    pub(crate) fn carrying(&self) -> Option<&Carry> {
+        self.carry.as_ref().filter(|carry| carry.moving)
+    }
+
+    /// Rows of the plan carried about it, while they are pulled.
+    pub(crate) fn carrying_rows(&self) -> Option<&Carry> {
+        self.carrying().filter(|carry| carry.is_rows())
+    }
+
+    /// What is carried in from the library or the search, while it is
+    /// pulled.
+    pub(crate) fn carrying_in(&self) -> Option<&Carry> {
+        self.carrying().filter(|carry| !carry.is_rows())
+    }
+
+    /// Where what is carried would land if let go now, as what letting go
+    /// would make has it: the index among the rows that stay, how far in,
+    /// and the section it would be a part of. Worked out as it was aimed,
+    /// not as it is drawn.
+    pub(crate) fn carry_gap(&self) -> Option<(usize, u8, Option<StepId>)> {
+        self.carrying()?.gap()
     }
 
     /// Works out what a dot held down would do, let go where the
@@ -778,32 +600,26 @@ impl App {
         }
     }
 
-    /// Points a moving drag at the row half under the pointer, at the
-    /// level that row asks for. Over the gap (no row) it keeps aiming
-    /// where it was, so the gap stays put; under every row, in the room
-    /// the list has left, it aims at the plan's end.
+    /// Aims what is carried where the pointer is among the plan's rows as
+    /// they were last laid out, and works out what letting go there would
+    /// do. Before the list is laid out, the row half under the pointer
+    /// says, and off every row it stays where it was aimed.
     pub(crate) fn aim(&mut self) {
-        let Some(held) = self.drag.as_ref().filter(|drag| drag.moving) else {
+        let Some(carry) = self.carrying() else {
             return;
         };
         let plan = self.engine.0.plan();
-        let over = self
-            .hovered
-            .and_then(|(over, half)| held.landing(&plan, over, half));
-        // No row to come onto there: where the pointer is says it.
-        let under_all = over.is_none()
-            && self.drop_target(held.at, &plan, None) == Some(drag::DropTarget::EndOfPlan);
-        let Some(drag) = self.drag.as_mut() else {
-            return;
+        let target = match self.plan_laid_out() {
+            true => self.drop_target(carry.at, &plan, carry),
+            false => self
+                .hovered
+                .map(|(over, half)| drag::hovered_target(&plan, over, half))
+                .or(carry.target()),
         };
-        if let Some((landing, level)) = over {
-            drag.landing = Some(landing);
-            drag.point_into(level);
-        } else if under_all {
-            drag.landing = Some(drag.rest(&plan).len());
-            drag.point_into(None);
+        let (reached, how) = (self.reached(&plan), self.carry_how());
+        if let Some(carry) = self.carry.as_mut() {
+            carry.aim_at(target, &plan, reached, how);
         }
-        drag.aim_level(&plan);
     }
 }
 

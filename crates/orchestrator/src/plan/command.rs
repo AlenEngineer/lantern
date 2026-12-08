@@ -37,14 +37,18 @@ pub enum PlanCommand {
         /// Where it goes.
         at: Place,
     },
-    /// Carries the steps `ids` to `to` ([`Plan::carry`] with
-    /// [`Carry::Whole`]): refused where they would leave a loop, a drawn
-    /// order or a join behind, or where one is a section's heading.
+    /// Carries the steps `ids` to `to` ([`Plan::carry`]), by `how`: with
+    /// [`Carry::Whole`] refused where they would leave a loop, a drawn
+    /// order or a join behind; with [`Carry::CutLoose`] or
+    /// [`Carry::Stripped`] they leave it. Refused where one is a
+    /// section's heading.
     MoveSteps {
         /// The steps, in any order: they land in the plan's.
         ids: Vec<StepId>,
         /// Where they go.
         to: Place,
+        /// What they do to the loops, drawn orders and joins they cross.
+        how: Carry,
     },
     /// Moves the section `section`, with all it holds, to `to`: it is
     /// in the section `to` names, and holds what it held there, sections
@@ -341,11 +345,11 @@ impl Plan {
                     ..PlanDelta::default()
                 })
             }
-            PlanCommand::MoveSteps { ids, to } => {
+            PlanCommand::MoveSteps { ids, to, how } => {
                 if ids.is_empty() {
                     return Err(PlanCommandError::Empty);
                 }
-                let carried = self.carry(&ids, to, Carry::Whole)?;
+                let carried = self.carry(&ids, to, how)?;
                 Ok(PlanDelta {
                     moved: carried.steps,
                     ..PlanDelta::default()

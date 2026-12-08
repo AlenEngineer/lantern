@@ -8,6 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Search results can be pulled into the plan, as files of the library can,
+  one or several picked together; a dragged result makes the same step as
+  "Add to the plan". A sound let go on the middle of a picture's row plays
+  with that picture ("♪ plays with …"), and on the row's top or bottom edge
+  it goes in as a step of its own.
+
 - Undo and Redo buttons (↶ ↷) beside the plan's name, whose hints say what
   they would take back ("Undo: Remove step"), and a "Removed “Prayer”" banner
   with an Undo button after a step is taken off the plan. Every edit of the

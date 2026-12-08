@@ -12,15 +12,15 @@ impl App {
     pub(crate) fn handle_rail(&mut self, message: rail::Act) -> Task<Message> {
         match message {
             rail::Act::Press { step, toggle } => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.rail.pull = Some(rail::Pull::new(step, toggle));
             }
             rail::Act::PressOrder(step, line) => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.rail.pull = Some(rail::Pull::on_order(step, line));
             }
             rail::Act::PressLoop(step, line) => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.rail.pull = Some(rail::Pull::on_loop(step, line));
             }
             // A ring changes the plan: where it is locked (a run not
@@ -28,7 +28,7 @@ impl App {
             rail::Act::Ring(_) if !self.can_edit() => {}
             rail::Act::Ring(on) => {
                 self.rail.pull = None;
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.hovered = None;
                 // What the ring is on is what is selected: a step by its
                 // dot, a section by its header. Its keys act on it once

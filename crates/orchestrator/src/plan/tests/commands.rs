@@ -467,6 +467,7 @@ fn moving_steps_lands_them_together_and_says_where_they_were() {
         PlanCommand::MoveSteps {
             ids: vec![d, b],
             to: at(5, Some(sermon)),
+            how: Carry::Whole,
         },
     );
     assert_eq!(delta.moved, [b, d], "in the plan's order");
@@ -484,6 +485,7 @@ fn moving_steps_out_of_a_loop_or_a_heading_is_refused() {
     let out = PlanCommand::MoveSteps {
         ids: vec![b],
         to: at(plan.len() - 1, None),
+        how: Carry::Whole,
     };
     assert_eq!(
         plan.apply_command(out),
@@ -492,6 +494,7 @@ fn moving_steps_out_of_a_loop_or_a_heading_is_refused() {
     let heading = PlanCommand::MoveSteps {
         ids: vec![music],
         to: at(0, None),
+        how: Carry::Whole,
     };
     assert_eq!(
         plan.preview_command(&heading),
@@ -500,9 +503,27 @@ fn moving_steps_out_of_a_loop_or_a_heading_is_refused() {
     let none = PlanCommand::MoveSteps {
         ids: Vec::new(),
         to: at(0, None),
+        how: Carry::Whole,
     };
     assert_eq!(plan.apply_command(none), Err(PlanCommandError::Empty));
     assert_eq!(plan, before);
+}
+
+#[test]
+fn moving_steps_cut_loose_or_stripped_leaves_the_loop_they_cross() {
+    for how in [Carry::CutLoose, Carry::Stripped] {
+        let (mut plan, _, [a, b, c, _, _]) = hymns();
+        let looped = plan.loop_over(a, c).unwrap();
+        let out = PlanCommand::MoveSteps {
+            ids: vec![b],
+            to: at(plan.len() - 1, None),
+            how,
+        };
+        let delta = plan.apply_command(out).unwrap();
+        assert_eq!(delta.moved, [b], "{how:?}");
+        assert!(!plan.span_steps(looped).contains(&b), "{how:?}: B left it");
+        assert_eq!(plan.span_steps(looped), [a, c], "{how:?}: the rest stay");
+    }
 }
 
 /// p q; Music: A B; Sermon: C.

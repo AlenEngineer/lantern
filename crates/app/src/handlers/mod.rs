@@ -97,7 +97,12 @@ impl App {
                 Task::none()
             }
             Message::Mods(mods) => {
+                // Ctrl and Alt change what letting go of steps would do.
+                let changed = self.mods != mods;
                 self.mods = mods;
+                if changed {
+                    self.aim();
+                }
                 Task::none()
             }
         }

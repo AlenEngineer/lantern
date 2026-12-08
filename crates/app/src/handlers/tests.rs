@@ -17,14 +17,14 @@ use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::keys::Op;
 use crate::library::Library;
 use crate::library::search::SearchMsg;
-use crate::library::shelf::{Carried, Grip, Held, ShelfMsg};
+use crate::library::shelf::{Grip, ShelfMsg};
 use crate::media::youtube::Downloads;
 use crate::mode::{Mode, ModeMsg};
-use crate::plan::drag::{DropTarget, Half};
+use crate::plan::drag::{Carry, DragPayload, DragSource, DropTarget, Half};
 use crate::plan::edit::NewStep;
 use crate::plan::files::Store;
 use crate::plan::track::Key;
-use crate::{App, Message, Shared, config};
+use crate::{App, Clicked, Message, Shared, config};
 
 /// An app booted against the empty home `home`, for the tests of what
 /// is drawn of it as well as of what its handlers do.
@@ -51,8 +51,14 @@ fn release() -> Message {
     Message::Pointer(PointerMsg::Button(None, false))
 }
 
-fn carried() -> Option<Carried> {
-    Some(Carried::new(Held::New(NewStep::Section)))
+/// A new section of the library, pressed on.
+fn carried(app: &App) -> Option<Carry> {
+    let payload = DragPayload::NewStep(NewStep::Section);
+    Some(Carry::new(
+        payload,
+        DragSource::Library,
+        &app.engine.0.plan(),
+    ))
 }
 
 #[test]
@@ -77,12 +83,12 @@ fn a_release_lets_go_of_a_seam_before_what_the_library_carries() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
     app.windows.resizing = Some(Side::Right);
-    app.shelf.carried = carried();
+    app.carry = carried(&app);
     let _ = app.update(release());
     assert_eq!(app.windows.resizing, None, "the seam goes first");
-    assert!(app.shelf.carried.is_some(), "what is carried waits");
+    assert!(app.carry.is_some(), "what is carried waits");
     let _ = app.update(release());
-    assert!(app.shelf.carried.is_none(), "then what is carried");
+    assert!(app.carry.is_none(), "then what is carried");
 }
 
 #[test]
@@ -94,9 +100,9 @@ fn a_release_lets_go_of_what_the_library_carries_before_a_sections_head() {
         plan.section("Music", None)
     });
     app.plan_edit.head = Some((section, app.engine.0.plan(), false));
-    app.shelf.carried = carried();
+    app.carry = carried(&app);
     let _ = app.update(release());
-    assert!(app.shelf.carried.is_none(), "what is carried goes first");
+    assert!(app.carry.is_none(), "what is carried goes first");
     assert!(app.plan_edit.head.is_some(), "the head waits");
     let _ = app.update(release());
     assert!(app.plan_edit.head.is_none(), "then the head");
@@ -170,10 +176,10 @@ fn a_step_of_the_library_pulled_into_an_empty_plan_lands_in_it_once() {
     pull_black_screen(&mut app, Point::new(200.0, 300.0));
     assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Active)));
     assert_eq!(
-        app.shelf.carried.as_ref().and_then(|held| held.target),
+        app.carry.as_ref().and_then(|held| held.target()),
         Some(DropTarget::EmptyPlan)
     );
-    assert_eq!(app.carry_landing(&app.engine.0.plan()), Some(0));
+    assert_eq!(app.carry_gap().map(|(at, ..)| at), Some(0));
     let _ = app.update(release());
     assert_eq!(labels(&app), ["Black screen"], "let go, it is in the plan");
     // Its row tells no click for a press that was pulled.
@@ -217,7 +223,7 @@ fn what_the_library_carries_lands_under_the_last_row_and_between_rows() {
     // Under B, where "+ Add a section" and the pane's empty room are.
     pull_black_screen(&mut app, Point::new(200.0, 400.0));
     assert_eq!(
-        app.shelf.carried.as_ref().and_then(|held| held.target),
+        app.carry.as_ref().and_then(|held| held.target()),
         Some(DropTarget::EndOfPlan)
     );
     let _ = app.update(release());
@@ -225,7 +231,7 @@ fn what_the_library_carries_lands_under_the_last_row_and_between_rows() {
     // On B's upper half: between A and B.
     pull_black_screen(&mut app, Point::new(200.0, 45.0));
     assert_eq!(
-        app.shelf.carried.as_ref().and_then(|held| held.target),
+        app.carry.as_ref().and_then(|held| held.target()),
         Some(DropTarget::Before(b))
     );
     let _ = app.update(release());
@@ -233,7 +239,7 @@ fn what_the_library_carries_lands_under_the_last_row_and_between_rows() {
     // Off the list, it lands nowhere.
     pull_black_screen(&mut app, Point::new(200.0, 45.0));
     let _ = app.update(cursor(Point::new(700.0, 45.0)));
-    assert_eq!(app.carry_landing(&app.engine.0.plan()), None);
+    assert_eq!(app.carry_gap().map(|(at, ..)| at), None);
     let _ = app.update(release());
     assert_eq!(labels(&app).len(), 4);
 }
@@ -264,9 +270,8 @@ fn what_the_library_carries_into_an_empty_section_is_in_it() {
         Key::Whole(after),
     ]);
     pull_black_screen(&mut app, Point::new(200.0, 70.0));
-    let plan = app.engine.0.plan();
     assert_eq!(
-        app.carry_target(&plan),
+        app.carry_gap(),
         Some((1, 1, Some(notices))),
         "the place opens in Notices, a level in"
     );
@@ -299,7 +304,7 @@ fn a_row_carried_under_every_row_lands_at_the_plans_end() {
     // Off A's row, under C, with no row under the pointer.
     let _ = app.update(Message::Pointer(PointerMsg::Unhover(a)));
     let _ = app.update(cursor(Point::new(200.0, 300.0)));
-    assert_eq!(app.drag.as_ref().and_then(|drag| drag.landing), Some(2));
+    assert_eq!(app.carry.as_ref().and_then(|drag| drag.landing), Some(2));
     let _ = app.update(release());
     assert_eq!(labels(&app), ["B", "C", "A"]);
 }
@@ -317,17 +322,17 @@ fn what_a_row_offers_under_the_pointer_steps_aside_once_something_is_pulled() {
     // A row pressed is a click still: what it offers stays to be pressed.
     let _ = app.update(Message::Pointer(PointerMsg::Hover(Some((a, Half::Upper)))));
     let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
-    assert_eq!(app.gesture(), Some((PointerGesture::Row, Phase::Armed)));
+    assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Armed)));
     assert!(!app.is_gesture_active());
     // Pulled past its slop it is carried.
     let _ = app.update(cursor(Point::new(200.0, 10.0)));
     let _ = app.update(cursor(Point::new(200.0, 60.0)));
-    assert_eq!(app.gesture(), Some((PointerGesture::Row, Phase::Active)));
+    assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Active)));
     assert!(app.is_gesture_active());
     let _ = app.update(release());
     assert!(!app.is_gesture_active());
     // Something of the library the same.
-    app.shelf.carried = carried();
+    app.carry = carried(&app);
     assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Armed)));
     assert!(!app.is_gesture_active());
     let _ = app.update(cursor(Point::new(900.0, 300.0)));
@@ -741,17 +746,17 @@ fn a_folder_of_the_library_pulled_is_carried_and_does_not_open() {
     laid_out(&mut app, &[]);
     pull_folder(&mut app, &folder, Point::new(200.0, 300.0));
     assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Active)));
-    let carried = app.shelf.carried.as_ref().expect("it is held");
+    let carried = app.carry.as_ref().expect("it is held");
     assert!(
-        matches!(&carried.what, Held::Folder { folder: held, items } if *held == folder && items.len() == 7),
+        matches!(&carried.payload, DragPayload::Folder { folder: held, items } if *held == folder && items.len() == 7),
         "the folder, with its files"
     );
     assert_eq!(
-        carried.title(),
+        carried.payload.title(&app.engine.0.plan()),
         "Sem-Consagración (7)",
         "what follows the pointer says its name and how many"
     );
-    assert_eq!(carried.target, Some(DropTarget::EmptyPlan));
+    assert_eq!(carried.target(), Some(DropTarget::EmptyPlan));
     // Back over its own row and let go there: the row tells a click,
     // before the button's coming up, as iced tells them. It was pulled:
     // no click, so it stays closed, and nothing lands off the plan.
@@ -787,8 +792,7 @@ fn a_folder_let_go_on_an_empty_plan_is_a_section_named_for_it_with_its_files() {
     shelve(&mut app, &folder, &["Himno 1", "Himno 2", "Himno 10"]);
     laid_out(&mut app, &[]);
     pull_folder(&mut app, &folder, Point::new(200.0, 300.0));
-    let plan = app.engine.0.plan();
-    assert_eq!(app.carry_target(&plan), Some((0, 0, None)));
+    assert_eq!(app.carry_gap(), Some((0, 0, None)));
     let _ = app.update(release());
     assert_eq!(
         held_by(&app),
@@ -834,7 +838,7 @@ fn a_folder_let_go_under_the_last_row_is_a_section_after_what_is_there() {
     // Under B, in the pane's empty room.
     pull_folder(&mut app, &songs, Point::new(200.0, 400.0));
     assert_eq!(
-        app.shelf.carried.as_ref().and_then(|held| held.target),
+        app.carry.as_ref().and_then(|held| held.target()),
         Some(DropTarget::EndOfPlan)
     );
     let _ = app.update(release());
@@ -854,9 +858,8 @@ fn a_folder_let_go_under_the_last_row_is_a_section_after_what_is_there() {
     let ids: Vec<StepId> = app.engine.0.plan().steps().iter().map(|s| s.id).collect();
     laid_out(&mut app, &ids);
     pull_folder(&mut app, &songs, Point::new(200.0, 400.0));
-    let plan = app.engine.0.plan();
     assert_eq!(
-        app.carry_target(&plan),
+        app.carry_gap(),
         Some((5, 0, None)),
         "the place opens at the plan's own level"
     );
@@ -902,7 +905,7 @@ fn a_folder_let_go_between_steps_takes_in_none_of_the_steps_after_it() {
     // On B's upper half: between A and B.
     pull_folder(&mut app, &songs, Point::new(200.0, 45.0));
     assert_eq!(
-        app.shelf.carried.as_ref().and_then(|held| held.target),
+        app.carry.as_ref().and_then(|held| held.target()),
         Some(DropTarget::Before(b))
     );
     let _ = app.update(release());
@@ -927,7 +930,7 @@ fn a_folder_let_go_between_steps_takes_in_none_of_the_steps_after_it() {
     laid_out(&mut app, &ids);
     pull_folder(&mut app, &songs, Point::new(200.0, 4.0 * 40.0 + 30.0));
     assert_eq!(
-        app.shelf.carried.as_ref().and_then(|held| held.target),
+        app.carry.as_ref().and_then(|held| held.target()),
         Some(DropTarget::After(b))
     );
     let _ = app.update(release());
@@ -970,9 +973,8 @@ fn a_folder_let_go_on_a_sections_header_is_a_section_in_it() {
         Key::Whole(after),
     ]);
     pull_folder(&mut app, &slides, Point::new(200.0, 70.0));
-    let plan = app.engine.0.plan();
     assert_eq!(
-        app.carry_target(&plan),
+        app.carry_gap(),
         Some((1, 1, Some(notices))),
         "the place opens in Notices, a level in"
     );
@@ -1000,7 +1002,7 @@ fn a_folder_with_nothing_in_it_is_not_carried() {
     // A folder the tree has nothing under: its press holds nothing.
     let gone = FolderPath::new("Gone");
     pull_folder(&mut app, &gone, Point::new(200.0, 300.0));
-    assert!(app.shelf.carried.is_none());
+    assert!(app.carry.is_none());
     let _ = app.update(release());
     assert!(labels(&app).is_empty(), "no heading of nothing is put in");
     assert!(
@@ -1010,7 +1012,7 @@ fn a_folder_with_nothing_in_it_is_not_carried() {
     // Filtered to what a folder doesn't have, the same.
     app.shelf.filter = "nothing has this".into();
     pull_folder(&mut app, &songs, Point::new(200.0, 300.0));
-    assert!(app.shelf.carried.is_none());
+    assert!(app.carry.is_none());
     // Filtered to some of it, those come.
     app.shelf.filter = "on".into();
     pull_folder(&mut app, &songs, Point::new(200.0, 300.0));
@@ -1120,4 +1122,231 @@ fn a_note_opened_and_let_go_empty_leaves_nothing_to_undo() {
         "and leaves nothing to undo"
     );
     assert!(app.engine.0.plan().steps() == before.steps());
+}
+
+/// Opens the search with one result, a video picked on YouTube's site,
+/// and puts the pointer on its row. Its id.
+fn hold_a_result(app: &mut App) -> ResourceId {
+    let _ = app.op(Op::Search);
+    let _ = app.update(Message::Search(SearchMsg::Picked("dQw4w9WgXcQ".into())));
+    let id = app.searching.search.groups()[0].hits[0].id.clone();
+    let _ = app.update(Message::Shelf(ShelfMsg::Hover(Grip::Result(id.clone()))));
+    id
+}
+
+/// What letting a step go made of it, to compare it with another made
+/// another way: its name and what it does.
+fn made(app: &App, at: usize) -> (String, Action) {
+    let plan = app.engine.0.plan();
+    let step = &plan.steps()[at];
+    (step.label.clone(), step.action.clone())
+}
+
+#[test]
+fn a_search_result_pulled_into_the_plan_is_the_step_add_to_the_plan_makes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    laid_out(&mut app, &[]);
+    let id = hold_a_result(&mut app);
+    let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+    assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Armed)));
+    let _ = app.update(cursor(Point::new(900.0, 100.0)));
+    let _ = app.update(cursor(Point::new(200.0, 300.0)));
+    assert_eq!(app.gesture(), Some((PointerGesture::Carry, Phase::Active)));
+    assert_eq!(
+        app.carry.as_ref().map(|carry| carry.source),
+        Some(DragSource::Search)
+    );
+    assert_eq!(app.carry_gap(), Some((0, 0, None)), "a step's place opens");
+    // Its row tells its click as the button comes up, as iced tells it:
+    // pulled, it is no click, and nothing is picked.
+    let _ = app.update(release());
+    let _ = app.update(Message::Pointer(PointerMsg::Click(Clicked::Result(
+        id.clone(),
+    ))));
+    assert_eq!(app.gesture(), None);
+    assert_eq!(app.engine.0.plan().len(), 1, "let go, it is in the plan");
+    assert!(
+        app.searching.search.picked().is_none(),
+        "its click was no click"
+    );
+    assert_eq!(app.engine.0.undo_label().as_deref(), Some("Add step"));
+    let dragged = made(&app, 0);
+    assert_eq!(app.selected, Some(app.engine.0.plan().steps()[0].id));
+    // The same result added by its button.
+    let _ = app.engine.0.undo();
+    let _ = app.update(Message::Search(SearchMsg::Pick(id)));
+    let _ = app.op(Op::AddToPlan);
+    assert_eq!(app.engine.0.plan().len(), 1);
+    assert_eq!(made(&app, 0), dragged, "the same step either way");
+}
+
+#[test]
+fn a_search_result_pressed_and_not_pulled_is_its_click() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    laid_out(&mut app, &[]);
+    let id = hold_a_result(&mut app);
+    let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+    let _ = app.update(cursor(Point::new(900.0, 100.0)));
+    let _ = app.update(cursor(Point::new(902.0, 101.0)));
+    let _ = app.update(release());
+    let _ = app.update(Message::Pointer(PointerMsg::Click(Clicked::Result(
+        id.clone(),
+    ))));
+    assert!(app.engine.0.plan().is_empty(), "nothing is carried in");
+    assert_eq!(
+        app.searching
+            .search
+            .picked()
+            .map(|picked| picked.id.clone()),
+        Some(id),
+        "it is picked, as its click picks it"
+    );
+}
+
+#[test]
+fn search_results_have_no_grip_in_a_run_where_the_search_covers_the_plan() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add(None, "Prayer", Action::Blank);
+    let id = hold_a_result(&mut app);
+    assert!(app.held_payload(&Grip::Result(id.clone())).is_some());
+    app.service.mode = Mode::Run;
+    assert!(app.held_payload(&Grip::Result(id.clone())).is_none());
+    // Nor once the search is shut.
+    app.service.mode = Mode::Plan;
+    app.searching.open = false;
+    assert!(app.held_payload(&Grip::Result(id)).is_none());
+}
+
+#[test]
+fn search_results_picked_together_are_carried_together() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let _ = app.op(Op::Search);
+    for video in ["dQw4w9WgXcQ", "9bZkp7q19f0"] {
+        let _ = app.update(Message::Search(SearchMsg::Picked(video.into())));
+    }
+    let ids: Vec<ResourceId> = app.searching.search.groups()[0]
+        .hits
+        .iter()
+        .map(|hit| hit.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    app.searching.search.pick(&ids[0]);
+    app.searching.search.pick_many(&ids[1], true, false);
+    assert_eq!(app.searching.search.together().len(), 2);
+    let Some((DragPayload::Resources(files), DragSource::Search)) =
+        app.held_payload(&Grip::Result(ids[1].clone()))
+    else {
+        panic!("a result is held")
+    };
+    let held: Vec<ResourceId> = files.iter().map(|file| file.id.clone()).collect();
+    assert_eq!(held, ids, "both, in the list's order");
+}
+
+/// A picture, `name`, in the plan, as a still.
+fn picture(name: &str) -> Resource {
+    let source = SourceId::new("test").unwrap();
+    Resource::new(
+        ResourceId::new(&source, name),
+        name,
+        Kind::Image,
+        Location::File(format!("/media/{name}.jpg").into()),
+    )
+}
+
+#[test]
+fn a_sound_pulled_onto_a_pictures_middle_plays_with_it_and_on_its_edge_goes_in() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let hymn = hymn(home.path());
+    let music = FolderPath::new("Music");
+    let source = SourceId::new("disk").unwrap();
+    let sound = hymn.clone().with_folder(music.clone());
+    app.engine
+        .0
+        .add_source(OnDisk(source, vec![sound]))
+        .unwrap();
+    app.engine.0.reindex();
+    app.shelf.read = None;
+    app.sync_shelf();
+    let sunrise = app.engine.0.add_resource(None, &picture("Sunrise"));
+    // One row 40 tall: 10 of edge top and bottom.
+    laid_out(&mut app, &[sunrise]);
+    let pull = |app: &mut App, y: f32| {
+        app.shelf.hover = Some(Grip::File(hymn.id.clone()));
+        let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+        let _ = app.update(cursor(Point::new(900.0, 300.0)));
+        let _ = app.update(cursor(Point::new(200.0, y)));
+    };
+    // On its middle: it would play with it, and no place opens.
+    pull(&mut app, 20.0);
+    assert_eq!(
+        app.carry.as_ref().and_then(Carry::target),
+        Some(DropTarget::OntoStep(sunrise))
+    );
+    assert_eq!(app.carry_gap(), None, "no place opens");
+    let _ = app.update(release());
+    let plan = app.engine.0.plan();
+    assert_eq!(plan.len(), 1, "no step of its own");
+    let played = plan.get(sunrise).and_then(|step| step.sound.as_ref());
+    assert_eq!(
+        played.map(|sound| sound.resource.id.clone()),
+        Some(hymn.id.clone())
+    );
+    assert_eq!(app.engine.0.undo_label().as_deref(), Some("Set sound"));
+    assert_eq!(app.selected, Some(sunrise));
+    // On its lower edge: a step of its own, under it.
+    pull(&mut app, 35.0);
+    assert_eq!(
+        app.carry.as_ref().and_then(Carry::target),
+        Some(DropTarget::After(sunrise))
+    );
+    let _ = app.update(release());
+    assert_eq!(labels(&app), ["Sunrise", "Hymn"]);
+}
+
+#[test]
+fn a_ctrl_drag_cuts_its_step_loose_from_its_loop() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let (a, b, c, end, looped) = app.engine.0.edit_plan(|plan| {
+        let a = plan.push("A", Action::Note);
+        let b = plan.push("B", Action::Note);
+        let c = plan.push("C", Action::Note);
+        let end = plan.push("End", Action::Note);
+        let looped = plan.loop_over(a, c).unwrap();
+        (a, b, c, end, looped)
+    });
+    laid_out(&mut app, &[a, b, c, end]);
+    let carry_b = |app: &mut App| {
+        let _ = app.update(Message::Pointer(PointerMsg::Hover(Some((b, Half::Upper)))));
+        let _ = app.update(Message::Pointer(PointerMsg::Button(None, true)));
+        let _ = app.update(cursor(Point::new(200.0, 50.0)));
+        // B leaves the list; under End.
+        laid_out(app, &[a, c, end]);
+        let _ = app.update(cursor(Point::new(200.0, 300.0)));
+    };
+    // No key: it would cut the loop, and is refused.
+    carry_b(&mut app);
+    assert_eq!(
+        app.carry.as_ref().map(|carry| carry.cuts().to_vec()),
+        Some(vec![looped])
+    );
+    let _ = app.update(release());
+    assert_eq!(labels(&app), ["A", "B", "C", "End"], "refused");
+    // Ctrl held: it is cut loose, as the plan's command says.
+    carry_b(&mut app);
+    let _ = app.update(Message::Mods(iced::keyboard::Modifiers::CTRL));
+    assert!(
+        app.carry
+            .as_ref()
+            .is_some_and(|carry| carry.cuts().is_empty())
+    );
+    let _ = app.update(release());
+    assert_eq!(labels(&app), ["A", "C", "End", "B"]);
+    assert_eq!(app.engine.0.plan().span_steps(looped), [a, c]);
+    assert_eq!(app.engine.0.undo_label().as_deref(), Some("Move step"));
 }

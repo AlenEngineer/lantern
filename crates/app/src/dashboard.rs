@@ -586,11 +586,19 @@ impl App {
             let (left, right) = self.search_span();
             let top = EDGE + STRIP;
             let colour = look::float_colour(p, glass);
-            let panel = container(self.search_panel(most - 2.0 * CARD_PADDING))
-                .width(right - left)
-                .max_height(most)
-                .padding(CARD_PADDING)
-                .style(look::panel(p, glass));
+            // What is pressed on it is its own: the plan's rows under it
+            // are not, and what is carried let go on it lands nowhere.
+            let panel = crate::plan::track::seen(
+                crate::plan::track::Key::SearchPanel,
+                &self.rail.places,
+                iced::widget::opaque(
+                    container(self.search_panel(most - 2.0 * CARD_PADDING))
+                        .width(right - left)
+                        .max_height(most)
+                        .padding(CARD_PADDING)
+                        .style(look::panel(p, glass)),
+                ),
+            );
             // The panel first, so its shadow falls on the cards and not
             // on its own shoulders or the strip. Over the plan it starts
             // at the card's edge, with no room for a shoulder there.
@@ -617,13 +625,29 @@ impl App {
             ));
         }
         layers = layers.push(pin(strip).x(EDGE).y(EDGE));
-        // What is carried from the library follows the pointer the same
-        // way, until it is let go over the plan.
-        if let Some(carried) = self.shelf.carried.as_ref().filter(|carried| carried.moving) {
+        // What is carried from the library or the search follows the
+        // pointer the same way, until it is let go over the plan. Over the
+        // middle of a still, a sound says it would play with it.
+        if let Some(carried) = self.carrying_in() {
+            let plan = self.engine.0.plan();
+            let onto = carried
+                .onto()
+                .and_then(|step| plan.get(step))
+                .map(|step| format!("♪ plays with {}", step.label));
+            let title = match &carried.payload {
+                crate::plan::drag::DragPayload::Resources(files) => files
+                    .first()
+                    .map_or_else(String::new, |file| file.title.clone()),
+                payload => payload.title(&plan),
+            };
             let mut words = row![
-                look::icon(carried.icon(), 14.0, p.primary),
+                look::icon(
+                    crate::library::shelf::held_icon(&carried.payload),
+                    14.0,
+                    p.primary
+                ),
                 container(
-                    single_line(carried.title())
+                    single_line(onto.clone().unwrap_or(title))
                         .size(BODY)
                         .font(BOLD)
                         .color(p.primary)
@@ -632,9 +656,13 @@ impl App {
                 .clip(true),
             ];
             // How many more come with it, never cut off.
-            if !carried.more.is_empty() {
+            let more = match &carried.payload {
+                crate::plan::drag::DragPayload::Resources(files) => files.len().saturating_sub(1),
+                _ => 0,
+            };
+            if more > 0 && onto.is_none() {
                 words = words.push(
-                    text(format!("+ {}", carried.more.len()))
+                    text(format!("+ {more}"))
                         .size(BODY)
                         .font(BOLD)
                         .color(p.primary),
@@ -691,26 +719,26 @@ impl App {
         }
         // A moving drag's card follows the pointer, just off to its side so
         // the rows under the pointer still know it's there.
-        if let Some(drag) = self.drag.as_ref().filter(|drag| drag.moving) {
+        if let Some(drag) = self.carrying_rows() {
             // It rises as it is picked up: fainter and a little lower at
             // first, then held.
             let lift = self.motion.lift();
             let ground = crate::ui::motion::blend(p.surface_container_highest, p.primary, 0.2);
             // Where letting go would cut a loop or a drawn order, it says
-            // so, and which keys would let it.
+            // so, and which keys would let it: as it was worked out when
+            // it was aimed, not again for each frame.
             let plan = self.engine.0.plan();
-            let cuts = matches!(
-                self.carry_check(&plan),
-                Some(Err(lantern_engine::CarryError::Crosses(_)))
-            );
+            let cuts = !drag.cuts().is_empty();
             // What it is: a section is in its colour, as on its header;
             // steps that bring a loop or a drawn order whole have its mark.
-            let ink = match drag.is_section() {
-                true => crate::plan::pane::section_hue(p, &plan.section_colors(), drag.step),
-                false => p.primary,
+            let ink = match (drag.is_section(), drag.step) {
+                (true, Some(section)) => {
+                    crate::plan::pane::section_hue(p, &plan.section_colors(), section)
+                }
+                _ => p.primary,
             };
             let mut said = row![
-                single_line(drag.label(&plan))
+                single_line(drag.payload.title(&plan))
                     .size(BODY)
                     .font(BOLD)
                     .color(ink.scale_alpha(lift)),
@@ -1722,15 +1750,26 @@ impl App {
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        button(container(line).clip(true))
-            .width(Fill)
-            .padding([8, 12])
-            .on_press_maybe(
-                ok.then(|| {
+        let row =
+            button(container(line).clip(true))
+                .width(Fill)
+                .padding([8, 12])
+                .on_press_maybe(ok.then(|| {
                     Message::Pointer(PointerMsg::Click(Clicked::Result(resource.id.clone())))
-                }),
-            )
-            .style(look::row(p, tone))
+                }))
+                .style(look::row(p, tone));
+        // A result that can be shown can be pulled into the plan, as a
+        // file of the library can: not in a run, where the search lies
+        // over the plan and there is nowhere in sight to let it go.
+        if !ok || self.service.mode == crate::mode::Mode::Run {
+            return row.into();
+        }
+        let grip = crate::library::shelf::Grip::Result(resource.id.clone());
+        iced::widget::mouse_area(row)
+            .on_enter(Message::Shelf(crate::library::shelf::ShelfMsg::Hover(
+                grip.clone(),
+            )))
+            .on_exit(Message::Shelf(crate::library::shelf::ShelfMsg::Left(grip)))
             .into()
     }
 
