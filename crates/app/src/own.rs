@@ -53,11 +53,13 @@ pub(crate) const OWN_SOURCES: [OwnSource; 6] = [
     },
     OwnSource {
         bang: "gi",
-        icon: Icon::Image,
-        label: "Images",
+        // From the web, never this computer's pictures: those are in the
+        // folders.
+        icon: Icon::Web,
+        label: "Web images",
         engine_id: Some("images"),
         is_folder_group: false,
-        phone: Some((SourceKind::Images, "web pictures")),
+        phone: Some((SourceKind::Images, "search the web")),
     },
     OwnSource {
         bang: "x",

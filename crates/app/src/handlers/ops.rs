@@ -456,6 +456,7 @@ impl App {
                 // Esc also lets go of a name being typed, and of Add step.
                 if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
                     self.plan_files.plans.cancel();
+                    self.name_done();
                 }
                 // With nothing else to let go of, Esc leaves the list of
                 // plans for the plan that's open.
@@ -655,7 +656,7 @@ impl App {
             Op::Open => {
                 // The panel is for the plan, not the list: it is put
                 // away, so it isn't back when the list is closed.
-                self.side_panel.plan_panel = false;
+                self.side_panel.close_plan_settings();
                 self.plan_files.list_pick = None;
                 self.plan_files.plans.browse();
             }
@@ -805,7 +806,7 @@ mod tests {
         open(&mut app);
         assert!(!app.plan_panel_open(), "the list covers the plan");
         assert!(
-            !app.side_panel.plan_panel,
+            !app.side_panel.plan_settings(),
             "and the panel is closed, not hidden"
         );
 

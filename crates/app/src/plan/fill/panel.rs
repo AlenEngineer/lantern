@@ -92,8 +92,7 @@ impl App {
     /// Whether a fill is waiting on files that are still being measured.
     pub(crate) fn fill_measuring(&self) -> bool {
         self.side_panel
-            .filling
-            .as_ref()
+            .filling()
             .is_some_and(|fill| fill.measuring > 0)
     }
 
@@ -114,7 +113,7 @@ impl App {
             fill.map(|fill| fill.picks.iter().map(|pick| pick.id.clone()).collect())
                 .unwrap_or_default()
         };
-        let before = ids(self.side_panel.filling.as_ref());
+        let before = ids(self.side_panel.filling());
         // More of the library measured keeps what is proposed and may
         // add to it, in place, unless it is the first there is to see.
         let measured = matches!(edit, FillEdit::Measured) && !before.is_empty();
@@ -122,7 +121,7 @@ impl App {
         if measured {
             return;
         }
-        let new: Vec<ResourceId> = ids(self.side_panel.filling.as_ref())
+        let new: Vec<ResourceId> = ids(self.side_panel.filling())
             .into_iter()
             .filter(|id| !before.contains(id))
             .collect();
@@ -136,7 +135,6 @@ impl App {
             FillEdit::Open(section) => {
                 // A fill has the side to itself, and the section's card
                 // closes off what it proposes.
-                self.side_panel.plan_panel = false;
                 if self.selected == Some(section) {
                     self.selected = None;
                 }
@@ -148,7 +146,7 @@ impl App {
                     .iter()
                     .flat_map(|folder| &folder.files)
                     .any(|file| self.usage.times(&file.id) > 0);
-                self.side_panel.filling = Some(Filling {
+                self.side_panel.open_fill(Filling {
                     section,
                     folder: 0,
                     kinds: [true, true, false],
@@ -179,7 +177,7 @@ impl App {
                 });
             }
             FillEdit::Close => {
-                self.side_panel.filling = None;
+                self.side_panel.close_fill();
                 return;
             }
             FillEdit::Accept => {
@@ -187,7 +185,7 @@ impl App {
                 return;
             }
             edit => {
-                let Some(fill) = &mut self.side_panel.filling else {
+                let Some(fill) = self.side_panel.filling_mut() else {
                     return;
                 };
                 match edit {
@@ -256,7 +254,7 @@ impl App {
     /// Chooses again for what is asked now, keeping `held` as well as
     /// what the operator kept.
     fn fill_propose(&mut self, held: &[ResourceId]) {
-        let Some(fill) = &self.side_panel.filling else {
+        let Some(fill) = self.side_panel.filling() else {
             return;
         };
         let plan = self.engine.0.plan();
@@ -335,7 +333,7 @@ impl App {
             .iter()
             .map(|&at| offered[at].0.clone())
             .collect();
-        if let Some(fill) = &mut self.side_panel.filling {
+        if let Some(fill) = self.side_panel.filling_mut() {
             fill.picks = picks;
             fill.chosen = chosen;
             fill.measuring = measuring;
@@ -344,7 +342,7 @@ impl App {
 
     /// What is proposed goes into the plan, at the end of its section.
     fn fill_accept(&mut self) {
-        let Some(fill) = self.side_panel.filling.take() else {
+        let Some(fill) = self.side_panel.close_fill() else {
             return;
         };
         if fill.picks.is_empty() {
@@ -388,7 +386,7 @@ impl App {
     /// The fill's panel, in the side panel's place: what to fill to, from
     /// where, of what kinds, in what order, and how near the time.
     pub(crate) fn fill_card(&self) -> Option<Element<'_, Message>> {
-        let fill = self.side_panel.filling.as_ref()?;
+        let fill = self.side_panel.filling()?;
         let p = self.palette;
         let edit = |edit: FillEdit| Message::SidePanel(SidePanelMsg::Fill(edit));
         let ground = move |_: &iced::Theme| container::Style {
@@ -640,7 +638,7 @@ impl App {
     /// What the fill proposes, as rows under its section that are not
     /// steps yet, and the ways to draw again, give up, or take them.
     pub(crate) fn fill_rows<'a>(&self, indent: f32) -> Option<Element<'a, Message>> {
-        let fill = self.side_panel.filling.as_ref()?;
+        let fill = self.side_panel.filling()?;
         let p = self.palette;
         let edit = |edit: FillEdit| Message::SidePanel(SidePanelMsg::Fill(edit));
         let today = chrono::Local::now().date_naive();

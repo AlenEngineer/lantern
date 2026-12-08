@@ -354,7 +354,7 @@ impl App {
                 // the fill.
                 if steps.is_empty() {
                     self.close_note();
-                    self.side_panel.filling = None;
+                    self.side_panel.close_fill();
                 }
                 self.rail.line_picked = None;
                 self.plan_edit.editing = None;

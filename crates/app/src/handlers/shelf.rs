@@ -32,7 +32,7 @@ impl App {
             }
             ShelfMsg::Filter(typed) => {
                 self.shelf.filter = typed;
-                if self.side_panel.lens != side::Lens::Add {
+                if self.side_panel.lens() != side::Lens::Add {
                     return self.update(Message::SidePanel(SidePanelMsg::Lens(side::Lens::Add)));
                 }
             }
