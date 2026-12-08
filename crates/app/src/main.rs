@@ -60,7 +60,7 @@ use crate::output::{fit, outputs};
 use crate::plan::drag::{Drag, Half};
 use crate::plan::files::{PlanFilesMsg, Plans, Store};
 use crate::plan::fill::{self, usage};
-use crate::plan::{edit, files, pane, rail};
+use crate::plan::{edit, files, pane, rail, track};
 use crate::script::{Script, Ui};
 use crate::stage::Stage;
 use crate::stage_view::slide;
@@ -317,6 +317,9 @@ struct App {
     /// How far down the plan's rows are scrolled: the places are where
     /// the rows would be at the top.
     pub(crate) plan_scrolled: f32,
+    /// The rows the plan's list was last built with, top to bottom: what
+    /// is let go over the list lands by where these are.
+    pub(crate) plan_rows: std::cell::RefCell<Vec<track::Key>>,
     /// The keys held that change what a press does.
     pub(crate) mods: iced::keyboard::Modifiers,
     /// The steps that were not let go where they were carried, and the
@@ -426,6 +429,7 @@ impl App {
             lengths,
             usage,
             plan_scrolled: 0.0,
+            plan_rows: std::cell::RefCell::default(),
             mods: iced::keyboard::Modifiers::default(),
             alarm: (Vec::new(), Vec::new()),
             attached: None,
@@ -634,17 +638,9 @@ impl App {
                 _ => None,
             }),
         ];
-        // The pointer is followed only while it holds a row, a dot of the
-        // rail or a pane's edge.
-        if self.drag.is_some()
-            || self.rail.pull.is_some()
-            || self.plan_edit.foot.is_some()
-            || self.plan_edit.sound_end.is_some()
-            || self.plan_edit.head.is_some()
-            || self.windows.resizing.is_some()
-            || self.shelf.carried.is_some()
-            || self.balk.is_some()
-        {
+        // The pointer is followed only while it holds something: a row, a
+        // dot of the rail, a pane's edge, something of the library.
+        if self.gesture().is_some() {
             subscriptions.push(iced::event::listen_with(cursor_event));
         }
         // A search on screen follows files added to or removed from a folder.

@@ -4,6 +4,7 @@
 //! the arms of its own variant above it.
 
 pub(crate) mod feed;
+pub(crate) mod gesture;
 pub(crate) mod mode;
 pub(crate) mod ops;
 pub(crate) mod plan_edit;

@@ -2,7 +2,7 @@
 
 use iced::Task;
 
-use crate::handlers::SidePanelMsg;
+use crate::handlers::{PlanEditMsg, SidePanelMsg};
 use crate::library::shelf::ShelfMsg;
 use crate::library::side;
 use crate::{App, Message, log};
@@ -23,6 +23,12 @@ impl App {
             }
             ShelfMsg::Seen(file) => {
                 self.shelf.seen.insert(file);
+            }
+            ShelfMsg::Add(new) => {
+                // Pulled far enough to be carried, the press was no click.
+                if self.shelf.clicked() {
+                    return self.update(Message::PlanEdit(PlanEditMsg::AddStep(new)));
+                }
             }
             ShelfMsg::Filter(typed) => {
                 self.shelf.filter = typed;

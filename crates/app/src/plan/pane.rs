@@ -2042,7 +2042,7 @@ impl App {
             }
             let index = match *row {
                 Listed::Gap => {
-                    put!(gap(lanes));
+                    put!(track::seen(track::Key::Gap, &places, gap(lanes)));
                     gapped = true;
                     continue;
                 }
@@ -2308,6 +2308,15 @@ impl App {
                 rows = rows.push(self.standby_row(resource, lined_up == Some(at)));
             }
         }
+        // What is let go over the list lands by where these rows are, and
+        // stays put over the place open for it.
+        self.plan_rows.replace(
+            seen_rows
+                .iter()
+                .copied()
+                .chain(gapped.then_some(track::Key::Gap))
+                .collect(),
+        );
         // The spans beside the line: each from the first to the last of
         // its steps in sight.
         let id_at = |at: usize| plan.steps()[at].id;
@@ -2778,11 +2787,15 @@ impl App {
                 layers = layers.push(iced::widget::pin(card).x(x).y(y));
             }
         }
-        mouse_area(
+        // The list says how much of it shows: what is let go there, under
+        // its last row too, lands in the plan.
+        mouse_area(track::seen(
+            track::Key::PlanView,
+            &places,
             scrolling(layers)
                 .id(ROWS)
                 .on_scroll(|seen| Message::PlanScrolled(seen.absolute_offset().y)),
-        )
+        ))
         .on_exit(Message::Pointer(PointerMsg::LeftPlan))
         .into()
     }
@@ -3169,8 +3182,11 @@ impl App {
         }
         // What can be done to the selected row comes up at its end while
         // the pointer is on it, in the length's place: at rest it is one
-        // line like the others.
-        let acting = selected && self.hovered.is_some_and(|(over, _)| over == step.id);
+        // line like the others. Not while something is pulled or carried
+        // over it: then it is a place to land, and must not change shape.
+        let acting = selected
+            && !self.is_gesture_active()
+            && self.hovered.is_some_and(|(over, _)| over == step.id);
         // Its dot is on the rail beside it. One the phone put on the
         // projector says so here.
         let ring = self.motion.ring().filter(|_| shown);
@@ -4235,7 +4251,9 @@ impl App {
                 .color(quiet)
                 .into(),
         };
-        let pointed = self.hovered.is_some_and(|(over, _)| over == id);
+        // Its arrow comes up under the pointer, but not under something
+        // pulled or carried over it.
+        let pointed = !self.is_gesture_active() && self.hovered.is_some_and(|(over, _)| over == id);
         let mut title = row![
             single_line(step.label.clone())
                 .size(NAME)
@@ -4723,12 +4741,11 @@ impl App {
 
     /// Whether the pointer is on the row of `id` and the row can change:
     /// not the selected one, which shows what can be done to it already,
-    /// and not while something is held or typed.
+    /// and not while something is pulled, carried or typed.
     fn pointed(&self, id: StepId) -> bool {
         self.hovered.is_some_and(|(over, _)| over == id)
             && self.selected != Some(id)
-            && !self.drag.as_ref().is_some_and(|drag| drag.moving)
-            && !self.shelf.carried.as_ref().is_some_and(|held| held.moving)
+            && !self.is_gesture_active()
             && self.plan_edit.editing.is_none()
             && self.can_edit()
             && (self.service.mode != crate::mode::Mode::Run
