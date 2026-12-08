@@ -1029,6 +1029,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   they are: the selected step no longer swaps its length for its buttons
   as the pointer crosses it, and a section's fold arrow no longer comes
   and goes.
+- A new section's name can be typed as soon as it is added, and F2
+  renames the selected section: its name turns into a field on its
+  heading, as a step's does in its row. Before, the typing went to the
+  search box. A double click on a section's heading now renames it
+  (in a service it still folds it); its arrow folds and opens it.
+- A section's right-click ring says all nine of its names on one line
+  each, none over another: a name is as wide as its words, "Rename" sits
+  over its button, and the colour swatch moved clear of it. A name that
+  would cover a button, such as a colour fanned out, isn't shown.
 - "Make a copy" in This plan has room either side of its words. Opening
   Your plans puts This plan away, so closing the list no longer pops it
   back open, and the phone remote shows a section's time as the exact

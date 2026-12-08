@@ -23,7 +23,9 @@ use crate::plan::files::Store;
 use crate::plan::track::Key;
 use crate::{App, Message, Shared, config};
 
-pub(super) fn app(home: &Path) -> App {
+/// An app booted against the empty home `home`, for the tests of what
+/// is drawn of it as well as of what its handlers do.
+pub(crate) fn app(home: &Path) -> App {
     let env = |key: &str| (key == "HOME").then(|| home.display().to_string());
     let (config, status) = config::load(env);
     let engine = Shared(Arc::new(Engine::new()));
