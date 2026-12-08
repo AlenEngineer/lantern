@@ -1,6 +1,40 @@
 use std::path::Path;
 
-use super::{Action, Flow, Over, Plan, PlanError, Span, SpanId, StepId};
+use super::{Action, Flow, Over, Plan, PlanError, SettleReport, Span, SpanId, StepId};
+
+/// The version of a plan file that doesn't say which it is: one saved
+/// before files said. It is read as it always was, old ways of keeping
+/// sections, joins and notes upgraded.
+pub const LEGACY_SCHEMA_VERSION: u32 = 1;
+
+/// The version every plan is saved in now (`"schema_version"`). A file
+/// in a newer one is refused ([`PlanError::UnknownVersion`]) rather than
+/// read in part and lost when saved over.
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+
+/// What a file that doesn't say its version is in.
+pub(super) fn legacy_version() -> u32 {
+    LEGACY_SCHEMA_VERSION
+}
+
+/// The version `saved` says it is in, checked: refused where it is one
+/// this version doesn't read. A version that isn't a number is left for
+/// reading the plan to refuse.
+fn check_version(saved: &serde_json::Value) -> Result<(), PlanError> {
+    let Some(found) = saved
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+    else {
+        return Ok(());
+    };
+    if (1..=u64::from(CURRENT_SCHEMA_VERSION)).contains(&found) {
+        return Ok(());
+    }
+    Err(PlanError::UnknownVersion {
+        found,
+        supported: CURRENT_SCHEMA_VERSION,
+    })
+}
 
 /// In a plan saved before there were spans, a section could end at a
 /// step: `"through"` in its action. Each such section's id, with the id
@@ -133,9 +167,23 @@ impl Plan {
         serde_json::to_string_pretty(self).expect("plans always serialize")
     }
 
-    /// Parses a plan from JSON.
+    /// Parses a plan from JSON. See [`from_json_reported`] for what was
+    /// changed to read it.
+    ///
+    /// [`from_json_reported`]: Plan::from_json_reported
     pub fn from_json(json: &str) -> Result<Self, PlanError> {
+        Self::from_json_reported(json).map(|(plan, _)| plan)
+    }
+
+    /// Parses a plan from JSON, with what settling it changed: a file
+    /// edited by hand, or saved by an older version, may hold sections
+    /// or spans that can't be as they are. Empty for a file this version
+    /// saved. Refused, with [`PlanError::UnknownVersion`], where the file
+    /// is in a newer format than [`CURRENT_SCHEMA_VERSION`]. The plan
+    /// read is in the current one.
+    pub fn from_json_reported(json: &str) -> Result<(Self, SettleReport), PlanError> {
         let saved: serde_json::Value = serde_json::from_str(json)?;
+        check_version(&saved)?;
         let ended = ends_before_spans(&saved);
         let advances = advances_before_joins(&saved);
         let noted = notes_on_steps(&saved);
@@ -145,11 +193,14 @@ impl Plan {
         plan.next_id = plan.next_id.max(max);
         let max = plan.spans.iter().map(|s| s.id.0 + 1).max().unwrap_or(0);
         plan.next_span = plan.next_span.max(max);
-        plan.upgrade_before_spans(&ended);
-        plan.upgrade_step_notes(noted);
-        plan.settle();
-        plan.upgrade_before_joins(&advances);
-        Ok(plan)
+        let ((), report) = plan.recorded(|plan| {
+            plan.upgrade_before_spans(&ended);
+            plan.upgrade_step_notes(noted);
+            plan.settle();
+            plan.upgrade_before_joins(&advances);
+        });
+        plan.schema_version = CURRENT_SCHEMA_VERSION;
+        Ok((plan, report))
     }
 
     /// Brings a plan saved before there were joins to how it is kept
@@ -244,5 +295,11 @@ impl Plan {
     /// Reads a plan from a file.
     pub fn load(path: impl AsRef<Path>) -> Result<Self, PlanError> {
         Self::from_json(&std::fs::read_to_string(path)?)
+    }
+
+    /// Reads a plan from a file, with what settling it changed. See
+    /// [`from_json_reported`](Plan::from_json_reported).
+    pub fn load_reported(path: impl AsRef<Path>) -> Result<(Self, SettleReport), PlanError> {
+        Self::from_json_reported(&std::fs::read_to_string(path)?)
     }
 }

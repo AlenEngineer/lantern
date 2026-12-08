@@ -119,7 +119,9 @@ fn a_plan_saved_before_fades_loads_and_saves_unchanged() {
     let plan = Plan::from_json(saved).unwrap();
     assert!(plan.steps().iter().all(|step| step.fade.is_none()));
     let written: serde_json::Value = serde_json::from_str(&plan.to_json()).unwrap();
-    let expected: serde_json::Value = serde_json::from_str(saved).unwrap();
+    let mut expected: serde_json::Value = serde_json::from_str(saved).unwrap();
+    // Saved again, it says which version it is in.
+    expected["schema_version"] = CURRENT_SCHEMA_VERSION.into();
     assert_eq!(written, expected);
 }
 
@@ -296,6 +298,7 @@ fn a_plan_saved_before_brackets_loads_and_saves_unchanged_but_its_join() {
         .unwrap()
         .remove("advance");
     expected["spans"][0]["flow"]["joined"] = true.into();
+    expected["schema_version"] = CURRENT_SCHEMA_VERSION.into();
     let written: serde_json::Value = serde_json::from_str(&plan.to_json()).unwrap();
     assert_eq!(written, expected);
     assert_eq!(Plan::from_json(&plan.to_json()).unwrap(), plan);
