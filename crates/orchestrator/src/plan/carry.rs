@@ -44,8 +44,13 @@ impl Plan {
     /// Puts `rows` in at `to` in this plan, which they are not in: in
     /// the section it names, and in every section around that one that
     /// would otherwise end where they go in. A section among them holds
-    /// nothing.
-    fn lay_in(&mut self, rows: Vec<Step>, to: Place) -> Result<(), CarryError> {
+    /// up to the row `kept` gives it, and nothing where it gives none.
+    pub(super) fn lay_in(
+        &mut self,
+        rows: Vec<Step>,
+        to: Place,
+        kept: &[(StepId, StepId)],
+    ) -> Result<(), CarryError> {
         let index = to.index.min(self.steps.len());
         let (ending, around) = self.ending_at(index);
         let grows = match ending.iter().position(|id| Some(*id) == to.section) {
@@ -62,11 +67,13 @@ impl Plan {
                 *end = last;
             }
         }
-        lasts.extend(
-            rows.iter()
-                .filter(|step| step.is_section())
-                .map(|step| (step.id, step.id)),
-        );
+        lasts.extend(rows.iter().filter(|step| step.is_section()).map(|step| {
+            let last = kept
+                .iter()
+                .find(|(section, _)| *section == step.id)
+                .map_or(step.id, |(_, last)| *last);
+            (step.id, last)
+        }));
         self.steps.splice(index..index, rows);
         self.shape(&lasts).map_err(|_| CarryError::Nowhere)
     }
@@ -84,7 +91,7 @@ impl Plan {
         let mut next = self.clone();
         let step = next.new_step(label, action);
         let id = step.id;
-        next.lay_in(vec![step], to)?;
+        next.lay_in(vec![step], to, &[])?;
         *self = next;
         Ok(id)
     }
@@ -160,7 +167,7 @@ impl Plan {
             .filter(|id| steps.contains(id))
             .collect();
         let (mut next, rows) = self.without(&carried);
-        next.lay_in(rows, to)?;
+        next.lay_in(rows, to, &[])?;
         // Each span's carried steps, and whether it is crossed.
         let mut crossed = Vec::new();
         let mut among = Vec::new();

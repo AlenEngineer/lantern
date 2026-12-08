@@ -5,8 +5,10 @@
 //! edits, carries and saving.
 
 mod carry;
+mod command;
 mod edit;
 mod persist;
+mod report;
 mod sections;
 mod spans;
 mod step;
@@ -24,7 +26,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::timing::TimeOfDay;
 
+pub use command::{PlanCommand, PlanCommandError, PlanDelta, PlanEffect};
 pub use lantern_showman::Layout;
+pub use persist::{CURRENT_SCHEMA_VERSION, LEGACY_SCHEMA_VERSION};
+pub use report::{DepthClamped, DroppedSpan, LastCleared, SettleReport, SpanDropped};
 pub use step::{Action, Fade, Meets, Picture, Step, StepId, StepSound};
 pub use types::{
     BracketError, COLORS, Carried, Carry, CarryError, DEEPEST, Drawn, Ending, Flow, FlowOf, Looped,
@@ -44,6 +49,19 @@ pub enum PlanError {
     /// The file is not a valid plan.
     #[error("invalid plan: {0}")]
     Format(#[from] serde_json::Error),
+    /// The file says it is kept in a way this version doesn't know: it
+    /// was saved by a newer version of the app, or is damaged. Nothing
+    /// is read from it, so nothing in it is lost by saving over it here.
+    #[error(
+        "the plan is saved in format version {found}, and this version reads up to {supported}: \
+         open it with a newer version"
+    )]
+    UnknownVersion {
+        /// The version the file says it is in.
+        found: u64,
+        /// The newest version this one reads: [`CURRENT_SCHEMA_VERSION`].
+        supported: u32,
+    },
 }
 
 fn is_none_yet(next: &u64) -> bool {
@@ -59,6 +77,11 @@ fn is_none_yet(next: &u64) -> bool {
 /// plan's own [`flow`](Plan::flow) for all of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
+    /// How the plan is kept in its file: [`CURRENT_SCHEMA_VERSION`] for
+    /// one made or read here; a file that doesn't say is
+    /// [`LEGACY_SCHEMA_VERSION`].
+    #[serde(default = "persist::legacy_version")]
+    schema_version: u32,
     /// E.g. "Sunday service, March 3".
     pub title: String,
     steps: Vec<Step>,
@@ -105,6 +128,9 @@ pub struct Plan {
     /// whether every one of them goes on by itself.
     #[serde(default, skip_serializing_if = "Flow::is_usual")]
     pub flow: Flow,
+    /// What settling changes while a command runs ([`Plan::recorded`]).
+    #[serde(skip)]
+    recorder: report::Recorder,
 }
 
 impl Default for Plan {
@@ -118,6 +144,7 @@ impl Plan {
     /// An empty plan.
     pub fn new(title: impl Into<String>) -> Self {
         Self {
+            schema_version: CURRENT_SCHEMA_VERSION,
             title: title.into(),
             steps: Vec::new(),
             next_id: 0,
@@ -133,7 +160,14 @@ impl Plan {
             target: None,
             standby: Vec::new(),
             flow: Flow::default(),
+            recorder: report::Recorder::default(),
         }
+    }
+
+    /// How this plan is kept in its file: [`CURRENT_SCHEMA_VERSION`],
+    /// unless it was deserialized by hand from a file that predates it.
+    pub fn schema_version(&self) -> u32 {
+        self.schema_version
     }
 
     /// All steps, in order.
@@ -251,7 +285,41 @@ impl Plan {
     /// order again. Of two loops or drawn orders left half over each
     /// other, the newer goes. Moving or removing steps can leave any of
     /// these.
-    fn settle(&mut self) {
+    ///
+    /// Every change made to the plan settles it, so this changes nothing
+    /// on a plan that came from one. Returns what it changed: see
+    /// [`settle_report`](Plan::settle_report) to ask without changing.
+    pub fn settle(&mut self) -> SettleReport {
+        let report = self.settle_here();
+        if let Some(gathered) = &mut self.recorder.0 {
+            gathered.absorb(report.clone());
+        }
+        report
+    }
+
+    /// What [`settle`](Plan::settle) would change, with the plan left as
+    /// it is: empty for any plan made by this crate's methods, and the
+    /// way to find what is unsettled in one deserialized by hand.
+    pub fn settle_report(&self) -> SettleReport {
+        self.clone().settle_here()
+    }
+
+    /// Runs `f` on the plan, gathering what every settle in it changes.
+    /// Nested, the outer gathering gets the inner's too.
+    pub(super) fn recorded<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, SettleReport) {
+        let outer = self.recorder.0.replace(SettleReport::default());
+        let result = f(self);
+        let report = self.recorder.0.take().unwrap_or_default();
+        self.recorder.0 = outer;
+        if let Some(outer) = &mut self.recorder.0 {
+            outer.absorb(report.clone());
+        }
+        (result, report)
+    }
+
+    /// [`settle`](Plan::settle), without telling a recording.
+    fn settle_here(&mut self) -> SettleReport {
+        let mut report = SettleReport::default();
         // Each section's depth, outermost first: the sections still open
         // where it is are those around it.
         let mut open: Vec<(u8, Option<usize>)> = Vec::new();
@@ -267,7 +335,15 @@ impl Plan {
             };
             close(&mut open, depth);
             let most = open.last().map_or(0, |(holder, _)| holder + 1).min(DEEPEST);
-            let depth = depth.min(most);
+            let clamped = depth.min(most);
+            if clamped != depth {
+                report.depths.push(DepthClamped {
+                    section: self.steps[at].id,
+                    from: depth,
+                    to: clamped,
+                });
+            }
+            let depth = clamped;
             close(&mut open, depth);
             self.steps[at].set_depth(depth);
             // Where it ends by its own last row, if that is after it.
@@ -295,6 +371,10 @@ impl Plan {
                 .position(last)
                 .is_some_and(|last| last >= at && last < bound.end);
             if !held {
+                report.lasts.push(LastCleared {
+                    section: self.steps[at].id,
+                    was: last,
+                });
                 self.steps[at].set_last(None);
             }
         }
@@ -310,12 +390,16 @@ impl Plan {
                     first: last,
                     last: first,
                 };
+                report.turned.push(span.id);
             }
+            let dropped = |why| DroppedSpan { span: span.id, why };
             let Ok(reach) = self.reach(span.over) else {
+                report.dropped.push(dropped(SpanDropped::Missing));
                 continue;
             };
-            if reach.is_some_and(|reach| self.heading_among(reach)) {
+            if span.flow.shuffle && reach.is_some_and(|reach| self.heading_among(reach)) {
                 span.flow.shuffle = false;
+                report.flattened.push(span.id);
             }
             let fits = !span.flow.shapes()
                 || kept
@@ -323,33 +407,42 @@ impl Plan {
                     .filter(|(other, _)| other.flow.shapes())
                     .all(|(_, other)| !half_over(reach, *other));
             let alone = span.is_bare_join() && reach.is_none_or(|(first, last)| first == last);
-            if !span.flow.is_usual() && fits && !alone {
-                kept.push((span, reach));
+            let why = if span.flow.is_usual() {
+                Some(SpanDropped::Usual)
+            } else if !fits {
+                Some(SpanDropped::HalfOver)
+            } else if alone {
+                Some(SpanDropped::Alone)
+            } else {
+                None
+            };
+            match why {
+                Some(why) => report.dropped.push(dropped(why)),
+                None => kept.push((span, reach)),
             }
         }
         self.spans = kept.into_iter().map(|(span, _)| span).collect();
         // And a note that was on what is gone is on what is left.
+        let notes: Vec<crate::NoteId> = self.notes.iter().map(|note| note.id).collect();
         self.keep_notes();
+        report.notes = notes
+            .into_iter()
+            .filter(|id| !self.notes.iter().any(|note| note.id == *id))
+            .collect();
+        report
     }
 
     /// A step with a new id, not yet in the plan.
     fn new_step(&mut self, label: impl Into<String>, action: Action) -> Step {
+        let mut step = Step::new(label, action);
+        step.id = self.new_id();
+        step
+    }
+
+    /// A step id no step of the plan has had.
+    fn new_id(&mut self) -> StepId {
         let id = StepId(self.next_id);
         self.next_id += 1;
-        Step {
-            id,
-            label: label.into(),
-            action,
-            estimate: None,
-            flow: Flow::default(),
-            sound: None,
-            picture: Picture::Own,
-            silent: false,
-            fade: Fade::default(),
-            sound_fade: None,
-            layout: Layout::One,
-            look: None,
-            filled: false,
-        }
+        id
     }
 }

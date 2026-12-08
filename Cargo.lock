@@ -2960,6 +2960,7 @@ dependencies = [
  "lantern-source-bible",
  "lantern-source-link",
  "lantern-source-local",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

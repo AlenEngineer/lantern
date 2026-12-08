@@ -19,6 +19,7 @@ thiserror.workspace = true
 lantern-source-local.workspace = true
 lantern-source-link.workspace = true
 lantern-source-bible.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

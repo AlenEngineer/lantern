@@ -30,9 +30,11 @@ pub mod timing;
 
 pub use note::{Note, NoteId, NoteOn};
 pub use plan::{
-    Action, BracketError, COLORS, Carried, Carry, CarryError, DEEPEST, Drawn, Ending, Fade, Flow,
-    FlowOf, Layout, Looped, Meets, Over, Picture, Place, Plan, PlanError, Repeat, Span, SpanError,
-    SpanId, Step, StepId, StepSound,
+    Action, BracketError, COLORS, CURRENT_SCHEMA_VERSION, Carried, Carry, CarryError, DEEPEST,
+    DepthClamped, Drawn, DroppedSpan, Ending, Fade, Flow, FlowOf, LEGACY_SCHEMA_VERSION,
+    LastCleared, Layout, Looped, Meets, Over, Picture, Place, Plan, PlanCommand, PlanCommandError,
+    PlanDelta, PlanEffect, PlanError, Repeat, SettleReport, Span, SpanDropped, SpanError, SpanId,
+    Step, StepId, StepSound,
 };
 pub use rehearse::Rehearsal;
 pub use session::{Coming, LogEntry, Session};
