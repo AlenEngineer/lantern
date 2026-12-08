@@ -1,0 +1,31 @@
+# The side panel while planning: one thing has its place at a time. A new
+# plan's settings open for its name and give the library back once it is
+# typed; the lenses are named tabs over the library's own find box; what
+# Lantern searches and the steps it adds are small groups over the
+# folders; the selected row keeps its name under the pointer; and the
+# search open leaves the plan its rows. A fresh data folder opens on the
+# plans list. Run it again with E2E_DASHBOARD_SCALE=2 for a narrow window.
+wait 2500
+press ctrl+n
+wait 800
+shot 1-new-plan-naming
+rename Easter
+wait 800
+shot 2-named-library-back
+section 5 Bienvenida
+add fixtures/image.png
+add fixtures/video.mp4
+library Black screen
+wait 1500
+shot 3-library-and-plan
+# The new step opens on its name: Esc leaves it as it is.
+press escape
+step 4
+wait 400
+pointer-at-row 4 middle
+wait 1000
+shot 4-selected-row-under-the-pointer
+type image
+wait 1500
+shot 5-search-open
+quit

@@ -156,7 +156,7 @@ impl Category {
             Category::Keys => Icon::Keyboard,
             Category::Phone => Icon::Phone,
             Category::Service => Icon::Command,
-            Category::Look => Icon::Tune,
+            Category::Look => Icon::Palette,
         }
     }
 }

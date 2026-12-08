@@ -7,8 +7,10 @@
 //! Each file becomes a [`Resource`] with:
 //!
 //! - **title**: the file name without extension, `_` turned into spaces;
-//! - **subtitle**: the folder label and the sub-folders, e.g. `Music / Hymns`;
-//! - **tags**: the same folder names, so searching `hymns` finds everything inside;
+//! - **folder**: the folder label and the sub-folders, as a [`FolderPath`];
+//! - **subtitle**: the same folder written out, e.g. `Music / Hymns`;
+//! - **tags**: the same folder names, the label first, so searching `hymns`
+//!   finds everything inside (kept for callers that read folders from them);
 //! - **meta**: `extension` and `size` (bytes).
 //!
 //! A folder whose files are named by number or code (`004.mp4`) can have a
@@ -19,11 +21,10 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::iter;
 use std::path::{Path, PathBuf};
 
 use lantern_resource::{
-    Capabilities, Kind, Location, Resource, ResourceId, Source, SourceError, SourceId,
+    Capabilities, FolderPath, Kind, Location, Resource, ResourceId, Source, SourceError, SourceId,
 };
 use walkdir::{DirEntry, WalkDir};
 
@@ -181,12 +182,8 @@ impl LocalSource {
             return None;
         }
 
-        let label = folder.display_label();
-        let parents = relative_parents(&folder.path, path);
-        let subtitle = iter::once(label.as_str())
-            .chain(parents.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(" / ");
+        let within =
+            FolderPath::new(folder.display_label()).join(relative_parents(&folder.path, path));
 
         let mut resource = Resource::new(
             ResourceId::new(&self.id, &path.to_string_lossy()),
@@ -194,12 +191,12 @@ impl LocalSource {
             kind,
             Location::File(path.to_path_buf()),
         )
-        .with_subtitle(subtitle)
-        .with_tag(label)
+        .with_subtitle(within.to_string())
         .with_meta("extension", extension);
-        for parent in parents {
-            resource = resource.with_tag(parent);
+        for name in within.segments() {
+            resource = resource.with_tag(name);
         }
+        resource = resource.with_folder(within);
         if let Ok(metadata) = entry.metadata() {
             resource = resource.with_meta("size", metadata.len().to_string());
         }
@@ -346,6 +343,7 @@ mod tests {
             .unwrap();
         assert_eq!(hymn.kind, Kind::Audio);
         assert_eq!(hymn.subtitle.as_deref(), Some("Music / Hymns"));
+        assert_eq!(hymn.folder, Some(FolderPath::new("Music").child("Hymns")));
         assert_eq!(hymn.tags, ["Music", "Hymns"]);
         assert_eq!(hymn.meta["extension"], "mp3");
         assert_eq!(hymn.meta["size"], "4");
@@ -362,6 +360,45 @@ mod tests {
         let items = source([folder]).scan().unwrap();
         assert_eq!(titles(items.clone()), ["intro"]);
         assert_eq!(items[0].subtitle.as_deref(), Some("Música"));
+        assert_eq!(items[0].folder, Some(FolderPath::new("Música")));
+    }
+
+    #[test]
+    fn every_file_records_its_folder() {
+        let dir = tree();
+        let deep = dir.path().join("Music/Hymns/Kids");
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("Cristo_me_ama.mp3"), b"data").unwrap();
+        let items = source([
+            Folder::new(dir.path().join("Music")).labeled("Música"),
+            Folder::new(dir.path().join("Videos")),
+        ])
+        .scan()
+        .unwrap();
+
+        let folder_of = |title: &str| {
+            let item = items.iter().find(|r| r.title == title).unwrap();
+            item.folder.clone().unwrap()
+        };
+        let musica = FolderPath::new("Música");
+        assert_eq!(folder_of("intro"), musica);
+        assert_eq!(folder_of("cover"), musica);
+        assert_eq!(
+            folder_of("Santo santo santo"),
+            musica.clone().child("Hymns")
+        );
+        assert_eq!(
+            folder_of("Cristo me ama"),
+            musica.clone().join(["Hymns", "Kids"])
+        );
+        assert_eq!(folder_of("Bienvenida"), FolderPath::new("Videos"));
+
+        // Tags and subtitle still say the same, for callers that read them.
+        for item in &items {
+            let folder = item.folder.as_ref().unwrap();
+            assert_eq!(item.tags, folder.segments().collect::<Vec<_>>());
+            assert_eq!(item.subtitle.as_deref(), Some(folder.to_string().as_str()));
+        }
     }
 
     #[test]

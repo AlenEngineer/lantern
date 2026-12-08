@@ -88,6 +88,11 @@ const BADGE_INSET: f32 = 2.0;
 const BADGE_PAD: f32 = 3.0;
 /// How wide the column of the steps' times of day is.
 const TIME_WIDE: f32 = 40.0;
+/// The least the plan is wide for the selected row to have rename and
+/// remove at its end under the pointer: a tall row, with its picture, and
+/// a one-line row. Narrower, its name has the room.
+const CONTROLS_LEAST_TALL: f32 = 400.0;
+const CONTROLS_LEAST_LINE: f32 = 320.0;
 /// How large a section's name is on its header, a little over its
 /// steps' names, how wide the gauge of its time is, and how tall the
 /// header's line is.
@@ -1726,13 +1731,7 @@ impl App {
             .filter(|drag| !drag.is_section())
             .map(|drag| drag.carried.iter().copied().take(PLACES).collect())
             // Files carried in from the library have a step's place each.
-            .or_else(|| {
-                held.map(|held| {
-                    (0..(1 + held.more.len()).min(PLACES))
-                        .map(held_place)
-                        .collect()
-                })
-            })
+            .or_else(|| held.map(|held| (0..held.rows().min(PLACES)).map(held_place).collect()))
             .unwrap_or_default();
         let blockwise = moving
             .filter(|drag| drag.is_section())
@@ -1974,8 +1973,7 @@ impl App {
         // in as that section's steps.
         let fill_of = self
             .side_panel
-            .filling
-            .as_ref()
+            .filling()
             .and_then(|fill| plan.position(fill.section));
         let fill_at = fill_of.map(|at| plan.group_end(at));
         let fill_indent = fill_of.map_or(0.0, |at| {
@@ -2019,7 +2017,7 @@ impl App {
                     .filter(|id| plan.position(**id).is_some_and(|at| at < index))
                     .count()
         };
-        let fill_section = self.side_panel.filling.as_ref().map(|fill| fill.section);
+        let fill_section = self.side_panel.filling().map(|fill| fill.section);
         let mut closed = closing.is_none();
         let mut filled = fill_at.is_none();
         for row in &rows_listed {
@@ -2042,7 +2040,7 @@ impl App {
             }
             let index = match *row {
                 Listed::Gap => {
-                    put!(gap(lanes));
+                    put!(track::seen(track::Key::Gap, &places, gap(lanes)));
                     gapped = true;
                     continue;
                 }
@@ -2308,6 +2306,15 @@ impl App {
                 rows = rows.push(self.standby_row(resource, lined_up == Some(at)));
             }
         }
+        // What is let go over the list lands by where these rows are, and
+        // stays put over the place open for it.
+        self.plan_rows.replace(
+            seen_rows
+                .iter()
+                .copied()
+                .chain(gapped.then_some(track::Key::Gap))
+                .collect(),
+        );
         // The spans beside the line: each from the first to the last of
         // its steps in sight.
         let id_at = |at: usize| plan.steps()[at].id;
@@ -2742,7 +2749,7 @@ impl App {
             select: (tree && can).then_some(p.primary),
             band_anywhere: tree && can && self.mods.shift(),
             rows: seen_rows,
-            filling: self.side_panel.filling.is_some(),
+            filling: self.side_panel.filling().is_some(),
         };
         // Leaving the list means letting go would move nothing.
         let mut layers = stack![
@@ -2778,11 +2785,15 @@ impl App {
                 layers = layers.push(iced::widget::pin(card).x(x).y(y));
             }
         }
-        mouse_area(
+        // The list says how much of it shows: what is let go there, under
+        // its last row too, lands in the plan.
+        mouse_area(track::seen(
+            track::Key::PlanView,
+            &places,
             scrolling(layers)
                 .id(ROWS)
                 .on_scroll(|seen| Message::PlanScrolled(seen.absolute_offset().y)),
-        )
+        ))
         .on_exit(Message::Pointer(PointerMsg::LeftPlan))
         .into()
     }
@@ -3048,15 +3059,13 @@ impl App {
             (_, tone) => tone.text(p),
         };
         // The name is edited where it's read.
-        let title: Element<'_, Message> = if self.editing(step.id, Part::Name) {
-            self.name_field(step)
-        } else {
+        let title = self.inline_name_or_text(step, BODY, || {
             single_line(step.label.clone())
                 .size(BODY)
                 .font(if tone == Tone::Plain { MEDIUM } else { BOLD })
                 .color(label_color)
                 .into()
-        };
+        });
         // One short thing at the row's end, the most pressing there is:
         // what's wrong with the step, how far the stage is into it, when
         // it goes on by itself, what kind it is; else how long it takes.
@@ -3155,9 +3164,28 @@ impl App {
                 .into(),
             None => end,
         };
+        // What can be done to the selected row comes up while the pointer
+        // is on it, and never where its name is: rename and remove, small,
+        // at its end before its length, and what only this step offers
+        // under its name. At rest it is as the other rows are, and so it
+        // is while its name or length is typed: the field has the room.
+        let acting = selected
+            && !self.is_gesture_active()
+            && self.plan_edit.editing.is_none()
+            && self.hovered.is_some_and(|(over, _)| over == step.id);
+        // A one-line row with nothing to say under its name has them
+        // there as long as it is selected: a row that grew under the
+        // pointer pushed every row below it down.
+        let own = match acting || (selected && facts.is_none() && said.is_none()) {
+            true => self.step_own_actions(step),
+            false => None,
+        };
         let mut label = column![title];
         if self.editing(step.id, Part::Search) {
             label = label.push(self.search_field(step));
+        } else if let Some(own) = own {
+            // In its second line's place: the row is no taller for it.
+            label = label.push(own);
         } else if let Some(facts) = facts {
             label = label.push(under_name(p, &facts.under));
         } else if (selected || on_now)
@@ -3167,10 +3195,6 @@ impl App {
             // of it: its end has the length to click.
             label = label.push(single_line(said.clone()).size(META).color(said_color));
         }
-        // What can be done to the selected row comes up at its end while
-        // the pointer is on it, in the length's place: at rest it is one
-        // line like the others.
-        let acting = selected && self.hovered.is_some_and(|(over, _)| over == step.id);
         // Its dot is on the rail beside it. One the phone put on the
         // projector says so here.
         let ring = self.motion.ring().filter(|_| shown);
@@ -3220,8 +3244,17 @@ impl App {
             )),
             None => line,
         };
+        // Its name comes first: in a plan too narrow for both, the
+        // controls give way, and the ring and the keys still do it all.
+        let controls_least = match facts {
+            Some(_) => CONTROLS_LEAST_TALL,
+            None => CONTROLS_LEAST_LINE,
+        };
         let line = match (acting, pointed) {
-            (true, _) => line.push(self.step_actions(step)).push(end),
+            (true, _) if self.plan_width() >= controls_least => {
+                line.push(self.step_controls(step)).push(end)
+            }
+            (true, _) => line.push(end),
             (false, true) => line,
             (false, false) => line.push(end),
         };
@@ -3519,29 +3552,11 @@ impl App {
     /// left out, so it is what has been put in so far; that with
     /// sections' times; and whether something comes again with no end.
     fn plan_sums(&self, plan: &Plan) -> PlanSums {
-        let length = |step: &Step| self.loaded_length(step);
-        let total = lantern_engine::timing::schedule(plan, &length).total;
-        let mut bare = plan.clone();
-        let sections: Vec<StepId> = bare
-            .steps()
-            .iter()
-            .filter(|step| step.is_section())
-            .map(|step| step.id)
-            .collect();
-        for id in sections {
-            if let Some(Step {
-                action: Action::Section { budget, .. },
-                ..
-            }) = bare.get_mut(id)
-            {
-                *budget = None;
-            }
-        }
-        let filled = lantern_engine::timing::schedule(&bare, &length);
+        let schedule = lantern_engine::timing::schedule(plan, &|step| self.loaded_length(step));
         PlanSums {
-            filled: filled.total,
-            total,
-            open: filled.open,
+            filled: schedule.filled,
+            total: schedule.total,
+            open: schedule.open,
             guessed: plan
                 .steps()
                 .iter()
@@ -4148,8 +4163,9 @@ impl App {
         (rail, stop)
     }
 
-    /// The line of a section's header: its name in `color`, as quiet as
-    /// what has played once it is over in a service, and what it takes
+    /// The line of a section's header: its name in `color` (a field
+    /// while it is renamed), as quiet as what has played once it is over
+    /// in a service, and what it takes
     /// against the time it is given, with a gauge while planning and in
     /// its pace's tint in a service; or, heading the service's `round`th
     /// time round it (from 0), which round. Folded, it says how many steps
@@ -4235,15 +4251,23 @@ impl App {
                 .color(quiet)
                 .into(),
         };
-        let pointed = self.hovered.is_some_and(|(over, _)| over == id);
-        let mut title = row![
+        // Its arrow comes up under the pointer, but not under something
+        // pulled or carried over it.
+        let pointed = !self.is_gesture_active() && self.hovered.is_some_and(|(over, _)| over == id);
+        // Its name is edited where it's read, as a step's is: once, on
+        // the heading of its first time round.
+        let read = || {
             single_line(step.label.clone())
                 .size(NAME)
                 .font(BOLD)
                 .color(hue)
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center);
+                .into()
+        };
+        let name = match round {
+            0 => self.inline_name_or_text(step, NAME, read),
+            _ => read(),
+        };
+        let mut title = row![name].spacing(6).align_y(Alignment::Center);
         if folded || pointed {
             title = title.push(track::seen(
                 track::Key::Chevron(id),
@@ -4286,8 +4310,9 @@ impl App {
     /// in. Folded, it stands for all it holds: they are a stacked dot on
     /// the line. Its words start where the steps' pictures do, so the
     /// lines down the dots pass them by. Pressed it is picked, held and
-    /// moved it is carried, twice or by its arrow it folds or opens, and a
-    /// right click opens its ring.
+    /// moved it is carried, twice its name is typed over where it is (in
+    /// a service it folds or opens instead), by its arrow it folds or
+    /// opens, and a right click opens its ring.
     #[allow(clippy::too_many_arguments)]
     fn header<'a>(
         &self,
@@ -4456,8 +4481,8 @@ impl App {
         }
     }
 
-    /// What a section's ring shows under it: its name (a field while it
-    /// is renamed), the time it is given, the time of day it should be
+    /// What a section's ring shows under it: its name (renamed on its
+    /// header, not here), the time it is given, the time of day it should be
     /// over by, what it takes, and when it is expected to end. In `p`,
     /// the ring's colours, bright over the plan gone dim.
     pub(crate) fn section_card(
@@ -4472,18 +4497,14 @@ impl App {
             Action::Section { budget, .. } => budget.filter(|budget| !budget.is_zero()),
             _ => None,
         };
-        let name: Element<'_, Message> = match self.editing(id, Part::Name) {
-            true => self.name_field(step),
-            false => container(
-                single_line(step.label.clone())
-                    .size(BODY)
-                    .font(BOLD)
-                    .color(p.primary),
-            )
-            .width(Fill)
-            .clip(true)
-            .into(),
-        };
+        let name = container(
+            single_line(step.label.clone())
+                .size(BODY)
+                .font(BOLD)
+                .color(p.primary),
+        )
+        .width(Fill)
+        .clip(true);
         let can = self.can_edit();
         let quiet = p.on_surface_variant;
         let small = |label: &'static str, does: Message| -> Element<'_, Message> {
@@ -4723,12 +4744,11 @@ impl App {
 
     /// Whether the pointer is on the row of `id` and the row can change:
     /// not the selected one, which shows what can be done to it already,
-    /// and not while something is held or typed.
+    /// and not while something is pulled, carried or typed.
     fn pointed(&self, id: StepId) -> bool {
         self.hovered.is_some_and(|(over, _)| over == id)
             && self.selected != Some(id)
-            && !self.drag.as_ref().is_some_and(|drag| drag.moving)
-            && !self.shelf.carried.as_ref().is_some_and(|held| held.moving)
+            && !self.is_gesture_active()
             && self.plan_edit.editing.is_none()
             && self.can_edit()
             && (self.service.mode != crate::mode::Mode::Run
@@ -5601,6 +5621,103 @@ mod tests {
 
     const MIN: Duration = Duration::from_secs(60);
     const SECOND: Duration = Duration::from_secs(1);
+
+    /// The ids of the fields in `element` that can take the typing, laid
+    /// out as on a window, with no window: what focusing one by its id
+    /// would find.
+    fn fields(mut element: Element<'_, Message>) -> Vec<iced::advanced::widget::Id> {
+        use iced::advanced::renderer::Headless;
+        use iced::advanced::widget::operation::Focusable;
+        use iced::advanced::widget::{Id, Operation, Tree};
+        use iced::advanced::{Layout, layout};
+        struct Fields(Vec<Id>);
+        impl Operation for Fields {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+            fn focusable(&mut self, id: Option<&Id>, _: iced::Rectangle, _: &mut dyn Focusable) {
+                self.0.extend(id.cloned());
+            }
+        }
+        let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("a renderer that needs no window");
+        let mut tree = Tree::new(element.as_widget());
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(1280.0, 720.0));
+        let node = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let mut fields = Fields(Vec::new());
+        element
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &renderer, &mut fields);
+        fields.0
+    }
+
+    #[test]
+    fn a_sections_name_is_typed_in_its_header_as_a_steps_is_in_its_row() {
+        use iced::advanced::widget::Id;
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        // In the plan, not in the list of plans the app starts on.
+        app.plan_files.plans.mode = files::Mode::Steps;
+        let add = |app: &mut App, new: NewStep| {
+            let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(new)));
+            app.selected.expect("what is added is selected")
+        };
+        let section = add(&mut app, NewStep::Section);
+        let name = |id: StepId| Id::from(crate::plan::edit::part_id(id, Part::Name));
+        // The header's own line: the field that a rename focuses is on
+        // it while the section is renamed, and only then.
+        let head = |app: &App| {
+            let plan = app.engine.0.plan();
+            let at = plan.position(section).unwrap();
+            fields(
+                app.head_line(&plan, &app.timing(), at, iced::Color::WHITE, false, 0)
+                    .into(),
+            )
+        };
+        assert_eq!(app.plan_edit.editing, Some((section, Part::Name)));
+        assert_eq!(head(&app), [name(section)]);
+        // On the whole dashboard it is there once: one field takes the
+        // typing, not two.
+        let count = |app: &App, id: StepId| {
+            fields(app.dashboard_view())
+                .into_iter()
+                .filter(|field| *field == name(id))
+                .count()
+        };
+        assert_eq!(count(&app, section), 1);
+        // Heading a later round of a service, it is only read.
+        let plan = app.engine.0.plan();
+        let later = app.head_line(&plan, &app.timing(), 0, iced::Color::WHITE, false, 1);
+        assert!(fields(later.into()).is_empty());
+        // Done, it is read again.
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(None)));
+        assert!(head(&app).is_empty());
+        assert_eq!(count(&app, section), 0);
+        // A step's row says its name through the same: its field is
+        // there while it is renamed, and the section's is not.
+        let step = add(&mut app, NewStep::BlackScreen);
+        assert_eq!(app.plan_edit.editing, Some((step, Part::Name)));
+        assert_eq!(count(&app, step), 1);
+        assert_eq!(count(&app, section), 0);
+        // With the section's ring open its name is still typed in its
+        // header: its card under the ring only reads it.
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+            section,
+            Part::Name,
+        )))));
+        app.rail.ring = Some(crate::plan::rail::Ring {
+            on: crate::plan::rail::RingOn::All(section),
+            at: iced::Point::new(640.0, 360.0),
+            colors: false,
+        });
+        assert_eq!(count(&app, section), 1);
+    }
 
     #[test]
     fn the_title_says_a_plans_steps_its_sum_its_goal_and_its_times() {

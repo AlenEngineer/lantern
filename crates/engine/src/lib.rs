@@ -29,17 +29,19 @@ pub use lantern_orchestrator::timing::{
     self, Basis, Estimate, Pace, Phase, Schedule, SectionTiming, TimeOfDay, Timing,
 };
 pub use lantern_orchestrator::{
-    Action, BracketError, COLORS, Carried, Carry, CarryError, Coming, DEEPEST, Drawn, Ending, Fade,
-    Flow, FlowOf, Layout, LogEntry, Looped, Meets, Note, NoteId, NoteOn, Over, Picture, Place,
-    Plan, PlanError, Rehearsal, Repeat, Session, Span, SpanError, SpanId, Step, StepId, StepSound,
-    fill,
+    Action, BracketError, COLORS, CURRENT_SCHEMA_VERSION, Carried, Carry, CarryError, Coming,
+    DEEPEST, DepthClamped, Drawn, DroppedSpan, Ending, Fade, Flow, FlowOf, LEGACY_SCHEMA_VERSION,
+    LastCleared, Layout, LogEntry, Looped, Meets, Note, NoteId, NoteOn, Over, Picture, Place, Plan,
+    PlanCommand, PlanCommandError, PlanDelta, PlanEffect, PlanError, Rehearsal, Repeat, Session,
+    SettleReport, Span, SpanDropped, SpanError, SpanId, Step, StepId, StepSound, fill,
 };
 pub use lantern_resource::{
-    Capabilities, Hit, Kind, Location, Query, Resource, ResourceId, Source, SourceError, SourceId,
+    Capabilities, FolderPath, Hit, Kind, Location, Query, Resource, ResourceId, Source,
+    SourceError, SourceId,
 };
 pub use lantern_searcher::{
-    Bang, Origin, Parsed, Polled, ReindexReport, Scope, SearchError, SearchEvent, SearchStream,
-    Searcher, fold, natural, tokens,
+    Bang, FolderSummary, Origin, Parsed, Polled, ReindexReport, Scope, SearchError, SearchEvent,
+    SearchStream, Searcher, fold, folder_order, natural, tokens,
 };
 use lantern_showman::Showman;
 pub use lantern_showman::{
@@ -140,6 +142,23 @@ impl Engine {
         self.searcher.search(query)
     }
 
+    /// Every folder the indexed sources have, a folder right before its
+    /// sub-folders. See [`Searcher::folders`].
+    pub fn folders(&self) -> Vec<FolderSummary> {
+        self.searcher.folders()
+    }
+
+    /// Every indexed resource in `folder` or one of its sub-folders, in
+    /// the order the folder tree reads: each one a snapshot, ready to be
+    /// a step of the plan. See [`Searcher::folder_resources`].
+    pub fn folder_resources(&self, folder: &FolderPath) -> Vec<Resource> {
+        self.searcher
+            .folder_resources(folder)
+            .into_iter()
+            .map(|resource| (*resource).clone())
+            .collect()
+    }
+
     // ----- Plan ----------------------------------------------------------
 
     /// A copy of the current plan.
@@ -163,6 +182,20 @@ impl Engine {
     /// What is on stage follows: its look, and how it is laid out.
     pub fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> R {
         self.revise(|session| session.edit(f))
+    }
+
+    /// What a command would do to the plan, with the plan left as it
+    /// is: where its rows land, the ids it would give, the spans it would
+    /// change. See [`Plan::preview_command`].
+    pub fn preview_command(&self, command: &PlanCommand) -> Result<PlanEffect, PlanCommandError> {
+        lock(&self.session).plan().preview_command(command)
+    }
+
+    /// Makes a command on the plan, whole or not at all, even while
+    /// running, and says what it did. See [`Plan::apply_command`]. What
+    /// is on stage follows, as after [`edit_plan`](Self::edit_plan).
+    pub fn apply_command(&self, command: PlanCommand) -> Result<PlanDelta, PlanCommandError> {
+        self.edit_plan(|plan| plan.apply_command(command))
     }
 
     /// Carries steps of the plan to `to`. See [`Plan::carry`].
@@ -216,8 +249,16 @@ impl Engine {
 
     /// Loads a plan from a JSON file.
     pub fn open_plan(&self, path: impl AsRef<Path>) -> Result<(), EngineError> {
-        self.load_plan(Plan::load(path)?);
-        Ok(())
+        self.open_plan_reported(path).map(|_| ())
+    }
+
+    /// Loads a plan from a JSON file, with what had to be changed to
+    /// read it: empty for a file this version saved. See
+    /// [`Plan::from_json_reported`].
+    pub fn open_plan_reported(&self, path: impl AsRef<Path>) -> Result<SettleReport, EngineError> {
+        let (plan, report) = Plan::load_reported(path)?;
+        self.load_plan(plan);
+        Ok(report)
     }
 
     /// Saves the current plan, including what live slots have collected.
@@ -1144,5 +1185,240 @@ mod tests {
         );
         engine.show_now(Arc::new(song));
         assert_eq!(engine.plan_revision(), start + 4);
+    }
+
+    fn note(label: &str) -> Step {
+        Step::new(label, Action::Note)
+    }
+
+    #[test]
+    fn a_command_previewed_changes_nothing_and_applied_does_what_it_said() {
+        let engine = Engine::new();
+        let mut plan = Plan::new("Sunday");
+        for label in ["x", "y"] {
+            plan.push(label, Action::Note);
+        }
+        engine.load_plan(plan);
+        let start = engine.plan_revision();
+        let before = engine.plan();
+        let command = PlanCommand::CreateSectionWithSteps {
+            name: "Music".into(),
+            steps: vec![note("a"), note("b")],
+            at: Place {
+                index: 1,
+                section: None,
+            },
+        };
+        let effect = engine.preview_command(&command).unwrap();
+        assert_eq!(engine.plan(), before);
+        assert_eq!(engine.plan_revision(), start, "a preview changes nothing");
+        assert_eq!(effect.lands, 1..4);
+
+        let delta = engine.apply_command(command).unwrap();
+        assert_eq!(delta, effect.delta, "the same ids, the same changes");
+        assert_eq!(engine.plan_revision(), start + 1);
+        let plan = engine.plan();
+        let section = delta.section.unwrap();
+        let at = plan.position(section).unwrap();
+        let held: Vec<StepId> = plan.steps()[at + 1..plan.group_end(at)]
+            .iter()
+            .map(|step| step.id)
+            .collect();
+        assert_eq!(held, delta.created);
+        let y = plan.steps().iter().position(|s| s.label == "y").unwrap();
+        assert!(plan.within(y).is_empty(), "the row after it stays out");
+    }
+
+    #[test]
+    fn a_refused_command_leaves_the_plan_and_its_revision_alone() {
+        let engine = Engine::new();
+        let mut plan = Plan::new("Sunday");
+        let x = plan.push("x", Action::Note);
+        engine.load_plan(plan);
+        let start = engine.plan_revision();
+        let before = engine.plan();
+        let command = PlanCommand::MoveSection {
+            section: x,
+            to: Place {
+                index: 0,
+                section: None,
+            },
+        };
+        assert_eq!(
+            engine.preview_command(&command),
+            Err(PlanCommandError::NotSection(x))
+        );
+        assert_eq!(
+            engine.apply_command(command),
+            Err(PlanCommandError::NotSection(x))
+        );
+        assert_eq!(engine.plan(), before);
+        assert_eq!(engine.plan_revision(), start);
+        // The old way of editing still works beside it.
+        engine.edit_plan(|plan| plan.push("y", Action::Note));
+        assert_eq!(engine.plan().len(), 2);
+    }
+
+    #[test]
+    fn moving_steps_and_sections_goes_through_the_engine() {
+        let engine = Engine::new();
+        let mut plan = Plan::new("Sunday");
+        let music = plan.section("Music", None);
+        let a = plan.push("a", Action::Note);
+        let sermon = plan.section("Sermon", None);
+        plan.push("b", Action::Note);
+        engine.load_plan(plan);
+        // a to the end of Sermon: among the rows without it, index 3.
+        let delta = engine
+            .apply_command(PlanCommand::MoveSteps {
+                ids: vec![a],
+                to: Place {
+                    index: 3,
+                    section: Some(sermon),
+                },
+            })
+            .unwrap();
+        assert_eq!(delta.moved, [a]);
+        let plan = engine.plan();
+        assert_eq!(plan.within(plan.position(a).unwrap()), [sermon]);
+        // Music, now empty, after Sermon at the plan's level.
+        let delta = engine
+            .apply_command(PlanCommand::MoveSection {
+                section: music,
+                to: Place {
+                    index: 3,
+                    section: None,
+                },
+            })
+            .unwrap();
+        assert_eq!(delta.moved, [music]);
+        assert_eq!(engine.plan().position(music), Some(3));
+    }
+
+    #[test]
+    fn opening_a_plan_says_its_version_and_what_reading_it_fixed() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::new();
+
+        let legacy = dir.path().join("legacy.json");
+        std::fs::write(
+            &legacy,
+            r#"{"title": "Old", "steps": [
+                {"id": 0, "label": "Deep", "action": {"type": "section", "depth": 2}}
+            ]}"#,
+        )
+        .unwrap();
+        let report = engine.open_plan_reported(&legacy).unwrap();
+        assert_eq!(report.depths.len(), 1, "{report:?}");
+        assert_eq!(engine.plan().title, "Old");
+        assert_eq!(engine.plan().schema_version(), CURRENT_SCHEMA_VERSION);
+
+        let current = dir.path().join("current.json");
+        engine.save_plan(&current).unwrap();
+        let saved = std::fs::read_to_string(&current).unwrap();
+        assert!(
+            saved.contains(&format!("\"schema_version\": {CURRENT_SCHEMA_VERSION}")),
+            "{saved}"
+        );
+        assert!(engine.open_plan_reported(&current).unwrap().is_empty());
+
+        let future = dir.path().join("future.json");
+        std::fs::write(
+            &future,
+            r#"{"schema_version": 999, "title": "New", "steps": []}"#,
+        )
+        .unwrap();
+        let error = engine.open_plan(&future).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                EngineError::Plan(PlanError::UnknownVersion { found: 999, .. })
+            ),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("999"), "{error}");
+        assert_eq!(engine.plan().title, "Old", "the open plan stays");
+    }
+
+    /// A source with its whole catalog in folders.
+    struct Folders(SourceId, Vec<Resource>);
+
+    impl Source for Folders {
+        fn id(&self) -> &SourceId {
+            &self.0
+        }
+        fn name(&self) -> &str {
+            "folders"
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities::INDEXED
+        }
+        fn scan(&self) -> Result<Vec<Resource>, SourceError> {
+            Ok(self.1.clone())
+        }
+    }
+
+    #[test]
+    fn the_engine_lists_the_folders_and_what_is_in_each() {
+        let source = SourceId::new("local").unwrap();
+        let filed = |title: &str, folder: FolderPath| {
+            Resource::new(
+                ResourceId::new(&source, title),
+                title,
+                Kind::Audio,
+                Location::File(format!("/media/{title}.mp3").into()),
+            )
+            .with_folder(folder)
+        };
+        let music = FolderPath::new("Música");
+        let hymns = music.clone().child("Himnos");
+        let engine = Engine::new();
+        assert!(engine.folders().is_empty(), "nothing is indexed yet");
+        engine
+            .add_source(Folders(
+                source.clone(),
+                vec![
+                    filed("Himno 40", hymns.clone()),
+                    filed("Himno 4", hymns.clone()),
+                    filed("Intro", music.clone()),
+                    filed("Bienvenida", FolderPath::new("Videos")),
+                ],
+            ))
+            .unwrap();
+        engine.reindex();
+
+        let folders = engine.folders();
+        let listed: Vec<(String, usize, usize)> = folders
+            .iter()
+            .map(|summary| (summary.folder.to_string(), summary.own, summary.total))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Música".to_string(), 1, 3),
+                ("Música / Himnos".to_string(), 2, 2),
+                ("Videos".to_string(), 1, 1),
+            ],
+            "a folder right before the folders inside it"
+        );
+        let mut sorted: Vec<FolderPath> = folders.into_iter().map(|s| s.folder).collect();
+        sorted.reverse();
+        sorted.sort_by(folder_order);
+        assert_eq!(
+            sorted,
+            [music.clone(), hymns.clone(), FolderPath::new("Videos")]
+        );
+
+        let titles = |folder: &FolderPath| -> Vec<String> {
+            let found = engine.folder_resources(folder);
+            found.into_iter().map(|resource| resource.title).collect()
+        };
+        assert_eq!(
+            titles(&music),
+            ["Intro", "Himno 4", "Himno 40"],
+            "its own, then what is inside it, numbers counted as numbers"
+        );
+        assert_eq!(titles(&hymns), ["Himno 4", "Himno 40"]);
+        assert!(titles(&FolderPath::new("Nowhere")).is_empty());
     }
 }

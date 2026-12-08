@@ -381,7 +381,7 @@ impl Plan {
 
     /// Whether every drawn order in this plan still is one in `next`;
     /// the first that isn't, if one isn't.
-    fn cut_order(&self, next: &Plan) -> Option<SpanId> {
+    pub(super) fn cut_order(&self, next: &Plan) -> Option<SpanId> {
         self.spans
             .iter()
             .filter(|span| span.flow.shuffle)

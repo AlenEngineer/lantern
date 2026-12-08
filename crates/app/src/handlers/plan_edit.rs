@@ -354,7 +354,7 @@ impl App {
                 // the fill.
                 if steps.is_empty() {
                     self.close_note();
-                    self.side_panel.filling = None;
+                    self.side_panel.close_fill();
                 }
                 self.rail.line_picked = None;
                 self.plan_edit.editing = None;
@@ -500,7 +500,8 @@ impl App {
                 let (label, action) = new.step();
                 self.remember(None);
                 let id = self.engine.0.add(self.selected, label, action);
-                // A new step opens on its name.
+                // A new step opens on its name, a new section too: all of
+                // it picked, so what is typed next is its name.
                 return self.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
                     id,
                     edit::Part::Name,
@@ -513,6 +514,17 @@ impl App {
                     self.engine.0.clear_preview();
                 }
                 self.plan_edit.editing = Some((id, part));
+                // It is typed where it is read, in its row: the sections
+                // it is folded away in open, so the field is there to take
+                // the typing. Focusing a field that is not there leaves
+                // nothing focused.
+                let plan = self.engine.0.plan();
+                for holder in plan
+                    .position(id)
+                    .map_or_else(Vec::new, |at| plan.within(at))
+                {
+                    self.plan_edit.folded.remove(&holder);
+                }
                 // The time of day starts from what it is.
                 if part == edit::Part::DoneBy {
                     let now = self
@@ -868,6 +880,96 @@ pub(crate) fn pull_head(plan: &Plan, section: StepId, over: StepId) -> Option<Pl
 #[cfg(test)]
 mod tests {
     use super::typed_into;
+
+    use super::PlanEditMsg;
+    use crate::handlers::PointerMsg;
+    use crate::handlers::tests::app;
+    use crate::keys::Op;
+    use crate::mode::Mode;
+    use crate::plan::edit::{NewStep, Part};
+    use crate::{Clicked, Message};
+
+    #[test]
+    fn a_new_section_opens_on_its_name_and_so_does_one_renamed_by_its_key() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        // In the plan, not in the list of plans the app starts on.
+        app.plan_files.plans.mode = crate::plan::files::Mode::Steps;
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(NewStep::Section)));
+        let plan = app.engine.0.plan();
+        let [section] = plan.steps() else {
+            panic!("one section was added: {:?}", plan.steps());
+        };
+        assert!(section.is_section());
+        assert_eq!(section.label, "New section");
+        let id = section.id;
+        assert_eq!(app.selected, Some(id), "it is the one selected");
+        assert_eq!(app.plan_edit.editing, Some((id, Part::Name)));
+        // What is typed is its name; Enter is done.
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::Rename(id, "Welcome".into())));
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(None)));
+        assert_eq!(app.plan_edit.editing, None);
+        assert_eq!(app.engine.0.plan().steps()[0].label, "Welcome");
+        // Its key renames the selected section as it does a step, and
+        // closes a ring left open over the plan.
+        app.rail.ring = Some(crate::plan::rail::Ring {
+            on: crate::plan::rail::RingOn::All(id),
+            at: iced::Point::ORIGIN,
+            colors: false,
+        });
+        let _ = app.update(Message::Key {
+            op: Op::Rename,
+            only_if_empty: false,
+        });
+        assert_eq!(app.plan_edit.editing, Some((id, Part::Name)));
+        assert_eq!(app.rail.ring, None);
+    }
+
+    #[test]
+    fn twice_on_a_section_renames_it_while_planning_and_folds_it_in_a_service() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(NewStep::Section)));
+        let id = app.selected.expect("the new section");
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(None)));
+        let click = || Message::Pointer(PointerMsg::Click(Clicked::Step(id)));
+        // Once picks it, and no more.
+        let _ = app.update(click());
+        assert_eq!(app.plan_edit.editing, None);
+        // Twice: its name is typed over, and it stays open.
+        let _ = app.update(click());
+        assert_eq!(app.plan_edit.editing, Some((id, Part::Name)));
+        assert!(!app.plan_edit.folded.contains(&id));
+        // In a service a name can't change: twice folds it, as it did.
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(None)));
+        app.service.mode = Mode::Run;
+        let _ = app.update(click());
+        let _ = app.update(click());
+        assert_eq!(app.plan_edit.editing, None);
+        assert!(app.plan_edit.folded.contains(&id));
+    }
+
+    #[test]
+    fn what_is_renamed_folded_away_comes_into_sight_to_be_typed_in() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(NewStep::Section)));
+        let outer = app.selected.expect("the new section");
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(None)));
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::Fold(outer)));
+        assert!(app.plan_edit.folded.contains(&outer));
+        // Added with the folded section selected, the new one is in it:
+        // it opens, or the name would be typed nowhere.
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(NewStep::Section)));
+        let inner = app.selected.expect("the section in it");
+        assert_ne!(inner, outer);
+        let plan = app.engine.0.plan();
+        let holders = plan.within(plan.position(inner).unwrap());
+        assert_eq!(app.plan_edit.editing, Some((inner, Part::Name)));
+        for holder in holders {
+            assert!(!app.plan_edit.folded.contains(&holder));
+        }
+    }
 
     #[test]
     fn a_sections_head_pulled_up_takes_in_and_down_lets_go() {

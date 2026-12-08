@@ -292,6 +292,7 @@ impl App {
             }
             PlanFilesMsg::Close => {
                 self.plan_files.plans.cancel();
+                self.name_done();
                 return operation::focus(SEARCH_BOX);
             }
             // The name is typed in the plan's settings.
@@ -305,6 +306,9 @@ impl App {
             PlanFilesMsg::Name(text) => self.plan_files.plans.type_name(text),
             PlanFilesMsg::SubmitName => {
                 self.plan_files.plans.submit_name(&self.engine.0);
+                // Settings that opened only for the name give the side
+                // back: the library is there to build the plan from.
+                self.name_done();
                 return operation::focus(SEARCH_BOX);
             }
         }
@@ -328,24 +332,30 @@ impl App {
         if replaced {
             self.plan_edit.folded.clear();
             self.service.opened.clear();
+            // Settings open for the last plan's name are not this one's.
+            self.name_done();
         }
         let preload = self.preload_if(replaced);
         if replaced && self.plan_files.plans.is_blank(&self.engine.0.plan()) {
+            // Whoever opened the last plan's settings, a new plan's open
+            // only for its name: named, the library is back.
+            let _ = self.plan_edit(settings_panel::PlanEdit::Close);
             return Task::batch([preload, self.name_plan()]);
         }
         preload
     }
 
-    /// The plan's name, to be typed in its settings, which open for it.
+    /// The plan's name, to be typed in its settings, which open for it
+    /// and, unless they were open already, close once it is typed.
     pub(crate) fn name_plan(&mut self) -> Task<Message> {
-        let open = match self.side_panel.plan_panel {
-            true => Task::none(),
-            false => self.update(Message::PlanFiles(PlanFilesMsg::Settings)),
-        };
-        Task::batch([
-            open,
-            self.update(Message::PlanFiles(PlanFilesMsg::EditName)),
-        ])
+        self.rail.ring = None;
+        self.open_plan_panel_for_name();
+        let typing = self.update(Message::PlanFiles(PlanFilesMsg::EditName));
+        // The mode didn't let the name be typed: nothing to wait for.
+        if !matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
+            self.name_done();
+        }
+        typing
     }
 
     /// Preloads for a plan that replaced the last one.

@@ -2,7 +2,9 @@
 //! steps, then the media folders as a tree, to build a plan by browsing as
 //! well as by searching. A source opens the search on it. A click looks
 //! at a file, on this screen only; a double click or Enter adds it to the
-//! plan, after the step that is selected.
+//! plan, after the step that is selected. A file pulled into the plan is
+//! a step where it is let go; a folder pulled in is a section named for
+//! it, holding its files.
 //!
 //! The keyboard walks the tree too, once the arrows are given to it: ↑ ↓
 //! move through the rows in sight, → and ← open and close folders.
@@ -20,13 +22,16 @@ use iced::widget::{
     stack, text, text_input, tooltip,
 };
 use iced::{Alignment, Color, Element, Fill, Length, Padding, Task};
-use lantern_engine::{Action, Bang, Location, Query, Resource, ResourceId};
+use lantern_engine::{
+    Action, Bang, FolderPath, Location, Query, Resource, ResourceId, folder_order,
+};
 
 use crate::dashboard::bang_about;
 use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::library::gallery;
 use crate::library::search::SearchMsg;
 use crate::own::OWN_SOURCES;
+use crate::plan::drag::DropTarget;
 use crate::plan::edit::NewStep;
 use crate::plan::pane::{Known, Thumb, kind_word};
 use crate::plan::track::{self, Key};
@@ -54,6 +59,9 @@ pub(crate) struct ShelfState {
     /// The arrows are the library's, not the plan's.
     pub(crate) in_library: bool,
     pub(crate) carried: Option<Carried>,
+    /// The last press on the library was pulled far enough to be carried:
+    /// let go, it was no click on its row. See [`ShelfState::clicked`].
+    pulled: bool,
     /// The file being looked at.
     pub(crate) pick: Option<ResourceId>,
     /// Files of the library picked together, in its order.
@@ -72,7 +80,8 @@ pub(crate) struct ShelfState {
 pub(crate) enum ShelfMsg {
     /// The library's rows were scrolled this far down.
     Scrolled(f32),
-    /// Opens a folder of the library tree, or closes it.
+    /// A folder's row of the library tree was pressed and let go: it
+    /// opens, or closes, unless the press was pulled into a carry.
     Fold(String),
     /// What is typed in the library's filter.
     Filter(String),
@@ -83,6 +92,9 @@ pub(crate) enum ShelfMsg {
     Left(Grip),
     /// Lays out the library's open folder ([`App::shelf_here`]) so.
     Layout(Layout),
+    /// A step the library always has was pressed and let go on its row:
+    /// it is added, unless the press was pulled into a carry.
+    Add(NewStep),
     /// A file's row of the library came near sight.
     Seen(ResourceId),
 }
@@ -98,6 +110,7 @@ impl ShelfState {
             folder: None,
             in_library: false,
             carried: None,
+            pulled: false,
             pick: None,
             many: Vec::new(),
             seen: HashSet::new(),
@@ -124,6 +137,29 @@ impl ShelfState {
             self.hover = None;
         }
     }
+
+    /// The button went down on `held`: it may be carried into the plan,
+    /// and until it is pulled past its slop it is still a click.
+    pub(crate) fn press(&mut self, held: Option<Carried>) {
+        self.carried = held;
+        self.pulled = false;
+    }
+
+    /// The button came up. What was carried, where it was pulled far
+    /// enough to be: then its row's click, whenever that is told, is none.
+    pub(crate) fn let_go(&mut self) -> Option<Carried> {
+        let carried = self.carried.take().filter(|carried| carried.moving);
+        self.pulled = carried.is_some();
+        carried
+    }
+
+    /// Whether a click told by a row of the library is one: not when the
+    /// press was pulled into a carry, whether the button's coming up is
+    /// told before the click or after it. Asked once for each click.
+    pub(crate) fn clicked(&mut self) -> bool {
+        let carrying = self.carried.as_ref().is_some_and(|carried| carried.moving);
+        !(std::mem::take(&mut self.pulled) || carrying)
+    }
 }
 
 /// The most rows the tree draws at once. A folder of six hundred hymns
@@ -135,31 +171,62 @@ const PICTURE: f32 = 52.0;
 /// How far out of sight a file's row may be when its picture is asked for.
 const SIGHT: f32 = 400.0;
 
+/// The names over the library's own two groups: what each one's press
+/// does.
+const SEARCHES: &str = "SEARCH";
+const ADDS: &str = "ADD A STEP";
+
 /// The id of the library's filter box, to focus it.
 pub const FILTER: &str = "library-filter";
 
 /// The id of the tree's rows, to scroll them.
 pub const ROWS: &str = "library-rows";
 
+/// The folder a file of the library is in: the one it was found in
+/// ([`Resource::folder`]). One kept before folders were recorded says it
+/// by its tags alone, its library folder's label first; that is read
+/// only where it has no folder of its own.
+pub(crate) fn folder_of(file: &Resource) -> Option<FolderPath> {
+    file.folder.clone().or_else(|| {
+        let (root, inside) = file.tags.split_first()?;
+        Some(FolderPath::new(root.clone()).join(inside.iter().cloned()))
+    })
+}
+
 /// The folders between a file and its library folder, as a path:
 /// `Hymns/Kids`. Empty for a file right in the folder.
 fn within(file: &Resource) -> String {
-    file.tags.get(1..).unwrap_or_default().join("/")
+    folder_of(file).map_or_else(String::new, |folder| folder.within())
 }
 
-/// What of the library the pointer is over: one of its files, or one of
-/// the steps it always has.
+/// What a folder of the tree goes by where it is kept open or closed:
+/// its names from its library folder's label down, `Music/Hymns/Kids`.
+pub(crate) fn folder_key(folder: &FolderPath) -> String {
+    folder.segments().collect::<Vec<_>>().join("/")
+}
+
+/// What of the library the pointer is over: one of its files, one of
+/// the steps it always has, or a folder of its tree.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Grip {
     File(ResourceId),
     New(NewStep),
+    Folder(FolderPath),
 }
 
-/// What is held: a file of the library, or a step it always has. A
-/// new step is not a file, so it is not made to look like one.
+/// What is held: a file of the library, a step it always has, or a
+/// folder with the files under it. A new step is not a file, so it is
+/// not made to look like one; a folder goes in as a section of its own
+/// ([`crate::plan::drag::lay_folder`]).
 pub enum Held {
     File(Arc<Resource>),
     New(NewStep),
+    Folder {
+        folder: FolderPath,
+        /// The files under it, as its row counts them, in the tree's
+        /// order.
+        items: Vec<Resource>,
+    },
 }
 
 /// Something of the library held by the pointer, on its way into the plan.
@@ -172,11 +239,15 @@ pub struct Carried {
     pub at: iced::Point,
     /// It has moved far enough to be a drag and not a click.
     pub moving: bool,
-    /// Where it would land, among the plan's rows: kept from the last
-    /// row the pointer was over, so that the place opening for it, which
-    /// moves that row from under the pointer, does not take it away.
-    pub landing: Option<usize>,
+    /// Where it would land, by where the pointer is among the plan's
+    /// rows ([`crate::plan::drag::resolve_drop`]): said by the row, so
+    /// the place opening for it, which moves that row from under the
+    /// pointer, does not take it away.
+    pub target: Option<DropTarget>,
 }
+
+/// How far the pointer moves before a press on the library is a carry.
+const SLOP: f32 = 6.0;
 
 impl Carried {
     pub fn new(what: Held) -> Carried {
@@ -186,7 +257,7 @@ impl Carried {
             from: None,
             at: iced::Point::ORIGIN,
             moving: false,
-            landing: None,
+            target: None,
         }
     }
 
@@ -194,15 +265,17 @@ impl Carried {
     pub fn file(&self) -> Option<&Arc<Resource>> {
         match &self.what {
             Held::File(file) => Some(file),
-            Held::New(_) => None,
+            Held::New(_) | Held::Folder { .. } => None,
         }
     }
 
-    /// What it goes by while it is held.
+    /// What it goes by while it is held. A folder says how many files
+    /// come with it: `Sem-Consagración (7)`.
     pub fn title(&self) -> String {
         match &self.what {
             Held::File(file) => file.title.clone(),
             Held::New(new) => new.step().0.to_string(),
+            Held::Folder { folder, items } => format!("{} ({})", folder.name(), items.len()),
         }
     }
 
@@ -210,27 +283,42 @@ impl Carried {
         match &self.what {
             Held::File(file) => Icon::of(&file.kind),
             Held::New(new) => new_icon(*new),
+            Held::Folder { .. } => Icon::Folder,
         }
     }
 
-    /// The steps letting it go puts in the plan, in their order.
+    /// The steps letting it go puts in the plan, in their order. A
+    /// folder's are its section's heading, named for it, and then its
+    /// files.
     pub fn steps(&self) -> Vec<(String, Action)> {
+        let shown = |file: &Resource| {
+            let resource = file.clone();
+            (file.title.clone(), Action::Show { resource })
+        };
         match &self.what {
             Held::File(file) => std::iter::once(file)
                 .chain(&self.more)
-                .map(|file| {
-                    (
-                        file.title.clone(),
-                        Action::Show {
-                            resource: (**file).clone(),
-                        },
-                    )
-                })
+                .map(|file| shown(file))
                 .collect(),
             Held::New(new) => {
                 let (label, action) = new.step();
                 vec![(label.to_string(), action)]
             }
+            Held::Folder { folder, items } => {
+                let (_, heading) = NewStep::Section.step();
+                std::iter::once((folder.name().to_string(), heading))
+                    .chain(items.iter().map(shown))
+                    .collect()
+            }
+        }
+    }
+
+    /// How many rows letting it go puts in the plan.
+    pub fn rows(&self) -> usize {
+        match &self.what {
+            Held::File(_) => 1 + self.more.len(),
+            Held::New(_) => 1,
+            Held::Folder { items, .. } => 1 + items.len(),
         }
     }
 
@@ -238,7 +326,7 @@ impl Carried {
     pub fn to(&mut self, at: iced::Point) {
         let from = *self.from.get_or_insert(at);
         self.at = at;
-        if from.distance(at) > 6.0 {
+        if from.distance(at) > SLOP {
             self.moving = true;
         }
     }
@@ -268,8 +356,9 @@ pub(crate) struct Own {
 pub(crate) enum Does {
     /// The search opens on the bang, as typing it would.
     Search(String),
-    /// The step is added after the selected one. Pressed and pulled, it
-    /// is carried into the plan like a file.
+    /// The step is added after the selected one. Pressed and pulled past
+    /// its slop, it is carried into the plan like a file, and letting go
+    /// adds nothing more.
     Add(NewStep),
 }
 
@@ -280,6 +369,32 @@ impl Own {
             Does::Add(new) => Message::PlanEdit(PlanEditMsg::AddStep(*new)),
         }
     }
+
+    /// Whether it puts a step into the plan, rather than opening a search.
+    fn adds(&self) -> bool {
+        matches!(self.does, Does::Add(_))
+    }
+
+    /// Whether `typed`, folded, is in its name or in what answers it, or
+    /// is its bang.
+    fn has(&self, typed: &str) -> bool {
+        let bang = match &self.does {
+            Does::Search(bang) => typed.trim_start_matches('!') == bang,
+            Does::Add(_) => false,
+        };
+        bang || lantern_engine::fold(self.name).contains(typed)
+            || lantern_engine::fold(&self.detail).contains(typed)
+    }
+}
+
+/// Those of the library's own `rows` that have what is typed in its
+/// `filter`: all of them while nothing is. The ones left out are not in
+/// the way of the folders' files that have it.
+fn own_matching(rows: Vec<Own>, filter: &str) -> Vec<Own> {
+    let typed = lantern_engine::fold(filter.trim());
+    rows.into_iter()
+        .filter(|own| typed.is_empty() || own.has(&typed))
+        .collect()
 }
 
 /// Lantern's own sources among `bangs`, the searcher's, in their order.
@@ -292,12 +407,19 @@ fn own_sources(bangs: &[Bang]) -> Vec<Own> {
         .filter_map(|own| {
             let (bang, icon, name) = (own.bang, own.icon, own.label);
             let found = bangs.iter().find(|found| found.bang == bang)?;
-            // A source named for what it is says nothing more; a Bible is
-            // named for its translation, worth saying.
+            // A source named for what it is says nothing more ("Images
+            // (Brave)" under Web images); a Bible is named for its
+            // translation, worth saying.
+            let says_more = |source: &String| {
+                let source = lantern_engine::fold(source);
+                !name
+                    .split_whitespace()
+                    .any(|word| source.starts_with(&lantern_engine::fold(word)))
+            };
             let detail = found
                 .sources
                 .iter()
-                .filter(|source| !source.starts_with(name))
+                .filter(|source| says_more(source))
                 .cloned()
                 .collect::<Vec<_>>()
                 .join(", ");
@@ -312,12 +434,39 @@ fn own_sources(bangs: &[Bang]) -> Vec<Own> {
         .collect()
 }
 
+/// The steps the library always has to add: a live slot and a black
+/// screen.
+fn own_steps() -> [Own; 2] {
+    [
+        (
+            NewStep::LiveSlot,
+            "Live",
+            "Adds a live slot: show anything as it comes",
+        ),
+        (
+            NewStep::BlackScreen,
+            "Black screen",
+            "Adds a black screen: nothing on the projector",
+        ),
+    ]
+    .map(|(new, name, about)| Own {
+        icon: new_icon(new),
+        name,
+        detail: String::new(),
+        about: about.to_string(),
+        does: Does::Add(new),
+    })
+}
+
 /// A row of the library tree, as it is drawn.
 pub(crate) enum ShelfRow {
     Folder {
         /// Its name, and its path from the library folder: what opens it.
         label: String,
         key: String,
+        /// Which folder it is: what is carried when it is pulled into
+        /// the plan.
+        path: FolderPath,
         /// How many files are under it.
         count: usize,
         depth: usize,
@@ -354,7 +503,8 @@ impl ShelfRow {
     }
 
     /// What a press on it does: a folder opens or closes, a file is
-    /// looked at.
+    /// looked at. Pulled past its slop instead, either is carried into
+    /// the plan, and the press does neither.
     fn press(&self) -> Message {
         match self {
             ShelfRow::Folder { key, .. } => Message::Shelf(ShelfMsg::Fold(key.clone())),
@@ -398,6 +548,76 @@ pub struct Folder {
     /// Its label, as in Settings.
     pub label: String,
     pub files: Vec<Arc<Resource>>,
+}
+
+/// A file of a library folder, with the folder it is right in.
+type Placed<'a> = (FolderPath, &'a Arc<Resource>);
+
+impl Folder {
+    /// Where it is in the tree: a library folder itself.
+    fn root(&self) -> FolderPath {
+        FolderPath::new(self.label.as_str())
+    }
+
+    /// Each of its files with the folder it is right in: the library
+    /// folder itself for one that says no other.
+    fn placed(&self) -> Vec<Placed<'_>> {
+        let root = self.root();
+        let own = |file: &Resource| folder_of(file).filter(|at| root.contains(at));
+        self.files
+            .iter()
+            .map(|file| (own(file).unwrap_or_else(|| root.clone()), file))
+            .collect()
+    }
+
+    /// The files under `folder`, a folder of its tree, in the tree's
+    /// order: folder by folder as [`inside`] has them, the files right
+    /// in the library folder last, as its rows are.
+    fn under(&self, folder: &FolderPath) -> Vec<Arc<Resource>> {
+        let placed = self.placed();
+        let root = self.root();
+        inside(&placed)
+            .iter()
+            .chain(std::iter::once(&root))
+            .filter(|at| folder.contains(at))
+            .flat_map(|at| right_in(&placed, at))
+            .cloned()
+            .collect()
+    }
+
+    /// Its files that have `filter`, folded, in their name or in where
+    /// they are in it.
+    fn having<'a>(&'a self, filter: &'a str) -> impl Iterator<Item = &'a Arc<Resource>> {
+        self.files.iter().filter(move |file| {
+            lantern_engine::fold(&file.title).contains(filter)
+                || lantern_engine::fold(&within(file)).contains(filter)
+        })
+    }
+}
+
+/// The folders inside the library folder whose files are `placed`, each
+/// right before the folders inside it, in the order a person reads a
+/// tree ([`folder_order`]). Every folder on the way to a file is a
+/// folder too.
+fn inside(placed: &[Placed<'_>]) -> Vec<FolderPath> {
+    let mut inside: Vec<FolderPath> = placed
+        .iter()
+        .flat_map(|(at, _)| at.ancestors().skip(1))
+        .collect();
+    inside.sort_by(folder_order);
+    inside.dedup();
+    inside
+}
+
+/// Those of `placed` right in `folder`, not in a folder inside it.
+fn right_in<'a, 'b>(
+    placed: &'b [Placed<'a>],
+    folder: &'b FolderPath,
+) -> impl Iterator<Item = &'a Arc<Resource>> + 'b {
+    placed
+        .iter()
+        .filter(move |(at, _)| at == folder)
+        .map(|(_, file)| *file)
 }
 
 /// How a folder of the library lays out its files.
@@ -572,28 +792,41 @@ impl App {
             return;
         }
         self.shelf.read = Some(changes);
-        // Everything on disk, by the folder it is in: a file's first tag
-        // is its folder's label.
-        let mut folders: Vec<Folder> = Vec::new();
+        // Everything on disk, by the library folder it is in: the root
+        // of the folder it was found in.
         let all = Query::new("").with_limit(usize::MAX);
-        for hit in self.engine.0.search_index(&all) {
-            let resource = hit.resource;
-            if !matches!(resource.location, Location::File(_)) {
-                continue;
-            }
-            let Some(label) = resource.tags.first() else {
-                continue;
-            };
-            match folders.iter_mut().find(|folder| &folder.label == label) {
-                Some(folder) => folder.files.push(resource),
-                None => folders.push(Folder {
-                    label: label.clone(),
-                    files: vec![resource],
-                }),
-            }
+        let files = self
+            .engine
+            .0
+            .search_index(&all)
+            .into_iter()
+            .map(|hit| hit.resource)
+            .filter(|resource| matches!(resource.location, Location::File(_)));
+        self.shelf.folders = by_folder(files);
+    }
+
+    /// The files under the folder `folder` of the tree, as its row
+    /// counts them and in the tree's order: what pulling it into the
+    /// plan carries. With something typed in the filter, those of them
+    /// that have it.
+    pub(crate) fn shelf_folder_files(&self, folder: &FolderPath) -> Vec<Arc<Resource>> {
+        let filter = lantern_engine::fold(self.shelf.filter.trim());
+        let Some(library) = self
+            .shelf
+            .folders
+            .iter()
+            .find(|library| library.label == folder.root)
+        else {
+            return Vec::new();
+        };
+        if filter.is_empty() {
+            return library.under(folder);
         }
-        folders.sort_by_key(|folder| folder.label.to_lowercase());
-        self.shelf.folders = folders;
+        library
+            .having(&filter)
+            .filter(|file| folder_of(file).is_none_or(|at| folder.contains(&at)))
+            .cloned()
+            .collect()
     }
 
     /// The file of the library with this id.
@@ -628,23 +861,18 @@ impl App {
             });
         };
         for folder in &self.shelf.folders {
+            let root = folder.root();
             // Filtering: the files that have it, flat under their folder,
             // each saying where in it they are.
             if !filter.is_empty() {
-                let found: Vec<&Arc<Resource>> = folder
-                    .files
-                    .iter()
-                    .filter(|file| {
-                        lantern_engine::fold(&file.title).contains(&filter)
-                            || lantern_engine::fold(&within(file)).contains(&filter)
-                    })
-                    .collect();
+                let found: Vec<&Arc<Resource>> = folder.having(&filter).collect();
                 if found.is_empty() {
                     continue;
                 }
                 rows.push(ShelfRow::Folder {
                     label: folder.label.clone(),
-                    key: folder.label.clone(),
+                    key: folder_key(&root),
+                    path: root,
                     count: found.len(),
                     depth: 0,
                     open: true,
@@ -657,7 +885,8 @@ impl App {
             let open = self.shelf.open.contains(&folder.label);
             rows.push(ShelfRow::Folder {
                 label: folder.label.clone(),
-                key: folder.label.clone(),
+                key: folder_key(&root),
+                path: root.clone(),
                 count: folder.files.len(),
                 depth: 0,
                 open,
@@ -666,79 +895,37 @@ impl App {
                 continue;
             }
             // The folders inside it, each with what is under it, in the
-            // order their paths sort; then the files right in it.
-            let mut paths: Vec<String> = folder
-                .files
-                .iter()
-                .map(|file| within(file))
-                .filter(|path| !path.is_empty())
-                .collect();
-            paths.sort();
-            paths.dedup();
-            // Every folder on the way to a file is a folder too.
-            let mut folders: Vec<String> = Vec::new();
-            for path in &paths {
-                let mut at = String::new();
-                for part in path.split('/') {
-                    if !at.is_empty() {
-                        at.push('/');
-                    }
-                    at.push_str(part);
-                    if !folders.contains(&at) {
-                        folders.push(at.clone());
-                    }
-                }
-            }
-            folders.sort();
-            let files_in = |path: &str| -> Vec<&Arc<Resource>> {
-                folder
-                    .files
-                    .iter()
-                    .filter(|file| within(file) == path)
-                    .collect()
-            };
-            for path in &folders {
+            // order a tree reads; then the files right in it.
+            let placed = folder.placed();
+            for sub in inside(&placed) {
                 // In sight only if every folder above it is open.
-                let key = format!("{}/{path}", folder.label);
-                let parent_open = path.rsplit_once('/').is_none_or(|(above, _)| {
-                    let mut at = String::new();
-                    above.split('/').all(|part| {
-                        if !at.is_empty() {
-                            at.push('/');
-                        }
-                        at.push_str(part);
-                        self.shelf.open.contains(&format!("{}/{at}", folder.label))
-                    })
-                });
-                if !parent_open {
+                let above_open = sub
+                    .ancestors()
+                    .skip(1)
+                    .take(sub.depth() - 1)
+                    .all(|above| self.shelf.open.contains(&folder_key(&above)));
+                if !above_open {
                     continue;
                 }
-                let depth = path.matches('/').count() + 1;
-                let under = folder
-                    .files
-                    .iter()
-                    .filter(|file| {
-                        let at = within(file);
-                        at == *path || at.starts_with(&format!("{path}/"))
-                    })
-                    .count();
+                let key = folder_key(&sub);
+                let depth = sub.depth();
                 let open = self.shelf.open.contains(&key);
-                let name = path.rsplit('/').next().unwrap_or(path).to_string();
                 rows.push(ShelfRow::Folder {
-                    label: name,
+                    label: sub.name().to_string(),
                     key,
-                    count: under,
+                    count: placed.iter().filter(|(at, _)| sub.contains(at)).count(),
                     depth,
                     open,
+                    path: sub.clone(),
                 });
                 if !open {
                     continue;
                 }
-                for found in files_in(path) {
+                for found in right_in(&placed, &sub) {
                     file(&mut rows, found, depth + 1, String::new());
                 }
             }
-            for found in files_in("") {
+            for found in right_in(&placed, &root) {
                 file(&mut rows, found, 1, String::new());
             }
         }
@@ -767,7 +954,7 @@ impl App {
         // The library is one lens of the side panel: the arrows can only
         // go to it while it is the one in sight.
         if self.shelf.in_library {
-            self.side_panel.lens = crate::library::side::Lens::Add;
+            self.side_panel.show_library();
         }
         if self.shelf.in_library && self.shelf_at().is_none() {
             return self.shelf_move(Go::First);
@@ -905,9 +1092,12 @@ impl App {
         ])
     }
 
-    /// The library: its own group, Lantern's sources and the steps it
-    /// always has, then the folders as a tree, each with the folders
-    /// inside it and its files, laid out as the folder they are in is.
+    /// The library: what Lantern searches and the steps it always has,
+    /// each a small group of its own so one is not taken for the other
+    /// and the folders start near the top; then the folders as a tree,
+    /// each with the folders inside it and its files, laid out as the
+    /// folder they are in is. What is typed in the filter narrows all of
+    /// it.
     pub(crate) fn shelf_pane(&self) -> Element<'_, Message> {
         let p = self.palette;
         let keys = self.keys_in_library();
@@ -921,11 +1111,34 @@ impl App {
             }))
             .padding(Padding::default().top(top).left(8.0).bottom(4.0))
         };
-        let mut rows = column![group("LANTERN", 2.0, false)].spacing(2);
-        for own in self.own_rows() {
-            rows = rows.push(self.own_row(own));
+        // Lantern's own: what opens a search, then what adds a step,
+        // apart and each under its name. A few to a line, so the folders
+        // are in sight under them on a small screen.
+        let own = own_matching(self.own_rows(), &self.shelf.filter);
+        let any_own = !own.is_empty();
+        let (adds, searches): (Vec<Own>, Vec<Own>) = own.into_iter().partition(Own::adds);
+        let mut rows = column![].spacing(2);
+        let mut top = 2.0;
+        for (words, group_rows) in [(SEARCHES, searches), (ADDS, adds)] {
+            if group_rows.is_empty() {
+                continue;
+            }
+            rows = rows.push(group(words, top, false));
+            rows = rows.push(
+                container(
+                    iced::widget::Row::with_children(
+                        group_rows.into_iter().map(|own| self.own_chip(own)),
+                    )
+                    .spacing(4)
+                    .wrap()
+                    .vertical_spacing(4),
+                )
+                .padding([0, 8]),
+            );
+            top = 10.0;
         }
-        let folders = group("YOUR FOLDERS", 14.0, keys).width(Fill);
+        let folders_top = if any_own { 14.0 } else { 6.0 };
+        let folders = group("YOUR FOLDERS", folders_top, keys).width(Fill);
         if self.shelf.folders.is_empty() {
             rows = rows.push(folders);
             rows = rows.push(
@@ -955,7 +1168,7 @@ impl App {
             let switch = container(self.layout_switch(here(&tree, self.shelf_at().as_ref())))
                 .align_right(Fill)
                 .center_y(Fill)
-                .padding(Padding::default().top(14.0 - 4.0).right(8.0));
+                .padding(Padding::default().top(folders_top - 4.0).right(8.0));
             rows = rows.push(stack![folders, switch]);
         }
         // A file the plan shows, whole or a page of it, says so.
@@ -982,6 +1195,7 @@ impl App {
                 ShelfRow::Folder {
                     label,
                     key,
+                    path,
                     count,
                     open,
                     ..
@@ -992,7 +1206,7 @@ impl App {
                         (false, true) => look::pill_colours(p, Tone::Plain).0,
                         (false, false) => Color::TRANSPARENT,
                     };
-                    button(
+                    let pressed = button(
                         row![
                             look::icon(Icon::Folder, 16.0, p.on_surface_variant),
                             container(
@@ -1013,8 +1227,8 @@ impl App {
                     .width(Fill)
                     .padding(indent.top(8.0).bottom(8.0))
                     .on_press(row.press())
-                    .style(look::row_filled(p, fill))
-                    .into()
+                    .style(look::row_filled(p, fill));
+                    self.held_folder(path, pressed)
                 }
                 ShelfRow::File { file, note, .. } => {
                     let facts = self.facts(file, note, &planned);
@@ -1081,7 +1295,11 @@ impl App {
             rows = rows.push(drawn);
             at = next;
         }
-        if !self.shelf.filter.trim().is_empty() && files == 0 && !self.shelf.folders.is_empty() {
+        if !self.shelf.filter.trim().is_empty()
+            && files == 0
+            && !any_own
+            && !self.shelf.folders.is_empty()
+        {
             rows = rows.push(
                 container(
                     text(format!(
@@ -1239,6 +1457,26 @@ impl App {
             .into()
     }
 
+    /// The row of `folder`, `pressed`: let go where it went down it
+    /// opens or closes, and pulled it is carried into the plan, to be a
+    /// section of its own. The pointer says it can be while the plan can
+    /// change.
+    fn held_folder<'a>(
+        &self,
+        folder: &FolderPath,
+        pressed: button::Button<'a, Message>,
+    ) -> Element<'a, Message> {
+        let held = mouse_area(pressed)
+            .on_enter(Message::Shelf(ShelfMsg::Hover(Grip::Folder(
+                folder.clone(),
+            ))))
+            .on_exit(Message::Shelf(ShelfMsg::Left(Grip::Folder(folder.clone()))));
+        match self.can_edit() {
+            true => held.interaction(iced::mouse::Interaction::Grab).into(),
+            false => held.into(),
+        }
+    }
+
     /// The files at `run` of `tree`, as tiles.
     fn tiles(
         &self,
@@ -1393,6 +1631,27 @@ impl App {
     }
 }
 
+/// `files` by the library folder each is in, the folders in the order
+/// a tree reads ([`folder_order`]): what the tree is made of. A file
+/// that says no folder ([`folder_of`]) is in none of them.
+fn by_folder(files: impl IntoIterator<Item = Arc<Resource>>) -> Vec<Folder> {
+    let mut folders: Vec<Folder> = Vec::new();
+    for file in files {
+        let Some(at) = folder_of(&file) else {
+            continue;
+        };
+        match folders.iter_mut().find(|folder| folder.label == at.root) {
+            Some(folder) => folder.files.push(file),
+            None => folders.push(Folder {
+                label: at.root,
+                files: vec![file],
+            }),
+        }
+    }
+    folders.sort_by(|a, b| folder_order(&a.root(), &b.root()));
+    folders
+}
+
 /// A row or tile picked, or a switch lit, is in the next tint.
 fn picked_tone(picked: bool) -> Tone {
     match picked {
@@ -1426,30 +1685,11 @@ impl App {
         .into()
     }
 
-    /// The library's own group: Lantern's sources the searcher has, then
-    /// a live slot and a black screen.
+    /// The library's own: Lantern's sources the searcher has, then a
+    /// live slot and a black screen.
     pub(crate) fn own_rows(&self) -> Vec<Own> {
-        let steps = [
-            (
-                NewStep::LiveSlot,
-                "Live",
-                "A live slot: show anything as it comes",
-            ),
-            (
-                NewStep::BlackScreen,
-                "Black screen",
-                "Nothing on the projector",
-            ),
-        ]
-        .map(|(new, name, about)| Own {
-            icon: new_icon(new),
-            name,
-            detail: String::new(),
-            about: about.to_string(),
-            does: Does::Add(new),
-        });
         let mut rows = own_sources(&self.engine.0.searcher().bangs());
-        rows.extend(steps);
+        rows.extend(own_steps());
         rows
     }
 
@@ -1469,40 +1709,41 @@ impl App {
         })
     }
 
-    /// A row of the library's own group: its icon in the primary colour,
-    /// its name, and what it says quietly on the right.
-    fn own_row(&self, own: Own) -> Element<'_, Message> {
+    /// One of the library's own, small: its picture and its name. One
+    /// that adds a step says so with a + before it, and can be pulled
+    /// into the plan; one that searches has its picture alone. What
+    /// answers a search is in its tip.
+    fn own_chip(&self, own: Own) -> Element<'_, Message> {
         let p = self.palette;
         let can = match own.does {
             Does::Search(_) => true,
             Does::Add(_) => self.can_edit(),
         };
-        let press = can.then(|| own.press());
-        let mut line = row![
-            look::icon(own.icon, 16.0, p.primary),
-            container(single_line(own.name).size(BODY).font(MEDIUM))
-                .width(Fill)
-                .clip(true),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
-        if !own.detail.is_empty() {
-            line = line.push(
-                container(
-                    single_line(own.detail)
-                        .size(META)
-                        .color(p.on_surface_variant),
-                )
-                .max_width(110)
-                .clip(true),
-            );
+        // A step's row can be pulled into the plan as well as pressed: its
+        // click goes by the shelf, which knows whether it was pulled.
+        let press = can.then(|| match own.does {
+            Does::Search(_) => own.press(),
+            Does::Add(new) => Message::Shelf(ShelfMsg::Add(new)),
+        });
+        let mut line = row![].spacing(5).align_y(Alignment::Center);
+        if own.adds() {
+            line = line.push(look::icon(Icon::Plus, 12.0, p.on_surface_variant));
         }
+        let line = line.push(look::icon(own.icon, 14.0, p.primary)).push(
+            text(own.name)
+                .size(META)
+                .font(MEDIUM)
+                .wrapping(iced::widget::text::Wrapping::None),
+        );
         let pressed = button(line)
-            .width(Fill)
-            .padding([8, 8])
+            .padding([5, 9])
             .on_press_maybe(press)
-            .style(look::row(p, Tone::Plain));
-        let tipped = hinted(p, pressed, own.about, tooltip::Position::Right);
+            .style(look::pill(p, Tone::Plain));
+        let about = match &own.does {
+            Does::Search(_) => format!("Search {}", own.about),
+            Does::Add(_) => format!("{}. Press it, or pull it into the plan", own.about),
+        };
+        let tipped = hinted(p, pressed, about, tooltip::Position::Bottom);
         let Does::Add(new) = own.does else {
             return tipped;
         };
@@ -1520,10 +1761,13 @@ impl App {
 mod tests {
     use std::sync::Arc;
 
-    use lantern_engine::{Action, Bang, Kind, Location, Resource, ResourceId, SourceId};
+    use lantern_engine::{
+        Action, Bang, FolderPath, Kind, Location, Resource, ResourceId, SourceId,
+    };
 
     use super::{
-        Carried, Go, Grip, Held, Layout, Layouts, ShelfAt, ShelfRow, ShelfState, here, own_sources,
+        Carried, Go, Grip, Held, Layout, Layouts, ShelfAt, ShelfRow, ShelfState, by_folder,
+        folder_key, folder_of, here, own_matching, own_sources, own_steps,
     };
     use crate::Message;
     use crate::library::search::SearchMsg;
@@ -1586,7 +1830,12 @@ mod tests {
         ];
         let rows = own_sources(&bangs);
         let names: Vec<&str> = rows.iter().map(|own| own.name).collect();
-        assert_eq!(names, ["Bible", "YouTube", "Images", "Text", "Time"]);
+        assert_eq!(names, ["Bible", "YouTube", "Web images", "Text", "Time"]);
+        assert_eq!(
+            rows[2].icon,
+            crate::ui::look::Icon::Web,
+            "from the web, not this computer's pictures"
+        );
         assert_eq!(rows[0].detail, "RV1909, KJV", "a Bible says which");
         assert!(
             rows[1..].iter().all(|own| own.detail.is_empty()),
@@ -1601,10 +1850,70 @@ mod tests {
     }
 
     #[test]
+    fn the_filter_narrows_lantern_s_own_as_it_does_the_folders() {
+        let bang = |bang: &str, sources: &[&str]| Bang {
+            bang: bang.into(),
+            sources: sources.iter().map(|source| source.to_string()).collect(),
+            on_request: false,
+        };
+        let own = || {
+            let mut rows = own_sources(&[
+                bang("b", &["RV1909", "KJV"]),
+                bang("gi", &["Images (Brave)"]),
+                bang("t", &["Time"]),
+                bang("x", &["Text"]),
+                bang("yt", &["YouTube"]),
+            ]);
+            rows.extend(own_steps());
+            rows
+        };
+        let left = |filter: &str| -> Vec<&'static str> {
+            own_matching(own(), filter)
+                .iter()
+                .map(|own| own.name)
+                .collect()
+        };
+        assert_eq!(
+            left("  "),
+            [
+                "Bible",
+                "YouTube",
+                "Web images",
+                "Text",
+                "Time",
+                "Live",
+                "Black screen"
+            ],
+            "nothing typed, all of them"
+        );
+        // Typed for a folder's file, none of Lantern's own is above what
+        // the folders have of it.
+        assert!(left("himno 245").is_empty());
+        assert_eq!(left("WEB"), ["Web images"], "whatever its case");
+        assert_eq!(left("ima"), ["Web images"]);
+        assert_eq!(left("kjv"), ["Bible"], "by what answers it");
+        assert_eq!(left("!yt"), ["YouTube"], "by its bang");
+        assert_eq!(left("black"), ["Black screen"]);
+        assert_eq!(left("t"), ["YouTube", "Text", "Time"], "a bang or a name");
+        // What adds a step is told from what opens a search.
+        let (adds, searches): (Vec<_>, Vec<_>) = own().into_iter().partition(|own| own.adds());
+        let names = |rows: &[super::Own]| rows.iter().map(|own| own.name).collect::<Vec<_>>();
+        assert_eq!(names(&adds), ["Live", "Black screen"]);
+        assert_eq!(
+            names(&searches),
+            ["Bible", "YouTube", "Web images", "Text", "Time"]
+        );
+    }
+
+    #[test]
     fn the_layout_switch_is_for_the_open_folder_in_use() {
         let folder = |key: &str, depth: usize, open: bool| ShelfRow::Folder {
             label: key.rsplit('/').next().unwrap_or(key).to_string(),
             key: key.to_string(),
+            path: {
+                let mut names = key.split('/');
+                FolderPath::new(names.next().unwrap_or(key)).join(names)
+            },
             count: 1,
             depth,
             open,
@@ -1724,5 +2033,181 @@ mod tests {
         );
         shelf.left(&next);
         assert_eq!(shelf.hover, None);
+    }
+
+    /// A library with nothing in it, kept nowhere.
+    fn empty_shelf() -> ShelfState {
+        let data = tempfile::tempdir().unwrap();
+        ShelfState::new(Layouts::read(data.path()))
+    }
+
+    /// A press on Black screen, pulled as far as `pulled` from where it
+    /// went down.
+    fn pressed(shelf: &mut ShelfState, pulled: f32) {
+        let mut held = Carried::new(Held::New(NewStep::BlackScreen));
+        held.to(iced::Point::new(40.0, 300.0));
+        held.to(iced::Point::new(40.0 + pulled, 300.0));
+        shelf.press(Some(held));
+    }
+
+    #[test]
+    fn a_press_let_go_before_its_slop_is_a_click() {
+        let mut shelf = empty_shelf();
+        // The row's click is told first, then the button's coming up.
+        pressed(&mut shelf, 3.0);
+        assert!(shelf.clicked(), "a shaky click is a click");
+        assert!(shelf.let_go().is_none(), "and nothing is carried in");
+        // Or the other way about.
+        pressed(&mut shelf, 0.0);
+        assert!(shelf.let_go().is_none());
+        assert!(shelf.clicked());
+    }
+
+    #[test]
+    fn a_press_pulled_past_its_slop_is_a_carry_and_no_click() {
+        let mut shelf = empty_shelf();
+        // Let go on its own row, the row tells a click: first the click,
+        // then the button's coming up.
+        pressed(&mut shelf, 20.0);
+        assert!(!shelf.clicked(), "it was pulled");
+        assert!(shelf.let_go().is_some(), "and is let go as carried");
+        // Or the button's coming up first, then the click.
+        pressed(&mut shelf, 20.0);
+        assert!(shelf.let_go().is_some());
+        assert!(!shelf.clicked(), "still no click");
+        // Each click is asked about once: the next is one again.
+        assert!(shelf.clicked());
+    }
+
+    #[test]
+    fn the_press_after_a_carry_is_a_click_again() {
+        let mut shelf = empty_shelf();
+        pressed(&mut shelf, 20.0);
+        assert!(!shelf.clicked());
+        assert!(shelf.let_go().is_some());
+        // A press anywhere, on the library or off it, starts over.
+        shelf.press(None);
+        assert!(shelf.clicked());
+        pressed(&mut shelf, 20.0);
+        assert!(shelf.let_go().is_some());
+        pressed(&mut shelf, 2.0);
+        assert!(shelf.clicked());
+    }
+
+    /// A file of the library on disk, found in `folder` or, kept before
+    /// folders were recorded, saying where it is by `tags` alone.
+    fn on_disk(title: &str, folder: Option<FolderPath>, tags: &[&str]) -> Arc<Resource> {
+        let source = SourceId::new("local").unwrap();
+        let mut found = Resource::new(
+            ResourceId::new(&source, title),
+            title,
+            Kind::Audio,
+            Location::File(format!("/media/{title}.mp3").into()),
+        );
+        found.folder = folder;
+        found.tags = tags.iter().map(|tag| tag.to_string()).collect();
+        Arc::new(found)
+    }
+
+    #[test]
+    fn a_file_is_in_the_folder_it_was_found_in_and_by_its_tags_only_without_one() {
+        let hymns = FolderPath::new("Música").child("Himnos");
+        // Found in a folder: that one, whatever its tags say.
+        let found = on_disk("Himno 4", Some(hymns.clone()), &["Other", "Words"]);
+        assert_eq!(folder_of(&found), Some(hymns.clone()));
+        // Kept before folders were recorded: its tags, the label first.
+        let old = on_disk("Himno 5", None, &["Música", "Himnos"]);
+        assert_eq!(folder_of(&old), Some(hymns.clone()));
+        let loose = on_disk("Intro", None, &["Música"]);
+        assert_eq!(folder_of(&loose), Some(FolderPath::new("Música")));
+        assert_eq!(folder_of(&on_disk("Nowhere", None, &[])), None);
+        assert_eq!(folder_key(&hymns), "Música/Himnos", "what opens it");
+        assert_eq!(folder_key(&FolderPath::new("Música")), "Música");
+    }
+
+    #[test]
+    fn the_tree_groups_files_by_their_folder_in_the_order_a_tree_reads() {
+        let music = FolderPath::new("Música");
+        let hymns = music.clone().child("Himnos");
+        let kids = hymns.clone().child("Niños");
+        let folders = by_folder([
+            on_disk("Bienvenida", Some(FolderPath::new("videos")), &[]),
+            on_disk("Himno 40", Some(hymns.clone()), &[]),
+            on_disk("Intro", Some(music.clone()), &[]),
+            on_disk("Cristo me ama", Some(kids.clone()), &[]),
+            // One kept before folders were recorded, in the same folder.
+            on_disk("Himno 4", None, &["Música", "Himnos"]),
+            on_disk("Aviso", Some(FolderPath::new("Anuncios")), &[]),
+            on_disk("In no folder", None, &[]),
+        ]);
+        let labels: Vec<&str> = folders.iter().map(|folder| folder.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Anuncios", "Música", "videos"],
+            "whatever their case and accents; a file in no folder is in none"
+        );
+        let titles = |files: Vec<Arc<Resource>>| -> Vec<String> {
+            files.iter().map(|file| file.title.clone()).collect()
+        };
+        let musica = &folders[1];
+        assert_eq!(musica.files.len(), 4);
+        // As its rows are: the folders inside it, each before those
+        // inside it, then the files right in it.
+        assert_eq!(
+            titles(musica.under(&music)),
+            ["Himno 40", "Himno 4", "Cristo me ama", "Intro"]
+        );
+        assert_eq!(
+            titles(musica.under(&hymns)),
+            ["Himno 40", "Himno 4", "Cristo me ama"]
+        );
+        assert_eq!(titles(musica.under(&kids)), ["Cristo me ama"]);
+        assert!(musica.under(&FolderPath::new("videos")).is_empty());
+    }
+
+    #[test]
+    fn a_folder_held_says_its_name_and_how_many_files_come_with_it() {
+        let folder = FolderPath::new("Música").child("Sem-Consagración");
+        let items: Vec<Resource> = (1..=7)
+            .map(|n| (*file(&format!("Himno {n}"))).clone())
+            .collect();
+        let carried = Carried::new(Held::Folder { folder, items });
+        assert_eq!(carried.title(), "Sem-Consagración (7)");
+        assert_eq!(carried.icon(), crate::ui::look::Icon::Folder);
+        assert!(carried.file().is_none(), "no one file to look at");
+        assert_eq!(carried.rows(), 8, "its heading and its files");
+        let steps = carried.steps();
+        assert_eq!(steps.len(), 8);
+        assert_eq!(steps[0].0, "Sem-Consagración");
+        assert!(matches!(steps[0].1, Action::Section { .. }));
+        assert!(
+            matches!(&steps[7].1, Action::Show { resource } if resource.title == "Himno 7"),
+            "then each file, in its order"
+        );
+    }
+
+    #[test]
+    fn a_folder_pressed_is_a_click_until_it_is_pulled_past_its_slop() {
+        let mut shelf = empty_shelf();
+        let held = |pulled: f32| {
+            let folder = FolderPath::new("Hymns");
+            let items = vec![(*file("Psalm 23")).clone()];
+            let mut held = Carried::new(Held::Folder { folder, items });
+            held.to(iced::Point::new(40.0, 300.0));
+            held.to(iced::Point::new(40.0 + pulled, 300.0));
+            held
+        };
+        // Let go where it went down: its row's click, and it opens.
+        shelf.press(Some(held(2.0)));
+        assert!(shelf.clicked());
+        shelf.fold("Hymns".into());
+        assert!(shelf.let_go().is_none(), "nothing is carried in");
+        assert!(shelf.open.contains("Hymns"));
+        // Pulled: carried, and no click to close it again.
+        shelf.press(Some(held(30.0)));
+        assert!(!shelf.clicked(), "it was pulled");
+        let carried = shelf.let_go().expect("it is carried");
+        assert!(matches!(carried.what, Held::Folder { .. }));
+        assert!(shelf.open.contains("Hymns"), "still open");
     }
 }

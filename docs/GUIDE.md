@@ -149,7 +149,9 @@ or removed, the last step hands the end to the one before, and a group
 left with nothing to say is gone.
 
 A section has a dot of its own, on the rail by its name: a click folds it
-away or opens it.
+away or opens it, as does the arrow beside its name. A double click on its
+heading, or F2, renames it right there, as a step is renamed in its row; a
+new section starts that way, so what you type next is its name.
 
 **Right click** opens a ring that holds only what is that thing's own.
 On a section's dot or anywhere on its heading: every step goes straight
@@ -232,7 +234,7 @@ on a result or step only lines it up; a double click shows it at once.
 | Ctrl+K | open the search |
 | Esc | clear the search box, keeping its bang chip for the next search; again closes the search |
 | Del | with no search, remove the selected step |
-| F2 | rename the selected step, in its row; with nothing selected, the plan, in its settings |
+| F2 | rename the selected step, in its row, or the selected section, on its heading; with nothing selected, the plan, in its settings |
 | Backspace | in an empty box, take the bang chip away |
 | Alt+↑ ↓ | move the selected step (or drag it: the list opens a gap where it'll land; a section brings its steps; Esc lets go) |
 | Alt+→ ← | put the selected section inside the one before it, or move it out a level (three levels deep); dragging a section left or right does the same |

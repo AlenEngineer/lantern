@@ -476,8 +476,7 @@ impl App {
         self.service.starting = None;
         self.service.rehearsal = None;
         self.service.rehearsed = None;
-        self.side_panel.filling = None;
-        self.side_panel.plan_panel = false;
+        self.side_panel.put_away();
         self.rail.ring = None;
         self.rail.pull = None;
         self.side_panel.plan_typed = None;
@@ -553,8 +552,7 @@ impl App {
         }
         self.service.rehearsal = None;
         self.service.rehearsed = None;
-        self.side_panel.filling = None;
-        self.side_panel.plan_panel = false;
+        self.side_panel.put_away();
         self.rail.ring = None;
         self.rail.pull = None;
         self.side_panel.plan_typed = None;

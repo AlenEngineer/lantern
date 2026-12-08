@@ -68,14 +68,10 @@ wait 60
 pointer-press
 pointer-release
 wait 900
-shot 03a-double-click-folds-alabanza
-pointer-press
-pointer-release
-wait 60
-pointer-press
-pointer-release
-wait 900
-shot 03b-double-click-opens-it
+shot 03a-double-click-renames-alabanza-in-its-header
+press escape
+wait 500
+shot 03b-escape-leaves-its-name-as-it-was
 pointer-at-row 4 chevron
 pointer-press
 pointer-release

@@ -634,6 +634,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
   in one place, and the look's fields are one set shown by the Look lens
   and the plan's panel alike. Nothing looks different, but for the plan
   panel's look fields, which are now the same size as the Look lens's.
+- For extension authors: a resource can say which folder it was found in
+  (`Resource::folder`, a `FolderPath` of the folder's label and its
+  sub-folders), and local folders fill it in for every file. A `Query`
+  can be scoped to folders (`Query::with_folder`), and `Searcher::folders`
+  and `Searcher::folder_resources` list the folder tree and what is in
+  each folder. Plans saved before keep working.
+- Dragging a folder from `YOUR FOLDERS` into the plan creates a bounded
+  section named after the folder holding its files, while clicking the
+  folder still folds and unfolds it.
+- Plan files carry an explicit `schema_version` (legacy files load as v1
+  and unknown future versions fail with a clear error), `Plan::settle`
+  returns a structured `SettleReport`, and `lantern-orchestrator` and
+  `lantern-engine` expose typed `PlanCommand` operations with dry-run
+  `preview_command` and `apply_command`.
 
 ### Changed
 
@@ -1007,6 +1021,40 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Something dragged from the library lands wherever it is let go in the
+  plan: under the last row and under "+ Add a section" (the end of the
+  plan), in a plan with nothing in it (its first step), and on the place
+  of a section that holds nothing (in that section, even one that was
+  ended by hand). Before, it landed only once the pointer had come onto
+  a row, so those drops did nothing. A plan row dragged under the last
+  row lands at the end as well.
+- Black screen, Live and Section in the library are dragged or clicked,
+  never both: pulled a few pixels they are carried, and letting go adds
+  nothing more, even back on their own row; let go where they were
+  pressed they are added as before. A file's row pulled and let go on
+  itself is not picked either.
+- While something is dragged over the plan, the rows under it stay as
+  they are: the selected step no longer swaps its length for its buttons
+  as the pointer crosses it, and a section's fold arrow no longer comes
+  and goes.
+- A new section's name can be typed as soon as it is added, and F2
+  renames the selected section: its name turns into a field on its
+  heading, as a step's does in its row. Before, the typing went to the
+  search box. A double click on a section's heading now renames it
+  (in a service it still folds it); its arrow folds and opens it.
+- A section's right-click ring says all nine of its names on one line
+  each, none over another: a name is as wide as its words, "Rename" sits
+  over its button, and the colour swatch moved clear of it. A name that
+  would cover a button, such as a colour fanned out, isn't shown.
+- A loop over steps inside a section now counts in the section's header
+  time, its end time, and the service end, not only in the plan's total.
+- Naming a new plan returns to the library on Enter or Escape instead of
+  leaving This plan covering the library, Look has its own palette icon
+  on named lens tabs separate from the find box, Brave is labeled "Web
+  images" with a globe icon, SEARCH and ADD A STEP are compact filtered
+  chip groups so YOUR FOLDERS stays above the fold, opening search keeps
+  the plan readable, and hovering a step no longer hides its title behind
+  seven buttons.
 - "Make a copy" in This plan has room either side of its words. Opening
   Your plans puts This plan away, so closing the list no longer pops it
   back open, and the phone remote shows a section's time as the exact

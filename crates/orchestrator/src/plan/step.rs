@@ -156,6 +156,10 @@ impl Meets {
 /// The step's own sound, when it has one, plays apart from it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a step holds the resource it shows whole already; one more is no worse, and a box would change every place that names it"
+)]
 pub enum Picture {
     /// What the step is: as ever.
     #[default]
@@ -282,6 +286,28 @@ pub struct Step {
 }
 
 impl Step {
+    /// A step labeled `label` doing `action`, with nothing else set, to
+    /// hand to a plan: the plan gives it an id of its own when it is put
+    /// in ([`PlanCommand`](super::PlanCommand)), so its id here is none
+    /// in particular.
+    pub fn new(label: impl Into<String>, action: Action) -> Step {
+        Step {
+            id: StepId(0),
+            label: label.into(),
+            action,
+            estimate: None,
+            flow: Flow::default(),
+            sound: None,
+            picture: Picture::Own,
+            silent: false,
+            fade: Fade::default(),
+            sound_fade: None,
+            layout: Layout::One,
+            look: None,
+            filled: false,
+        }
+    }
+
     /// Whether this step starts a section rather than doing something.
     pub fn is_section(&self) -> bool {
         matches!(self.action, Action::Section { .. })
