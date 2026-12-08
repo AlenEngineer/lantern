@@ -92,9 +92,10 @@ impl App {
                 }
             }
             SearchMsg::Bang(bang) => return self.complete(format!("!{bang} ")),
-            // Typing goes to the search box, which settings cover.
-            SearchMsg::Type(_) if self.settings.is_some() => {}
-            SearchMsg::KeyIfClosed { .. } if self.settings.is_some() => {}
+            // Typing goes to the search box, which the settings and an
+            // open ring cover: what owns the keyboard says.
+            SearchMsg::Type(_) | SearchMsg::KeyIfClosed { .. }
+                if !self.input_scope().admits_typing() => {}
             SearchMsg::KeyIfClosed { typed, .. } if self.searching.open => {
                 return self.update(Message::Search(SearchMsg::Type(typed)));
             }

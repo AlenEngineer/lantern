@@ -932,15 +932,12 @@ impl App {
         (rows, left_out)
     }
 
-    /// Whether the arrows are the library's: it was gone to, and it is
-    /// in sight.
+    /// Whether the arrows are the library's: it was gone to, it is in
+    /// sight, and nothing open over the dashboard owns the keyboard.
     pub(crate) fn keys_in_library(&self) -> bool {
         self.shelf.in_library
             && self.service.mode == crate::mode::Mode::Plan
-            && self.plan_edit.editing.is_none()
-            && self.plan_edit.target_typed.is_none()
-            && self.plan_edit.starts_typed.is_none()
-            && self.rail.ring.is_none()
+            && self.input_scope() == crate::input::InputScope::Workspace
     }
 
     /// Where the keyboard is in the library: a folder, or the file that

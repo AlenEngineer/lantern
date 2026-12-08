@@ -1031,6 +1031,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keys no longer reach what an open window hides. With the settings open,
+  the arrows, Delete, Ctrl+Z, Ctrl+N, Ctrl+D, Alt+arrows and typing leave
+  the plan, the library and the search alone; with a step's ring open,
+  so do Delete, Ctrl+Z, Alt+arrows, PgDn and typing. Blackout, clear,
+  pause and the stage window still work. Escape closes only what is on
+  top: a menu, then a ring, then a name being typed, then the search. An
+  Escape that closes a menu in the settings no longer also asks about
+  unsaved changes or closes them. Right-clicking a section's header
+  selects it, as right-clicking a step's dot does.
 - Something dragged from the library lands wherever it is let go in the
   plan: under the last row and under "+ Add a section" (the end of the
   plan), in a plan with nothing in it (its first step), and on the place
