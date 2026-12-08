@@ -3,10 +3,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::thread;
 
-use lantern_resource::{Hit, Query, Resource, Source, SourceError, SourceId};
+use lantern_resource::{FolderPath, Hit, Query, Resource, Source, SourceError, SourceId};
 
-use crate::Index;
 use crate::bang::{self, Bang, Parsed, Scope};
+use crate::{FolderSummary, Index};
 
 /// Errors from managing sources.
 #[derive(Debug, thiserror::Error)]
@@ -217,6 +217,18 @@ impl Searcher {
     /// Searches only the in-memory index. Instant; fine to call on every keystroke.
     pub fn search_index(&self, query: &Query) -> Vec<Hit> {
         read(&self.index).search(query)
+    }
+
+    /// Every folder the indexed sources have, a folder right before its
+    /// sub-folders. See [`Index::folders`].
+    pub fn folders(&self) -> Vec<FolderSummary> {
+        read(&self.index).folders()
+    }
+
+    /// Every indexed resource in `folder` or one of its sub-folders, in
+    /// the order the folder tree reads. See [`Index::folder_resources`].
+    pub fn folder_resources(&self, folder: &FolderPath) -> Vec<Arc<Resource>> {
+        read(&self.index).folder_resources(folder)
     }
 
     /// Searches the index and every live source that `query` allows. A
@@ -624,5 +636,139 @@ mod tests {
         assert_eq!(titles(&searcher, &hymns), ["cross hymn"]);
         let folders = searcher.parse("!F cross").query;
         assert_eq!(titles(&searcher, &folders), ["cross hymn", "cross local"]);
+    }
+
+    /// A source whose items are in folders.
+    struct Shelf {
+        id: SourceId,
+        caps: Capabilities,
+        items: Vec<Resource>,
+    }
+
+    impl Shelf {
+        fn new(id: &str, caps: Capabilities, items: &[(&str, Option<FolderPath>)]) -> Arc<Self> {
+            let id = SourceId::new(id).unwrap();
+            let items = items
+                .iter()
+                .map(|(title, folder)| {
+                    let resource = Resource::new(
+                        ResourceId::new(&id, title),
+                        *title,
+                        Kind::Video,
+                        Location::File(format!("/{title}").into()),
+                    );
+                    match folder {
+                        Some(folder) => resource.with_folder(folder.clone()),
+                        None => resource,
+                    }
+                })
+                .collect();
+            Arc::new(Self { id, caps, items })
+        }
+    }
+
+    impl Source for Shelf {
+        fn id(&self) -> &SourceId {
+            &self.id
+        }
+        fn name(&self) -> &str {
+            "shelf"
+        }
+        fn capabilities(&self) -> Capabilities {
+            self.caps
+        }
+        fn scan(&self) -> Result<Vec<Resource>, SourceError> {
+            Ok(self.items.clone())
+        }
+        fn search(&self, _: &Query) -> Result<Vec<Resource>, SourceError> {
+            Ok(self.items.clone())
+        }
+    }
+
+    fn videos() -> FolderPath {
+        FolderPath::new("Videos")
+    }
+
+    fn shelved() -> Searcher {
+        let searcher = Searcher::new();
+        let kids = videos().child("Kids");
+        searcher
+            .register(Shelf::new(
+                "local",
+                Capabilities::INDEXED,
+                &[
+                    ("cross 10", Some(videos())),
+                    ("cross 9", Some(videos())),
+                    ("cross kids", Some(kids)),
+                    ("cross song", Some(FolderPath::new("Music"))),
+                    ("cross loose", None),
+                ],
+            ))
+            .unwrap();
+        searcher.reindex_all();
+        searcher
+    }
+
+    #[test]
+    fn the_searcher_lists_folders_and_what_is_in_them() {
+        let searcher = shelved();
+        let listed: Vec<(String, usize, usize)> = searcher
+            .folders()
+            .into_iter()
+            .map(|f| (f.folder.to_string(), f.own, f.total))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Music".into(), 1, 1),
+                ("Videos".into(), 2, 3),
+                ("Videos / Kids".into(), 1, 1),
+            ]
+        );
+        let in_videos: Vec<String> = searcher
+            .folder_resources(&videos())
+            .iter()
+            .map(|r| r.title.clone())
+            .collect();
+        assert_eq!(in_videos, ["cross 9", "cross 10", "cross kids"]);
+
+        searcher
+            .unregister(&SourceId::new("local").unwrap())
+            .unwrap();
+        assert!(searcher.folders().is_empty());
+        assert!(searcher.folder_resources(&videos()).is_empty());
+    }
+
+    #[test]
+    fn a_folder_scope_holds_for_the_index_and_live_sources() {
+        let searcher = shelved();
+        searcher
+            .register(Shelf::new(
+                "web",
+                Capabilities::LIVE,
+                &[("cross web", None), ("cross filed", Some(videos()))],
+            ))
+            .unwrap();
+        let scoped = Query::new("cross").with_folder(videos());
+        assert_eq!(
+            titles(&searcher, &scoped),
+            ["cross 10", "cross 9", "cross kids"]
+        );
+
+        let mut live = Vec::new();
+        for event in searcher.search(scoped) {
+            if let SearchEvent::Hits {
+                origin: Origin::Source(_),
+                hits,
+            } = event
+            {
+                live.extend(hits.into_iter().map(|h| h.resource.title.clone()));
+            }
+        }
+        assert_eq!(
+            live,
+            ["cross filed"],
+            "a live hit outside the folder is dropped"
+        );
     }
 }

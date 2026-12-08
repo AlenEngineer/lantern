@@ -2,8 +2,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Bound;
 use std::sync::Arc;
 
-use lantern_resource::{Hit, Location, Query, Resource, ResourceId, SourceId};
+use lantern_resource::{FolderPath, Hit, Location, Query, Resource, ResourceId, SourceId};
 
+use crate::folders::{FolderSummary, folder_order};
 use crate::normalize::{natural, tokens};
 
 // Field weights: a word in the title matters more than one in the lyrics.
@@ -228,6 +229,66 @@ impl Index {
             .collect()
     }
 
+    /// Every folder that has resources in it or below it, in the order a
+    /// person reads a folder tree: a folder right before its sub-folders.
+    ///
+    /// A folder that only holds sub-folders is listed too, with no
+    /// resources of its [own](FolderSummary::own), so the tree has no gaps.
+    /// Resources that aren't in a folder are left out.
+    pub fn folders(&self) -> Vec<FolderSummary> {
+        let mut found: HashMap<FolderPath, FolderSummary> = HashMap::new();
+        for doc in self.docs.iter().flatten() {
+            let Some(folder) = &doc.resource.folder else {
+                continue;
+            };
+            let source = SourceId::new(doc.resource.id.source()).ok();
+            for above in folder.ancestors() {
+                let own = usize::from(&above == folder);
+                let summary = found.entry(above).or_insert_with_key(|key| FolderSummary {
+                    folder: key.clone(),
+                    own: 0,
+                    total: 0,
+                    sources: Vec::new(),
+                });
+                summary.own += own;
+                summary.total += 1;
+                if let Some(source) = &source
+                    && let Err(at) = summary.sources.binary_search(source)
+                {
+                    summary.sources.insert(at, source.clone());
+                }
+            }
+        }
+        let mut folders: Vec<FolderSummary> = found.into_values().collect();
+        folders.sort_by(|a, b| folder_order(&a.folder, &b.folder));
+        folders
+    }
+
+    /// Every resource in `folder` or one of its sub-folders, in the order
+    /// the folder tree reads: the folder's own resources first, then each
+    /// sub-folder's, every folder's by title with numbers counted as
+    /// numbers.
+    pub fn folder_resources(&self, folder: &FolderPath) -> Vec<Arc<Resource>> {
+        let mut members: Vec<(&FolderPath, &Doc)> = self
+            .docs
+            .iter()
+            .flatten()
+            .filter_map(|doc| {
+                let own = doc.resource.folder.as_ref()?;
+                folder.contains(own).then_some((own, doc))
+            })
+            .collect();
+        members.sort_by(|(a_folder, a), (b_folder, b)| {
+            folder_order(a_folder, b_folder)
+                .then_with(|| natural(&a.title_key, &b.title_key))
+                .then_with(|| a.resource.id.cmp(&b.resource.id))
+        });
+        members
+            .into_iter()
+            .map(|(_, doc)| Arc::clone(&doc.resource))
+            .collect()
+    }
+
     /// Best score per doc for a single query word.
     fn match_word(&self, word: &str) -> HashMap<DocId, f32> {
         let mut best = HashMap::new();
@@ -283,6 +344,9 @@ fn field_terms(resource: &Resource) -> HashMap<String, u8> {
     }
     for tag in &resource.tags {
         add(&mut out, tag, LABEL);
+    }
+    for name in resource.folder.iter().flat_map(FolderPath::segments) {
+        add(&mut out, name, LABEL);
     }
     if let Location::Inline(body) = &resource.location {
         add(&mut out, body, BODY);
@@ -491,6 +555,131 @@ mod tests {
         assert_eq!(index.len(), 1);
         assert!(index.search(&Query::new("uno")).is_empty());
         assert_eq!(index.search(&Query::new("dos")).len(), 1);
+    }
+
+    fn filed(title: &str, folder: FolderPath) -> Resource {
+        file("local", title, Kind::Audio).with_folder(folder)
+    }
+
+    fn library() -> Index {
+        let music = FolderPath::new("Music");
+        let hymns = music.clone().child("Hymns");
+        let mut index = Index::new();
+        index.insert(filed("Intro", music.clone()));
+        index.insert(filed("Himno 10", hymns.clone()));
+        index.insert(filed("Himno 2", hymns.clone()));
+        index.insert(filed("Cristo me ama", hymns.child("Kids")));
+        index.insert(filed("Bienvenida", FolderPath::new("Videos")));
+        index.insert(file("other", "Outro", Kind::Audio).with_folder(music));
+        index.insert(file("local", "Sin carpeta", Kind::Audio));
+        index
+    }
+
+    #[test]
+    fn a_folder_scope_finds_only_what_is_in_it_or_below() {
+        let index = library();
+        let music = FolderPath::new("Music");
+        let in_music = Query::new("").with_folder(music.clone());
+        assert_eq!(
+            titles(&index.search(&in_music)),
+            ["Cristo me ama", "Himno 2", "Himno 10", "Intro", "Outro"]
+        );
+        let hymns = Query::new("himno").with_folder(music.clone().child("Hymns"));
+        assert_eq!(titles(&index.search(&hymns)), ["Himno 2", "Himno 10"]);
+        let kids = Query::new("himno").with_folder(music.join(["Hymns", "Kids"]));
+        assert!(index.search(&kids).is_empty());
+        let videos = Query::new("").with_folder(FolderPath::new("Videos"));
+        assert_eq!(titles(&index.search(&videos)), ["Bienvenida"]);
+        let scoped_and_sourced = Query::new("")
+            .with_folder(FolderPath::new("Music"))
+            .with_source(source("other"));
+        assert_eq!(titles(&index.search(&scoped_and_sourced)), ["Outro"]);
+    }
+
+    #[test]
+    fn folder_names_are_searched_without_tags() {
+        let index = library();
+        assert_eq!(
+            titles(&index.search(&Query::new("kids"))),
+            ["Cristo me ama"]
+        );
+        assert_eq!(
+            titles(&index.search(&Query::new("hymns cristo"))),
+            ["Cristo me ama"]
+        );
+    }
+
+    #[test]
+    fn folders_list_the_tree_with_counts() {
+        let index = library();
+        let folders = index.folders();
+        let listed: Vec<(String, usize, usize, Vec<&str>)> = folders
+            .iter()
+            .map(|f| {
+                (
+                    f.folder.to_string(),
+                    f.own,
+                    f.total,
+                    f.sources.iter().map(SourceId::as_str).collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Music".into(), 2, 5, vec!["local", "other"]),
+                ("Music / Hymns".into(), 2, 3, vec!["local"]),
+                ("Music / Hymns / Kids".into(), 1, 1, vec!["local"]),
+                ("Videos".into(), 1, 1, vec!["local"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_folder_with_only_sub_folders_is_still_listed() {
+        let mut index = Index::new();
+        index.insert(filed("Deep", FolderPath::new("Root").join(["A", "B"])));
+        let listed: Vec<(String, usize, usize)> = index
+            .folders()
+            .into_iter()
+            .map(|f| (f.folder.to_string(), f.own, f.total))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Root".into(), 0, 1),
+                ("Root / A".into(), 0, 1),
+                ("Root / A / B".into(), 1, 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn folder_resources_read_like_the_tree() {
+        let index = library();
+        let music: Vec<String> = index
+            .folder_resources(&FolderPath::new("Music"))
+            .iter()
+            .map(|r| r.title.clone())
+            .collect();
+        assert_eq!(
+            music,
+            ["Intro", "Outro", "Himno 2", "Himno 10", "Cristo me ama"],
+            "own files first, then each sub-folder's, numbers as numbers"
+        );
+        let kids = index.folder_resources(&FolderPath::new("Music").join(["Hymns", "Kids"]));
+        assert_eq!(kids.len(), 1);
+        assert_eq!(kids[0].title, "Cristo me ama");
+        assert!(index.folder_resources(&FolderPath::new("Nope")).is_empty());
+    }
+
+    #[test]
+    fn removing_a_source_takes_it_out_of_its_folders() {
+        let mut index = library();
+        index.remove_source(&source("other"));
+        let music = &index.folders()[0];
+        assert_eq!((music.own, music.total), (1, 4));
+        assert_eq!(music.sources, [source("local")]);
     }
 
     #[test]
