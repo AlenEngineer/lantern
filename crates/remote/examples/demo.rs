@@ -314,7 +314,7 @@ fn snapshot(demo: &Demo) -> Snapshot {
             ("h", "Music"),
             ("x", "Text"),
             ("t", "Time"),
-            ("gi", "Images"),
+            ("gi", "Web images"),
         ]
         .iter()
         .map(|(bang, name)| Bang {
@@ -396,7 +396,7 @@ fn live_sources() -> Vec<Source> {
         tile(SourceKind::Youtube, "YouTube", "yt", "search videos", None),
         tile(SourceKind::Text, "Text", "x", "type a slide", None),
         tile(SourceKind::Time, "Time", "t", "clock, countdowns", None),
-        tile(SourceKind::Images, "Images", "gi", "web pictures", None),
+        tile(SourceKind::Images, "Web images", "gi", "web pictures", None),
     ]
 }
 

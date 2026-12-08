@@ -1731,13 +1731,7 @@ impl App {
             .filter(|drag| !drag.is_section())
             .map(|drag| drag.carried.iter().copied().take(PLACES).collect())
             // Files carried in from the library have a step's place each.
-            .or_else(|| {
-                held.map(|held| {
-                    (0..(1 + held.more.len()).min(PLACES))
-                        .map(held_place)
-                        .collect()
-                })
-            })
+            .or_else(|| held.map(|held| (0..held.rows().min(PLACES)).map(held_place).collect()))
             .unwrap_or_default();
         let blockwise = moving
             .filter(|drag| drag.is_section())

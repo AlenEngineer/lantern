@@ -35,11 +35,12 @@ pub use lantern_orchestrator::{
     fill,
 };
 pub use lantern_resource::{
-    Capabilities, Hit, Kind, Location, Query, Resource, ResourceId, Source, SourceError, SourceId,
+    Capabilities, FolderPath, Hit, Kind, Location, Query, Resource, ResourceId, Source,
+    SourceError, SourceId,
 };
 pub use lantern_searcher::{
-    Bang, Origin, Parsed, Polled, ReindexReport, Scope, SearchError, SearchEvent, SearchStream,
-    Searcher, fold, natural, tokens,
+    Bang, FolderSummary, Origin, Parsed, Polled, ReindexReport, Scope, SearchError, SearchEvent,
+    SearchStream, Searcher, fold, folder_order, natural, tokens,
 };
 use lantern_showman::Showman;
 pub use lantern_showman::{
@@ -138,6 +139,23 @@ impl Engine {
     /// Searches the index and live sources. See [`Searcher::search`].
     pub fn search(&self, query: Query) -> SearchStream {
         self.searcher.search(query)
+    }
+
+    /// Every folder the indexed sources have, a folder right before its
+    /// sub-folders. See [`Searcher::folders`].
+    pub fn folders(&self) -> Vec<FolderSummary> {
+        self.searcher.folders()
+    }
+
+    /// Every indexed resource in `folder` or one of its sub-folders, in
+    /// the order the folder tree reads: each one a snapshot, ready to be
+    /// a step of the plan. See [`Searcher::folder_resources`].
+    pub fn folder_resources(&self, folder: &FolderPath) -> Vec<Resource> {
+        self.searcher
+            .folder_resources(folder)
+            .into_iter()
+            .map(|resource| (*resource).clone())
+            .collect()
     }
 
     // ----- Plan ----------------------------------------------------------
@@ -1144,5 +1162,87 @@ mod tests {
         );
         engine.show_now(Arc::new(song));
         assert_eq!(engine.plan_revision(), start + 4);
+    }
+
+    /// A source with its whole catalog in folders.
+    struct Folders(SourceId, Vec<Resource>);
+
+    impl Source for Folders {
+        fn id(&self) -> &SourceId {
+            &self.0
+        }
+        fn name(&self) -> &str {
+            "folders"
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities::INDEXED
+        }
+        fn scan(&self) -> Result<Vec<Resource>, SourceError> {
+            Ok(self.1.clone())
+        }
+    }
+
+    #[test]
+    fn the_engine_lists_the_folders_and_what_is_in_each() {
+        let source = SourceId::new("local").unwrap();
+        let filed = |title: &str, folder: FolderPath| {
+            Resource::new(
+                ResourceId::new(&source, title),
+                title,
+                Kind::Audio,
+                Location::File(format!("/media/{title}.mp3").into()),
+            )
+            .with_folder(folder)
+        };
+        let music = FolderPath::new("Música");
+        let hymns = music.clone().child("Himnos");
+        let engine = Engine::new();
+        assert!(engine.folders().is_empty(), "nothing is indexed yet");
+        engine
+            .add_source(Folders(
+                source.clone(),
+                vec![
+                    filed("Himno 40", hymns.clone()),
+                    filed("Himno 4", hymns.clone()),
+                    filed("Intro", music.clone()),
+                    filed("Bienvenida", FolderPath::new("Videos")),
+                ],
+            ))
+            .unwrap();
+        engine.reindex();
+
+        let folders = engine.folders();
+        let listed: Vec<(String, usize, usize)> = folders
+            .iter()
+            .map(|summary| (summary.folder.to_string(), summary.own, summary.total))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("Música".to_string(), 1, 3),
+                ("Música / Himnos".to_string(), 2, 2),
+                ("Videos".to_string(), 1, 1),
+            ],
+            "a folder right before the folders inside it"
+        );
+        let mut sorted: Vec<FolderPath> = folders.into_iter().map(|s| s.folder).collect();
+        sorted.reverse();
+        sorted.sort_by(folder_order);
+        assert_eq!(
+            sorted,
+            [music.clone(), hymns.clone(), FolderPath::new("Videos")]
+        );
+
+        let titles = |folder: &FolderPath| -> Vec<String> {
+            let found = engine.folder_resources(folder);
+            found.into_iter().map(|resource| resource.title).collect()
+        };
+        assert_eq!(
+            titles(&music),
+            ["Intro", "Himno 4", "Himno 40"],
+            "its own, then what is inside it, numbers counted as numbers"
+        );
+        assert_eq!(titles(&hymns), ["Himno 4", "Himno 40"]);
+        assert!(titles(&FolderPath::new("Nowhere")).is_empty());
     }
 }
