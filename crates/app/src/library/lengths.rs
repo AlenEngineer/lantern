@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(lengths.warm(&library), 1, "one sound file, asked once");
         assert!(eventually(|| lengths.of(&hymn).is_some()));
         assert_eq!(lengths.of(&hymn), Some(Duration::from_secs(187)));
-        assert!(!lengths.asked.holds(&hymn), "done with");
+        assert!(eventually(|| !lengths.asked.holds(&hymn)), "done with");
         assert_eq!(lengths.warm(&library), 0, "measured: not asked again");
         assert_eq!(measured.lock().unwrap().len(), 1);
 

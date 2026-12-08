@@ -229,8 +229,9 @@ mod tests {
     struct Under {
         steps: Vec<(StepId, String)>,
         selected: Option<StepId>,
-        undo: usize,
-        redo: usize,
+        undo: Option<String>,
+        redo: Option<String>,
+        revision: u64,
         query: String,
         search_open: bool,
         shelf: (bool, Option<String>, Option<lantern_engine::ResourceId>),
@@ -249,8 +250,9 @@ mod tests {
                 .map(|step| (step.id, step.label.clone()))
                 .collect(),
             selected: app.selected,
-            undo: app.plan_edit.undo.len(),
-            redo: app.plan_edit.redo.len(),
+            undo: app.engine.0.undo_label(),
+            redo: app.engine.0.redo_label(),
+            revision: app.engine.0.plan_revision(),
             query: app.searching.search.query.clone(),
             search_open: app.searching.open,
             shelf: (
@@ -281,7 +283,7 @@ mod tests {
             only_if_empty: false,
         });
         assert_eq!(app.engine.0.plan().steps().len(), 4, "an edit to undo");
-        assert_eq!(app.plan_edit.undo.len(), 1);
+        assert!(app.engine.0.undo_label().is_some());
         app
     }
 
