@@ -651,6 +651,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Shared UI controls, colour tokens, and modal overlays now live in the
+  `lantern-ui` crate: scroll areas keep a permanent scrollbar gutter (no
+  horizontal shift when overflow toggles), dropdowns open downward when
+  they fit and dismiss on Escape or outside click without mutating rows,
+  modal rings block background hover and close when opening Fill,
+  clicking `Run` in the mode switch asks twice before starting a service,
+  `Escape` cancels any active drag/pull gesture, dropping an audio file
+  onto a picture step pairs it as its sound, timeline section segments
+  jump to their section on click, and Text (`!t`) prompts to write a
+  slide.
 - Plan mode says things in words. The plan's title reads "Total 11:48 ·
   Goal 40:00" instead of Σ and ◎, a service's end reads "ends 10:42",
   and being early or late reads "0:45 late". A total that rests on a
