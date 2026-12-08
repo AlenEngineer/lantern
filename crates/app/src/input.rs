@@ -19,14 +19,19 @@ use crate::keys::Op;
 use crate::plan::files;
 use crate::{App, Message};
 
-/// The topmost owner of the keyboard, highest first.
+/// The topmost owner of the keyboard, highest first (an open dropdown
+/// menu, above them all, owns its keys at the widget layer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum InputScope {
+    /// A ring is open over the plan: its own buttons are what is pressed.
+    Ring,
+    /// A popover is open over the dashboard ([`crate::popover`]): its
+    /// field has the typing, its own keys walk and take what is in it
+    /// ([`App::popover_key`]), and nothing under it hears a key.
+    Popover,
     /// The settings have the window: the plan and the library are out of
     /// sight, and no key may change them.
     Settings,
-    /// A ring is open over the plan: its own buttons are what is pressed.
-    Ring,
     /// A name, a start time or a target is being typed in its row: the
     /// keys that edit the plan or move through it would change it under
     /// the field.
@@ -51,6 +56,9 @@ impl InputScope {
             }
             // Its key renames what the ring is on, closing the ring.
             InputScope::Ring => safety || matches!(op, Op::ClearSearch | Op::Rename),
+            // Escape closes it; its own keys were made its messages
+            // before they got here.
+            InputScope::Popover => safety || op == Op::ClearSearch,
             InputScope::InlineEdit => !matches!(
                 op,
                 Op::Enter
@@ -79,8 +87,8 @@ impl InputScope {
     }
 
     /// Whether what is typed outside a field may go into the search box
-    /// (and Space, with the search closed, go on). Behind the settings and
-    /// a ring the box is out of reach.
+    /// (and Space, with the search closed, go on). Behind the settings, a
+    /// ring and a popover the box is out of reach.
     pub(crate) fn admits_typing(self) -> bool {
         matches!(self, InputScope::Workspace | InputScope::InlineEdit)
     }
@@ -89,10 +97,12 @@ impl InputScope {
 impl App {
     /// The topmost owner of the keyboard now.
     pub(crate) fn input_scope(&self) -> InputScope {
-        if self.settings.is_some() {
-            InputScope::Settings
-        } else if self.rail.ring.is_some() {
+        if self.rail.ring.is_some() {
             InputScope::Ring
+        } else if self.popover.is_some() {
+            InputScope::Popover
+        } else if self.settings.is_some() {
+            InputScope::Settings
         } else if self.plan_edit.editing.is_some()
             || self.plan_edit.target_typed.is_some()
             || self.plan_edit.starts_typed.is_some()
@@ -114,6 +124,8 @@ impl App {
                 self.rail.repeat_until.clear();
                 Task::none()
             }
+            // What was written or searched in it is let go.
+            InputScope::Popover => self.close_popover(),
             // A row carried, a rail pulled, a seam dragged: let go of
             // where it started, changing nothing.
             InputScope::InlineEdit | InputScope::Workspace if self.cancel_active_gesture() => {

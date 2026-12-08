@@ -11,6 +11,7 @@ pub(crate) mod ops;
 pub(crate) mod plan_edit;
 pub(crate) mod plan_files;
 pub(crate) mod pointer;
+pub(crate) mod popover;
 pub(crate) mod preload;
 pub(crate) mod rail;
 pub(crate) mod remote_feed;
@@ -45,6 +46,7 @@ impl App {
             Message::Feed(feed) => self.handle_feed(feed),
             Message::Remote(remote) => self.handle_remote(remote),
             Message::Rail(act) => self.handle_rail(act),
+            Message::Popover(popover) => self.handle_popover(popover),
             Message::Shelf(shelf) => self.handle_shelf(shelf),
             Message::Mode(mode) => self.handle_mode(mode),
             Message::Audition(audition) => self.handle_audition(audition),

@@ -8,6 +8,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A step's sound is chosen in a picker of its own: the ♪ "sound…" under a
+  selected step, or "Choose…" in Look & timing's Sound, opens a search of
+  the library's sounds and videos (↑↓ to pick, Enter to choose, "Take
+  sound off" to remove it). Choosing no longer needs a sound picked in the
+  search or the library first, and leaves the search, the library, the
+  selection and the preview as they were. While it is open no key reaches
+  the plan, and Escape closes only it.
+- "Text slide" under ADD A STEP opens a box to write words on several
+  lines, a blank line before each new slide; Ctrl+Enter adds it after the
+  selected step. A text slide's "edit text" opens its words again to
+  change them in place, keeping a name you gave the step.
 - Undo and Redo buttons (↶ ↷) beside the plan's name, whose hints say what
   they would take back ("Undo: Remove step"), and a "Removed “Prayer”" banner
   with an Undo button after a step is taken off the plan. Every edit of the

@@ -3,7 +3,6 @@
 //! search) and buttons to move or remove it, and new steps go right after
 //! it.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use iced::widget::{Space, button, container, row, text, text_input, tooltip};
@@ -13,6 +12,7 @@ use lantern_engine::{Action, Kind, Plan, Step, StepId};
 use crate::handlers::PlanEditMsg;
 use crate::keys::{self, Op};
 use crate::plan::files::PlanFilesMsg;
+use crate::popover::{PopoverMsg, TextGoes, written_text};
 use crate::ui::length;
 use crate::ui::look::{self, Icon, META, Tone};
 use crate::ui::palette::Palette;
@@ -239,7 +239,8 @@ impl App {
 
     /// What only this step has to offer, for the line under its name:
     /// what a live slot searches, a sound to play with it and where in
-    /// it that starts, a copy of a file from outside the media folders.
+    /// it that starts, a text slide's words, a copy of a file from
+    /// outside the media folders.
     /// `None` for a step with none of those.
     pub(crate) fn step_own_actions(&self, step: &Step) -> Option<Element<'_, Message>> {
         let p = self.palette;
@@ -278,27 +279,22 @@ impl App {
                 Message::PlanEdit(PlanEditMsg::EditStep(Some((id, Part::Search)))),
             ));
         }
+        // Its sound: picked in a popover of the library's sounds and
+        // videos, whatever the search or the library has picked.
         if takes_sound(step) {
-            let picked = self
-                .searching
-                .search
-                .picked()
-                .filter(|resource| resource.kind == Kind::Audio);
-            // With no sound on it and none picked there is nothing to
-            // press: how to give it one is said where its sources are,
-            // in its look and timing.
-            match (&step.sound, picked) {
-                (Some(sound), _) => {
-                    any = true;
+            any = true;
+            let pick = Message::Popover(PopoverMsg::OpenSound(id));
+            match &step.sound {
+                Some(sound) => {
                     actions = actions.push(small(
                         worded(Icon::Music, "sound", p.primary),
                         Tone::Selected,
                         format!(
-                            "Plays {} with it, from slide {}. Click to take it off",
+                            "Plays {} with it, from slide {}. Click to choose another or take it off",
                             sound.resource.title,
                             sound.from + 1
                         ),
-                        Message::PlanEdit(PlanEditMsg::StepSound(id, None)),
+                        pick,
                     ));
                     // Where in the step it starts: the slide's number.
                     actions = actions.push(lantern_ui::hinted(
@@ -319,17 +315,25 @@ impl App {
                         tooltip::Position::Top,
                     ));
                 }
-                (None, Some(sound)) => {
-                    any = true;
+                None => {
                     actions = actions.push(small(
-                        worded(Icon::Music, "play the picked sound", p.primary),
+                        worded(Icon::Music, "sound…", p.primary),
                         Tone::Plain,
-                        format!("Play {} with this step", sound.title),
-                        Message::PlanEdit(PlanEditMsg::StepSound(id, Some(Arc::clone(sound)))),
+                        "Choose a sound or a video to play with this step".into(),
+                        pick,
                     ));
                 }
-                (None, None) => {}
             }
+        }
+        // A text slide's words open again in the box they were written in.
+        if written_text(step).is_some() {
+            any = true;
+            actions = actions.push(small(
+                worded(Icon::Pencil, "edit text", p.primary),
+                Tone::Plain,
+                "Change the words this step shows".into(),
+                Message::Popover(PopoverMsg::OpenText(TextGoes::Replace(id))),
+            ));
         }
         // A file from outside the media folders may move or be deleted:
         // a copy kept with the plan won't.

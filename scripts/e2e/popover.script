@@ -1,0 +1,33 @@
+# The popovers over the plan: a step's sound picked from the library's
+# sounds and videos, and a text slide written on several lines. Each has
+# the keyboard while it is open, and Escape closes it alone.
+wait 2500
+press ctrl+n
+wait 800
+rename Popovers
+wait 800
+add fixtures/image.png
+add fixtures/video.mp4
+press escape
+step 1
+wait 400
+pointer-at-row 1 middle
+wait 1000
+shot 1-still-selected
+library Text slide
+wait 800
+shot 2-text-slide
+press escape
+wait 600
+shot 3-closed
+pointer-at-row 1 middle
+wait 800
+click-at 523 156
+wait 800
+shot 4-sound-picker
+# A script's press skips what has the keyboard, so the sound is clicked.
+click-at 420 261
+wait 600
+pointer-at-row 1 middle
+wait 800
+shot 5-sound-set

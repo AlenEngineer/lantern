@@ -48,6 +48,16 @@ pub(crate) enum PointerMsg {
 
 impl App {
     pub(crate) fn handle_pointer(&mut self, message: PointerMsg) -> Task<Message> {
+        // Under an open popover no row is hovered, pressed or clicked: a
+        // press off its card only closes it.
+        if self.input_scope() == crate::input::InputScope::Popover
+            && matches!(
+                message,
+                PointerMsg::Hover(_) | PointerMsg::Click(_) | PointerMsg::Button(_, true)
+            )
+        {
+            return Task::none();
+        }
         match message {
             PointerMsg::Hover(row) => {
                 // Ignore background hover updates while a modal overlay is open.

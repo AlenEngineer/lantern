@@ -22,6 +22,7 @@ mod output;
 mod own;
 mod phone;
 mod plan;
+mod popover;
 mod run;
 mod script;
 mod settings;
@@ -63,6 +64,7 @@ use crate::plan::drag::{Drag, Half};
 use crate::plan::files::{PlanFilesMsg, Plans, Store};
 use crate::plan::fill::{self, usage};
 use crate::plan::{edit, files, pane, rail, track};
+use crate::popover::{Popover, PopoverMsg};
 use crate::script::{Script, Ui};
 use crate::stage::Stage;
 use crate::stage_view::slide;
@@ -270,6 +272,8 @@ enum Message {
     /// Goes to this slide or page of what the preview holds, on this
     /// screen.
     PreviewFrame(usize),
+    /// Something done in the popover over the dashboard, or opening one.
+    Popover(PopoverMsg),
 }
 
 /// A deck left for something one of its slides plays or links to.
@@ -382,6 +386,9 @@ struct App {
     pub(crate) plan_edit: edit::PlanEditState,
     pub(crate) side_panel: side::SidePanelState,
     pub(crate) phone: phone::RemoteFeedState,
+    /// What is open over the dashboard and has the keyboard: a step's
+    /// sound being picked, a text slide being written.
+    pub(crate) popover: Option<Popover>,
 }
 
 impl App {
@@ -488,6 +495,7 @@ impl App {
             plan_edit: edit::PlanEditState::default(),
             side_panel: side::SidePanelState::default(),
             phone: phone::RemoteFeedState::default(),
+            popover: None,
         };
         app.motion.still = app.config.no_motion;
         app.check_palette();
@@ -545,6 +553,12 @@ impl App {
         let edits = self.engine.0.plan_edits();
         let round = self.engine.0.follows_back();
         let was_at = self.engine.0.current_step().map(|step| step.id);
+        // Under an open popover its own keys are its messages.
+        let routed = match &message {
+            Message::Key { op, .. } => self.popover_key(*op),
+            _ => None,
+        };
+        let message = routed.map_or(message, Message::Popover);
         let task = match self.refused(&message) {
             Some(why) => {
                 log(format!("mode: {why}"));
@@ -629,6 +643,7 @@ impl App {
             self.motion.gap_is_in(pane::INDENT * f32::from(level));
             self.motion.hosted_by(section);
         }
+        self.sync_popover();
         self.sync_parts();
         self.sync_changed();
         self.sync_shelf();
