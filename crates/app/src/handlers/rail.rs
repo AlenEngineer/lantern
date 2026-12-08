@@ -23,11 +23,17 @@ impl App {
                 self.drag = None;
                 self.rail.pull = Some(rail::Pull::on_loop(step, line));
             }
+            // A ring changes the plan: where it is locked (a run not
+            // unlocked, Live) none opens, whatever asked for it.
+            rail::Act::Ring(_) if !self.can_edit() => {}
             rail::Act::Ring(on) => {
                 self.rail.pull = None;
                 self.drag = None;
                 self.hovered = None;
-                if let rail::RingOn::Dot(id) = on {
+                // What the ring is on is what is selected: a step by its
+                // dot, a section by its header. Its keys act on it once
+                // the ring is closed.
+                if let rail::RingOn::Dot(id) | rail::RingOn::All(id) = on {
                     self.selected = Some(id);
                     self.plan_edit.picked.clear();
                     self.rail.line_picked = None;

@@ -17,9 +17,17 @@ use crate::plan::{edit, files, pane};
 use crate::{App, Message, keys, log, mode, settings};
 
 impl App {
-    /// A key, button or script press. `only_if_empty`: it only counts
-    /// while the search box is empty.
+    /// A key or button press. `only_if_empty`: it only counts while the
+    /// search box is empty.
+    ///
+    /// The topmost of what is open owns the keyboard ([`InputScope`](crate::input::InputScope)): a
+    /// press it doesn't admit does nothing, so nothing hidden behind the
+    /// settings or a ring is changed by it. (A script's `press` goes
+    /// straight to [`App::op`]: it drives the app, as a test does.)
     pub(crate) fn key(&mut self, op: Op, only_if_empty: bool) -> Task<Message> {
+        if !self.input_scope().admits(op) {
+            return Task::none();
+        }
         if !only_if_empty || self.searching.search.query.is_empty() || self.searching.stepping {
             return self.op(op);
         }
@@ -444,50 +452,8 @@ impl App {
             }
             // In a search Home and End are the box's own.
             Op::PickFirst | Op::PickLast => {}
-            Op::ClearSearch if self.settings.is_some() => return self.op(Op::Settings),
-            // Esc cancels any active pointer gesture (row drag, library carry,
-            // rail pull, section head/foot, sound line, seam) without mutating.
-            Op::ClearSearch if self.cancel_active_gesture() => {}
-            Op::ClearSearch if self.rail.ring.is_some() => {
-                self.rail.ring = None;
-                self.rail.repeat_until.clear();
-            }
-            Op::ClearSearch => {
-                // Esc also lets go of a name being typed, and of Add step.
-                if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
-                    self.plan_files.plans.cancel();
-                    self.name_done();
-                }
-                // With nothing else to let go of, Esc leaves the list of
-                // plans for the plan that's open.
-                let idle = self.plan_files.importing.is_none()
-                    && !self.searching()
-                    && !matches!(self.plan_files.plans.mode, files::Mode::Renaming(_));
-                if idle
-                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
-                    && self.plan_files.plans.has_plan(&engine.plan())
-                {
-                    self.plan_files.plans.cancel();
-                }
-                // Esc empties the search and keeps its bang, for the next
-                // search of the same source; on an empty box it closes
-                // the search, and the bang goes with it.
-                let closing = !self.searching.open || self.searching.search.query.is_empty();
-                if closing {
-                    self.searching.open = false;
-                }
-                self.plan_edit.editing = None;
-                self.plan_edit.target_typed = None;
-                self.plan_edit.starts_typed = None;
-                self.plan_files.list_pick = None;
-                self.plan_files.importing = None;
-                if closing {
-                    self.searching.search.clear(&engine);
-                } else {
-                    self.searching.search.empty(&engine);
-                }
-                return operation::focus(SEARCH_BOX);
-            }
+            // Escape closes the topmost of what is open, and only that.
+            Op::ClearSearch => return self.escape(),
             Op::Save if self.settings.is_some() => self.save_settings(),
             // Closing with changes unsaved asks once: the first press says
             // so, the second discards them.
@@ -691,6 +657,36 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    /// Escape with nothing open over the dashboard: lets go of the list
+    /// of plans and of what the search holds.
+    pub(crate) fn clear_search(&mut self) -> Task<Message> {
+        let engine = self.engine.0.clone();
+        // With nothing else to let go of, Esc leaves the list of plans
+        // for the plan that's open.
+        let idle = self.plan_files.importing.is_none() && !self.searching();
+        if idle
+            && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
+            && self.plan_files.plans.has_plan(&engine.plan())
+        {
+            self.plan_files.plans.cancel();
+        }
+        // Esc empties the search and keeps its bang, for the next search
+        // of the same source; on an empty box it closes the search, and
+        // the bang goes with it.
+        let closing = !self.searching.open || self.searching.search.query.is_empty();
+        if closing {
+            self.searching.open = false;
+        }
+        self.plan_files.list_pick = None;
+        self.plan_files.importing = None;
+        if closing {
+            self.searching.search.clear(&engine);
+        } else {
+            self.searching.search.empty(&engine);
+        }
+        operation::focus(SEARCH_BOX)
     }
 }
 

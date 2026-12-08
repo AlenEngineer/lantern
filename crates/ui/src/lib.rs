@@ -6,6 +6,7 @@
 //! and [`Tone`].
 
 pub mod animate;
+pub mod claim;
 pub mod palette;
 pub mod tokens;
 pub mod widgets;

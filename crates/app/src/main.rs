@@ -13,6 +13,7 @@
 mod config;
 mod dashboard;
 mod handlers;
+mod input;
 mod keys;
 mod library;
 mod media;
