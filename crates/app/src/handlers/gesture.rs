@@ -103,6 +103,46 @@ impl App {
         self.gestures().any(|(_, phase)| phase == Phase::Active)
     }
 
+    /// Cancels whichever pointer gesture is currently active (if any),
+    /// restoring pre-drag state where applicable. Returns `true` if a gesture
+    /// was cancelled.
+    pub(crate) fn cancel_active_gesture(&mut self) -> bool {
+        let Some((gesture, _)) = self.gesture() else {
+            return false;
+        };
+        match gesture {
+            PointerGesture::Seam => {
+                self.windows.resizing = None;
+            }
+            PointerGesture::Carry => {
+                let _ = self.shelf.let_go();
+                self.motion.nothing_held();
+            }
+            PointerGesture::Head => {
+                if let Some((_, was, _)) = self.plan_edit.head.take() {
+                    self.engine.0.edit_plan(|plan| *plan = was);
+                }
+            }
+            PointerGesture::SoundEnd => {
+                self.plan_edit.sound_end = None;
+            }
+            PointerGesture::Foot => {
+                self.plan_edit.foot = None;
+            }
+            PointerGesture::Pull => {
+                self.rail.pull = None;
+            }
+            PointerGesture::Row => {
+                self.drag = None;
+                self.motion.nothing_held();
+            }
+            PointerGesture::Balk => {
+                self.balk = None;
+            }
+        }
+        true
+    }
+
     /// Where something let go at `cursor`, a place in the dashboard
     /// window, would land in `plan`: read off the plan's list as it was
     /// last laid out, with what is carried `aimed` somewhere already or

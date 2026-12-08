@@ -1308,20 +1308,14 @@ impl App {
             };
             // Only a changed key has something to put back.
             let reset: Element<'a, Message> = if key != action.key {
-                iced::widget::tooltip(
-                    button(text("↺").size(BODY).color(p.primary))
-                        .padding([4, 8])
-                        .on_press(settings(Edit::ResetKey(at)))
-                        .style(look::row(p, Tone::Plain)),
-                    iced::widget::container(
-                        text(format!("Back to {}", keys::shown(action.key))).size(META),
-                    )
-                    .padding([4, 8])
-                    .style(look::tip(p)),
-                    iced::widget::tooltip::Position::Top,
+                lantern_ui::IconButton::new(
+                    p,
+                    text("↺").size(BODY).color(p.primary),
+                    format!("Back to {}", keys::shown(action.key)),
                 )
-                .delay(look::TIP_DELAY)
-                .into()
+                .position(iced::widget::tooltip::Position::Top)
+                .on_press(settings(Edit::ResetKey(at)))
+                .into_element()
             } else {
                 Space::new().width(28).into()
             };
@@ -1901,33 +1895,14 @@ fn output_row<'a>(p: Palette, draft: &Draft) -> Element<'a, Message> {
             .position(|output| output.is(wanted))
             .and_then(|at| choices.get(at + 1).cloned()),
     };
-    let ground = iced::Border {
-        radius: 10.0.into(),
-        ..iced::Border::default()
-    };
-    let list = iced::widget::pick_list(choices, chosen, |choice: Choice| {
+    let list = lantern_ui::Dropdown::new(p, choices, chosen, |choice: Choice| {
         settings(Edit::Output(choice.id))
     })
     // One that isn't connected is still what it prefers.
     .placeholder(draft.output.clone().unwrap_or_default())
     .text_size(BODY)
     .padding([8, 12])
-    .width(420)
-    .style(move |_, _| iced::widget::pick_list::Style {
-        text_color: p.on_surface,
-        placeholder_color: p.on_surface_variant,
-        handle_color: p.on_surface_variant,
-        background: p.surface_container_highest.into(),
-        border: ground,
-    })
-    .menu_style(move |_| iced::widget::overlay::menu::Style {
-        background: p.surface_container_highest.into(),
-        border: ground,
-        text_color: p.on_surface,
-        selected_text_color: p.on_primary,
-        selected_background: p.primary.into(),
-        shadow: iced::Shadow::default(),
-    });
+    .width(420);
     let mut row = column![list].spacing(6);
     if let Some(wanted) = &draft.output
         && !outputs.iter().any(|o| o.is(wanted))
@@ -1940,11 +1915,7 @@ fn output_row<'a>(p: Palette, draft: &Draft) -> Element<'a, Message> {
 }
 
 fn remove(p: Palette, edit: Edit) -> Element<'static, Message> {
-    button(text("✕").size(META).color(p.on_surface_variant))
-        .padding([6, 8])
-        .on_press(settings(edit))
-        .style(look::row(p, Tone::Plain))
-        .into()
+    lantern_ui::close_button(p, "Remove", Some(settings(edit)))
 }
 
 fn add<'a>(p: Palette, label: &str, edit: Edit) -> Element<'a, Message> {

@@ -18,6 +18,7 @@ lantern-showman = { path = "crates/showman" }
 lantern-engine = { path = "crates/engine" }
 lantern-remote = { path = "crates/remote" }
 lantern-web-protocol = { path = "crates/web-protocol" }
+lantern-ui = { path = "crates/ui" }
 lantern-source-local = { path = "sources/local" }
 lantern-source-link = { path = "sources/link" }
 lantern-source-clock = { path = "sources/clock" }

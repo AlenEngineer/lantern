@@ -36,11 +36,14 @@ pub(crate) struct ModeState {
     /// The running plan is unlocked for a change, and the step the service
     /// was at when it was: it locks again when the service moves on.
     pub(crate) unlocked: Option<Option<StepId>>,
-    /// "End the service" was pressed once, and when.
-    pub(crate) ending: Option<Instant>,
-    /// The stage window was asked to close once in a run or Live, and
-    /// when: the next ask closes it.
-    pub(crate) closing_stage: Option<Instant>,
+    /// "End the service" was pressed once, awaiting confirmation.
+    pub(crate) ending: lantern_ui::ConfirmState,
+    /// The `Run` pill in the mode switch was pressed once, awaiting confirmation
+    /// so a stray click on the tab bar does not start the service immediately.
+    pub(crate) starting_tab: lantern_ui::ConfirmState,
+    /// The stage window was asked to close once in a run or Live, awaiting
+    /// confirmation.
+    pub(crate) closing_stage: lantern_ui::ConfirmState,
     /// A service was running when Lantern last stopped: the step and the
     /// slide it was at, until it is picked up there or ended.
     pub(crate) resuming: Option<(StepId, usize)>,
@@ -77,6 +80,9 @@ pub(crate) enum ModeMsg {
     Set(Mode),
     /// From planning to running the plan.
     Start,
+    /// The `Run` pill in the mode switch: first press arms confirmation,
+    /// second press starts the service.
+    ArmRun,
     /// The look round said something, and the service is not started.
     NotYet,
     /// From running back to planning: asked twice.
@@ -120,8 +126,9 @@ impl ModeState {
         ModeState {
             mode: Mode::Plan,
             unlocked: None,
-            ending: None,
-            closing_stage: None,
+            ending: lantern_ui::ConfirmState::default(),
+            starting_tab: lantern_ui::ConfirmState::default(),
+            closing_stage: lantern_ui::ConfirmState::default(),
             resuming: None,
             starting: None,
             last_sound,
@@ -174,10 +181,6 @@ impl Mode {
         }
     }
 }
-
-/// How long "End the service", and closing the stage window in a run or
-/// Live, wait for their second press.
-const SURE: Duration = Duration::from_secs(4);
 
 /// How wide each pill of the switch is, and the room between two. Every
 /// pill is as wide as the others, so the lit one under them can slide
@@ -436,19 +439,17 @@ impl App {
         if self.service.unlocked.is_some_and(|at| at != now) || self.service.mode != Mode::Run {
             self.service.unlocked = None;
         }
-        if self
-            .service
-            .ending
-            .is_some_and(|asked| asked.elapsed() > SURE)
-        {
-            self.service.ending = None;
+        let moment = Instant::now();
+        self.service.ending.sync(moment);
+        if self.service.mode == Mode::Run {
+            self.service.starting_tab.disarm();
+        } else {
+            self.service.starting_tab.sync(moment);
         }
-        if self.service.closing_stage.is_some_and(|asked| {
-            asked.elapsed() > SURE
-                || self.service.mode == Mode::Plan
-                || self.windows.stage.is_none()
-        }) {
-            self.service.closing_stage = None;
+        if self.service.mode == Mode::Plan || self.windows.stage.is_none() {
+            self.service.closing_stage.disarm();
+        } else {
+            self.service.closing_stage.sync(moment);
         }
     }
 
@@ -458,14 +459,12 @@ impl App {
     /// wish holds until the mode changes.
     pub(crate) fn toggle_stage(&mut self) {
         let open = self.windows.stage.is_some();
-        let sure = self
-            .service
-            .closing_stage
-            .take()
-            .is_some_and(|asked| asked.elapsed() <= SURE);
-        if open && self.service.mode != Mode::Plan && !sure {
-            self.service.closing_stage = Some(Instant::now());
-            return;
+        if open && self.service.mode != Mode::Plan {
+            if !self.service.closing_stage.press(Instant::now()) {
+                return;
+            }
+        } else {
+            self.service.closing_stage.disarm();
         }
         self.windows.stage_wish = Some(!open);
     }
@@ -565,7 +564,8 @@ impl App {
         self.service.mode = Mode::Run;
         self.service.opened.clear();
         self.service.unlocked = None;
-        self.service.ending = None;
+        self.service.ending.disarm();
+        self.service.starting_tab.disarm();
         log("mode: the service starts");
         self.op(Op::Next)
     }
@@ -576,8 +576,7 @@ impl App {
         if self.service.mode != Mode::Run {
             return Task::none();
         }
-        if self.service.ending.take().is_none() {
-            self.service.ending = Some(Instant::now());
+        if !self.service.ending.press(Instant::now()) {
             return Task::none();
         }
         self.engine.0.clear();
@@ -646,7 +645,7 @@ impl App {
     pub(crate) fn switch_wide(&self) -> f32 {
         match self.service.mode {
             Mode::Run => {
-                let end = if self.service.ending.is_some() {
+                let end = if self.service.ending.is_armed(Instant::now()) {
                     AGAIN_TO_END
                 } else {
                     END
@@ -737,10 +736,11 @@ impl App {
             // switched off.
             let starts = !on && mode == Mode::Run;
             let can_start = plan_has_steps;
+            let armed_run = starts && self.service.starting_tab.is_armed(Instant::now());
             let label = container(
-                text(mode.name())
+                text(if armed_run { "Start?" } else { mode.name() })
                     .size(BODY)
-                    .font(if on { BOLD } else { MEDIUM })
+                    .font(if on || armed_run { BOLD } else { MEDIUM })
                     .wrapping(text::Wrapping::None),
             )
             .center_x(Fill)
@@ -750,20 +750,22 @@ impl App {
                 .height(TALL)
                 .padding(0)
                 .on_press_maybe(match starts {
-                    true => can_start.then_some(Message::Mode(ModeMsg::Start)),
+                    true => can_start.then_some(Message::Mode(ModeMsg::ArmRun)),
                     false => Some(Message::Mode(ModeMsg::Set(mode))),
                 });
             // The others are flat on the switch's ground: one switch,
             // not three buttons.
-            let pill: Element<'_, Message> = match on {
-                true => pill.style(look::pill_clear(ink)).into(),
-                false => pill.style(look::strip_item(p, Tone::Plain)).into(),
+            let pill: Element<'_, Message> = match (on, armed_run) {
+                (true, _) => pill.style(look::pill_clear(ink)).into(),
+                (false, true) => pill.style(look::pill(p, Tone::Live)).into(),
+                (false, false) => pill.style(look::strip_item(p, Tone::Plain)).into(),
             };
             let does = match mode {
                 Mode::Plan => "Make and manage plans",
                 // Unpressable, it says why.
                 Mode::Run if starts && !can_start => "Add a step to the plan before running",
-                Mode::Run => "Start the service",
+                Mode::Run if armed_run => "Click again to start the service",
+                Mode::Run => "Start the service (click twice to confirm)",
                 Mode::Live => "Show with no plan",
             };
             hinted(
@@ -793,18 +795,18 @@ impl App {
         .align_y(Alignment::Center);
         match self.service.mode {
             Mode::Run => {
-                let sure = self.service.ending.is_some();
                 switch = switch.push(hinted(
                     p,
-                    button(
-                        text(if sure { AGAIN_TO_END } else { END })
-                            .size(BODY)
-                            .font(MEDIUM)
-                            .wrapping(text::Wrapping::None),
-                    )
-                    .padding([6, 14])
-                    .on_press(Message::Mode(ModeMsg::End))
-                    .style(look::pill(p, if sure { Tone::Alarm } else { Tone::Plain })),
+                    lantern_ui::confirm_button(
+                        p,
+                        &self.service.ending,
+                        Instant::now(),
+                        END,
+                        AGAIN_TO_END,
+                        Tone::Plain,
+                        lantern_ui::ControlSize::Md,
+                        Message::Mode(ModeMsg::End),
+                    ),
                     keys::with_key("Back to planning", Op::Mode(Mode::Plan)),
                     tooltip::Position::Bottom,
                 ));

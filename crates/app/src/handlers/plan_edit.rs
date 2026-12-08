@@ -381,7 +381,7 @@ impl App {
                 let last = (*last..plan.group_end(*last)).last().unwrap_or(*last);
                 let (first, last) = (plan.steps()[*first].id, plan.steps()[last].id);
                 self.remember(None);
-                match self.engine.0.bracket_over(first, last, "Section") {
+                match self.engine.0.bracket_over(first, last, "New section") {
                     Ok(section) => {
                         self.plan_edit.picked.clear();
                         self.motion.changed(section);

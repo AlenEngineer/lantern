@@ -1,27 +1,23 @@
-//! The dashboard's small parts, made once and used wherever they are
-//! needed: a pill, a chip, a switch, a bar, a line between two things.
+//! The dashboard's small parts, backed by [`lantern_ui`].
 //!
-//! How each is coloured is in [`look`]; what is drawn by hand (dashes,
-//! hatching) is in [`crate::ui::drawn`]; what moves is in [`crate::ui::motion`].
-//! Nothing here knows about a plan or a setting: a part takes what it
-//! shows and the message it sends.
+//! Generic controls live in `lantern_ui`; this module keeps the app-specific
+//! wrappers that reference [`crate::Message`] or [`crate::ui::look::Icon`].
 
 use iced::widget::{Space, button, container, row, scrollable, text, tooltip};
 use iced::{Color, Element, Fill, Length};
+
+pub(crate) use lantern_ui::{StepDir, stepper_button};
 
 use crate::Message;
 use crate::ui::look::{self, BODY, BOLD, HEADING, Icon, MEDIUM, META, Tone};
 use crate::ui::palette::Palette;
 
-/// A list that scrolls, with its slim scrollbar on the pane's edge,
-/// beside the rows instead of over them.
+/// A list that scrolls, with a permanently reserved scrollbar gutter so
+/// right-aligned controls never jump when overflow toggles.
 pub(crate) fn scrolling<'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> scrollable::Scrollable<'a, Message> {
-    scrollable(content)
-        .direction(scrollable::Direction::Vertical(look::slim(6.0)))
-        .style(look::scrollbar)
-        .height(Fill)
+    lantern_ui::scroll_area(content)
 }
 
 /// One line of text; what doesn't fit is cut at the row's edge.
@@ -31,10 +27,7 @@ pub(crate) fn single_line(content: impl Into<String>) -> crate::ui::ellipsis::Cu
 
 /// A few words on a tinted ground: a state, a count.
 pub(crate) fn chip<'a>(p: Palette, label: &str, tone: Tone) -> Element<'a, Message> {
-    container(text(label.to_string()).size(META).font(BOLD))
-        .padding([3, 10])
-        .style(look::chip(p, tone))
-        .into()
+    lantern_ui::chip(p, label, tone)
 }
 
 /// A button with rounded ends, `height` tall. With no message it is
@@ -66,17 +59,7 @@ pub(crate) fn hinted<'a>(
     words: String,
     position: tooltip::Position,
 ) -> Element<'a, Message> {
-    tooltip(
-        control,
-        // A long one wraps: it never runs off the window.
-        container(text(words).size(META))
-            .padding([4, 8])
-            .max_width(380)
-            .style(look::tip(p)),
-        position,
-    )
-    .delay(look::TIP_DELAY)
-    .into()
+    lantern_ui::hinted(p, control, words, position)
 }
 
 /// The one call to action on a screen, such as Run mode's next step:
@@ -119,74 +102,17 @@ pub(crate) fn wide(button: button::Button<'_, Message>) -> button::Button<'_, Me
 /// A [`switch`] that flips when pressed, sending `message`: how a
 /// setting that is on or off is set.
 pub(crate) fn toggle<'a>(p: Palette, on: bool, message: Message) -> button::Button<'a, Message> {
-    button(switch(p, on))
-        .padding(0)
-        .on_press(message)
-        .style(look::row(p, Tone::Plain))
-}
-
-/// A switch, on or off. Off, its track has an `outline` edge so it shows
-/// on any ground.
-pub(crate) fn switch<'a>(p: Palette, on: bool) -> Element<'a, Message> {
-    let knob = container(Space::new().width(16).height(16)).style(move |_| container::Style {
-        background: Some(
-            if on {
-                p.on_primary
-            } else {
-                p.on_surface_variant
-            }
-            .into(),
-        ),
-        border: iced::Border {
-            radius: 8.0.into(),
-            ..iced::Border::default()
-        },
-        ..container::Style::default()
-    });
-    container(knob)
-        .width(34)
-        .height(20)
-        .padding(2)
-        .align_x(if on {
-            iced::alignment::Horizontal::Right
-        } else {
-            iced::alignment::Horizontal::Left
-        })
-        .style(move |_| container::Style {
-            background: Some(
-                if on {
-                    p.primary
-                } else {
-                    p.surface_container_highest
-                }
-                .into(),
-            ),
-            border: iced::Border {
-                radius: 10.0.into(),
-                color: p.outline,
-                width: if on { 0.0 } else { 1.0 },
-            },
-            ..container::Style::default()
-        })
-        .into()
+    lantern_ui::toggle(p, on, message)
 }
 
 /// A line across, between two parts of a panel.
 pub(crate) fn rule<'a>(p: Palette) -> Element<'a, Message> {
-    container(Space::new().height(1))
-        .width(Fill)
-        .style(move |_| container::Style::default().background(p.outline_variant))
-        .into()
+    lantern_ui::rule(p)
 }
 
 /// The name over a group of things, small, in capitals and spaced out.
 pub(crate) fn caption<'a>(p: Palette, words: &'a str) -> iced::widget::Text<'a> {
-    // iced has no letter spacing: a hair space between letters stands in.
-    let spaced = words.chars().map(String::from).collect::<Vec<_>>();
-    text(spaced.join("\u{200A}"))
-        .size(11.0)
-        .font(BOLD)
-        .color(p.on_surface_variant)
+    lantern_ui::caption(p, words)
 }
 
 /// A colour shown beside the field that sets it: `size` across, its
@@ -197,17 +123,7 @@ pub(crate) fn swatch<'a>(
     radius: f32,
     edge: Color,
 ) -> Element<'a, Message> {
-    container(Space::new().width(size).height(size))
-        .style(move |_| container::Style {
-            background: Some(colour.into()),
-            border: iced::Border {
-                color: edge,
-                width: 1.0,
-                radius: radius.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+    lantern_ui::swatch(colour, size, radius, edge)
 }
 
 /// One place of a switch with several: `content` in the middle, lit
@@ -221,26 +137,12 @@ pub(crate) fn place<'a>(
     about: &str,
     message: Message,
 ) -> Element<'a, Message> {
-    hinted(
-        p,
-        button(container(content).center_x(Fill))
-            .width(Fill)
-            .padding([tall, 0])
-            .on_press(message)
-            // The place in use is lit; the others are flat on the
-            // switch's own ground.
-            .style(move |theme, status| match on {
-                true => look::pill(p, Tone::Solid)(theme, status),
-                false => look::row(p, Tone::Plain)(theme, status),
-            }),
-        about.to_string(),
-        tooltip::Position::Bottom,
-    )
+    lantern_ui::place(p, content, on, tall, about, message)
 }
 
 /// The ink of what is in a [`place`]: dark on the lit one.
 pub(crate) fn place_ink(p: Palette, on: bool) -> Color {
-    if on { p.on_primary } else { p.on_surface }
+    lantern_ui::place_ink(p, on)
 }
 
 /// The ground a switch's places sit on, its corners rounded by `radius`:

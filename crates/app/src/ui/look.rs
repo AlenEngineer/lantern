@@ -3,11 +3,15 @@
 //! rules these follow.
 
 use iced::widget::{button, container, scrollable, slider, svg, text_input};
-use iced::{Background, Border, Color, Font, font};
+use iced::{Background, Border, Color};
+
+pub use lantern_ui::tokens::{
+    BADGE, BODY, BOLD, CARD_RADIUS, CTA, HEADING, MEDIUM, META, PILL, PILL_RADIUS, PILL_SMALL,
+    ROW_RADIUS, SCROLLBAR, THUMB_RADIUS, TITLE, Tone, UI, chip, focus_ring, pill, ringed, row,
+    scrollbar, styled, theme, tip,
+};
 
 use crate::ui::palette::Palette;
-
-pub const UI: Font = Font::with_name("Inter");
 
 /// Inter, in the weights the dashboard uses, carried in the app: a
 /// computer without it (Windows) would pick another, even a symbol font.
@@ -17,125 +21,6 @@ pub const FONTS: [&[u8]; 3] = [
     include_bytes!("../../fonts/Inter-Medium.ttf"),
     include_bytes!("../../fonts/Inter-Bold.ttf"),
 ];
-pub const MEDIUM: Font = Font {
-    weight: font::Weight::Medium,
-    ..UI
-};
-pub const BOLD: Font = Font {
-    weight: font::Weight::Bold,
-    ..UI
-};
-
-/// Text sizes, by purpose.
-/// The plan's name over it while planning: the page's title.
-pub const TITLE: f32 = 22.0;
-pub const HEADING: f32 = 16.0;
-pub const BODY: f32 = 13.0;
-pub const META: f32 = 12.0;
-/// A badge's words on a picture that has room: big enough to read
-/// across a room, not so big they hide the picture.
-pub const BADGE: f32 = 10.5;
-
-/// Row and panel corners.
-pub const ROW_RADIUS: f32 = 12.0;
-/// A small picture's corners.
-pub const THUMB_RADIUS: f32 = 6.0;
-/// Buttons and chips are pills: iced caps a radius at half the height.
-pub const PILL_RADIUS: f32 = 999.0;
-/// Standard and compact pill heights.
-pub const PILL: f32 = 36.0;
-pub const PILL_SMALL: f32 = 30.0;
-/// The height of the one call to action on a screen, such as Run mode's
-/// next step: taller than any pill beside it.
-pub const CTA: f32 = 44.0;
-
-/// How wide the keyboard focus ring is. See [`focus_ring`].
-pub const FOCUS: f32 = 2.0;
-
-/// How wide a scrollbar's thumb is. See [`scrollbar`].
-pub const SCROLLBAR: f32 = 5.0;
-
-/// How long the pointer rests on something before its tip shows: passing
-/// over shows nothing.
-pub const TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(350);
-
-/// The hover veil: `on_surface` at 12% over whatever is under it.
-const VEIL: f32 = 0.12;
-/// A selected or current item: its role at 22%.
-const SELECTED: f32 = 0.22;
-/// A disabled control's text: its colour at 60%, faded but still read
-/// (above 4:1 on the baseline dark ground).
-const DISABLED: f32 = 0.6;
-
-/// What a row or button stands for, which decides its colours.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    /// Routine: no fill until hovered (rows), `on_surface` at 8% inside
-    /// an `outline` edge (buttons).
-    Plain,
-    /// Selected or the next thing to happen: the `primary` tint.
-    Selected,
-    /// On stage now: the `tertiary` tint.
-    Live,
-    /// Blackout and other actions that take something away: `error` at 14%.
-    Danger,
-    /// The one solid control, play/pause: `primary` with `on_primary`.
-    Solid,
-    /// Something is off that the audience notices, and this puts it
-    /// back: solid `error`, to be seen across a dark booth.
-    Alarm,
-}
-
-impl Tone {
-    /// (fill, text) at rest.
-    fn colors(self, p: Palette) -> (Color, Color) {
-        match self {
-            Tone::Plain => (Palette::tint(p.on_surface, 0.08), p.on_surface),
-            Tone::Selected => (Palette::tint(p.primary, SELECTED), p.primary),
-            Tone::Live => (Palette::tint(p.tertiary, SELECTED), p.tertiary),
-            Tone::Danger => (Palette::tint(p.error, 0.14), p.error),
-            Tone::Solid => (p.primary, p.on_primary),
-            Tone::Alarm => (p.error, p.surface),
-        }
-    }
-
-    /// The text colour, for labels inside a row of this tone.
-    pub fn text(self, p: Palette) -> Color {
-        self.colors(p).1
-    }
-}
-
-/// A pill button of `tone`. A plain one has an `outline` edge, so it
-/// shows as a button (3:1 against the ground) though its fill is faint.
-pub fn pill(p: Palette, tone: Tone) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
-    move |_, status| {
-        let (fill, text) = tone.colors(p);
-        let mut style = styled(p, fill, text, PILL_RADIUS, status);
-        if tone == Tone::Plain {
-            style.border = Border {
-                color: match status {
-                    button::Status::Hovered | button::Status::Pressed => p.on_surface_variant,
-                    button::Status::Disabled => Palette::tint(p.outline, DISABLED),
-                    button::Status::Active => p.outline,
-                },
-                width: 1.0,
-                ..style.border
-            };
-        }
-        style
-    }
-}
-
-/// A list row: flat until hovered, tinted when it is `tone`.
-pub fn row(p: Palette, tone: Tone) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
-    move |_, status| {
-        let fill = match tone {
-            Tone::Plain => Color::TRANSPARENT,
-            tone => tone.colors(p).0,
-        };
-        styled(p, fill, p.on_surface, ROW_RADIUS, status)
-    }
-}
 
 /// The fill and the text of a pill of `tone`, as [`pill`] draws it.
 pub fn pill_colours(p: Palette, tone: Tone) -> (Color, Color) {
@@ -169,82 +54,12 @@ pub fn row_fill(p: Palette, tone: Tone) -> Color {
     }
 }
 
-fn styled(
-    p: Palette,
-    fill: Color,
-    text: Color,
-    radius: f32,
-    status: button::Status,
-) -> button::Style {
-    let (background, text) = match status {
-        button::Status::Hovered | button::Status::Pressed => (veil(fill, p), text),
-        button::Status::Disabled => (
-            Palette::tint(fill, fill.a * 0.5),
-            Palette::tint(text, DISABLED),
-        ),
-        button::Status::Active => (fill, text),
-    };
-    button::Style {
-        background: Some(Background::Color(background)),
-        text_color: text,
-        border: Border {
-            radius: radius.into(),
-            ..Border::default()
-        },
-        ..button::Style::default()
-    }
-}
-
-/// `style` with the keyboard focus ring while `focused`: for a row or a
-/// control picked with the keys, whatever its tone. The ring keeps the
-/// corners `style` has.
-pub fn ringed(
-    p: Palette,
-    focused: bool,
-    style: impl Fn(&iced::Theme, button::Status) -> button::Style,
-) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
-    move |theme, status| {
-        let mut style = style(theme, status);
-        if focused {
-            style.border = focus_ring(p, style.border.radius);
-        }
-        style
-    }
-}
-
-/// The keyboard focus ring: [`FOCUS`] wide in `primary`, round by
-/// `radius`. It is what says where the keys act, on a row, a field or a
-/// button alike.
-pub fn focus_ring(p: Palette, radius: impl Into<iced::border::Radius>) -> Border {
-    Border {
-        color: p.primary,
-        width: FOCUS,
-        radius: radius.into(),
-    }
-}
-
 /// The track of a gauge or a slider: `outline`, 3:1 against the ground
 /// and the containers on it, so the empty part of it still shows.
 pub fn track(p: Palette) -> Color {
     p.outline
 }
 
-/// `on_surface` at 12% laid over `under`.
-fn veil(under: Color, p: Palette) -> Color {
-    let mix = |a: f32, b: f32| a * (1.0 - VEIL) + b * VEIL;
-    let over = p.on_surface;
-    if under.a == 0.0 {
-        return Palette::tint(over, VEIL);
-    }
-    Color {
-        r: mix(under.r, over.r),
-        g: mix(under.g, over.g),
-        b: mix(under.b, over.b),
-        a: under.a + VEIL * (1.0 - under.a),
-    }
-}
-
-/// A small pill label (a mode, a scope, a state) in `tone`.
 /// A thumbnail's frame: slightly rounded, on the darkest container.
 pub fn thumb(p: Palette) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
@@ -256,38 +71,6 @@ pub fn thumb(p: Palette) -> impl Fn(&iced::Theme) -> container::Style {
         ..container::Style::default()
     }
 }
-
-pub fn chip(p: Palette, tone: Tone) -> impl Fn(&iced::Theme) -> container::Style {
-    move |_| {
-        let (fill, text) = tone.colors(p);
-        container::Style {
-            background: Some(Background::Color(fill)),
-            text_color: Some(text),
-            border: Border {
-                radius: PILL_RADIUS.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        }
-    }
-}
-
-/// A tooltip: solid, so it reads over whatever it covers.
-pub fn tip(p: Palette) -> impl Fn(&iced::Theme) -> container::Style {
-    move |_| container::Style {
-        background: Some(Background::Color(p.surface_container_highest)),
-        text_color: Some(p.on_surface),
-        border: Border {
-            radius: PILL_RADIUS.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    }
-}
-
-/// The window: the `surface` role.
-/// How round a card's corners are.
-pub const CARD_RADIUS: f32 = 22.0;
 
 /// `colour` at `share` of the way to black.
 fn darker(colour: Color, share: f32) -> Color {
@@ -577,54 +360,6 @@ pub fn timeline(p: Palette) -> impl Fn(&iced::Theme, slider::Status) -> slider::
     }
 }
 
-/// A scrollbar: a [`SCROLLBAR`]-wide thumb on no track, flush with the
-/// pane's edge. The thumb is the theme's text at half strength (3:1 or
-/// more on a dark or light ground) and `primary` while held or under the
-/// pointer. It takes its colours from the theme [`theme`] makes, so any
-/// scrollable can use it.
-pub fn scrollbar(theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
-    let palette = theme.palette();
-    let rail = |lit: bool| scrollable::Rail {
-        background: None,
-        border: Border::default(),
-        scroller: scrollable::Scroller {
-            background: Background::Color(match lit {
-                true => palette.primary,
-                false => Palette::tint(palette.text, 0.5),
-            }),
-            border: Border {
-                radius: (SCROLLBAR / 2.0).into(),
-                ..Border::default()
-            },
-        },
-    };
-    let (vertical, horizontal) = match status {
-        scrollable::Status::Active { .. } => (false, false),
-        scrollable::Status::Hovered {
-            is_vertical_scrollbar_hovered,
-            is_horizontal_scrollbar_hovered,
-            ..
-        } => (
-            is_vertical_scrollbar_hovered,
-            is_horizontal_scrollbar_hovered,
-        ),
-        scrollable::Status::Dragged {
-            is_vertical_scrollbar_dragged,
-            is_horizontal_scrollbar_dragged,
-            ..
-        } => (
-            is_vertical_scrollbar_dragged,
-            is_horizontal_scrollbar_dragged,
-        ),
-    };
-    scrollable::Style {
-        vertical_rail: rail(vertical),
-        horizontal_rail: rail(horizontal),
-        gap: None,
-        ..scrollable::default(theme, status)
-    }
-}
-
 /// The size of a [`scrollbar`]: [`SCROLLBAR`] wide with no margin, so it
 /// sits on the pane's edge, `spacing` clear of what it scrolls.
 pub fn slim(spacing: f32) -> scrollable::Scrollbar {
@@ -906,19 +641,4 @@ impl Icon {
             _ => Icon::Document,
         }
     }
-}
-
-/// The iced theme, so built-in widgets (scrollbars) match.
-pub fn theme(p: Palette) -> iced::Theme {
-    iced::Theme::custom(
-        "lantern",
-        iced::theme::Palette {
-            background: p.surface,
-            text: p.on_surface,
-            primary: p.primary,
-            success: p.tertiary,
-            warning: p.tertiary,
-            danger: p.error,
-        },
-    )
 }

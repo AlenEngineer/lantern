@@ -1138,7 +1138,10 @@ impl App {
         };
         // Asked once to close in a run or Live: it says the next press
         // closes it.
-        let closing = self.service.closing_stage.is_some();
+        let closing = self
+            .service
+            .closing_stage
+            .is_armed(std::time::Instant::now());
         let stage_label = if closing { "Again to close" } else { "" };
         let act_wide = match layout.strip {
             Strip::Planning => 15.0 + 8.0 + crate::ui::widgets::steady(START, BODY) + 28.0,
@@ -1249,19 +1252,15 @@ impl App {
                         .into(),
                 };
             let about = bang_about(&bang);
-            right = right.push(
-                iced::widget::tooltip(
-                    button(face)
-                        .padding([9, 10])
-                        .on_press(Message::Search(SearchMsg::Bang(bang.bang.clone())))
-                        .style(look::strip_item(p, tone)),
-                    container(text(about).size(META))
-                        .padding([4, 8])
-                        .style(look::tip(p)),
-                    iced::widget::tooltip::Position::Bottom,
-                )
-                .delay(look::TIP_DELAY),
-            );
+            right = right.push(hinted(
+                p,
+                button(face)
+                    .padding([9, 10])
+                    .on_press(Message::Search(SearchMsg::Bang(bang.bang.clone())))
+                    .style(look::strip_item(p, tone)),
+                about,
+                iced::widget::tooltip::Position::Bottom,
+            ));
         }
         let search_tone = if self.searching.open {
             Tone::Selected
@@ -1473,7 +1472,11 @@ impl App {
             match (&self.searching.search.scope, self.searching.search.bang()) {
                 (Scope::Bang(bang), Some(_)) => {
                     let sources = bang.sources.join(", ");
-                    let placeholder = format!("Search {sources}");
+                    let placeholder = if bang.bang == "t" {
+                        "Write a slide".to_string()
+                    } else {
+                        format!("Search {sources}")
+                    };
                     (chip(p, &sources, Tone::Plain), placeholder)
                 }
                 // The whole hint only where it fits.
@@ -1564,10 +1567,16 @@ impl App {
                 bang.sources.join(", ")
             )),
             (_, Live::Waiting(_) | Live::Running(_)) => Some("Still searching…".into()),
-            (Scope::Bang(bang), _) if search.text().is_empty() => Some(format!(
-                "Type what to look for in {}.",
-                bang.sources.join(", ")
-            )),
+            (Scope::Bang(bang), _) if search.text().is_empty() => {
+                if bang.bang == "t" {
+                    Some("Type the words for the slide.".into())
+                } else {
+                    Some(format!(
+                        "Type what to look for in {}.",
+                        bang.sources.join(", ")
+                    ))
+                }
+            }
             (_, Live::Idle) if search.groups().is_empty() => {
                 Some(format!("Nothing found for “{}”.", search.query.trim()))
             }

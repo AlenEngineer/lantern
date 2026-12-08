@@ -191,3 +191,28 @@ keys that don't type (see `crates/app/src/keys.rs`), and each can be
 changed in Settings. A button shows its key in its label ("Blackout ·
 Ctrl+B"), and while the search is closed the middle pane lists the keys
 worth knowing.
+
+## Interaction contract
+
+Shared controls live in `crates/ui` (`lantern-ui`), generic over `Message`, so
+behaviour and look stay aligned across every screen:
+
+- **Controls vs. indicators:** clickable controls use `Button`, `IconButton`
+  (which requires a tooltip label), `close_button`, `stepper_button`, `toggle`,
+  `segmented`, or `Dropdown`. Read-only badges and marks use `indicator` or
+  `chip` and never carry a pointer cursor or hover veil.
+- **Overlays & modality:** modal surfaces sit above `lantern_ui::scrim` (an
+  `opaque` backdrop that blocks hover and clicks to lower layers). Dropdowns
+  use `lantern_ui::Dropdown` (downward-first placement, `Escape` dismissal,
+  outside-click swallowing). Tooltips go through `lantern_ui::hinted` and
+  radiate outward away from ring/popover interiors.
+- **Dismissal & focus:** `Escape` cancels any active pointer gesture first,
+  then closes the topmost open surface. Inline edits and modal overlays block
+  library key routing and row-drag arming.
+- **Two-press confirmation:** high-stakes acts (ending a service, closing the
+  stage during a run, starting from the mode switch) share
+  `lantern_ui::ConfirmState` and show visible confirmation state.
+- **Layout stability:** scroll areas (`lantern_ui::scroll_area`) permanently
+  reserve their scrollbar gutter so overflow never shifts right-aligned
+  controls.
+

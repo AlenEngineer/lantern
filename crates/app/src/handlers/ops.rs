@@ -445,9 +445,9 @@ impl App {
             // In a search Home and End are the box's own.
             Op::PickFirst | Op::PickLast => {}
             Op::ClearSearch if self.settings.is_some() => return self.op(Op::Settings),
-            // Esc lets go of a drag without moving anything.
-            Op::ClearSearch if self.drag.is_some() => self.drag = None,
-            Op::ClearSearch if self.rail.pull.is_some() => self.rail.pull = None,
+            // Esc cancels any active pointer gesture (row drag, library carry,
+            // rail pull, section head/foot, sound line, seam) without mutating.
+            Op::ClearSearch if self.cancel_active_gesture() => {}
             Op::ClearSearch if self.rail.ring.is_some() => {
                 self.rail.ring = None;
                 self.rail.repeat_until.clear();
@@ -742,14 +742,20 @@ mod tests {
                 app.windows.stage.is_some(),
                 "{mode:?}: the first press arms"
             );
-            assert!(app.service.closing_stage.is_some(), "{mode:?}: it says so");
+            assert!(
+                app.service.closing_stage.is_armed(Instant::now()),
+                "{mode:?}: it says so"
+            );
             press(&mut app);
             assert!(app.windows.stage.is_none(), "{mode:?}: the second closes");
             assert!(
                 !app.windows.stage_lost,
                 "{mode:?}: closed by hand, no alarm"
             );
-            assert!(app.service.closing_stage.is_none(), "{mode:?}: disarmed");
+            assert!(
+                !app.service.closing_stage.is_armed(Instant::now()),
+                "{mode:?}: disarmed"
+            );
         }
     }
 
@@ -775,17 +781,17 @@ mod tests {
     fn a_first_press_to_close_the_stage_is_forgotten_after_a_while() {
         let (_home, mut app) = opened(Mode::Run);
         let long_ago = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
-        app.service.closing_stage = Some(long_ago);
+        app.service.closing_stage.arm(long_ago);
         press(&mut app);
         assert!(app.windows.stage.is_some(), "a late second press only arms");
-        assert!(app.service.closing_stage.is_some());
+        assert!(app.service.closing_stage.is_armed(Instant::now()));
 
-        app.service.closing_stage = Some(long_ago);
+        app.service.closing_stage.arm(long_ago);
         let _ = app.update(Message::Pointer(crate::handlers::PointerMsg::Button(
             None, false,
         )));
         assert!(
-            app.service.closing_stage.is_none(),
+            !app.service.closing_stage.is_armed(Instant::now()),
             "the strip stops asking for the second press"
         );
     }

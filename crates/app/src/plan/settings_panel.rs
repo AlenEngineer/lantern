@@ -229,18 +229,16 @@ impl App {
             look::icon(Icon::Tune, 16.0, p.primary),
             text("This plan").size(BODY).font(BOLD).color(p.primary),
             Space::new().width(Fill),
-            button(text("✕").size(BODY).color(p.on_surface_variant))
-                .padding([2, 8])
-                .on_press(edit(PlanEdit::Close))
-                .style(look::row(p, Tone::Plain)),
+            lantern_ui::close_button(p, "Close plan settings", Some(edit(PlanEdit::Close))),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
 
-        let template = button(widgets::switch(p, plan.template))
-            .padding(0)
-            .on_press(Message::PlanFiles(PlanFilesMsg::Template(!plan.template)))
-            .style(look::row(p, Tone::Plain));
+        let template = widgets::toggle(
+            p,
+            plan.template,
+            Message::PlanFiles(PlanFilesMsg::Template(!plan.template)),
+        );
         let mut about = column![].spacing(8);
         for (called, field) in self.plan_fields(&plan) {
             about = about.push(
@@ -303,10 +301,11 @@ impl App {
                         .on_input(move |typed| edit(PlanEdit::Folder(at, typed)))
                         .on_submit(edit(PlanEdit::Done))
                         .width(Fill),
-                    button(text("✕").size(META).color(p.on_surface_variant))
-                        .padding([2, 6])
-                        .on_press(edit(PlanEdit::RemoveFolder(at)))
-                        .style(look::row(p, Tone::Plain)),
+                    lantern_ui::close_button(
+                        p,
+                        "Remove folder",
+                        Some(edit(PlanEdit::RemoveFolder(at))),
+                    ),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),

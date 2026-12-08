@@ -2,18 +2,18 @@
 //! where each is, a card to read and write one, and in a service what
 //! is noted of the step that is on, and of the one next.
 
-use iced::widget::{Space, button, column, container, mouse_area, row, text, text_editor};
+use iced::widget::{Space, column, container, mouse_area, row, text, text_editor};
 use iced::{Alignment, Color, Element, Fill, mouse};
 use lantern_engine::{NoteId, NoteOn, Plan, StepId};
 
 use crate::handlers::PlanEditMsg;
-use crate::ui::look::{self, BOLD, Icon, META};
+use crate::ui::look::{BOLD, META};
 use crate::ui::palette::Palette;
 use crate::{App, Message};
 
 /// The colour of a note, whatever the look: a note stands apart from
 /// what it is on.
-pub const INK: Color = Color::from_rgb(0.953, 0.835, 0.541);
+pub const INK: Color = lantern_ui::NOTE_INK;
 
 /// How wide a note's card is.
 pub const CARD: f32 = 190.0;
@@ -24,7 +24,7 @@ pub fn mark<'a>(n: usize, open: Option<Message>) -> Element<'a, Message> {
         text(n.to_string())
             .size(9)
             .font(BOLD)
-            .color(Color::from_rgb(0.09, 0.09, 0.11)),
+            .color(lantern_ui::NOTE_ON_INK),
     )
     .center_x(13)
     .center_y(13)
@@ -176,10 +176,11 @@ impl App {
             mark(n, None),
             text(on).size(META).font(BOLD).color(INK),
             Space::new().width(Fill),
-            button(look::icon(Icon::Close, 12.0, p.on_surface_variant))
-                .padding([2, 4])
-                .on_press(Message::PlanEdit(PlanEditMsg::NoteGone(id)))
-                .style(look::row(p, look::Tone::Plain)),
+            lantern_ui::close_button(
+                p,
+                "Delete note",
+                Some(Message::PlanEdit(PlanEditMsg::NoteGone(id))),
+            ),
         ]
         .spacing(6)
         .align_y(Alignment::Center);
@@ -202,7 +203,7 @@ impl App {
                 .width(CARD)
                 .padding(8)
                 .style(move |_| container::Style {
-                    background: Some(Color::from_rgb(0.17, 0.165, 0.13).into()),
+                    background: Some(lantern_ui::NOTE_SURFACE.into()),
                     border: iced::Border {
                         color: Color { a: 0.6, ..INK },
                         width: 1.0,
