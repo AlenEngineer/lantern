@@ -47,6 +47,8 @@ shot 6-right-click-rings
 press escape
 wait 500
 mode start
+# The service waits at its first step until it is begun.
+next
 wait 2500
 shot 7-run
 type juan 3

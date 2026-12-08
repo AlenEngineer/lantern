@@ -1365,7 +1365,8 @@ pub(crate) fn kind_word(resource: &Resource) -> Option<&str> {
     }
 }
 
-/// A length as a row says it: `4:00` when known, `~4 min` when guessed,
+/// A length as a row says it: `4:00` when known or set, `~4:00` when
+/// guessed (a file still being measured, or one that couldn't say),
 /// nothing for a guess of nothing.
 fn length_words(estimate: Estimate) -> String {
     match estimate.basis {
@@ -4903,8 +4904,11 @@ impl App {
             .into()
     }
 
-    /// How long a step takes: `4:00` when known, `~4 min` when guessed,
-    /// nothing for a step that shows nothing.
+    /// How long a step takes: `4:00` when known or set, `~4:00` when
+    /// guessed, nothing for a step that shows nothing. A file's length is
+    /// measured ahead, once the library is indexed, so a guess stands only
+    /// while its file is still being measured or couldn't say
+    /// ([`Lengths`](crate::library::lengths::Lengths)).
     pub(crate) fn step_length(&self, step: &Step) -> String {
         length_words(lantern_engine::timing::estimate(
             step,

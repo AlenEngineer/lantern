@@ -54,6 +54,7 @@ use crate::library::search::SearchMsg;
 use crate::library::search::SearchState;
 use crate::library::shelf::ShelfMsg;
 use crate::library::{lengths, shelf, side, thumbs};
+use crate::media::audition::{Audition, AuditionMsg};
 use crate::media::youtube::Downloads;
 use crate::media::{youtube, yt_titles};
 use crate::mode::{ModeMsg, ShowMsg};
@@ -249,6 +250,8 @@ enum Message {
     Shelf(ShelfMsg),
     /// The mode switch, the service's start and end, and the rehearsal.
     Mode(ModeMsg),
+    /// A sound heard while planning, apart from the stage.
+    Audition(AuditionMsg),
     /// A move through what is on stage.
     Show(ShowMsg),
     /// The search and the YouTube picker.
@@ -309,6 +312,8 @@ struct App {
     look: Look,
     /// Thumbnails for results and plan steps.
     thumbs: thumbs::Thumbs,
+    /// A sound heard while planning, on a player apart from the stage.
+    pub(crate) audition: Audition,
     /// YouTube titles being asked for, for the open plan.
     titles: Arc<yt_titles::Titles>,
     /// How long each library file plays, measured once and kept.
@@ -407,6 +412,19 @@ impl App {
         let screens = outputs::Memory::new(&store.data());
         let last_sound = outputs::Memory::named(&store.data(), "sound-output");
         let lengths = lengths::Lengths::start(&store.data());
+        let thumbs = thumbs::Thumbs::start(&store.data());
+        // Once indexed, the library's files are measured and thumbnailed
+        // ahead of being looked at, behind whatever is on screen.
+        let (warm_lengths, warm_thumbs) = (lengths.clone(), thumbs.clone());
+        library.0.warm_with(Arc::new(move |resources| {
+            let lengths = warm_lengths.warm(resources.iter().map(|r| &**r));
+            let thumbs = warm_thumbs.warm(resources.iter().map(|r| &**r));
+            if lengths + thumbs > 0 {
+                log(format!(
+                    "library: warming {lengths} lengths and {thumbs} thumbnails"
+                ));
+            }
+        }));
         let usage = usage::Usage::read(&store.data());
         // The look where a plan says nothing of its own.
         engine.0.set_default_look(config.stage.clone());
@@ -431,7 +449,8 @@ impl App {
             colors: config.colors.clone().map(palette::Source::new),
             slides: fit::Splitter::new(&config.stage),
             look: config.stage.clone(),
-            thumbs: thumbs::Thumbs::start(),
+            thumbs,
+            audition: Audition::default(),
             titles,
             lengths,
             usage,
@@ -580,6 +599,11 @@ impl App {
         self.motion
             .stage_shows(self.stage.program.as_ref().map(|scene| scene.id));
         self.sync_lock();
+        self.sync_audition();
+        // Warming the library waits while anything may be on the projector.
+        let showing = self.service.mode != mode::Mode::Plan;
+        self.lengths.hold_warming(showing);
+        self.thumbs.hold_warming(showing);
         self.motion.mode_is(self.service.mode);
         self.motion.empty_plan(self.engine.0.plan_is_empty());
         // The gap opens where what is held would land, as that moves.
@@ -755,6 +779,7 @@ impl App {
             || self.library.0.indexing()
             || self.thumbs.busy()
             || self.titles.busy()
+            || self.audition.playing().is_some()
             || self.searching.picker.is_some()
         {
             subscriptions.push(

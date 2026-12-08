@@ -84,12 +84,14 @@ impl App {
             }
             Ui::Drop => self.update(Message::Pointer(PointerMsg::Button(None, false))),
             Ui::Mode(to) => match (to.as_str(), mode::Mode::parse(&to)) {
-                // Starting asks twice when the look round has
-                // something to say.
+                // Starting is asked twice, as by hand, and once more when
+                // the look round has something to say. The service then
+                // waits at its first step for `next`.
                 ("start", _) => {
+                    let _ = self.update(Message::Mode(ModeMsg::Start));
                     let started = self.update(Message::Mode(ModeMsg::Start));
                     match self.service.starting {
-                        Some(_) => self.update(Message::Mode(ModeMsg::Start)),
+                        Some(_) => self.update(Message::Mode(ModeMsg::StartAnyway)),
                         None => started,
                     }
                 }
