@@ -10,6 +10,7 @@
 //! and every extension depends on it.
 
 mod error;
+mod folder;
 mod id;
 mod kind;
 mod location;
@@ -18,6 +19,7 @@ mod record;
 mod source;
 
 pub use error::{IdError, SourceError};
+pub use folder::FolderPath;
 pub use id::{ResourceId, SourceId};
 pub use kind::Kind;
 pub use location::Location;

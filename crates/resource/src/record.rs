@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Kind, Location, ResourceId};
+use crate::{FolderPath, Kind, Location, ResourceId};
 
 /// Anything that can be put on stage.
 ///
@@ -23,6 +23,12 @@ pub struct Resource {
     pub kind: Kind,
     /// Where its content lives.
     pub location: Location,
+    /// The folder it was found in, for sources that keep their items in
+    /// a folder tree (local folders). Its names are searched like tags.
+    /// `None` for anything that isn't in a folder, and for resources saved
+    /// before folders were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<FolderPath>,
     /// Extra searchable words (folder names, categories, authors...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
@@ -85,6 +91,7 @@ impl Resource {
             subtitle: None,
             kind,
             location,
+            folder: None,
             tags: Vec::new(),
             meta: BTreeMap::new(),
         }
@@ -94,6 +101,17 @@ impl Resource {
     pub fn with_subtitle(mut self, subtitle: impl Into<String>) -> Self {
         self.subtitle = Some(subtitle.into());
         self
+    }
+
+    /// Sets the folder it was found in.
+    pub fn with_folder(mut self, folder: FolderPath) -> Self {
+        self.folder = Some(folder);
+        self
+    }
+
+    /// Whether it is in `folder` or one of its sub-folders.
+    pub fn is_in(&self, folder: &FolderPath) -> bool {
+        self.folder.as_ref().is_some_and(|own| folder.contains(own))
     }
 
     /// Adds a tag.
@@ -148,11 +166,53 @@ mod tests {
             Location::File("/music/a.mp3".into()),
         )
         .with_subtitle("Music")
+        .with_folder(FolderPath::new("Music").child("Hymns"))
         .with_tag("hymns")
         .with_meta("size", "1024");
 
         let json = serde_json::to_string(&resource).unwrap();
         let back: Resource = serde_json::from_str(&json).unwrap();
         assert_eq!(resource, back);
+    }
+
+    #[test]
+    fn a_resource_saved_before_folders_reads_as_in_none() {
+        let json = r#"{"id":"local:/music/a.mp3","title":"A","kind":"audio",
+            "location":{"file":"/music/a.mp3"},"tags":["Music","Hymns"]}"#;
+        let resource: Resource = serde_json::from_str(json).unwrap();
+        assert_eq!(resource.folder, None);
+        assert_eq!(resource.tags, ["Music", "Hymns"]);
+        let again = serde_json::to_string(&resource).unwrap();
+        assert!(!again.contains("folder"), "{again}");
+    }
+
+    #[test]
+    fn a_resource_is_in_its_folder_and_every_one_above() {
+        let source = SourceId::new("local").unwrap();
+        let hymn = Resource::new(
+            ResourceId::new(&source, "/music/hymns/a.mp3"),
+            "A",
+            Kind::Audio,
+            Location::File("/music/hymns/a.mp3".into()),
+        )
+        .with_folder(FolderPath::new("Music").child("Hymns"));
+        assert!(hymn.is_in(&FolderPath::new("Music")));
+        assert!(hymn.is_in(&FolderPath::new("Music").child("Hymns")));
+        assert!(!hymn.is_in(&FolderPath::new("Music").child("Kids")));
+        assert!(!hymn.is_in(&FolderPath::new("Videos")));
+
+        let page = hymn.page(0);
+        assert_eq!(
+            page.folder, hymn.folder,
+            "a page stays in its file's folder"
+        );
+
+        let loose = Resource::new(
+            ResourceId::new(&source, "x"),
+            "X",
+            Kind::Text,
+            Location::Inline("x".into()),
+        );
+        assert!(!loose.is_in(&FolderPath::new("Music")));
     }
 }

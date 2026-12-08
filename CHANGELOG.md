@@ -634,6 +634,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   in one place, and the look's fields are one set shown by the Look lens
   and the plan's panel alike. Nothing looks different, but for the plan
   panel's look fields, which are now the same size as the Look lens's.
+- For extension authors: a resource can say which folder it was found in
+  (`Resource::folder`, a `FolderPath` of the folder's label and its
+  sub-folders), and local folders fill it in for every file. A `Query`
+  can be scoped to folders (`Query::with_folder`), and `Searcher::folders`
+  and `Searcher::folder_resources` list the folder tree and what is in
+  each folder. Plans saved before keep working.
 
 ### Changed
 
