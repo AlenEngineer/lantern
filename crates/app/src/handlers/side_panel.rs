@@ -88,7 +88,7 @@ impl App {
             SidePanelMsg::SoundFade(step, change) => self.set_sound_fade(step, change),
             SidePanelMsg::PlanPanel(edit) => return self.plan_edit(edit),
             SidePanelMsg::Lens(lens) => {
-                self.side_panel.lens = lens;
+                self.side_panel.show_lens(lens);
                 self.side_panel.look_typed = None;
                 // The arrows are the library's only while it is in sight.
                 if lens != side::Lens::Add {
@@ -107,5 +107,122 @@ impl App {
             }
         }
         Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lantern_engine::Action;
+
+    use crate::handlers::tests::app;
+    use crate::keys::Op;
+    use crate::library::side::{LeftSlot, Lens};
+    use crate::plan::files::{self, PlanFilesMsg, Switch};
+    use crate::plan::fill::panel::FillEdit;
+    use crate::plan::settings_panel::PlanEdit;
+    use crate::{App, Message};
+
+    use super::SidePanelMsg;
+
+    fn naming(app: &App) -> bool {
+        matches!(app.plan_files.plans.mode, files::Mode::Renaming(_))
+    }
+
+    fn files(app: &mut App, message: PlanFilesMsg) {
+        let _ = app.update(Message::PlanFiles(message));
+    }
+
+    #[test]
+    fn a_new_plan_named_has_the_library_beside_it() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        // + New plan: its settings open for its name.
+        let _ = app.switch_plan(Switch::New);
+        assert!(app.plan_panel_open() && naming(&app));
+        files(&mut app, PlanFilesMsg::Name("Easter".into()));
+        // Enter: named, and the library is there to build it from.
+        files(&mut app, PlanFilesMsg::SubmitName);
+        assert_eq!(app.engine.0.plan().title, "Easter");
+        assert!(!naming(&app));
+        assert!(!app.plan_panel_open(), "the settings are put away");
+        assert!(matches!(app.side_panel.slot, LeftSlot::Library));
+    }
+
+    #[test]
+    fn a_new_plan_s_name_let_go_of_has_the_library_beside_it_too() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let _ = app.switch_plan(Switch::New);
+        assert!(app.plan_panel_open() && naming(&app));
+        // Esc.
+        let _ = app.update(Message::Key {
+            op: Op::ClearSearch,
+            only_if_empty: false,
+        });
+        assert!(!naming(&app));
+        assert!(matches!(app.side_panel.slot, LeftSlot::Library));
+    }
+
+    #[test]
+    fn a_new_plan_never_keeps_the_last_plan_s_settings_open() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        // This plan, opened by hand for the plan before.
+        let _ = app.plan_edit(PlanEdit::Toggle);
+        assert!(matches!(
+            app.side_panel.slot,
+            LeftSlot::PlanSettings { return_to: None }
+        ));
+        let _ = app.switch_plan(Switch::New);
+        assert!(app.plan_panel_open() && naming(&app));
+        files(&mut app, PlanFilesMsg::SubmitName);
+        assert!(matches!(app.side_panel.slot, LeftSlot::Library));
+    }
+
+    #[test]
+    fn renaming_the_plan_gives_back_the_lens_that_was_there() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let _ = app.update(Message::SidePanel(SidePanelMsg::Lens(Lens::Check)));
+        // F2 with nothing selected.
+        let _ = app.name_plan();
+        assert!(app.plan_panel_open() && naming(&app));
+        files(&mut app, PlanFilesMsg::SubmitName);
+        assert!(matches!(app.side_panel.slot, LeftSlot::Check));
+    }
+
+    #[test]
+    fn settings_opened_by_hand_stay_open_when_the_name_is_typed_in_them() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let _ = app.plan_edit(PlanEdit::Toggle);
+        files(&mut app, PlanFilesMsg::EditName);
+        assert!(naming(&app));
+        files(&mut app, PlanFilesMsg::SubmitName);
+        assert!(app.plan_panel_open(), "they were not opened for the name");
+        let _ = app.plan_edit(PlanEdit::Close);
+        assert!(matches!(app.side_panel.slot, LeftSlot::Library));
+    }
+
+    #[test]
+    fn a_fill_and_this_plan_never_both_have_the_side() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let section = app.engine.0.edit_plan(|plan| {
+            let section = plan.section("Music", None);
+            plan.push("Song", Action::Blank);
+            section
+        });
+        let _ = app.plan_edit(PlanEdit::Toggle);
+        app.fill_edit(FillEdit::Open(section));
+        assert!(app.side_panel.filling().is_some());
+        assert!(!app.plan_panel_open(), "the fill took the side");
+        // And the other way round.
+        let _ = app.plan_edit(PlanEdit::Toggle);
+        assert!(app.plan_panel_open());
+        assert!(app.side_panel.filling().is_none(), "the fill is over");
+        app.fill_edit(FillEdit::Open(section));
+        app.fill_edit(FillEdit::Close);
+        assert!(matches!(app.side_panel.slot, LeftSlot::Library));
     }
 }

@@ -89,10 +89,15 @@ const CARD_PADDING: f32 = 16.0;
 pub(crate) const STRIP: f32 = 48.0;
 /// How wide the search panel is, where the window has the room.
 const SEARCH_PANEL: f32 = 460.0;
-/// The least the search panel is in a run, where it lies over the plan,
-/// and how far in from the card's edge it starts.
-const RUN_SEARCH_LEAST: f32 = 300.0;
+/// The least the search panel is where it lies over the plan: all of it
+/// in a run, its edge while planning in a window too narrow for both.
+const SEARCH_LEAST: f32 = 300.0;
+/// How far in from the card's edge the search starts in a run.
 const RUN_SEARCH_INSET: f32 = 6.0;
+/// The least the plan keeps while planning with the search open: its
+/// rows' pictures, names and lengths, whole. The search narrows first,
+/// and then lies over the plan's edge rather than squeeze its rows.
+const PLAN_LEAST: f32 = 380.0;
 
 /// What a bang's tip says: who answers it, and how to type it.
 pub(crate) fn bang_about(bang: &Bang) -> String {
@@ -273,18 +278,53 @@ impl Layout {
         )
     }
 
-    /// The centre's width inside its padding in a window `width` wide,
-    /// with the sides `left` and `right` wide inside theirs.
-    fn centre_width(&self, width: f32, left: f32, right: f32) -> f32 {
-        let taken = 2.0 * self.apart.frame()
-            + left
+    /// What of a window's width is none of the panes' own: the frame,
+    /// each pane's padding, and the handles between them.
+    fn between(&self) -> f32 {
+        2.0 * self.apart.frame()
             + 2.0 * self.left.pane.padding()
             + GAP
             + 2.0 * self.centre.padding()
             + SEAM_GRIP
-            + right
-            + 2.0 * self.right.pane.padding();
-        (width - taken).max(120.0)
+            + 2.0 * self.right.pane.padding()
+    }
+
+    /// The centre's width inside its padding in a window `width` wide,
+    /// with the sides `left` and `right` wide inside theirs.
+    fn centre_width(&self, width: f32, left: f32, right: f32) -> f32 {
+        (width - self.between() - left - right).max(120.0)
+    }
+
+    /// The most a side pane is in a window `width` wide while the `other`
+    /// side is as wide as given: the centre keeps its least, counted with
+    /// the padding and handles between the panes.
+    fn most_beside(&self, width: f32, other: f32) -> f32 {
+        (width - self.between() - other - CENTRE_LEAST).max(PANE_LEAST)
+    }
+
+    /// The search open beside the centre, in a window `width` wide with
+    /// the left pane `left` wide inside its padding: how wide its panel
+    /// is, and how much room the right side gives it.
+    ///
+    /// The two are the same wherever the window has the room. While
+    /// planning the plan's rows are read as things are searched for, so
+    /// the plan keeps [`PLAN_LEAST`]: the panel narrows to its own least
+    /// and past that keeps it, lying over the plan's edge by what the
+    /// right side can't give. Elsewhere the centre keeps its least and
+    /// the panel is never over it.
+    fn search_widths(&self, width: f32, left: f32) -> (f32, f32) {
+        let spare = |centre: f32| width - self.between() - left - centre;
+        match self.centre {
+            Pane::Plan => {
+                let spare = spare(PLAN_LEAST);
+                let panel = SEARCH_PANEL.min(spare).max(SEARCH_LEAST);
+                (panel, panel.min(spare).max(0.0))
+            }
+            _ => {
+                let panel = SEARCH_PANEL.min(spare(CENTRE_LEAST)).max(PANE_LEAST);
+                (panel, panel)
+            }
+        }
     }
 }
 /// How many of the parts, most wanted first and each as wide as given,
@@ -328,7 +368,7 @@ impl App {
                 .map_or(width, |w| w.clamp(PANE_LEAST, PANE_MOST))
         };
         let (left, right) = (dragged(layout.left, left), dragged(layout.right, right));
-        let most = |other: f32| (window - other - CENTRE_LEAST).max(PANE_LEAST);
+        let most = |other: f32| layout.most_beside(window, other);
         (left.min(most(right)), right.min(most(left)))
     }
 
@@ -338,11 +378,11 @@ impl App {
         self.side_widths().0 + 2.0 * self.layout().left.pane.padding()
     }
 
-    /// The right pane's width: what it shows, or the search while it's
-    /// open over it.
+    /// The right pane's width: what it shows, or the room it gives the
+    /// search while that is open over it.
     fn side_width(&self) -> f32 {
         if self.searching.open && !self.search_over_plan() {
-            self.search_width()
+            self.search_room()
         } else {
             self.side_widths().1
         }
@@ -362,10 +402,7 @@ impl App {
         match self.search_over_plan() {
             true => {
                 let left = EDGE + RUN_SEARCH_INSET;
-                (
-                    left,
-                    (EDGE + self.left_width()).max(left + RUN_SEARCH_LEAST),
-                )
+                (left, (EDGE + self.left_width()).max(left + SEARCH_LEAST))
             }
             false => (
                 window - EDGE - CARD_PADDING - self.search_width() + look::SHOULDER,
@@ -388,11 +425,24 @@ impl App {
         self.stage.preview.is_some() && !self.searching.open
     }
 
-    /// The search panel's width: its own, less in a narrow window so the
-    /// centre keeps some room.
+    /// The search panel's width beside the centre: its own, less in a
+    /// narrow window so the centre keeps its room (see
+    /// [`Layout::search_widths`]).
     fn search_width(&self) -> f32 {
-        let room = self.windows.dashboard_size.width - self.left_width() - CENTRE_LEAST;
-        SEARCH_PANEL.min(room).max(PANE_LEAST)
+        let left = self.side_widths().0;
+        self.layout()
+            .search_widths(self.windows.dashboard_size.width, left)
+            .0
+    }
+
+    /// The room the right side gives the search panel. Less than the
+    /// panel only while planning in a narrow window, where the panel lies
+    /// over the plan's edge rather than squeeze its rows.
+    fn search_room(&self) -> f32 {
+        let left = self.side_widths().0;
+        self.layout()
+            .search_widths(self.windows.dashboard_size.width, left)
+            .1
     }
 
     /// Drags the edge of the pane at `side` to `x`, or with `None` lets
@@ -428,6 +478,15 @@ impl App {
         let left = self.side_widths().0;
         self.layout()
             .centre_width(self.windows.dashboard_size.width, left, self.side_width())
+    }
+
+    /// How wide the plan's rows have to be in, inside its pane's padding:
+    /// the centre while planning, the left pane in a run.
+    pub(crate) fn plan_width(&self) -> f32 {
+        match self.layout().centre {
+            Pane::Plan => self.centre_width(),
+            _ => self.side_widths().0,
+        }
     }
 
     /// How far the middle of the centre pane is from the window's left
@@ -1806,8 +1865,10 @@ impl App {
     /// The mode's panes under the strip, left to right, with a handle
     /// between each two. A side with nothing to show is left out, and the
     /// centre has its room. While the search is open its panel lies over
-    /// the right pane, which is left empty for it, or in a run over the
-    /// plan. Room, not lines, sets them apart.
+    /// the right pane, which is left empty for it (and while planning in
+    /// a narrow window over the plan's edge too, so the plan's rows are
+    /// not squeezed), or in a run over the plan. Room, not lines, sets
+    /// them apart.
     fn panes<'a>(&'a self, layout: Layout, timing: &Timing) -> Element<'a, Message> {
         let p = self.palette;
         let page = layout.apart.page(p, self.see_through());
@@ -1834,7 +1895,7 @@ impl App {
         };
         let left = self.side_widths().0;
         let right = match self.searching.open && !self.search_over_plan() {
-            true => Some(Space::new().width(self.search_width()).into()),
+            true => Some(Space::new().width(self.search_room()).into()),
             false => self.pane(layout.right.pane, self.side_width(), timing),
         };
         let mut panes = row![].height(Fill);
@@ -3546,6 +3607,75 @@ mod tests {
         let run = Layout::of(Mode::Run);
         for kept in [planning.left.kept, planning.right.kept] {
             assert!(![run.left.kept, run.right.kept].contains(&kept), "{kept}");
+        }
+    }
+
+    #[test]
+    fn the_search_open_while_planning_never_squeezes_the_plan() {
+        use super::{Layout, PLAN_LEAST, SEARCH_LEAST, SEARCH_PANEL};
+        use crate::mode::Mode;
+        let planning = Layout::of(Mode::Plan);
+        // Down to a window narrower than half a 1920 screen.
+        for window in [1920.0, 1280.0, 1100.0, 1008.0, 1000.0, 960.0, 800.0, 720.0] {
+            let (left, _) = planning.widths(window);
+            let (panel, room) = planning.search_widths(window, left);
+            let plan = planning.centre_width(window, left, room);
+            assert!(plan >= PLAN_LEAST, "{window}: the plan is {plan}");
+            assert!(
+                (SEARCH_LEAST..=SEARCH_PANEL).contains(&panel),
+                "{window}: the panel is {panel}"
+            );
+            assert!(room <= panel, "{window}: {room} > {panel}");
+            // With room for both, none of the panel is over the plan.
+            if window >= 1008.0 {
+                assert_eq!(room, panel, "{window}");
+            }
+        }
+        let (left, _) = planning.widths(1280.0);
+        assert_eq!(
+            planning.search_widths(1280.0, left),
+            (SEARCH_PANEL, SEARCH_PANEL),
+            "its own width where the window has the room"
+        );
+        // Half a 1920 screen. The padding and handles between the panes
+        // (52 beside the library's own) used not to be counted, which
+        // left the plan 268 and cut "Black screen" to "Bla".
+        let (left, _) = planning.widths(960.0);
+        let (panel, room) = planning.search_widths(960.0, left);
+        assert_eq!((panel, room), (SEARCH_LEAST, 252.0));
+        assert_eq!(planning.centre_width(960.0, left, room), PLAN_LEAST);
+    }
+
+    #[test]
+    fn beside_the_stage_the_search_is_never_over_it_and_leaves_it_its_least() {
+        use super::{CENTRE_LEAST, Layout};
+        use crate::mode::Mode;
+        let live = Layout::of(Mode::Live);
+        for window in [1920.0, 1280.0, 1100.0, 1000.0] {
+            let (left, _) = live.widths(window);
+            let (panel, room) = live.search_widths(window, left);
+            assert_eq!(panel, room, "{window}");
+            let stage = live.centre_width(window, left, room);
+            assert!(stage >= CENTRE_LEAST, "{window}: the stage is {stage}");
+        }
+    }
+
+    #[test]
+    fn a_side_dragged_wide_leaves_the_centre_its_least_padding_and_all() {
+        use super::{CENTRE_LEAST, Layout, PANE_MOST};
+        use crate::mode::Mode;
+        for mode in [Mode::Plan, Mode::Run, Mode::Live] {
+            let panes = Layout::of(mode);
+            for window in [1920.0, 1280.0, 1100.0] {
+                let (_, right) = panes.widths(window);
+                // The left one dragged as wide as it goes.
+                let left = PANE_MOST.min(panes.most_beside(window, right));
+                let centre = panes.centre_width(window, left, right);
+                assert!(
+                    centre >= CENTRE_LEAST,
+                    "{mode:?} at {window}: the centre is {centre}"
+                );
+            }
         }
     }
 }

@@ -88,6 +88,11 @@ const BADGE_INSET: f32 = 2.0;
 const BADGE_PAD: f32 = 3.0;
 /// How wide the column of the steps' times of day is.
 const TIME_WIDE: f32 = 40.0;
+/// The least the plan is wide for the selected row to have rename and
+/// remove at its end under the pointer: a tall row, with its picture, and
+/// a one-line row. Narrower, its name has the room.
+const CONTROLS_LEAST_TALL: f32 = 400.0;
+const CONTROLS_LEAST_LINE: f32 = 320.0;
 /// How large a section's name is on its header, a little over its
 /// steps' names, how wide the gauge of its time is, and how tall the
 /// header's line is.
@@ -1974,8 +1979,7 @@ impl App {
         // in as that section's steps.
         let fill_of = self
             .side_panel
-            .filling
-            .as_ref()
+            .filling()
             .and_then(|fill| plan.position(fill.section));
         let fill_at = fill_of.map(|at| plan.group_end(at));
         let fill_indent = fill_of.map_or(0.0, |at| {
@@ -2019,7 +2023,7 @@ impl App {
                     .filter(|id| plan.position(**id).is_some_and(|at| at < index))
                     .count()
         };
-        let fill_section = self.side_panel.filling.as_ref().map(|fill| fill.section);
+        let fill_section = self.side_panel.filling().map(|fill| fill.section);
         let mut closed = closing.is_none();
         let mut filled = fill_at.is_none();
         for row in &rows_listed {
@@ -2742,7 +2746,7 @@ impl App {
             select: (tree && can).then_some(p.primary),
             band_anywhere: tree && can && self.mods.shift(),
             rows: seen_rows,
-            filling: self.side_panel.filling.is_some(),
+            filling: self.side_panel.filling().is_some(),
         };
         // Leaving the list means letting go would move nothing.
         let mut layers = stack![
@@ -3155,9 +3159,27 @@ impl App {
                 .into(),
             None => end,
         };
+        // What can be done to the selected row comes up while the pointer
+        // is on it, and never where its name is: rename and remove, small,
+        // at its end before its length, and what only this step offers
+        // under its name. At rest it is as the other rows are, and so it
+        // is while its name or length is typed: the field has the room.
+        let acting = selected
+            && self.plan_edit.editing.is_none()
+            && self.hovered.is_some_and(|(over, _)| over == step.id);
+        // A one-line row with nothing to say under its name has them
+        // there as long as it is selected: a row that grew under the
+        // pointer pushed every row below it down.
+        let own = match acting || (selected && facts.is_none() && said.is_none()) {
+            true => self.step_own_actions(step),
+            false => None,
+        };
         let mut label = column![title];
         if self.editing(step.id, Part::Search) {
             label = label.push(self.search_field(step));
+        } else if let Some(own) = own {
+            // In its second line's place: the row is no taller for it.
+            label = label.push(own);
         } else if let Some(facts) = facts {
             label = label.push(under_name(p, &facts.under));
         } else if (selected || on_now)
@@ -3167,10 +3189,6 @@ impl App {
             // of it: its end has the length to click.
             label = label.push(single_line(said.clone()).size(META).color(said_color));
         }
-        // What can be done to the selected row comes up at its end while
-        // the pointer is on it, in the length's place: at rest it is one
-        // line like the others.
-        let acting = selected && self.hovered.is_some_and(|(over, _)| over == step.id);
         // Its dot is on the rail beside it. One the phone put on the
         // projector says so here.
         let ring = self.motion.ring().filter(|_| shown);
@@ -3220,8 +3238,17 @@ impl App {
             )),
             None => line,
         };
+        // Its name comes first: in a plan too narrow for both, the
+        // controls give way, and the ring and the keys still do it all.
+        let controls_least = match facts {
+            Some(_) => CONTROLS_LEAST_TALL,
+            None => CONTROLS_LEAST_LINE,
+        };
         let line = match (acting, pointed) {
-            (true, _) => line.push(self.step_actions(step)).push(end),
+            (true, _) if self.plan_width() >= controls_least => {
+                line.push(self.step_controls(step)).push(end)
+            }
+            (true, _) => line.push(end),
             (false, true) => line,
             (false, false) => line.push(end),
         };

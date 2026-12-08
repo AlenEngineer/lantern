@@ -12,15 +12,15 @@ use lantern_engine::{Look, LookChange, Phase, Plan, Rgb, Step, StepId};
 
 use crate::handlers::{PlanEditMsg, SidePanelMsg};
 use crate::output::outputs::Place;
+use crate::plan::fill::panel::Filling;
 use crate::run::ready::Level;
 use crate::ui::length;
 use crate::ui::look::{self, BODY, BOLD, Icon, META, Tone};
 use crate::ui::widgets::{self, Filled, hinted};
 use crate::{App, Message};
 
-/// What the side panel holds: its lens, the look being typed, the plan's
-/// own panel in its place, a fill under way, and a step's look and timing
-/// and layout as they are typed.
+/// What the side panel holds: what has its place, the look being typed,
+/// and a step's look and timing and layout as they are typed.
 #[derive(Default)]
 pub(crate) struct SidePanelState {
     /// While planning, the step whose look and timing are open under the
@@ -28,15 +28,11 @@ pub(crate) struct SidePanelState {
     /// picking another closes them. In a run the selected step's are open
     /// under its row ([`App::card_open`]).
     pub(crate) look_and_timing: Option<StepId>,
-    /// The fill of a section under way.
-    pub(crate) filling: Option<crate::plan::fill::panel::Filling>,
-    /// The open plan's own settings are on show, in the side panel's place.
-    pub(crate) plan_panel: bool,
+    /// What has the panel's place. Only one thing ever does.
+    pub(crate) slot: LeftSlot,
     /// The folder typed there that isn't in the plan yet: which of its
     /// folders, and as typed.
     pub(crate) plan_typed: Option<(usize, String)>,
-    /// What the side panel shows.
-    pub(crate) lens: Lens,
     /// A look value as typed so far: whose, which, and the text.
     pub(crate) look_typed: Option<(Option<StepId>, Field, String)>,
     /// Where sound went when the Check lens was last opened.
@@ -46,13 +42,190 @@ pub(crate) struct SidePanelState {
     pub(crate) layout_typed: Option<(StepId, String)>,
 }
 
-/// What the side panel shows.
+/// What has the side panel's place: one of its three lenses, or a panel
+/// that has the side to itself until it is done with.
+///
+/// It is the one owner of the place. Whatever opens says so here, and
+/// whatever closes says where the place goes back to, so nothing is left
+/// showing because a flag was not put down.
+#[derive(Default)]
+pub(crate) enum LeftSlot {
+    /// The library, to build the plan from.
+    #[default]
+    Library,
+    /// How what is selected looks.
+    Look,
+    /// What isn't ready.
+    Check,
+    /// The open plan's own settings. With `return_to` they were opened
+    /// only for the plan's name to be typed: once the name is done with,
+    /// that is what is back. Without, the operator opened them, and they
+    /// stay until closed.
+    PlanSettings { return_to: Option<Box<LeftSlot>> },
+    /// The fill of a section under way.
+    Fill(Box<Filling>),
+}
+
+impl LeftSlot {
+    /// The lens that is there once the panel over it is done with: a lens
+    /// is itself, the plan's settings give what they were opened over, and
+    /// anything else the library.
+    pub(crate) fn resting(&self) -> Lens {
+        match self {
+            LeftSlot::Library | LeftSlot::Fill(_) => Lens::Add,
+            LeftSlot::Look => Lens::Look,
+            LeftSlot::Check => Lens::Check,
+            LeftSlot::PlanSettings { return_to } => {
+                return_to.as_deref().map_or(Lens::Add, LeftSlot::resting)
+            }
+        }
+    }
+}
+
+impl std::convert::From<Lens> for LeftSlot {
+    fn from(lens: Lens) -> LeftSlot {
+        match lens {
+            Lens::Add => LeftSlot::Library,
+            Lens::Look => LeftSlot::Look,
+            Lens::Check => LeftSlot::Check,
+        }
+    }
+}
+
+impl SidePanelState {
+    /// The lens in the panel, or the one under what has its place.
+    pub(crate) fn lens(&self) -> Lens {
+        self.slot.resting()
+    }
+
+    /// `lens` has the panel, whatever had it.
+    pub(crate) fn show_lens(&mut self, lens: Lens) {
+        self.slot = lens.into();
+    }
+
+    /// The library is the lens in sight, where a lens is: a panel that
+    /// has the side to itself keeps it.
+    pub(crate) fn show_library(&mut self) {
+        if matches!(self.slot, LeftSlot::Look | LeftSlot::Check) {
+            self.slot = LeftSlot::Library;
+        }
+    }
+
+    /// Whether the plan's settings have the panel.
+    pub(crate) fn plan_settings(&self) -> bool {
+        matches!(self.slot, LeftSlot::PlanSettings { .. })
+    }
+
+    /// The operator opens the plan's settings: they stay until closed.
+    pub(crate) fn open_plan_settings(&mut self) {
+        self.slot = LeftSlot::PlanSettings { return_to: None };
+    }
+
+    /// The plan's settings open for its name to be typed, and give the
+    /// place back once it is (see [`SidePanelState::name_done`]). Already
+    /// open, they stay as they were opened.
+    pub(crate) fn open_plan_settings_for_name(&mut self) {
+        if !self.plan_settings() {
+            let under: LeftSlot = self.slot.resting().into();
+            self.slot = LeftSlot::PlanSettings {
+                return_to: Some(Box::new(under)),
+            };
+        }
+    }
+
+    /// The plan's settings close: what they were opened over is back, or
+    /// the library. `false` when they were not open.
+    pub(crate) fn close_plan_settings(&mut self) -> bool {
+        let open = self.plan_settings();
+        if open {
+            self.slot = self.slot.resting().into();
+        }
+        open
+    }
+
+    /// The plan's name is typed, or let go of: settings that were opened
+    /// only for it give the place back. `true` when they did.
+    pub(crate) fn name_done(&mut self) -> bool {
+        match &self.slot {
+            LeftSlot::PlanSettings { return_to: Some(_) } => self.close_plan_settings(),
+            _ => false,
+        }
+    }
+
+    /// The fill under way.
+    pub(crate) fn filling(&self) -> Option<&Filling> {
+        match &self.slot {
+            LeftSlot::Fill(fill) => Some(fill),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn filling_mut(&mut self) -> Option<&mut Filling> {
+        match &mut self.slot {
+            LeftSlot::Fill(fill) => Some(fill),
+            _ => None,
+        }
+    }
+
+    /// A fill has the side to itself.
+    pub(crate) fn open_fill(&mut self, fill: Filling) {
+        self.slot = LeftSlot::Fill(Box::new(fill));
+    }
+
+    /// The fill is over, and the library is back: what it proposed, to
+    /// take into the plan or let go.
+    pub(crate) fn close_fill(&mut self) -> Option<Filling> {
+        match std::mem::take(&mut self.slot) {
+            LeftSlot::Fill(fill) => Some(*fill),
+            other => {
+                self.slot = other;
+                None
+            }
+        }
+    }
+
+    /// A panel that has the side to itself is put away, as on leaving
+    /// the mode it was opened in: the lens under it is back.
+    pub(crate) fn put_away(&mut self) {
+        self.slot = self.slot.resting().into();
+    }
+}
+
+/// One of the side panel's three lenses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Lens {
     #[default]
     Add,
     Look,
     Check,
+}
+
+impl Lens {
+    /// Its name on its tab.
+    fn name(self) -> &'static str {
+        match self {
+            Lens::Add => "Library",
+            Lens::Look => "Look",
+            Lens::Check => "Check",
+        }
+    }
+
+    /// Its own picture: none is another's, or a search's.
+    fn icon(self) -> Icon {
+        match self {
+            Lens::Add => Icon::Folder,
+            Lens::Look => Icon::Palette,
+            Lens::Check => Icon::Check,
+        }
+    }
+
+    fn about(self) -> &'static str {
+        match self {
+            Lens::Add => "Library: what there is to add to the plan",
+            Lens::Look => "Look: how what is selected looks on the projector",
+            Lens::Check => "Check: what isn't ready",
+        }
+    }
 }
 
 /// One thing a look says, as the Look lens edits it.
@@ -425,8 +598,10 @@ impl App {
         });
     }
 
-    /// The panel, `wide` inside its padding: the library's find box with
-    /// the two other lenses beside it, then what the one in use shows.
+    /// The panel, `wide` inside its padding: its three lenses by name,
+    /// then what the one in use shows. The library's find box is the
+    /// library's own, under the lenses, so nothing beside it reads as a
+    /// way to filter.
     pub(crate) fn side_panel(&self, wide: f32) -> Element<'_, Message> {
         // A fill under way has the panel to itself.
         if let Some(fill) = self.fill_card() {
@@ -439,52 +614,53 @@ impl App {
         let p = self.palette;
         let plan = self.engine.0.plan();
         let waiting = self.issues(&plan).len();
-        // Look and Check are small buttons, lit while in use: pressed
-        // again, the library is back.
-        let lens = |lens: Lens, icon: Icon, about: &str, count: usize| {
-            let on = self.side_panel.lens == lens;
+        let showing = self.side_panel.lens();
+        // Each lens says what it is in a word, the one in use lit.
+        let lens = |lens: Lens, count: usize| {
+            let on = showing == lens;
             let ink = if on { p.primary } else { p.on_surface_variant };
-            let mut content = row![look::icon(icon, 15.0, ink)]
-                .spacing(4)
-                .align_y(Alignment::Center);
+            let mut content = row![
+                look::icon(lens.icon(), 14.0, ink),
+                text(lens.name())
+                    .size(META)
+                    .font(if on { BOLD } else { look::MEDIUM })
+                    .color(ink)
+                    .wrapping(text::Wrapping::None),
+            ]
+            .spacing(5)
+            .align_y(Alignment::Center);
             if count > 0 {
                 content = content.push(text(count.to_string()).size(META).font(BOLD).color(ink));
             }
             hinted(
                 p,
                 button(content)
-                    .padding([9, 8])
-                    .on_press(Message::SidePanel(SidePanelMsg::Lens(if on {
-                        Lens::Add
-                    } else {
-                        lens
-                    })))
+                    .padding([6, 9])
+                    .on_press(Message::SidePanel(SidePanelMsg::Lens(lens)))
                     .style(look::strip_item(
                         p,
                         if on { Tone::Selected } else { Tone::Plain },
                     )),
-                about.to_string(),
+                lens.about().to_string(),
                 tooltip::Position::Bottom,
             )
         };
-        let top = row![
-            self.find_box(wide),
-            lens(
-                Lens::Look,
-                Icon::Tune,
-                "Look: how what is selected looks",
-                0
-            ),
-            lens(Lens::Check, Icon::Check, "Check: what isn't ready", waiting),
+        let lenses = row![
+            lens(Lens::Add, 0),
+            lens(Lens::Look, 0),
+            lens(Lens::Check, waiting),
         ]
-        .spacing(4)
+        .spacing(2)
         .align_y(Alignment::Center);
-        let body: Element<'_, Message> = match self.side_panel.lens {
-            Lens::Add => self.shelf_pane(),
+        let body: Element<'_, Message> = match showing {
+            Lens::Add => column![self.find_box(wide), self.shelf_pane()]
+                .spacing(10)
+                .height(Fill)
+                .into(),
             Lens::Look => widgets::scrolling(self.look_lens(&plan)).into(),
             Lens::Check => widgets::scrolling(self.check_lens(&plan)).into(),
         };
-        column![top, body].spacing(10).height(Fill).into()
+        column![lenses, body].spacing(10).height(Fill).into()
     }
 
     fn look_lens<'a>(&self, plan: &Plan) -> Element<'a, Message> {
@@ -837,6 +1013,84 @@ mod tests {
         assert_eq!(origin(&plan, &usual, Some(praise), field), From::Here);
         plan.get_mut(song).unwrap().look = Some(change);
         assert_eq!(origin(&plan, &usual, Some(song), field), From::Here);
+    }
+
+    #[test]
+    fn a_lens_has_the_panel_until_another_is_shown() {
+        let mut side = SidePanelState::default();
+        assert!(matches!(side.slot, LeftSlot::Library), "the library first");
+        side.show_lens(Lens::Check);
+        assert!(matches!(side.slot, LeftSlot::Check));
+        assert_eq!(side.lens(), Lens::Check);
+        // The arrows going to the library bring it into sight.
+        side.show_library();
+        assert!(matches!(side.slot, LeftSlot::Library));
+        assert!(!side.plan_settings() && side.filling().is_none());
+    }
+
+    #[test]
+    fn settings_opened_for_a_name_give_the_place_back_once_it_is_typed() {
+        // + New plan: the settings open for the name, over the library.
+        let mut side = SidePanelState::default();
+        side.open_plan_settings_for_name();
+        assert!(side.plan_settings());
+        assert!(matches!(
+            &side.slot,
+            LeftSlot::PlanSettings { return_to: Some(under) } if matches!(**under, LeftSlot::Library)
+        ));
+        // Enter: the library is back, not hidden behind the settings.
+        assert!(side.name_done());
+        assert!(matches!(side.slot, LeftSlot::Library));
+        assert!(!side.name_done(), "nothing more to give back");
+
+        // Over another lens, that one is back.
+        side.show_lens(Lens::Look);
+        side.open_plan_settings_for_name();
+        assert_eq!(side.lens(), Lens::Look, "the lens under them");
+        assert!(side.name_done());
+        assert!(matches!(side.slot, LeftSlot::Look));
+
+        // Closed by hand before the name is done, the same.
+        side.open_plan_settings_for_name();
+        assert!(side.close_plan_settings());
+        assert!(matches!(side.slot, LeftSlot::Look));
+        assert!(!side.close_plan_settings(), "they were not open");
+    }
+
+    #[test]
+    fn settings_the_operator_opened_stay_when_a_name_is_typed() {
+        let mut side = SidePanelState::default();
+        side.show_lens(Lens::Check);
+        side.open_plan_settings();
+        assert!(matches!(
+            side.slot,
+            LeftSlot::PlanSettings { return_to: None }
+        ));
+        // The name is typed in them: they were not opened for it.
+        side.open_plan_settings_for_name();
+        assert!(matches!(
+            side.slot,
+            LeftSlot::PlanSettings { return_to: None }
+        ));
+        assert!(!side.name_done());
+        assert!(side.plan_settings(), "still open");
+        // Closed, the library: the one place to go back to.
+        assert!(side.close_plan_settings());
+        assert!(matches!(side.slot, LeftSlot::Library));
+    }
+
+    #[test]
+    fn leaving_the_mode_puts_a_panel_away_and_keeps_a_lens() {
+        let mut side = SidePanelState::default();
+        side.show_lens(Lens::Look);
+        side.put_away();
+        assert!(matches!(side.slot, LeftSlot::Look));
+        side.open_plan_settings_for_name();
+        side.put_away();
+        assert!(matches!(side.slot, LeftSlot::Look));
+        side.open_plan_settings();
+        side.put_away();
+        assert!(matches!(side.slot, LeftSlot::Library));
     }
 
     #[test]

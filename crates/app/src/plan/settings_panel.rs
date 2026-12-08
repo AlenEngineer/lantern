@@ -56,26 +56,13 @@ impl App {
                 return self.plan_edit(PlanEdit::Close);
             }
             PlanEdit::Toggle => {
-                // The list of plans is covering the plan: the panel is for
-                // the plan, so it is back to it.
-                if matches!(
-                    self.plan_files.plans.mode,
-                    crate::plan::files::Mode::Browsing(_)
-                ) {
-                    self.plan_files.plans.browse();
-                }
-                self.side_panel.plan_panel = true;
-                // The panel has the side to itself.
-                self.side_panel.filling = None;
-                self.side_panel.look_typed = None;
-                self.side_panel.plan_typed = None;
-                self.plan_files.deleting_plan = false;
+                // The panel has the side to itself, until it is closed.
+                self.side_panel.open_plan_settings();
+                self.plan_panel_opened();
             }
             PlanEdit::Close => {
-                self.keep_typed();
-                self.side_panel.plan_panel = false;
-                self.side_panel.look_typed = None;
-                self.plan_files.deleting_plan = false;
+                self.side_panel.close_plan_settings();
+                self.plan_panel_closed();
             }
             PlanEdit::Folder(at, typed) => {
                 // Another row was being typed in: that one is meant.
@@ -131,6 +118,50 @@ impl App {
         iced::Task::none()
     }
 
+    /// The panel opens only for the plan's name to be typed: once the name
+    /// is done with ([`App::name_done`]) what was there is back. Already
+    /// open, it stays as it was opened.
+    pub(crate) fn open_plan_panel_for_name(&mut self) {
+        if self.plan_panel_open() {
+            return;
+        }
+        self.side_panel.open_plan_settings_for_name();
+        self.plan_panel_opened();
+    }
+
+    /// The plan's name is typed, or let go of: a panel that was opened
+    /// only for it gives the side back, so the library is never left
+    /// hidden behind a name that is done.
+    pub(crate) fn name_done(&mut self) {
+        if self.side_panel.name_done() {
+            self.plan_panel_closed();
+        }
+    }
+
+    /// The panel has just taken the side: it starts with nothing typed,
+    /// over the plan it is about.
+    fn plan_panel_opened(&mut self) {
+        // The list of plans is covering the plan: the panel is for the
+        // plan, so it is back to it.
+        if matches!(
+            self.plan_files.plans.mode,
+            crate::plan::files::Mode::Browsing(_)
+        ) {
+            self.plan_files.plans.browse();
+        }
+        self.side_panel.look_typed = None;
+        self.side_panel.plan_typed = None;
+        self.plan_files.deleting_plan = false;
+    }
+
+    /// The panel has just given the side back: what was being typed in
+    /// it is kept.
+    fn plan_panel_closed(&mut self) {
+        self.keep_typed();
+        self.side_panel.look_typed = None;
+        self.plan_files.deleting_plan = false;
+    }
+
     /// Puts the folder being typed into the plan, as typed (`~/…`, so
     /// the plan reads the same on another computer). Typed empty, the
     /// folder is gone. The library then looks in what the plan has now.
@@ -164,7 +195,7 @@ impl App {
     /// too. While the list of plans is up the panel steps aside, and is
     /// there again when the list is put away.
     pub(crate) fn plan_panel_open(&self) -> bool {
-        self.side_panel.plan_panel
+        self.side_panel.plan_settings()
             && !matches!(
                 self.plan_files.plans.mode,
                 crate::plan::files::Mode::Browsing(_)

@@ -135,6 +135,11 @@ const PICTURE: f32 = 52.0;
 /// How far out of sight a file's row may be when its picture is asked for.
 const SIGHT: f32 = 400.0;
 
+/// The names over the library's own two groups: what each one's press
+/// does.
+const SEARCHES: &str = "SEARCH";
+const ADDS: &str = "ADD A STEP";
+
 /// The id of the library's filter box, to focus it.
 pub const FILTER: &str = "library-filter";
 
@@ -280,6 +285,32 @@ impl Own {
             Does::Add(new) => Message::PlanEdit(PlanEditMsg::AddStep(*new)),
         }
     }
+
+    /// Whether it puts a step into the plan, rather than opening a search.
+    fn adds(&self) -> bool {
+        matches!(self.does, Does::Add(_))
+    }
+
+    /// Whether `typed`, folded, is in its name or in what answers it, or
+    /// is its bang.
+    fn has(&self, typed: &str) -> bool {
+        let bang = match &self.does {
+            Does::Search(bang) => typed.trim_start_matches('!') == bang,
+            Does::Add(_) => false,
+        };
+        bang || lantern_engine::fold(self.name).contains(typed)
+            || lantern_engine::fold(&self.detail).contains(typed)
+    }
+}
+
+/// Those of the library's own `rows` that have what is typed in its
+/// `filter`: all of them while nothing is. The ones left out are not in
+/// the way of the folders' files that have it.
+fn own_matching(rows: Vec<Own>, filter: &str) -> Vec<Own> {
+    let typed = lantern_engine::fold(filter.trim());
+    rows.into_iter()
+        .filter(|own| typed.is_empty() || own.has(&typed))
+        .collect()
 }
 
 /// Lantern's own sources among `bangs`, the searcher's, in their order.
@@ -292,12 +323,19 @@ fn own_sources(bangs: &[Bang]) -> Vec<Own> {
         .filter_map(|own| {
             let (bang, icon, name) = (own.bang, own.icon, own.label);
             let found = bangs.iter().find(|found| found.bang == bang)?;
-            // A source named for what it is says nothing more; a Bible is
-            // named for its translation, worth saying.
+            // A source named for what it is says nothing more ("Images
+            // (Brave)" under Web images); a Bible is named for its
+            // translation, worth saying.
+            let says_more = |source: &String| {
+                let source = lantern_engine::fold(source);
+                !name
+                    .split_whitespace()
+                    .any(|word| source.starts_with(&lantern_engine::fold(word)))
+            };
             let detail = found
                 .sources
                 .iter()
-                .filter(|source| !source.starts_with(name))
+                .filter(|source| says_more(source))
                 .cloned()
                 .collect::<Vec<_>>()
                 .join(", ");
@@ -310,6 +348,30 @@ fn own_sources(bangs: &[Bang]) -> Vec<Own> {
             })
         })
         .collect()
+}
+
+/// The steps the library always has to add: a live slot and a black
+/// screen.
+fn own_steps() -> [Own; 2] {
+    [
+        (
+            NewStep::LiveSlot,
+            "Live",
+            "Adds a live slot: show anything as it comes",
+        ),
+        (
+            NewStep::BlackScreen,
+            "Black screen",
+            "Adds a black screen: nothing on the projector",
+        ),
+    ]
+    .map(|(new, name, about)| Own {
+        icon: new_icon(new),
+        name,
+        detail: String::new(),
+        about: about.to_string(),
+        does: Does::Add(new),
+    })
 }
 
 /// A row of the library tree, as it is drawn.
@@ -767,7 +829,7 @@ impl App {
         // The library is one lens of the side panel: the arrows can only
         // go to it while it is the one in sight.
         if self.shelf.in_library {
-            self.side_panel.lens = crate::library::side::Lens::Add;
+            self.side_panel.show_library();
         }
         if self.shelf.in_library && self.shelf_at().is_none() {
             return self.shelf_move(Go::First);
@@ -905,9 +967,12 @@ impl App {
         ])
     }
 
-    /// The library: its own group, Lantern's sources and the steps it
-    /// always has, then the folders as a tree, each with the folders
-    /// inside it and its files, laid out as the folder they are in is.
+    /// The library: what Lantern searches and the steps it always has,
+    /// each a small group of its own so one is not taken for the other
+    /// and the folders start near the top; then the folders as a tree,
+    /// each with the folders inside it and its files, laid out as the
+    /// folder they are in is. What is typed in the filter narrows all of
+    /// it.
     pub(crate) fn shelf_pane(&self) -> Element<'_, Message> {
         let p = self.palette;
         let keys = self.keys_in_library();
@@ -921,11 +986,34 @@ impl App {
             }))
             .padding(Padding::default().top(top).left(8.0).bottom(4.0))
         };
-        let mut rows = column![group("LANTERN", 2.0, false)].spacing(2);
-        for own in self.own_rows() {
-            rows = rows.push(self.own_row(own));
+        // Lantern's own: what opens a search, then what adds a step,
+        // apart and each under its name. A few to a line, so the folders
+        // are in sight under them on a small screen.
+        let own = own_matching(self.own_rows(), &self.shelf.filter);
+        let any_own = !own.is_empty();
+        let (adds, searches): (Vec<Own>, Vec<Own>) = own.into_iter().partition(Own::adds);
+        let mut rows = column![].spacing(2);
+        let mut top = 2.0;
+        for (words, group_rows) in [(SEARCHES, searches), (ADDS, adds)] {
+            if group_rows.is_empty() {
+                continue;
+            }
+            rows = rows.push(group(words, top, false));
+            rows = rows.push(
+                container(
+                    iced::widget::Row::with_children(
+                        group_rows.into_iter().map(|own| self.own_chip(own)),
+                    )
+                    .spacing(4)
+                    .wrap()
+                    .vertical_spacing(4),
+                )
+                .padding([0, 8]),
+            );
+            top = 10.0;
         }
-        let folders = group("YOUR FOLDERS", 14.0, keys).width(Fill);
+        let folders_top = if any_own { 14.0 } else { 6.0 };
+        let folders = group("YOUR FOLDERS", folders_top, keys).width(Fill);
         if self.shelf.folders.is_empty() {
             rows = rows.push(folders);
             rows = rows.push(
@@ -955,7 +1043,7 @@ impl App {
             let switch = container(self.layout_switch(here(&tree, self.shelf_at().as_ref())))
                 .align_right(Fill)
                 .center_y(Fill)
-                .padding(Padding::default().top(14.0 - 4.0).right(8.0));
+                .padding(Padding::default().top(folders_top - 4.0).right(8.0));
             rows = rows.push(stack![folders, switch]);
         }
         // A file the plan shows, whole or a page of it, says so.
@@ -1081,7 +1169,11 @@ impl App {
             rows = rows.push(drawn);
             at = next;
         }
-        if !self.shelf.filter.trim().is_empty() && files == 0 && !self.shelf.folders.is_empty() {
+        if !self.shelf.filter.trim().is_empty()
+            && files == 0
+            && !any_own
+            && !self.shelf.folders.is_empty()
+        {
             rows = rows.push(
                 container(
                     text(format!(
@@ -1426,30 +1518,11 @@ impl App {
         .into()
     }
 
-    /// The library's own group: Lantern's sources the searcher has, then
-    /// a live slot and a black screen.
+    /// The library's own: Lantern's sources the searcher has, then a
+    /// live slot and a black screen.
     pub(crate) fn own_rows(&self) -> Vec<Own> {
-        let steps = [
-            (
-                NewStep::LiveSlot,
-                "Live",
-                "A live slot: show anything as it comes",
-            ),
-            (
-                NewStep::BlackScreen,
-                "Black screen",
-                "Nothing on the projector",
-            ),
-        ]
-        .map(|(new, name, about)| Own {
-            icon: new_icon(new),
-            name,
-            detail: String::new(),
-            about: about.to_string(),
-            does: Does::Add(new),
-        });
         let mut rows = own_sources(&self.engine.0.searcher().bangs());
-        rows.extend(steps);
+        rows.extend(own_steps());
         rows
     }
 
@@ -1469,40 +1542,36 @@ impl App {
         })
     }
 
-    /// A row of the library's own group: its icon in the primary colour,
-    /// its name, and what it says quietly on the right.
-    fn own_row(&self, own: Own) -> Element<'_, Message> {
+    /// One of the library's own, small: its picture and its name. One
+    /// that adds a step says so with a + before it, and can be pulled
+    /// into the plan; one that searches has its picture alone. What
+    /// answers a search is in its tip.
+    fn own_chip(&self, own: Own) -> Element<'_, Message> {
         let p = self.palette;
         let can = match own.does {
             Does::Search(_) => true,
             Does::Add(_) => self.can_edit(),
         };
         let press = can.then(|| own.press());
-        let mut line = row![
-            look::icon(own.icon, 16.0, p.primary),
-            container(single_line(own.name).size(BODY).font(MEDIUM))
-                .width(Fill)
-                .clip(true),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
-        if !own.detail.is_empty() {
-            line = line.push(
-                container(
-                    single_line(own.detail)
-                        .size(META)
-                        .color(p.on_surface_variant),
-                )
-                .max_width(110)
-                .clip(true),
-            );
+        let mut line = row![].spacing(5).align_y(Alignment::Center);
+        if own.adds() {
+            line = line.push(look::icon(Icon::Plus, 12.0, p.on_surface_variant));
         }
+        let line = line.push(look::icon(own.icon, 14.0, p.primary)).push(
+            text(own.name)
+                .size(META)
+                .font(MEDIUM)
+                .wrapping(iced::widget::text::Wrapping::None),
+        );
         let pressed = button(line)
-            .width(Fill)
-            .padding([8, 8])
+            .padding([5, 9])
             .on_press_maybe(press)
-            .style(look::row(p, Tone::Plain));
-        let tipped = hinted(p, pressed, own.about, tooltip::Position::Right);
+            .style(look::pill(p, Tone::Plain));
+        let about = match &own.does {
+            Does::Search(_) => format!("Search {}", own.about),
+            Does::Add(_) => format!("{}. Press it, or pull it into the plan", own.about),
+        };
+        let tipped = hinted(p, pressed, about, tooltip::Position::Bottom);
         let Does::Add(new) = own.does else {
             return tipped;
         };
@@ -1523,7 +1592,8 @@ mod tests {
     use lantern_engine::{Action, Bang, Kind, Location, Resource, ResourceId, SourceId};
 
     use super::{
-        Carried, Go, Grip, Held, Layout, Layouts, ShelfAt, ShelfRow, ShelfState, here, own_sources,
+        Carried, Go, Grip, Held, Layout, Layouts, ShelfAt, ShelfRow, ShelfState, here,
+        own_matching, own_sources, own_steps,
     };
     use crate::Message;
     use crate::library::search::SearchMsg;
@@ -1586,7 +1656,12 @@ mod tests {
         ];
         let rows = own_sources(&bangs);
         let names: Vec<&str> = rows.iter().map(|own| own.name).collect();
-        assert_eq!(names, ["Bible", "YouTube", "Images", "Text", "Time"]);
+        assert_eq!(names, ["Bible", "YouTube", "Web images", "Text", "Time"]);
+        assert_eq!(
+            rows[2].icon,
+            crate::ui::look::Icon::Web,
+            "from the web, not this computer's pictures"
+        );
         assert_eq!(rows[0].detail, "RV1909, KJV", "a Bible says which");
         assert!(
             rows[1..].iter().all(|own| own.detail.is_empty()),
@@ -1598,6 +1673,62 @@ mod tests {
         );
         let without_a_bible = own_sources(&bangs[1..]);
         assert!(without_a_bible.iter().all(|own| own.name != "Bible"));
+    }
+
+    #[test]
+    fn the_filter_narrows_lantern_s_own_as_it_does_the_folders() {
+        let bang = |bang: &str, sources: &[&str]| Bang {
+            bang: bang.into(),
+            sources: sources.iter().map(|source| source.to_string()).collect(),
+            on_request: false,
+        };
+        let own = || {
+            let mut rows = own_sources(&[
+                bang("b", &["RV1909", "KJV"]),
+                bang("gi", &["Images (Brave)"]),
+                bang("t", &["Time"]),
+                bang("x", &["Text"]),
+                bang("yt", &["YouTube"]),
+            ]);
+            rows.extend(own_steps());
+            rows
+        };
+        let left = |filter: &str| -> Vec<&'static str> {
+            own_matching(own(), filter)
+                .iter()
+                .map(|own| own.name)
+                .collect()
+        };
+        assert_eq!(
+            left("  "),
+            [
+                "Bible",
+                "YouTube",
+                "Web images",
+                "Text",
+                "Time",
+                "Live",
+                "Black screen"
+            ],
+            "nothing typed, all of them"
+        );
+        // Typed for a folder's file, none of Lantern's own is above what
+        // the folders have of it.
+        assert!(left("himno 245").is_empty());
+        assert_eq!(left("WEB"), ["Web images"], "whatever its case");
+        assert_eq!(left("ima"), ["Web images"]);
+        assert_eq!(left("kjv"), ["Bible"], "by what answers it");
+        assert_eq!(left("!yt"), ["YouTube"], "by its bang");
+        assert_eq!(left("black"), ["Black screen"]);
+        assert_eq!(left("t"), ["YouTube", "Text", "Time"], "a bang or a name");
+        // What adds a step is told from what opens a search.
+        let (adds, searches): (Vec<_>, Vec<_>) = own().into_iter().partition(|own| own.adds());
+        let names = |rows: &[super::Own]| rows.iter().map(|own| own.name).collect::<Vec<_>>();
+        assert_eq!(names(&adds), ["Live", "Black screen"]);
+        assert_eq!(
+            names(&searches),
+            ["Bible", "YouTube", "Web images", "Text", "Time"]
+        );
     }
 
     #[test]

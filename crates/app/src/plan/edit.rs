@@ -14,7 +14,6 @@ use crate::handlers::PlanEditMsg;
 use crate::keys::{self, Op};
 use crate::plan::files::PlanFilesMsg;
 use crate::plan::pane::TIP_GAP;
-use crate::plan::rail;
 use crate::ui::length;
 use crate::ui::look::{self, BODY, Icon, META, Tone};
 use crate::ui::palette::Palette;
@@ -189,16 +188,64 @@ impl App {
             .into()
     }
 
-    /// What can be done to the selected step, small, for its row: what a
-    /// live slot searches, going on by itself, rename, move and remove.
-    pub(crate) fn step_actions(&self, step: &Step) -> Element<'_, Message> {
+    /// Whether the selected step's row offers anything: not in a locked
+    /// plan, nor in a run on a step the service has reached or passed.
+    fn row_changes(&self, id: StepId) -> bool {
+        let running = self.service.mode == crate::mode::Mode::Run;
+        self.can_edit() && !(running && !self.ahead(&self.engine.0.plan(), id))
+    }
+
+    /// What can be done to the selected step, at the end of its row: only
+    /// rename and remove, small, so its name stays read beside them. The
+    /// rest is a right click away on its ring (go on, come again, a note,
+    /// a copy), on the keys (move), or under its name
+    /// ([`App::step_own_actions`]).
+    pub(crate) fn step_controls(&self, step: &Step) -> Element<'_, Message> {
         let p = self.palette;
         let id = step.id;
-        // Nothing to do to a step the mode won't let change: a locked
-        // plan, or in a run a step the service has reached or passed.
-        let running = self.service.mode == crate::mode::Mode::Run;
-        if !self.can_edit() || (running && !self.ahead(&self.engine.0.plan(), id)) {
+        if !self.row_changes(id) {
             return Space::new().into();
+        }
+        let small = |icon: Icon, about: String, message| {
+            tooltip(
+                button(look::icon(icon, 13.0, p.primary))
+                    .padding([2, 6])
+                    .on_press(message)
+                    .style(look::row(p, Tone::Plain)),
+                container(text(about).size(META))
+                    .padding([4, 8])
+                    .style(look::tip(p)),
+                tooltip::Position::Top,
+            )
+            .delay(look::TIP_DELAY)
+            .gap(TIP_GAP)
+        };
+        row![
+            small(
+                Icon::Pencil,
+                keys::with_key("Rename", Op::Rename),
+                Message::PlanEdit(PlanEditMsg::EditStep(Some((id, Part::Name)))),
+            ),
+            small(
+                Icon::Close,
+                keys::with_key("Remove", Op::RemoveStep),
+                Message::PlanEdit(PlanEditMsg::Remove(id)),
+            ),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center)
+        .into()
+    }
+
+    /// What only this step has to offer, for the line under its name:
+    /// what a live slot searches, a sound to play with it and where in
+    /// it that starts, a copy of a file from outside the media folders.
+    /// `None` for a step with none of those.
+    pub(crate) fn step_own_actions(&self, step: &Step) -> Option<Element<'_, Message>> {
+        let p = self.palette;
+        let id = step.id;
+        if !self.row_changes(id) {
+            return None;
         }
         let tip = |about: String| {
             container(text(about).size(META))
@@ -208,7 +255,7 @@ impl App {
         let small = |content: Element<'static, Message>, tone, about: String, message| {
             tooltip(
                 button(content)
-                    .padding([2, 6])
+                    .padding([1, 6])
                     .on_press(message)
                     .style(look::row(p, tone)),
                 tip(about),
@@ -217,13 +264,21 @@ impl App {
             .delay(look::TIP_DELAY)
             .gap(TIP_GAP)
         };
-        let sign = |label: &'static str| -> Element<'static, Message> {
-            text(label).size(META).color(p.primary).into()
+        let worded = |icon: Icon, words: &'static str, color| -> Element<'static, Message> {
+            row![
+                look::icon(icon, 13.0, color),
+                text(words).size(META).color(color)
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
         };
         let mut actions = row![].spacing(2).align_y(Alignment::Center);
+        let mut any = false;
         if matches!(step.action, Action::Live { .. }) {
+            any = true;
             actions = actions.push(small(
-                look::icon(Icon::Search, 13.0, p.primary).into(),
+                worded(Icon::Search, "what it searches", p.primary),
                 Tone::Plain,
                 "What it searches when you get there".into(),
                 Message::PlanEdit(PlanEditMsg::EditStep(Some((id, Part::Search)))),
@@ -235,63 +290,62 @@ impl App {
                 .search
                 .picked()
                 .filter(|resource| resource.kind == Kind::Audio);
-            let note = |color| -> Element<'static, Message> {
-                look::icon(Icon::Music, 13.0, color).into()
-            };
-            actions = actions.push(match (&step.sound, picked) {
-                (Some(sound), _) => small(
-                    note(p.primary),
-                    Tone::Selected,
-                    format!(
-                        "Plays {} with it, from slide {}. Click to take it off",
-                        sound.resource.title,
-                        sound.from + 1
-                    ),
-                    Message::PlanEdit(PlanEditMsg::StepSound(id, None)),
-                ),
-                (None, Some(sound)) => small(
-                    note(p.primary),
-                    Tone::Plain,
-                    format!("Play {} with this step", sound.title),
-                    Message::PlanEdit(PlanEditMsg::StepSound(id, Some(Arc::clone(sound)))),
-                ),
-                // Nothing to give it yet: the button says how.
-                (None, None) => tooltip(
-                    button(note(p.on_surface_variant))
-                        .padding([2, 6])
-                        .style(look::row(p, Tone::Plain)),
-                    tip("To play a sound with this step: find it in search, pick it, then click here".into()),
-                    tooltip::Position::Top,
-                )
-.delay(look::TIP_DELAY).gap(TIP_GAP),
-            });
-            // Where in the step it starts: the slide's number.
-            if let Some(sound) = &step.sound {
-                actions = actions.push(
-                    tooltip(
-                        text_input(
-                            "1",
-                            &match &self.plan_edit.from_typed {
-                                Some((typing, typed)) if *typing == id => typed.clone(),
-                                _ => (sound.from + 1).to_string(),
-                            },
+            // With no sound on it and none picked there is nothing to
+            // press: how to give it one is said where its sources are,
+            // in its look and timing.
+            match (&step.sound, picked) {
+                (Some(sound), _) => {
+                    any = true;
+                    actions = actions.push(small(
+                        worded(Icon::Music, "sound", p.primary),
+                        Tone::Selected,
+                        format!(
+                            "Plays {} with it, from slide {}. Click to take it off",
+                            sound.resource.title,
+                            sound.from + 1
+                        ),
+                        Message::PlanEdit(PlanEditMsg::StepSound(id, None)),
+                    ));
+                    // Where in the step it starts: the slide's number.
+                    actions = actions.push(
+                        tooltip(
+                            text_input(
+                                "1",
+                                &match &self.plan_edit.from_typed {
+                                    Some((typing, typed)) if *typing == id => typed.clone(),
+                                    _ => (sound.from + 1).to_string(),
+                                },
+                            )
+                            .on_input(move |typed| {
+                                Message::PlanEdit(PlanEditMsg::SoundFrom(id, typed))
+                            })
+                            .size(META)
+                            .padding([1, 4])
+                            .width(30)
+                            .style(look::input(p)),
+                            tip("The slide the sound starts at".into()),
+                            tooltip::Position::Top,
                         )
-                        .on_input(move |typed| Message::PlanEdit(PlanEditMsg::SoundFrom(id, typed)))
-                        .size(META)
-                        .padding([2, 4])
-                        .width(30)
-                        .style(look::input(p)),
-                        tip("The slide the sound starts at".into()),
-                        tooltip::Position::Top,
-                    )
-                    .delay(look::TIP_DELAY)
-                    .gap(TIP_GAP),
-                );
+                        .delay(look::TIP_DELAY)
+                        .gap(TIP_GAP),
+                    );
+                }
+                (None, Some(sound)) => {
+                    any = true;
+                    actions = actions.push(small(
+                        worded(Icon::Music, "play the picked sound", p.primary),
+                        Tone::Plain,
+                        format!("Play {} with this step", sound.title),
+                        Message::PlanEdit(PlanEditMsg::StepSound(id, Some(Arc::clone(sound)))),
+                    ));
+                }
+                (None, None) => {}
             }
         }
         // A file from outside the media folders may move or be deleted:
         // a copy kept with the plan won't.
         if self.loose(step).is_some() {
+            any = true;
             actions = actions.push(small(
                 text("keep a copy").size(META).color(p.tertiary).into(),
                 Tone::Plain,
@@ -299,58 +353,7 @@ impl App {
                 Message::PlanFiles(PlanFilesMsg::KeepCopy(id)),
             ));
         }
-        // A step comes once, or again: a section has that on its row.
-        if !step.is_section() {
-            actions = actions.push(small(
-                look::icon(Icon::Repeat, 13.0, p.primary).into(),
-                if step.flow.repeat == lantern_engine::Repeat::Once {
-                    Tone::Plain
-                } else {
-                    Tone::Selected
-                },
-                "Comes again, or once. Right click its dot for how often".into(),
-                Message::Rail(rail::Act::SetRepeat(
-                    lantern_engine::FlowOf::Step(id),
-                    if step.flow.repeat == lantern_engine::Repeat::Once {
-                        lantern_engine::Repeat::Times(2)
-                    } else {
-                        lantern_engine::Repeat::Once
-                    },
-                )),
-            ));
-        }
-        actions = actions
-            .push(small(
-                look::icon(Icon::Pencil, 13.0, p.primary).into(),
-                Tone::Plain,
-                keys::with_key("Rename", Op::Rename),
-                Message::PlanEdit(PlanEditMsg::EditStep(Some((id, Part::Name)))),
-            ))
-            .push(small(
-                look::icon(Icon::Note, 13.0, crate::plan::notes::INK).into(),
-                Tone::Plain,
-                "A note on it".to_string(),
-                Message::PlanEdit(PlanEditMsg::NoteFor(vec![lantern_engine::NoteOn::Step(id)])),
-            ))
-            .push(small(
-                sign("↑"),
-                Tone::Plain,
-                keys::with_key("Move up", Op::MoveUp),
-                Message::PlanEdit(PlanEditMsg::Move(id, -1)),
-            ))
-            .push(small(
-                sign("↓"),
-                Tone::Plain,
-                keys::with_key("Move down", Op::MoveDown),
-                Message::PlanEdit(PlanEditMsg::Move(id, 1)),
-            ))
-            .push(small(
-                sign("✕"),
-                Tone::Plain,
-                keys::with_key("Remove", Op::RemoveStep),
-                Message::PlanEdit(PlanEditMsg::Remove(id)),
-            ));
-        actions.into()
+        any.then(|| actions.into())
     }
 
     /// A length or time field: what was typed, else the value, else `hint`
