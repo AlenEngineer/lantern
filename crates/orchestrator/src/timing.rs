@@ -603,19 +603,43 @@ impl<'a> Told<'a> {
     /// neither wholly in the section nor round all of it, from its
     /// heading or before.
     fn cut_across(&self, at: usize, end: usize) -> bool {
-        let steps = self.plan.steps();
-        let step = |row: &usize| !steps[*row].is_section();
-        let mut held = at + 1..end;
-        let Some((first, last)) = held.clone().find(step).zip(held.rfind(step)) else {
-            return false;
-        };
-        self.spans.iter().any(|&(from, to, _)| {
-            let apart = to < first || last < from;
-            let within = at < from && to <= last;
-            let round = from <= at && last <= to;
-            !apart && !within && !round
-        })
+        cut_across(self.plan, &self.spans, at, end)
     }
+}
+
+/// Whether one of `spans` takes in some of the steps of the section at
+/// `at` of `plan`, which holds the rows up to `end`, and steps outside
+/// it: one neither wholly in the section nor round all of it, from its
+/// heading or before.
+fn cut_across(plan: &Plan, spans: &[(usize, usize, Repeat)], at: usize, end: usize) -> bool {
+    let steps = plan.steps();
+    let step = |row: &usize| !steps[*row].is_section();
+    let mut held = at + 1..end;
+    let Some((first, last)) = held.clone().find(step).zip(held.rfind(step)) else {
+        return false;
+    };
+    spans.iter().any(|&(from, to, _)| {
+        let apart = to < first || last < from;
+        let within = at < from && to <= last;
+        let round = from <= at && last <= to;
+        !apart && !within && !round
+    })
+}
+
+/// The time the section at the row `at` of `plan` holds out for once it
+/// begins: its budget, where that is its own. A section a span cuts
+/// across has none: its time can't be told apart from the loop's.
+/// `None` for a step, and for a section with no budget.
+///
+/// A service under way waits for it: what follows the section begins
+/// when its steps are over, or when this is up where that is later. The
+/// [timing] of a service and the road ahead of a
+/// [`Session`](crate::Session) both go by it, so they can't disagree.
+pub fn own_time(plan: &Plan, at: usize) -> Option<Duration> {
+    let Action::Section { budget, .. } = plan.steps().get(at)?.action else {
+        return None;
+    };
+    budget.filter(|_| !cut_across(plan, &shaping(plan), at, plan.group_end(at)))
 }
 
 /// How far behind its schedule a service runs (negative: ahead), in
@@ -861,18 +885,16 @@ fn ahead(plan: &Plan, clock: &Clock<'_>, at: usize) -> Ahead {
         .filter_map(|id| {
             let start = plan.position(id)?;
             let stop = plan.group_end(start);
-            let Action::Section { budget, .. } = steps[start].action else {
+            if !steps[start].is_section() {
                 return None;
-            };
+            }
             let began = steps[start + 1..stop]
                 .iter()
                 .filter_map(|s| (clock.entered)(s.id))
                 .min();
             let elapsed = began.map(since).unwrap_or_default();
-            // A section a span cuts across has no time of its own.
-            let at_least = budget
-                .filter(|_| !told.cut_across(start, stop))
-                .map_or(Duration::ZERO, |budget| budget.saturating_sub(elapsed));
+            let at_least =
+                own_time(plan, start).map_or(Duration::ZERO, |own| own.saturating_sub(elapsed));
             Some(UnderWay { id, stop, at_least })
         })
         .collect();
@@ -1794,5 +1816,97 @@ mod tests {
         assert_eq!(got.held_of(sermon), Some(16 * MIN));
         let timing = at(&plan, SystemTime::UNIX_EPOCH, None, &HashMap::new());
         assert_eq!(planned(&timing, sermon), 16 * MIN);
+    }
+
+    /// What `session` says is on the road ahead, `now`, with each step
+    /// as long as it is estimated and `left` of the step that is on;
+    /// and what the timing of the service has for when each of them
+    /// first comes. The two are the same.
+    fn road_and_timing(
+        session: &crate::Session,
+        now: SystemTime,
+        left: Duration,
+    ) -> Vec<(String, Duration)> {
+        let plan = session.plan();
+        let entered = |id| session.entered(id);
+        let loaded = |_: &Step| None;
+        let clock = Clock {
+            now,
+            current: session.current().map(|step| step.id),
+            entered: &entered,
+            current_left: Some(left),
+            loaded: &loaded,
+            of_day: None,
+        };
+        let at = session.current_index().unwrap();
+        let told = ahead(plan, &clock, at).schedule;
+        let road = session.ahead(|step| estimate(step, None).length, left, now, 100);
+        assert!(!road.is_empty());
+        road.iter()
+            .map(|coming| {
+                let step = plan.get(coming.step).unwrap();
+                assert_eq!(
+                    told.first_at(coming.step),
+                    Some(coming.after),
+                    "{} on the road and in the timing",
+                    step.label
+                );
+                (step.label.clone(), coming.after)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_road_ahead_waits_for_a_section_budget_as_the_timing_does() {
+        // A welcome; Alabanza, 15 minutes for 12 of songs; Palabra, 30
+        // minutes for a sermon; Anuncios, 5 minutes with no steps; and
+        // the close.
+        let (mut plan, ids) = service();
+        plan.insert(
+            0,
+            "Welcome",
+            Action::Show {
+                resource: video("W", Some(120)),
+            },
+        );
+        plan.section("Anuncios", Some(5 * MIN));
+        plan.section("Cierre", None);
+        plan.show(video("Z", Some(180)));
+        let sermon = estimate(plan.get(ids[5]).unwrap(), None).length;
+        let palabra = (30 * MIN).max(sermon);
+        let mut session = crate::Session::new(plan);
+
+        // At the welcome, two minutes of it left: Alabanza begins after
+        // it and holds the sermon back to its 15 minutes, not the songs'
+        // 12; Anuncios takes its 5 though it has nothing in it.
+        session.next();
+        let now = session.entered(session.current().unwrap().id).unwrap();
+        let road = road_and_timing(&session, now, 2 * MIN);
+        let names: Vec<&str> = road.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["A", "B", "C", "Sermon", "Z"]);
+        let times: Vec<Duration> = road.iter().map(|(_, after)| *after).collect();
+        assert_eq!(
+            times,
+            [
+                2 * MIN,
+                6 * MIN,
+                10 * MIN,
+                17 * MIN,
+                17 * MIN + palabra + 5 * MIN
+            ]
+        );
+
+        // Five minutes into Alabanza, at B with four minutes of it left:
+        // the sermon still waits for the ten minutes Alabanza has left.
+        session.next();
+        session.next();
+        let now = session.entered(ids[1]).unwrap() + 5 * MIN;
+        let road = road_and_timing(&session, now, 4 * MIN);
+        let times: Vec<Duration> = road.iter().map(|(_, after)| *after).collect();
+        assert_eq!(
+            times,
+            [4 * MIN, 10 * MIN, 10 * MIN + palabra + 5 * MIN],
+            "C, the sermon, Z"
+        );
     }
 }

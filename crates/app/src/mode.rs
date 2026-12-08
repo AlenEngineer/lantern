@@ -650,7 +650,7 @@ impl App {
                 } else {
                     END
                 };
-                PILL_WIDE + 8.0 + crate::ui::widgets::steady(end, BODY) + 28.0
+                SWITCH + 8.0 + crate::ui::widgets::steady(end, BODY) + 28.0
             }
             Mode::Plan | Mode::Live => SWITCH,
         }
@@ -659,12 +659,11 @@ impl App {
     /// The switch between the modes, and in a run the way out of it.
     pub(crate) fn mode_switch(&self) -> Element<'_, Message> {
         let p = self.palette;
-        // In a run only Run shows: the others are reached by ending it,
-        // and the strip has the service's time to show instead.
-        let shown: Vec<Mode> = Mode::ALL
-            .into_iter()
-            .filter(|mode| self.service.mode != Mode::Run || *mode == Mode::Run)
-            .collect();
+        // Every mode keeps its place in every mode, so nothing moves when
+        // a run starts or ends. In a run the others are reached by ending
+        // it: they show, dimmed and unpressable.
+        let shown = Mode::ALL;
+        let running = self.service.mode == Mode::Run;
         const TALL: f32 = 32.0;
         let place = |mode: Mode| {
             let at = shown.iter().position(|shown| *shown == mode).unwrap_or(0);
@@ -745,13 +744,16 @@ impl App {
             )
             .center_x(Fill)
             .center_y(Fill);
+            // In a run, the others wait for its end.
+            let shut = running && !on;
             let pill = button(label)
                 .width(PILL_WIDE)
                 .height(TALL)
                 .padding(0)
-                .on_press_maybe(match starts {
-                    true => can_start.then_some(Message::Mode(ModeMsg::ArmRun)),
-                    false => Some(Message::Mode(ModeMsg::Set(mode))),
+                .on_press_maybe(match (shut, starts) {
+                    (true, _) => None,
+                    (false, true) => can_start.then_some(Message::Mode(ModeMsg::ArmRun)),
+                    (false, false) => Some(Message::Mode(ModeMsg::Set(mode))),
                 });
             // The others are flat on the switch's ground: one switch,
             // not three buttons.
@@ -761,6 +763,8 @@ impl App {
                 (false, false) => pill.style(look::strip_item(p, Tone::Plain)).into(),
             };
             let does = match mode {
+                Mode::Plan if shut => "End the service to plan",
+                Mode::Live if shut => "End the service to show with no plan",
                 Mode::Plan => "Make and manage plans",
                 // Unpressable, it says why.
                 Mode::Run if starts && !can_start => "Add a step to the plan before running",

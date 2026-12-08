@@ -330,7 +330,7 @@ impl Engine {
         left: Duration,
         most: usize,
     ) -> Vec<lantern_orchestrator::Coming> {
-        lock(&self.session).ahead(length, left, most)
+        lock(&self.session).ahead(length, left, std::time::SystemTime::now(), most)
     }
 
     /// What going on from the step that is on goes back round: the step
