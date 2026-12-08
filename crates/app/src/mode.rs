@@ -38,6 +38,9 @@ pub(crate) struct ModeState {
     pub(crate) unlocked: Option<Option<StepId>>,
     /// "End the service" was pressed once, awaiting confirmation.
     pub(crate) ending: lantern_ui::ConfirmState,
+    /// The `Run` pill in the mode switch was pressed once, awaiting confirmation
+    /// so a stray click on the tab bar does not start the service immediately.
+    pub(crate) starting_tab: lantern_ui::ConfirmState,
     /// The stage window was asked to close once in a run or Live, awaiting
     /// confirmation.
     pub(crate) closing_stage: lantern_ui::ConfirmState,
@@ -77,6 +80,9 @@ pub(crate) enum ModeMsg {
     Set(Mode),
     /// From planning to running the plan.
     Start,
+    /// The `Run` pill in the mode switch: first press arms confirmation,
+    /// second press starts the service.
+    ArmRun,
     /// The look round said something, and the service is not started.
     NotYet,
     /// From running back to planning: asked twice.
@@ -121,6 +127,7 @@ impl ModeState {
             mode: Mode::Plan,
             unlocked: None,
             ending: lantern_ui::ConfirmState::default(),
+            starting_tab: lantern_ui::ConfirmState::default(),
             closing_stage: lantern_ui::ConfirmState::default(),
             resuming: None,
             starting: None,
@@ -434,6 +441,11 @@ impl App {
         }
         let moment = Instant::now();
         self.service.ending.sync(moment);
+        if self.service.mode == Mode::Run {
+            self.service.starting_tab.disarm();
+        } else {
+            self.service.starting_tab.sync(moment);
+        }
         if self.service.mode == Mode::Plan || self.windows.stage.is_none() {
             self.service.closing_stage.disarm();
         } else {
@@ -553,6 +565,7 @@ impl App {
         self.service.opened.clear();
         self.service.unlocked = None;
         self.service.ending.disarm();
+        self.service.starting_tab.disarm();
         log("mode: the service starts");
         self.op(Op::Next)
     }
@@ -723,10 +736,11 @@ impl App {
             // switched off.
             let starts = !on && mode == Mode::Run;
             let can_start = plan_has_steps;
+            let armed_run = starts && self.service.starting_tab.is_armed(Instant::now());
             let label = container(
-                text(mode.name())
+                text(if armed_run { "Start?" } else { mode.name() })
                     .size(BODY)
-                    .font(if on { BOLD } else { MEDIUM })
+                    .font(if on || armed_run { BOLD } else { MEDIUM })
                     .wrapping(text::Wrapping::None),
             )
             .center_x(Fill)
@@ -736,20 +750,22 @@ impl App {
                 .height(TALL)
                 .padding(0)
                 .on_press_maybe(match starts {
-                    true => can_start.then_some(Message::Mode(ModeMsg::Start)),
+                    true => can_start.then_some(Message::Mode(ModeMsg::ArmRun)),
                     false => Some(Message::Mode(ModeMsg::Set(mode))),
                 });
             // The others are flat on the switch's ground: one switch,
             // not three buttons.
-            let pill: Element<'_, Message> = match on {
-                true => pill.style(look::pill_clear(ink)).into(),
-                false => pill.style(look::strip_item(p, Tone::Plain)).into(),
+            let pill: Element<'_, Message> = match (on, armed_run) {
+                (true, _) => pill.style(look::pill_clear(ink)).into(),
+                (false, true) => pill.style(look::pill(p, Tone::Live)).into(),
+                (false, false) => pill.style(look::strip_item(p, Tone::Plain)).into(),
             };
             let does = match mode {
                 Mode::Plan => "Make and manage plans",
                 // Unpressable, it says why.
                 Mode::Run if starts && !can_start => "Add a step to the plan before running",
-                Mode::Run => "Start the service",
+                Mode::Run if armed_run => "Click again to start the service",
+                Mode::Run => "Start the service (click twice to confirm)",
                 Mode::Live => "Show with no plan",
             };
             hinted(

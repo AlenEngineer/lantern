@@ -183,7 +183,12 @@ impl App {
             lantern_engine::Basis::Guess if estimate.length.is_zero() => "min".into(),
             _ => length::typed(estimate.length),
         };
-        self.length_field(step.id, step.estimate, hint)
+        lantern_ui::hinted(
+            self.palette,
+            self.length_field(step.id, step.estimate, hint),
+            "Type m:ss (e.g. 0:10) or minutes",
+            tooltip::Position::Top,
+        )
     }
 
     /// A section's time as a field, in place of its time in its row.

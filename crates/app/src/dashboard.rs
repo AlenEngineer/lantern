@@ -1472,7 +1472,11 @@ impl App {
             match (&self.searching.search.scope, self.searching.search.bang()) {
                 (Scope::Bang(bang), Some(_)) => {
                     let sources = bang.sources.join(", ");
-                    let placeholder = format!("Search {sources}");
+                    let placeholder = if bang.bang == "t" {
+                        "Write a slide".to_string()
+                    } else {
+                        format!("Search {sources}")
+                    };
                     (chip(p, &sources, Tone::Plain), placeholder)
                 }
                 // The whole hint only where it fits.
@@ -1563,10 +1567,16 @@ impl App {
                 bang.sources.join(", ")
             )),
             (_, Live::Waiting(_) | Live::Running(_)) => Some("Still searching…".into()),
-            (Scope::Bang(bang), _) if search.text().is_empty() => Some(format!(
-                "Type what to look for in {}.",
-                bang.sources.join(", ")
-            )),
+            (Scope::Bang(bang), _) if search.text().is_empty() => {
+                if bang.bang == "t" {
+                    Some("Type the words for the slide.".into())
+                } else {
+                    Some(format!(
+                        "Type what to look for in {}.",
+                        bang.sources.join(", ")
+                    ))
+                }
+            }
             (_, Live::Idle) if search.groups().is_empty() => {
                 Some(format!("Nothing found for “{}”.", search.query.trim()))
             }
