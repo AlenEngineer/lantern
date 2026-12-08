@@ -24,6 +24,8 @@ press ctrl+enter
 # Start the service: the first step goes on program, and a search in a run
 # leaves the live picture and Up next where they are.
 mode start
+# The service waits at its first step until it is begun.
+next
 wait 1500
 type image
 wait 800

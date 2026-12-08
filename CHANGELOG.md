@@ -8,6 +8,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Listen to a sound or a video's sound while planning: the preview has a
+  Listen button under a sound file of the library or a plan step, and
+  pressed again it stops. It plays on a player of its own, never on the
+  stage, and stops by itself when a service starts, Live is entered, or
+  the stage plays a sound.
 - Pictures and videos say their size in the corner of their picture
   ("1920×1080"), and the preview says it too. One that the stage has
   to blow up to fill the screen it shows on says so in amber, with a ⚠:
@@ -651,6 +656,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Every way into a service asks twice, and a service starts waiting at
+  its first step.** The strip's Start the service and its key (Ctrl+2)
+  now ask twice like the Run pill ("Again to start"). Once started,
+  nothing is on the projector and nothing plays until the operator
+  presses Begin (Next): the first step is lined up as Up next instead of
+  going on, and its sound, at once.
+- The library's video and sound lengths and its pictures', videos' and
+  PDFs' thumbnails are made in the background as soon as it is indexed,
+  not only once a row is looked at, so a section's time is right sooner
+  and rows don't fill in as they scroll. Thumbnails are kept in the data
+  folder, so a later start shows them at once. The warming waits while a
+  service or Live is on, and what is on screen always goes first.
 - Shared UI controls, colour tokens, and modal overlays now live in the
   `lantern-ui` crate: scroll areas keep a permanent scrollbar gutter (no
   horizontal shift when overflow toggles), dropdowns open downward when
@@ -1031,6 +1048,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A video or sound file changed on disk is measured again. Its length
+  stayed a guess ("~4:00") until Lantern was started again.
 - Something dragged from the library lands wherever it is let go in the
   plan: under the last row and under "+ Add a section" (the end of the
   plan), in a plan with nothing in it (its first step), and on the place

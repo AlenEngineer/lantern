@@ -463,6 +463,107 @@ fn a_new_query_lets_go_of_the_last_pick_and_its_preview() {
     assert!(!app.search_previews(), "no Show now under what's not found");
 }
 
+/// A sound file in `home`, as the library has it.
+fn hymn(home: &Path) -> Resource {
+    let path = home.join("hymn.mp3");
+    std::fs::write(&path, b"").unwrap();
+    let source = SourceId::new("test").unwrap();
+    Resource::new(
+        ResourceId::new(&source, "hymn"),
+        "Hymn",
+        Kind::Audio,
+        Location::File(path),
+    )
+}
+
+#[test]
+fn every_way_into_a_service_is_asked_twice_and_waits_at_the_first_step() {
+    type Ask = fn() -> Message;
+    let ways: [(&str, Ask); 2] = [
+        // The switch's Run pill and the strip's Start send the same ask.
+        ("the Run pill and Start", || Message::Mode(ModeMsg::Start)),
+        ("the key", || Message::Key {
+            op: Op::Mode(Mode::Run),
+            only_if_empty: false,
+        }),
+    ];
+    for (way, ask) in ways {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let hymn = hymn(home.path());
+        let first = app.engine.0.add_resource(None, &hymn);
+        app.engine.0.add(None, "Prayer", Action::Blank);
+
+        let _ = app.update(ask());
+        assert_eq!(app.service.mode, Mode::Plan, "{way}: one ask only arms");
+        assert!(app.service.arming_start.is_armed(std::time::Instant::now()));
+        let _ = app.update(ask());
+        if app.service.starting.is_some() {
+            let _ = app.update(Message::Mode(ModeMsg::StartAnyway));
+        }
+        assert_eq!(app.service.mode, Mode::Run, "{way}: asked twice, it starts");
+
+        // Waiting at the first step: nothing on the projector, no sound.
+        feed(&mut app);
+        assert!(app.waiting_to_begin(), "{way}");
+        assert_eq!(app.engine.0.current_step(), None, "{way}");
+        assert_eq!(app.engine.0.up_next().map(|step| step.id), Some(first));
+        let stage = app.engine.0.stage();
+        assert!(
+            stage.program.is_none() && stage.bed.is_none() && stage.track.is_none(),
+            "{way}: nothing plays until the operator begins"
+        );
+        assert!(!app.stage_sounds(), "{way}");
+
+        // Begun: the first step goes on.
+        let _ = app.update(Message::Key {
+            op: Op::Next,
+            only_if_empty: false,
+        });
+        feed(&mut app);
+        assert!(!app.waiting_to_begin(), "{way}");
+        assert_eq!(app.engine.0.current_step().map(|step| step.id), Some(first));
+        assert_eq!(
+            app.stage
+                .program
+                .as_ref()
+                .map(|scene| scene.resource.id.clone()),
+            Some(hymn.id.clone()),
+            "{way}"
+        );
+    }
+}
+
+#[test]
+fn a_script_starts_the_service_as_a_hand_would_and_it_waits_too() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add_resource(None, &hymn(home.path()));
+    let _ = app.update(Message::Script(crate::script::Ui::Mode("start".into())));
+    assert_eq!(app.service.mode, Mode::Run);
+    assert!(app.waiting_to_begin());
+    assert!(app.engine.0.stage().program.is_none());
+}
+
+#[test]
+fn no_way_into_a_service_starts_from_live_or_an_empty_plan() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    for _ in 0..2 {
+        let _ = app.update(Message::Mode(ModeMsg::Start));
+    }
+    assert_eq!(app.service.mode, Mode::Plan, "nothing to run yet");
+    app.engine.0.add(None, "Prayer", Action::Blank);
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+    for _ in 0..2 {
+        let _ = app.update(Message::Key {
+            op: Op::Mode(Mode::Run),
+            only_if_empty: false,
+        });
+    }
+    assert_eq!(app.service.mode, Mode::Live, "a service starts from Plan");
+}
+
 #[test]
 fn closing_the_search_in_a_run_brings_up_next_back() {
     let home = tempfile::tempdir().unwrap();

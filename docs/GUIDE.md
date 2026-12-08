@@ -99,7 +99,13 @@ changes.
 
 Results show a thumbnail: a picture, a PDF's or a deck's first page or a
 video's still
-(YouTube too). A passage has a book instead, and its result says how it
+(YouTube too). The library's are made in the background once it is
+indexed and kept in the data folder, so the next start shows them at once.
+
+While planning, a sound file, or a video, looked at in the preview has
+**Listen**: you hear it on this computer, apart from the projector, and
+pressed again it stops. It stops by itself when the service starts, Live
+is entered, or the stage plays a sound. A passage has a book instead, and its result says how it
 starts. While planning, a plan step's row has the time of day it comes
 (once the plan has a start time), its dot on the rail, a small picture
 with its length or page count in the corner and how far its download has
@@ -265,8 +271,14 @@ blackout = "f9"
 ### Plan, Run, Live
 
 Lantern is always in one of three modes, switched at the top or by key:
-Ctrl+1 is Plan, Ctrl+2 starts the service, Ctrl+3 is Live. In a run,
-Ctrl+1 pressed twice ends the service, as the button does.
+Ctrl+1 is Plan, Ctrl+2 starts the service, Ctrl+3 is Live. Starting is
+asked twice, by the Run pill, **Start the service** or Ctrl+2 alike, so a
+stray press never starts a service. In a run, Ctrl+1 pressed twice ends
+the service, as the button does.
+
+A service starts waiting at its first step: it is lined up as Up next,
+and nothing is on the projector, and nothing plays, until you press
+**Begin** (Next).
 
 - **Plan**: making and managing plans. Nothing reaches the projector: a
   step or a search result is looked at on this screen only, and Enter adds
@@ -336,9 +348,10 @@ what you picked yourself and put on the projector, in a service or in
 Live: looked up in a search, or taken from the library. A step the fill
 put in the plan doesn't count when it is shown, so filling with whatever
 fits teaches it nothing; replace such a step with something you picked
-and it counts again. Files are measured the
-first time a folder is asked about; the ring with a number says how many
-are still to be measured.
+and it counts again. Files are measured in the background once the
+library is indexed, ahead of being asked about, and again when one
+changes; the ring with a number says how many are still to be measured.
+Until then a file's length is a guess, written with a `~`.
 
 The **library** is the media folders as a tree: a click looks at a file on this
 screen, a double click or Enter adds it to the plan after the selected

@@ -89,7 +89,7 @@ impl App {
             Op::Mode(_) if self.settings.is_some() => {}
             Op::Mode(to) => {
                 return match (self.service.mode, to) {
-                    (mode::Mode::Plan, mode::Mode::Run) => self.start_service(),
+                    (mode::Mode::Plan, mode::Mode::Run) => self.ask_to_start(),
                     (mode::Mode::Run, mode::Mode::Plan) => self.end_service(),
                     (_, to) => self.set_mode(to),
                 };

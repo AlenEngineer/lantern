@@ -73,6 +73,9 @@ const STRIP_BANG: f32 = 40.0;
 const TOOL: f32 = 39.0;
 /// The way into a service, in the strip while planning.
 const START: &str = "Start the service";
+/// [`START`] once pressed: the start is armed, and asked again it starts.
+/// No wider than it, so the strip keeps its places.
+const AGAIN_TO_START: &str = "Again to start";
 /// Blackout's button while the projector is black.
 const BLACKOUT_ON: &str = "● Blackout ON";
 /// How wide Blackout's button is, on or off: as wide as it is on.
@@ -909,13 +912,8 @@ impl App {
     /// `None` for anything else, and for a file not measured yet (it is
     /// then asked for).
     pub(crate) fn file_length(&self, resource: &Resource) -> Option<Duration> {
-        if !stage::has_sound(resource) {
-            return None;
-        }
-        match stage::needs(resource) {
-            Ok(stage::Needs::File(path)) => self.lengths.of(&path),
-            _ => None,
-        }
+        self.lengths
+            .of(&crate::library::lengths::measured_file(resource)?)
     }
 
     /// The strip across the top: every item says how something stands
@@ -1312,6 +1310,12 @@ impl App {
             // a fourth mode.
             Strip::Planning => {
                 let starts = self.op_in_mode(Op::Mode(crate::mode::Mode::Run)).is_ok();
+                // The same ask as the switch's Run: the first press arms it.
+                let armed = starts
+                    && self
+                        .service
+                        .arming_start
+                        .is_armed(std::time::Instant::now());
                 let ink = match starts {
                     true => p.tertiary,
                     false => crate::ui::palette::Palette::tint(p.tertiary, 0.38),
@@ -1321,7 +1325,7 @@ impl App {
                     button(
                         row![
                             look::icon(Icon::Play, 15.0, ink),
-                            text(START)
+                            text(if armed { AGAIN_TO_START } else { START })
                                 .size(BODY)
                                 .font(BOLD)
                                 .wrapping(text::Wrapping::None),
@@ -1333,9 +1337,12 @@ impl App {
                     .on_press_maybe(starts.then_some(Message::Mode(ModeMsg::Start)))
                     .style(look::pill(p, Tone::Live)),
                     keys::with_key(
-                        match starts {
-                            true => "From its first step",
-                            false => "Add a step to the plan before running",
+                        match (starts, armed) {
+                            (true, true) => {
+                                "Press again to start: the plan waits at its first step"
+                            }
+                            (true, false) => "Asked twice, so a stray press never starts it",
+                            (false, _) => "Add a step to the plan before running",
                         },
                         Op::Mode(crate::mode::Mode::Run),
                     ),
@@ -2270,6 +2277,9 @@ impl App {
                 preview.push(facts_table(p, &plan.section_colors(), facts));
             }
         }
+        if let Some(listen) = self.listen() {
+            preview.push(listen);
+        }
         preview.push(
             row(self.preview_acts(Length::Shrink))
                 .spacing(6)
@@ -2296,6 +2306,56 @@ impl App {
             .height(Fill)
             .id(PREVIEW)
             .into()
+    }
+
+    /// Listen, under what is looked at while planning when it is a sound
+    /// or a video file: it plays on the audition, apart from the stage, and
+    /// pressed again it stops. Nothing outside planning, where the room
+    /// would hear it.
+    fn listen(&self) -> Option<Element<'_, Message>> {
+        if self.service.mode != crate::mode::Mode::Plan {
+            return None;
+        }
+        let resource = match (self.previewed_step(), self.stage.preview.as_ref()) {
+            (Some(step), _) => match step.action {
+                Action::Show { resource } => resource,
+                _ => return None,
+            },
+            (None, Some(scene)) => (*scene.resource).clone(),
+            (None, None) => return None,
+        };
+        let path = crate::media::audition::auditionable(&resource)?;
+        let p = self.palette;
+        let playing = self.audition.playing() == Some(path.as_path());
+        let (icon, label, tone, about) = match playing {
+            true => (Icon::Stop, "Stop", Tone::Selected, "Stop listening"),
+            false => (
+                Icon::Sound,
+                "Listen",
+                Tone::Plain,
+                "Hear it here, while planning: nothing reaches the stage",
+            ),
+        };
+        let ink = look::pill_colours(p, tone).1;
+        Some(hinted(
+            p,
+            button(
+                row![
+                    look::icon(icon, 13.0, ink),
+                    text(label).size(META).font(MEDIUM),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            )
+            .height(PILL_SMALL)
+            .padding([0, 12])
+            .on_press(Message::Audition(
+                crate::media::audition::AuditionMsg::Toggle(path),
+            ))
+            .style(look::pill(p, tone)),
+            about.to_string(),
+            tooltip::Position::Top,
+        ))
     }
 
     /// The selected plan step when it shows nothing of its own (a black
@@ -2675,6 +2735,10 @@ impl App {
                 format!("Back to slide {}", left.frame + 1)
             };
             return (keys::with_key(&label, Op::Next), true);
+        }
+        // A service just started waits at its first step for this.
+        if self.waiting_to_begin() {
+            return (keys::with_key("Begin", Op::Next), has_next_step);
         }
         match self.stage.picture().filter(|s| s.has_next_frame()) {
             Some(scene) => (

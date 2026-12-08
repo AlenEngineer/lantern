@@ -26,13 +26,15 @@ pub struct Watch {
 }
 
 /// Starts watching each folder, scanning its source again after changes
-/// and counting each scan in `changes`, so a search on screen can follow.
-/// A folder that can't be watched (missing, an unplugged drive) is logged
-/// and skipped. `None` if the system can't watch at all.
+/// and counting each scan in `changes`, so a search on screen can follow;
+/// `scanned` is told of each source scanned. A folder that can't be
+/// watched (missing, an unplugged drive) is logged and skipped. `None` if
+/// the system can't watch at all.
 pub fn start(
     folders: Vec<(PathBuf, SourceId)>,
     engine: Arc<Engine>,
     changes: Arc<AtomicU64>,
+    scanned: impl Fn(&SourceId) + Send + 'static,
 ) -> Option<Watch> {
     let (events, received) = channel::<notify::Result<Event>>();
     let mut watcher = match notify::recommended_watcher(events) {
@@ -68,6 +70,7 @@ pub fn start(
                     Ok(count) => {
                         log(format!("watch: {source} changed, {count} items"));
                         changes.fetch_add(1, Ordering::SeqCst);
+                        scanned(&source);
                     }
                     Err(err) => log(format!("watch: {source}: {err}")),
                 }

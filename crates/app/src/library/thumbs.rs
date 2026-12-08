@@ -1,18 +1,25 @@
 //! Thumbnails for results and plan steps: a small picture of what a
 //! resource looks like. Made on two background threads and kept for the
 //! session; text has none, since its first slide is drawn live instead.
+//!
+//! A file's thumbnail is also kept on disk, in `thumbs` in the data folder,
+//! by the file's path and when it last changed, so a cold start finds it
+//! instead of opening every picture and video again. Once the library is
+//! indexed its files are thumbnailed onto disk ahead of being looked at
+//! ([`Thumbs::warm`]), behind whatever a view is waiting on.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iced::widget::image::Handle;
 use lantern_engine::{Kind, Location, Resource, ResourceId};
 
+use super::lengths::changed;
+use super::queue::{self, Lane, Queue};
 use crate::media::pixels::Pixels;
 use crate::media::youtube::YoutubeVideo;
 use crate::stage;
@@ -24,7 +31,7 @@ const HEIGHT: u32 = 108;
 const WORKERS: usize = 2;
 
 /// What a thumbnail is made from.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Source {
     Image(PathBuf),
     Pdf(PathBuf),
@@ -72,6 +79,16 @@ impl Source {
                 stand_ins: vec![link],
                 itself: None,
             }),
+        }
+    }
+
+    /// The file it is made from, whose thumbnail is kept on disk.
+    fn file(&self) -> Option<&Path> {
+        match self {
+            Source::Image(path) | Source::Pdf(path) | Source::Deck(path) | Source::Video(path) => {
+                Some(path)
+            }
+            Source::Links { .. } => None,
         }
     }
 
@@ -235,6 +252,128 @@ fn video_still(path: &Path) -> Result<(image::DynamicImage, Pixels), String> {
     Ok((image::DynamicImage::ImageRgba8(still), pixels))
 }
 
+/// The pixels of a thumbnail as made.
+fn rgba(handle: &Handle) -> Option<image::RgbaImage> {
+    match handle {
+        Handle::Rgba {
+            width,
+            height,
+            pixels,
+            ..
+        } => image::RgbaImage::from_raw(*width, *height, pixels.to_vec()),
+        _ => None,
+    }
+}
+
+/// A hash of `path` that is the same on every run and every build, to
+/// name its place on disk by.
+fn lasting_hash(path: &Path) -> u64 {
+    path.as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+}
+
+/// Thumbnails of files, kept in a folder: one folder in it for each file,
+/// named by its path, holding the thumbnail of the file as it was when it
+/// last changed. A file changed since has none, and the next one kept for
+/// it takes the old one's place.
+struct Disk {
+    dir: PathBuf,
+}
+
+/// Where a file's kept thumbnail is: its folder, and the start of each
+/// of its files' names, when the file was last changed.
+struct Place {
+    folder: PathBuf,
+    changed: u64,
+}
+
+impl Place {
+    fn part(&self, which: &str) -> PathBuf {
+        self.folder.join(format!("{}.{which}", self.changed))
+    }
+}
+
+impl Disk {
+    fn place(&self, file: &Path) -> Option<Place> {
+        Some(Place {
+            folder: self.dir.join(format!("{:016x}", lasting_hash(file))),
+            changed: changed(file)?,
+        })
+    }
+
+    /// Whether a thumbnail of `file` as it is now is kept.
+    fn has(&self, file: &Path) -> bool {
+        self.place(file)
+            .is_some_and(|place| place.part("size").is_file())
+    }
+
+    /// The thumbnail kept of `file` as it is now, and the size of what it
+    /// is a picture of where that was known.
+    fn load(&self, file: &Path) -> Option<(Made, Option<Pixels>)> {
+        let place = self.place(file)?;
+        // Written last, so it is only there once the pictures are.
+        let size = std::fs::read_to_string(place.part("size")).ok()?;
+        let (kept_for, pixels) = size.rsplit_once('\t')?;
+        if Path::new(kept_for) != file {
+            return None;
+        }
+        let pixels = match pixels.trim().split_once('x') {
+            Some((width, height)) => Some(Pixels {
+                width: width.parse().ok()?,
+                height: height.parse().ok()?,
+            }),
+            None => None,
+        };
+        let picture = |which| -> Option<image::RgbaImage> {
+            Some(image::open(place.part(which)).ok()?.to_rgba8())
+        };
+        let (wide, whole) = (picture("wide.png")?, picture("whole.png")?);
+        let shape = whole.width() as f32 / whole.height().max(1) as f32;
+        let handle = |picture: image::RgbaImage| {
+            Handle::from_rgba(picture.width(), picture.height(), picture.into_raw())
+        };
+        Some((
+            Made {
+                wide: handle(wide),
+                whole: handle(whole),
+                shape,
+            },
+            pixels,
+        ))
+    }
+
+    /// Keeps `made` as the thumbnail of `file` as it is now, in place of
+    /// any kept of it before.
+    fn keep(&self, file: &Path, made: &Made, pixels: Option<Pixels>) -> Result<(), String> {
+        let place = self.place(file).ok_or("no longer there")?;
+        std::fs::create_dir_all(&place.folder).map_err(|e| e.to_string())?;
+        // What was kept of it as it was before goes.
+        let now = format!("{}.", place.changed);
+        for old in std::fs::read_dir(&place.folder).map_err(|e| e.to_string())? {
+            let old = old.map_err(|e| e.to_string())?;
+            if !old.file_name().to_string_lossy().starts_with(&now) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+        for (which, handle) in [("wide.png", &made.wide), ("whole.png", &made.whole)] {
+            rgba(handle)
+                .ok_or("not decoded")?
+                .save_with_format(place.part(which), image::ImageFormat::Png)
+                .map_err(|e| e.to_string())?;
+        }
+        let pixels = pixels.map_or("-".to_string(), |p| format!("{}x{}", p.width, p.height));
+        let size = place.part("size");
+        let writing = size.with_extension("writing");
+        std::fs::write(&writing, format!("{}\t{pixels}", file.display()))
+            .and_then(|()| std::fs::rename(&writing, &size))
+            .map_err(|e| e.to_string())
+    }
+}
+
 #[derive(Debug, Clone)]
 enum Slot {
     Making,
@@ -243,22 +382,52 @@ enum Slot {
     None,
 }
 
-/// The thumbnails made so far, and the queue of ones to make.
+/// What the thumbnail threads are asked to do.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Job {
+    /// Make `id`'s thumbnail for a view waiting on it: from disk when kept.
+    Show(ResourceId, Source),
+    /// Make a file's thumbnail onto disk only, ahead of a view asking for
+    /// it: the whole library in memory would be too much.
+    Warm(Source),
+}
+
+/// The thumbnails made so far, and the queue of ones to make. A clone is
+/// the same thumbnails.
+#[derive(Clone)]
 pub struct Thumbs {
     slots: Arc<Mutex<HashMap<ResourceId, Slot>>>,
-    queue: Sender<(ResourceId, Source)>,
+    queue: Arc<Queue<Job>>,
+    disk: Arc<Disk>,
+    /// Files whose thumbnail couldn't be made, as they were then: not
+    /// warmed again this session.
+    failed: Arc<Mutex<HashSet<(PathBuf, u64)>>>,
 }
 
 impl Thumbs {
-    pub fn start() -> Thumbs {
-        let slots: Arc<Mutex<HashMap<ResourceId, Slot>>> = Arc::default();
-        let (queue, jobs) = channel::<(ResourceId, Source)>();
-        let jobs = Arc::new(Mutex::new(jobs));
+    /// Starts the threads that make thumbnails, keeping those of files in
+    /// `thumbs` in `data`.
+    pub fn start(data: &Path) -> Thumbs {
+        let thumbs = Thumbs {
+            slots: Arc::default(),
+            // A view always has a thread to itself.
+            queue: Queue::new(WORKERS - 1),
+            disk: Arc::new(Disk {
+                dir: data.join("thumbs"),
+            }),
+            failed: Arc::default(),
+        };
         for _ in 0..WORKERS {
-            let (slots, jobs) = (slots.clone(), jobs.clone());
-            std::thread::spawn(move || work(&slots, &jobs));
+            let (slots, disk, failed) = (
+                thumbs.slots.clone(),
+                thumbs.disk.clone(),
+                thumbs.failed.clone(),
+            );
+            queue::spawn(&thumbs.queue, move |job, _| {
+                work(job, &slots, &disk, &failed);
+            });
         }
-        Thumbs { slots, queue }
+        thumbs
     }
 
     /// `resource`'s thumbnail cut to 16:9, once made. Asks for it the
@@ -283,13 +452,42 @@ impl Thumbs {
         match Source::of(resource) {
             Some(source) => {
                 slots.insert(resource.id.clone(), Slot::Making);
-                let _ = self.queue.send((resource.id.clone(), source));
+                self.queue
+                    .ask(Job::Show(resource.id.clone(), source), Lane::Now);
             }
             None => {
                 slots.insert(resource.id.clone(), Slot::None);
             }
         }
         None
+    }
+
+    /// Holds warming while something may be on the projector, or lets
+    /// it go on: what a view waits on is still done.
+    pub fn hold_warming(&self, hold: bool) {
+        self.queue.hold_ahead(hold);
+    }
+
+    /// Thumbnails onto disk every file of `resources` that has none kept
+    /// as it is now, behind whatever a view is waiting on. Returns how many
+    /// were asked for.
+    pub fn warm<'a>(&self, resources: impl IntoIterator<Item = &'a Resource>) -> usize {
+        let failed = self
+            .failed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        resources
+            .into_iter()
+            .filter_map(Source::of)
+            .filter(|source| {
+                source.file().is_some_and(|file| {
+                    !self.disk.has(file)
+                        && changed(file).is_some_and(|now| !failed.contains(&(file.into(), now)))
+                })
+            })
+            .filter(|source| self.queue.ask(Job::Warm(source.clone()), Lane::Ahead))
+            .count()
     }
 
     /// The size of what `id`'s thumbnail is a picture of, once made: a
@@ -309,21 +507,63 @@ impl Thumbs {
     }
 }
 
-fn work(slots: &Mutex<HashMap<ResourceId, Slot>>, jobs: &Mutex<Receiver<(ResourceId, Source)>>) {
-    loop {
-        let job = jobs.lock().unwrap_or_else(|e| e.into_inner()).recv();
-        let Ok((id, source)) = job else { return };
-        let slot = match source.make() {
-            Ok((made, pixels)) => Slot::Ready(made, pixels),
-            Err(why) => {
-                crate::log(format!("thumbs: {id}: {why}"));
-                Slot::None
+/// `source`'s thumbnail: kept on disk, or made, and then kept for a file.
+fn thumbnail(
+    source: &Source,
+    disk: &Disk,
+    failed: &Mutex<HashSet<(PathBuf, u64)>>,
+) -> Result<(Made, Option<Pixels>), String> {
+    if let Some(kept) = source.file().and_then(|file| disk.load(file)) {
+        return Ok(kept);
+    }
+    let made = source.make();
+    if let Some(file) = source.file() {
+        match &made {
+            Ok((thumbnail, pixels)) => {
+                if let Err(why) = disk.keep(file, thumbnail, *pixels) {
+                    crate::log(format!("thumbs: {} not kept: {why}", file.display()));
+                }
             }
-        };
-        slots
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id, slot);
+            Err(_) => {
+                if let Some(now) = changed(file) {
+                    failed
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert((file.to_path_buf(), now));
+                }
+            }
+        }
+    }
+    made
+}
+
+fn work(
+    job: &Job,
+    slots: &Mutex<HashMap<ResourceId, Slot>>,
+    disk: &Disk,
+    failed: &Mutex<HashSet<(PathBuf, u64)>>,
+) {
+    match job {
+        Job::Show(id, source) => {
+            let slot = match thumbnail(source, disk, failed) {
+                Ok((made, pixels)) => Slot::Ready(made, pixels),
+                Err(why) => {
+                    crate::log(format!("thumbs: {id}: {why}"));
+                    Slot::None
+                }
+            };
+            slots
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id.clone(), slot);
+        }
+        // A view may have made it meanwhile.
+        Job::Warm(source) if source.file().is_some_and(|file| disk.has(file)) => {}
+        Job::Warm(source) => {
+            if let Err(why) = thumbnail(source, disk, failed) {
+                crate::log(format!("thumbs: warming {source:?}: {why}"));
+            }
+        }
     }
 }
 
@@ -336,6 +576,101 @@ mod tests {
     fn resource(kind: Kind, location: Location) -> Resource {
         let source = SourceId::new("test").unwrap();
         Resource::new(ResourceId::new(&source, "x"), "X", kind, location)
+    }
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scripts/e2e/fixtures")
+            .join(name)
+    }
+
+    fn touch(file: &Path, at: std::time::SystemTime) {
+        std::fs::File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+    }
+
+    fn eventually(found: impl Fn() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while std::time::Instant::now() < deadline {
+            if found() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        found()
+    }
+
+    #[test]
+    fn a_kept_thumbnail_is_found_again_until_its_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let picture = dir.path().join("portrait.jpg");
+        std::fs::copy(fixture("portrait.jpg"), &picture).unwrap();
+        let disk = Disk {
+            dir: dir.path().join("thumbs"),
+        };
+        assert!(!disk.has(&picture) && disk.load(&picture).is_none());
+        let source = Source::Image(picture.clone());
+        let (made, pixels) = source.make().unwrap();
+        disk.keep(&picture, &made, pixels).unwrap();
+
+        // Another start finds it as it was made.
+        let again = Disk {
+            dir: dir.path().join("thumbs"),
+        };
+        assert!(again.has(&picture));
+        let (kept, kept_pixels) = again.load(&picture).expect("kept");
+        assert_eq!(kept_pixels, pixels);
+        assert_eq!(rgba(&kept.wide), rgba(&made.wide));
+        assert_eq!(rgba(&kept.whole), rgba(&made.whole));
+        assert!((kept.shape - made.shape).abs() < 0.001);
+
+        // Changed since: none, and the next kept takes the old one's place.
+        let later = std::time::SystemTime::now() + Duration::from_secs(120);
+        touch(&picture, later);
+        assert!(!again.has(&picture) && again.load(&picture).is_none());
+        again.keep(&picture, &made, pixels).unwrap();
+        assert!(again.load(&picture).is_some());
+        let folder = again.place(&picture).unwrap().folder;
+        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 3, "one kept");
+    }
+
+    #[test]
+    fn warming_thumbnails_the_library_onto_disk_once_and_a_cold_start_finds_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let picture = dir.path().join("image.png");
+        std::fs::copy(fixture("image.png"), &picture).unwrap();
+        let image = resource(Kind::Image, Location::File(picture.clone()));
+        let text = resource(Kind::Text, Location::Inline("hi".into()));
+        let thumbs = Thumbs::start(dir.path());
+        let library = [image.clone(), image.clone(), text];
+        assert_eq!(thumbs.warm(&library), 1, "one file, asked once");
+        assert!(eventually(|| thumbs.disk.has(&picture)));
+        assert!(
+            thumbs.slots.lock().unwrap().is_empty(),
+            "warmed onto disk, not into memory"
+        );
+        assert!(eventually(|| thumbs.queue.len() == 0));
+        assert_eq!(thumbs.warm(&library), 0, "kept: not asked again");
+
+        // The picture can't be opened any more, but as it is unchanged
+        // its kept thumbnail is what a cold start shows.
+        let then = std::fs::metadata(&picture).unwrap().modified().unwrap();
+        std::fs::write(&picture, b"not a picture").unwrap();
+        touch(&picture, then);
+        let cold = Thumbs::start(dir.path());
+        assert_eq!(cold.get(&image), None, "asked for");
+        assert!(eventually(|| cold.get(&image).is_some()));
+        assert_eq!(
+            cold.pixels(&image.id),
+            Some(Pixels {
+                width: 800,
+                height: 450
+            })
+        );
     }
 
     #[test]
