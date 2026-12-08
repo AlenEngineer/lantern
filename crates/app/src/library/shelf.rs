@@ -27,6 +27,7 @@ use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::library::gallery;
 use crate::library::search::SearchMsg;
 use crate::own::OWN_SOURCES;
+use crate::plan::drag::DropTarget;
 use crate::plan::edit::NewStep;
 use crate::plan::pane::{Known, Thumb, kind_word};
 use crate::plan::track::{self, Key};
@@ -54,6 +55,9 @@ pub(crate) struct ShelfState {
     /// The arrows are the library's, not the plan's.
     pub(crate) in_library: bool,
     pub(crate) carried: Option<Carried>,
+    /// The last press on the library was pulled far enough to be carried:
+    /// let go, it was no click on its row. See [`ShelfState::clicked`].
+    pulled: bool,
     /// The file being looked at.
     pub(crate) pick: Option<ResourceId>,
     /// Files of the library picked together, in its order.
@@ -83,6 +87,9 @@ pub(crate) enum ShelfMsg {
     Left(Grip),
     /// Lays out the library's open folder ([`App::shelf_here`]) so.
     Layout(Layout),
+    /// A step the library always has was pressed and let go on its row:
+    /// it is added, unless the press was pulled into a carry.
+    Add(NewStep),
     /// A file's row of the library came near sight.
     Seen(ResourceId),
 }
@@ -98,6 +105,7 @@ impl ShelfState {
             folder: None,
             in_library: false,
             carried: None,
+            pulled: false,
             pick: None,
             many: Vec::new(),
             seen: HashSet::new(),
@@ -123,6 +131,29 @@ impl ShelfState {
         if self.hover.as_ref() == Some(grip) {
             self.hover = None;
         }
+    }
+
+    /// The button went down on `held`: it may be carried into the plan,
+    /// and until it is pulled past its slop it is still a click.
+    pub(crate) fn press(&mut self, held: Option<Carried>) {
+        self.carried = held;
+        self.pulled = false;
+    }
+
+    /// The button came up. What was carried, where it was pulled far
+    /// enough to be: then its row's click, whenever that is told, is none.
+    pub(crate) fn let_go(&mut self) -> Option<Carried> {
+        let carried = self.carried.take().filter(|carried| carried.moving);
+        self.pulled = carried.is_some();
+        carried
+    }
+
+    /// Whether a click told by a row of the library is one: not when the
+    /// press was pulled into a carry, whether the button's coming up is
+    /// told before the click or after it. Asked once for each click.
+    pub(crate) fn clicked(&mut self) -> bool {
+        let carrying = self.carried.as_ref().is_some_and(|carried| carried.moving);
+        !(std::mem::take(&mut self.pulled) || carrying)
     }
 }
 
@@ -172,11 +203,15 @@ pub struct Carried {
     pub at: iced::Point,
     /// It has moved far enough to be a drag and not a click.
     pub moving: bool,
-    /// Where it would land, among the plan's rows: kept from the last
-    /// row the pointer was over, so that the place opening for it, which
-    /// moves that row from under the pointer, does not take it away.
-    pub landing: Option<usize>,
+    /// Where it would land, by where the pointer is among the plan's
+    /// rows ([`crate::plan::drag::resolve_drop`]): said by the row, so
+    /// the place opening for it, which moves that row from under the
+    /// pointer, does not take it away.
+    pub target: Option<DropTarget>,
 }
+
+/// How far the pointer moves before a press on the library is a carry.
+const SLOP: f32 = 6.0;
 
 impl Carried {
     pub fn new(what: Held) -> Carried {
@@ -186,7 +221,7 @@ impl Carried {
             from: None,
             at: iced::Point::ORIGIN,
             moving: false,
-            landing: None,
+            target: None,
         }
     }
 
@@ -238,7 +273,7 @@ impl Carried {
     pub fn to(&mut self, at: iced::Point) {
         let from = *self.from.get_or_insert(at);
         self.at = at;
-        if from.distance(at) > 6.0 {
+        if from.distance(at) > SLOP {
             self.moving = true;
         }
     }
@@ -268,8 +303,9 @@ pub(crate) struct Own {
 pub(crate) enum Does {
     /// The search opens on the bang, as typing it would.
     Search(String),
-    /// The step is added after the selected one. Pressed and pulled, it
-    /// is carried into the plan like a file.
+    /// The step is added after the selected one. Pressed and pulled past
+    /// its slop, it is carried into the plan like a file, and letting go
+    /// adds nothing more.
     Add(NewStep),
 }
 
@@ -1477,7 +1513,12 @@ impl App {
             Does::Search(_) => true,
             Does::Add(_) => self.can_edit(),
         };
-        let press = can.then(|| own.press());
+        // A step's row can be pulled into the plan as well as pressed: its
+        // click goes by the shelf, which knows whether it was pulled.
+        let press = can.then(|| match own.does {
+            Does::Search(_) => own.press(),
+            Does::Add(new) => Message::Shelf(ShelfMsg::Add(new)),
+        });
         let mut line = row![
             look::icon(own.icon, 16.0, p.primary),
             container(single_line(own.name).size(BODY).font(MEDIUM))
@@ -1724,5 +1765,64 @@ mod tests {
         );
         shelf.left(&next);
         assert_eq!(shelf.hover, None);
+    }
+
+    /// A library with nothing in it, kept nowhere.
+    fn empty_shelf() -> ShelfState {
+        let data = tempfile::tempdir().unwrap();
+        ShelfState::new(Layouts::read(data.path()))
+    }
+
+    /// A press on Black screen, pulled as far as `pulled` from where it
+    /// went down.
+    fn pressed(shelf: &mut ShelfState, pulled: f32) {
+        let mut held = Carried::new(Held::New(NewStep::BlackScreen));
+        held.to(iced::Point::new(40.0, 300.0));
+        held.to(iced::Point::new(40.0 + pulled, 300.0));
+        shelf.press(Some(held));
+    }
+
+    #[test]
+    fn a_press_let_go_before_its_slop_is_a_click() {
+        let mut shelf = empty_shelf();
+        // The row's click is told first, then the button's coming up.
+        pressed(&mut shelf, 3.0);
+        assert!(shelf.clicked(), "a shaky click is a click");
+        assert!(shelf.let_go().is_none(), "and nothing is carried in");
+        // Or the other way about.
+        pressed(&mut shelf, 0.0);
+        assert!(shelf.let_go().is_none());
+        assert!(shelf.clicked());
+    }
+
+    #[test]
+    fn a_press_pulled_past_its_slop_is_a_carry_and_no_click() {
+        let mut shelf = empty_shelf();
+        // Let go on its own row, the row tells a click: first the click,
+        // then the button's coming up.
+        pressed(&mut shelf, 20.0);
+        assert!(!shelf.clicked(), "it was pulled");
+        assert!(shelf.let_go().is_some(), "and is let go as carried");
+        // Or the button's coming up first, then the click.
+        pressed(&mut shelf, 20.0);
+        assert!(shelf.let_go().is_some());
+        assert!(!shelf.clicked(), "still no click");
+        // Each click is asked about once: the next is one again.
+        assert!(shelf.clicked());
+    }
+
+    #[test]
+    fn the_press_after_a_carry_is_a_click_again() {
+        let mut shelf = empty_shelf();
+        pressed(&mut shelf, 20.0);
+        assert!(!shelf.clicked());
+        assert!(shelf.let_go().is_some());
+        // A press anywhere, on the library or off it, starts over.
+        shelf.press(None);
+        assert!(shelf.clicked());
+        pressed(&mut shelf, 20.0);
+        assert!(shelf.let_go().is_some());
+        pressed(&mut shelf, 2.0);
+        assert!(shelf.clicked());
     }
 }

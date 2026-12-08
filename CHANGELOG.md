@@ -1013,6 +1013,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Something dragged from the library lands wherever it is let go in the
+  plan: under the last row and under "+ Add a section" (the end of the
+  plan), in a plan with nothing in it (its first step), and on the place
+  of a section that holds nothing (in that section, even one that was
+  ended by hand). Before, it landed only once the pointer had come onto
+  a row, so those drops did nothing. A plan row dragged under the last
+  row lands at the end as well.
+- Black screen, Live and Section in the library are dragged or clicked,
+  never both: pulled a few pixels they are carried, and letting go adds
+  nothing more, even back on their own row; let go where they were
+  pressed they are added as before. A file's row pulled and let go on
+  itself is not picked either.
+- While something is dragged over the plan, the rows under it stay as
+  they are: the selected step no longer swaps its length for its buttons
+  as the pointer crosses it, and a section's fold arrow no longer comes
+  and goes.
 - "Make a copy" in This plan has room either side of its words. Opening
   Your plans puts This plan away, so closing the list no longer pops it
   back open, and the phone remote shows a section's time as the exact

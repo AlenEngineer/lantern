@@ -53,6 +53,11 @@ pub enum Key {
     RoadHead(usize),
     /// The plan's title over its rows, while planning.
     Title,
+    /// The plan's list as far as it shows: what is let go inside it lands
+    /// in the plan, under its last row too.
+    PlanView,
+    /// The place that opens in the plan's list for what is carried.
+    Gap,
     /// The arrow on a section's header that folds it.
     Chevron(StepId),
     /// The note's button of the ring that is open.
