@@ -58,7 +58,9 @@ impl TextSource {
     /// a new one.
     pub fn edited(&self, was: &Resource, text: &str) -> Option<Resource> {
         let body = written_body(text)?;
-        let own = was.id.belongs_to(&self.id) && !is_typed_key(was.id.key());
+        // Named by its words, it keeps the name while they are the same.
+        let same = was.location.as_text() == Some(body.as_str());
+        let own = was.id.belongs_to(&self.id) && (same || !is_typed_key(was.id.key()));
         let id = if own {
             was.id.clone()
         } else {
@@ -274,6 +276,8 @@ mod tests {
         let typed = source.search(&query).unwrap().remove(0);
         let edited = source.edited(&typed, "Hola a todos").unwrap();
         assert_ne!(edited.id, typed.id);
+        // Saved with the same words, it is still that text.
+        assert_eq!(source.edited(&typed, "Hola\n").unwrap().id, typed.id);
         assert!(edited.id.belongs_to(source.id()));
         assert_eq!(source.search(&query).unwrap()[0].id, typed.id);
         // A verse's words changed are not that verse any more.

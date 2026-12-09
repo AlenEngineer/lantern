@@ -14,7 +14,7 @@
 //! file is still read, its records of several lines put back together,
 //! and it is written again the new way.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
@@ -48,41 +48,74 @@ fn line(id: &str, day: NaiveDate) -> String {
 /// any line is not a record written the new way (one written the old
 /// way, or a line that doesn't read), so the file is worth writing again.
 fn read(text: &str) -> (Vec<(String, NaiveDate)>, bool) {
+    let known = sources(text);
     let mut records = Vec::new();
     let mut stale = false;
     // A run of lines that aren't records of the new way, read the old way
     // once it ends.
     let mut tabbed: Vec<&str> = Vec::new();
     for text in text.lines() {
-        let Ok(line) = serde_json::from_str::<Line>(text) else {
+        let Some(line) = new_record(text) else {
             stale = true;
             tabbed.push(text);
             continue;
         };
-        records.extend(read_tabbed(&tabbed));
+        records.extend(read_tabbed(&tabbed, &known));
         tabbed.clear();
         match line.day.parse() {
             Ok(day) => records.push((line.id, day)),
             Err(_) => stale = true,
         }
     }
-    records.extend(read_tabbed(&tabbed));
+    records.extend(read_tabbed(&tabbed, &known));
     (records, stale)
+}
+
+/// `text` as a record of the new way, if it is one.
+fn new_record(text: &str) -> Option<Line> {
+    serde_json::from_str(text).ok()
+}
+
+/// An old record's line: the last line of its id, and the day after it.
+fn old_record_end(text: &str) -> Option<(&str, NaiveDate)> {
+    let (id, day) = text.rsplit_once('\t')?;
+    Some((id, day.parse().ok()?))
+}
+
+/// The sources that something in `text` is known to be of: those of the
+/// records written the new way, and of the old records that stand on a
+/// line of their own. (A line inside a text, like "7:00 pm" or a link,
+/// can read as an id of a source that isn't one.)
+fn sources(text: &str) -> HashSet<String> {
+    let mut known = HashSet::new();
+    let mut alone = true;
+    for text in text.lines() {
+        let id = match (new_record(text), old_record_end(text)) {
+            (Some(line), _) => Some(line.id),
+            (None, Some((id, _))) if alone => Some(id.to_string()),
+            (None, end) => {
+                alone = end.is_some();
+                continue;
+            }
+        };
+        alone = true;
+        if let Some(id) = id.and_then(|id| ResourceId::try_from(id).ok()) {
+            known.insert(id.source().to_string());
+        }
+    }
+    known
 }
 
 /// The records in `lines`, written the old way: an id, a tab and the day.
 /// A text's id was its words then, so one record could run over several
 /// lines, only its last ending in a tab and the day. A line that is no
 /// record is left out.
-fn read_tabbed(lines: &[&str]) -> Vec<(String, NaiveDate)> {
+fn read_tabbed(lines: &[&str], known: &HashSet<String>) -> Vec<(String, NaiveDate)> {
     let mut records = Vec::new();
     // The lines so far of a record that runs over several.
     let mut before: Vec<&str> = Vec::new();
     for line in lines {
-        let Some((last, day)) = line
-            .rsplit_once('\t')
-            .and_then(|(id, day)| Some((id, day.parse::<NaiveDate>().ok()?)))
-        else {
+        let Some((last, day)) = old_record_end(line) else {
             before.push(line);
             continue;
         };
@@ -91,13 +124,14 @@ fn read_tabbed(lines: &[&str]) -> Vec<(String, NaiveDate)> {
         let alone = ResourceId::try_from(last.to_string()).ok();
         before.clear();
         // The lines before are this record's when, with it, they make an
-        // id, and this line alone doesn't name something of another
-        // source: then they are the cut-off end of some other record. (A
-        // line of words like "hymn: verse 2" names nothing: no key starts
-        // with a space.)
-        let names = |id: &ResourceId| !id.key().starts_with(char::is_whitespace);
+        // id; unless this line alone names something of another source
+        // known to the file: then they are the cut-off start of some other
+        // record. A text's last line that only reads as an id ("7:00 pm",
+        // a link) stays the text's.
         let id = match (whole, alone) {
-            (Some(whole), Some(alone)) if alone.source() != whole.source() && names(&alone) => {
+            (Some(whole), Some(alone))
+                if alone.source() != whole.source() && known.contains(alone.source()) =>
+            {
                 alone
             }
             (Some(whole), _) => whole,
@@ -147,7 +181,10 @@ impl Usage {
             .into_iter()
             .flat_map(|id| self.days[id].iter().map(move |day| line(id, *day)))
             .collect();
-        let new = file.with_extension("new");
+        // Beside it, by a name no other file has.
+        let mut name = file.file_name().unwrap_or_default().to_os_string();
+        name.push(".lantern-new");
+        let new = file.with_file_name(name);
         std::fs::write(&new, text)?;
         std::fs::set_permissions(&new, std::fs::metadata(&file)?.permissions())?;
         std::fs::rename(&new, &file)
@@ -329,7 +366,8 @@ mod odd_ids {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("usage"),
-            "text:Partial hymn\nfirst line\nlocal:/m/b.mp4\t2026-12-09\n\
+            "{\"id\":\"local:/m/a.mp4\",\"day\":\"2026-12-02\"}\n\
+             text:Partial hymn\nfirst line\nlocal:/m/b.mp4\t2026-12-09\n\
              text:Whole\nhymn: verse 2\t2026-12-09\n",
         )
         .unwrap();
@@ -340,7 +378,33 @@ mod odd_ids {
         // whole.
         let whole = ResourceId::try_from("text:Whole\nhymn: verse 2".to_string()).unwrap();
         assert_eq!(usage.times(&whole), 1);
-        assert_eq!(usage.days.len(), 2, "{:?}", usage.days.keys());
+        assert_eq!(usage.days.len(), 3, "{:?}", usage.days.keys());
+    }
+
+    #[test]
+    fn a_text_whose_last_line_looks_like_a_time_or_a_link_is_kept_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("usage"),
+            "local:/m/a.mp4\t2026-12-02\n\
+             text:Culto de oración\nMiércoles\n7:00 pm\t2026-12-09\n\
+             text:Horario\n9:00 Escuela sabática\n11:00 Culto divino\t2026-12-09\n\
+             text:Visítanos\nhttps://iglesia.org\t2026-12-09\n\
+             text:Santo santo\ncoro:\t2026-12-09\n",
+        )
+        .unwrap();
+        let usage = Usage::open(dir.path());
+        let id = |s: &str| ResourceId::try_from(s.to_string()).unwrap();
+        for text in [
+            "text:Culto de oración\nMiércoles\n7:00 pm",
+            "text:Horario\n9:00 Escuela sabática\n11:00 Culto divino",
+            "text:Visítanos\nhttps://iglesia.org",
+            "text:Santo santo\ncoro:",
+            "local:/m/a.mp4",
+        ] {
+            assert_eq!(usage.times(&id(text)), 1, "{text:?}");
+        }
+        assert_eq!(usage.days.len(), 5, "{:?}", usage.days.keys());
     }
 
     #[cfg(unix)]
@@ -356,6 +420,8 @@ mod odd_ids {
         let data = dir.path().join("data");
         std::fs::create_dir(&data).unwrap();
         std::os::unix::fs::symlink(&real, data.join("usage")).unwrap();
+        // Another file beside it, named as a file written beside it might be.
+        std::fs::write(kept.join("usage.new"), "precious").unwrap();
         let a = ResourceId::try_from("local:a".to_string()).unwrap();
         assert_eq!(Usage::open(&data).times(&a), 1);
         assert!(data.join("usage").symlink_metadata().unwrap().is_symlink());
@@ -363,5 +429,7 @@ mod odd_ids {
         assert!(now.starts_with("{\"id\":\"local:a\""), "{now}");
         let mode = std::fs::metadata(&real).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        let beside = std::fs::read_to_string(kept.join("usage.new")).unwrap();
+        assert_eq!(beside, "precious");
     }
 }
