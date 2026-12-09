@@ -624,11 +624,13 @@ impl Showman {
     /// Always emits, even to the same position. Returns `false` if the
     /// program has no timeline.
     pub fn seek(&mut self, position: Duration) -> bool {
-        let Some(timed) = self.program_timed() else {
+        let Some(mut timed) = self.program_timed() else {
             return false;
         };
-        let position = timed.duration.map_or(position, |end| position.min(end));
-        self.emit(StageEvent::Seek { position });
+        timed.seek(position);
+        self.emit(StageEvent::Seek {
+            position: timed.position,
+        });
         true
     }
 
@@ -931,7 +933,7 @@ mod tests {
             own.play();
             assert_eq!(own, timed(&stage));
             stage.report(id, MediaReport::Timeline { duration });
-            own.duration = duration;
+            own = Timed::reported(&video(), Some(own), duration).unwrap();
             for op in ops {
                 match op {
                     Op::Play => {
@@ -966,7 +968,27 @@ mod tests {
                 duration: Some(secs(9)),
             },
         );
-        assert_eq!(Timed::reported(None, Some(secs(9))), timed(&stage));
+        assert_eq!(
+            Timed::reported(&document(), None, Some(secs(9))),
+            Some(timed(&stage))
+        );
+
+        // A length shorter than where the playhead is takes it back to it.
+        stage.seek(secs(8));
+        stage.report(
+            id,
+            MediaReport::Timeline {
+                duration: Some(secs(5)),
+            },
+        );
+        assert_eq!(timed(&stage).position, secs(5));
+
+        // Inline text never plays.
+        let text = resource(Kind::Text, Location::Inline("Amen".into()));
+        stage.show(text.clone());
+        let id = program_id(&stage);
+        assert!(!stage.report(id, MediaReport::Timeline { duration: None }));
+        assert_eq!(Timed::reported(&text, None, None), None);
     }
 
     #[test]

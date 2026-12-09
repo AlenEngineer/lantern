@@ -285,6 +285,23 @@ fn a_timeline_the_stage_reports_sets_its_length_or_makes_one() {
     assert_eq!(show.place().playback(), Some(Playback::Paused));
     show.record(at(52), EventKind::Played).unwrap();
     assert_eq!(show.place().media_at(at(55)), Some(Duration::from_secs(3)));
+
+    // Inline text never plays, whatever is reported.
+    let mut words = resource("words");
+    words.location = Location::Inline("Amen".into());
+    show.record(
+        at(60),
+        EventKind::Took {
+            resource: words,
+            step: Some(song),
+            from: Origin::Plan,
+            frame: 0,
+        },
+    )
+    .unwrap();
+    show.record(at(61), length(9)).unwrap();
+    show.record(at(62), EventKind::Played).unwrap();
+    assert_eq!(show.place().timeline, None);
 }
 
 #[test]
@@ -1071,41 +1088,144 @@ fn golden() -> Show {
     show
 }
 
-/// Writes `v1.jsonl` again. Only for a new format: a log this version
-/// wrote must go on reading as it did.
+/// What a show folds to, as JSON: checked in beside its log, so a change
+/// to what an event or an edit does shows as a difference.
+fn folded(show: &Show) -> serde_json::Value {
+    let spot = |spot: &Spot| {
+        serde_json::json!({
+            "step": spot.step,
+            "resource": spot.resource.as_ref().map(|resource| &resource.id),
+            "from": spot.from,
+            "frame": spot.frame,
+            "timeline": spot.timeline,
+            "playing_since": spot.playing_since,
+        })
+    };
+    serde_json::json!({
+        "plan": show.plan(),
+        "place": spot(show.place()),
+        "return_point": show.return_point().map(spot),
+        "reached": show.reached(),
+        "black": show.is_black(),
+        "ended": show.ended(),
+    })
+}
+
+/// The name of each kind of event, an edit by its command. A new kind
+/// can't be added without naming it here; name it in [`KINDS`] too, and
+/// the format 1 log, which can't hold it, fails: a new kind is a new
+/// format.
+fn kind_name(kind: &EventKind) -> &'static str {
+    match kind {
+        EventKind::Took { .. } => "took",
+        EventKind::Reached { .. } => "reached",
+        EventKind::Moved { .. } => "moved",
+        EventKind::Played => "played",
+        EventKind::Paused => "paused",
+        EventKind::Finished => "finished",
+        EventKind::Timeline { .. } => "timeline",
+        EventKind::Black { .. } => "black",
+        EventKind::Cleared => "cleared",
+        EventKind::BackToPlan => "back_to_plan",
+        EventKind::Ended => "ended",
+        EventKind::Edited { command } => match command {
+            PlanCommand::InsertSteps { .. } => "insert_steps",
+            PlanCommand::CreateSectionWithSteps { .. } => "create_section_with_steps",
+            PlanCommand::MoveSteps { .. } => "move_steps",
+            PlanCommand::MoveSection { .. } => "move_section",
+            PlanCommand::RemoveSteps { .. } => "remove_steps",
+            PlanCommand::DuplicateSteps { .. } => "duplicate_steps",
+            PlanCommand::RenameStep { .. } => "rename_step",
+            PlanCommand::SetStepSound { .. } => "set_step_sound",
+            PlanCommand::ReplaceStep { .. } => "replace_step",
+            PlanCommand::SetTitle { .. } => "set_title",
+            PlanCommand::SetStarts { .. } => "set_starts",
+            PlanCommand::SetTarget { .. } => "set_target",
+            PlanCommand::SetTemplate { .. } => "set_template",
+            PlanCommand::SetNoteText { .. } => "set_note_text",
+            PlanCommand::RemoveNote { .. } => "remove_note",
+        },
+    }
+}
+
+/// Every name [`kind_name`] gives.
+const KINDS: [&str; 26] = [
+    "took",
+    "reached",
+    "moved",
+    "played",
+    "paused",
+    "finished",
+    "timeline",
+    "black",
+    "cleared",
+    "back_to_plan",
+    "ended",
+    "insert_steps",
+    "create_section_with_steps",
+    "move_steps",
+    "move_section",
+    "remove_steps",
+    "duplicate_steps",
+    "rename_step",
+    "set_step_sound",
+    "replace_step",
+    "set_title",
+    "set_starts",
+    "set_target",
+    "set_template",
+    "set_note_text",
+    "remove_note",
+];
+
+/// Writes the log of a new format, `v<format>.jsonl`, and what it folds
+/// to, into empty files. Never over an older format's: those must go on
+/// reading as they did.
 #[test]
-#[ignore = "writes the format 1 fixture"]
-fn write_the_format_1_log() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/show/v1.jsonl");
-    std::fs::write(path, golden().to_jsonl().unwrap()).unwrap();
+#[ignore = "writes the fixture of a new show format"]
+fn write_the_current_format_log() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/show");
+    // Into an empty file, made first so the tests that read it build.
+    let write = |name: String, bytes: &[u8]| {
+        let path = format!("{dir}/{name}");
+        let was = std::fs::read(&path).unwrap_or_default();
+        assert!(was.is_empty(), "{path} holds an older format's fixture");
+        std::fs::write(&path, bytes).unwrap();
+    };
+    let show = golden();
+    write(
+        format!("v{SHOW_FORMAT_VERSION}.jsonl"),
+        &show.to_jsonl().unwrap(),
+    );
+    let mut folded = serde_json::to_vec_pretty(&folded(&show)).unwrap();
+    folded.push(b'\n');
+    write(format!("v{SHOW_FORMAT_VERSION}.folded.json"), &folded);
 }
 
 #[test]
 fn a_format_1_log_reads_as_it_did() {
-    let (read, report) = Show::from_jsonl(include_bytes!("v1.jsonl")).unwrap();
+    let log = include_bytes!("v1.jsonl");
+    let (read, report) = Show::from_jsonl(log).unwrap();
     assert!(report.is_clean(), "{report:?}");
-    let golden = golden();
-    assert_same(&golden, &read);
-    assert_eq!(read.events().len(), 34);
-    let kinds: std::collections::BTreeSet<String> = read
+    // Each event reads as what it was written as...
+    let again = read.to_jsonl().unwrap();
+    let events = |bytes: &[u8]| {
+        bytes
+            .split(|b| *b == b'\n')
+            .skip(1)
+            .map(<[u8]>::to_vec)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(events(&again), events(log));
+    // ...and does what it did.
+    let expected: serde_json::Value =
+        serde_json::from_slice(include_bytes!("v1.folded.json")).unwrap();
+    assert_eq!(folded(&read), expected);
+    // It holds every kind there is.
+    let kinds: std::collections::BTreeSet<&str> = read
         .events()
         .iter()
-        .map(|event| match &event.kind {
-            EventKind::Edited { command } => format!("{command:?}")
-                .split([' ', '(', '{'])
-                .next()
-                .unwrap()
-                .to_owned(),
-            kind => format!("{kind:?}")
-                .split([' ', '(', '{'])
-                .next()
-                .unwrap()
-                .to_owned(),
-        })
+        .map(|event| kind_name(&event.kind))
         .collect();
-    assert_eq!(
-        kinds.len(),
-        15 + 11,
-        "every command and every other kind: {kinds:?}"
-    );
+    assert_eq!(kinds, KINDS.into_iter().collect());
 }

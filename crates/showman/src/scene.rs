@@ -257,12 +257,7 @@ impl Media {
     /// re-run this policy.
     pub(crate) fn after(&self, resource: &Resource, report: &MediaReport) -> Option<Media> {
         use MediaReport as R;
-        let inline = resource.location.as_text().is_some();
         match (self, report) {
-            // Inline text is slides: the stage may say how many it needed,
-            // but never that it plays.
-            (_, R::Timeline { .. }) if inline => None,
-
             (Media::Frames { frame, .. }, R::Frames(count)) => Some(Media::Frames {
                 frame: (*frame).min(count.get() - 1),
                 count: Some(*count),
@@ -274,10 +269,10 @@ impl Media {
             (Media::Timed(_), R::Frames(_)) => None,
 
             (Media::Timed(timed), R::Timeline { duration }) => {
-                Some(Media::Timed(Timed::reported(Some(*timed), *duration)))
+                Timed::reported(resource, Some(*timed), *duration).map(Media::Timed)
             }
             (Media::Frames { .. } | Media::Failed { .. }, R::Timeline { duration }) => {
-                Some(Media::Timed(Timed::reported(None, *duration)))
+                Timed::reported(resource, None, *duration).map(Media::Timed)
             }
 
             (Media::Timed(timed), R::Position(position)) if timed.playback != Playback::Ended => {
@@ -321,14 +316,27 @@ impl Timed {
         }
     }
 
-    /// The timeline after the stage reports one `duration` long: `was`,
-    /// with that length, or, where there was none, a new one paused at the
-    /// start. As [`MediaReport::Timeline`] does.
-    pub fn reported(was: Option<Timed>, duration: Option<Duration>) -> Timed {
-        match was {
-            Some(was) => Timed { duration, ..was },
-            None => Timed::start(duration),
+    /// The timeline of `resource` after the stage reports one `duration`
+    /// long, as [`MediaReport::Timeline`] does: `was`, with that length and
+    /// its playhead within it, or, where there was none, a new one paused
+    /// at the start. `None` for inline text, which is slides: the stage
+    /// may say how many it needed, but never that it plays.
+    pub fn reported(
+        resource: &Resource,
+        was: Option<Timed>,
+        duration: Option<Duration>,
+    ) -> Option<Timed> {
+        if resource.location.as_text().is_some() {
+            return None;
         }
+        Some(match was {
+            Some(was) => Timed {
+                duration,
+                position: duration.map_or(was.position, |end| was.position.min(end)),
+                ..was
+            },
+            None => Timed::start(duration),
+        })
     }
 
     /// Moves the playhead, clamped to the length when known. A timeline

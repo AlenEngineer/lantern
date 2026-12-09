@@ -156,8 +156,8 @@ mod snapshot {
     }
 }
 
-/// A point on a timeline, written in whole milliseconds as the stage's
-/// reports are.
+/// A point on a timeline, written in whole milliseconds, as the stage
+/// writes its scenes' positions.
 mod millis {
     use std::time::Duration;
 
@@ -255,10 +255,13 @@ pub enum EventKind {
     /// What is on stage played to its end, as the stage reports.
     Finished,
     /// The stage found the timeline of what is on stage, and its length
-    /// where it knows it, as it reports: something guessed as frames
-    /// turns out to play, or a video's length becomes known.
+    /// where it knows it: something guessed as frames turns out to play,
+    /// or a video's length becomes known. Recorded only for a report on
+    /// the program's scene that the stage took
+    /// (`Showman::report` returned `true`), never for a preview or a bed.
     Timeline {
-        /// Its length; `None` where unknown, as for a stream.
+        /// Its length, to the millisecond; `None` where unknown, as for
+        /// a stream.
         #[serde(default, with = "millis::opt")]
         duration: Option<Duration>,
     },
@@ -348,8 +351,25 @@ impl Spot {
     /// The spot kept to come back to, put back at `at`: a timeline that
     /// was playing plays on from where it was held.
     fn resumed(mut self, at: SystemTime) -> Spot {
-        self.playing_since = (self.playback() == Some(Playback::Playing)).then_some(at);
+        self.restart_clock(at);
         self
+    }
+
+    /// Runs the clock from `at` if the timeline plays, else stops it.
+    fn restart_clock(&mut self, at: SystemTime) {
+        self.playing_since = (self.playback() == Some(Playback::Playing)).then_some(at);
+    }
+
+    /// The stage found a timeline `duration` long in what is on stage, at
+    /// `at`, as showman takes the report ([`Timed::reported`]).
+    fn found_timeline(&mut self, at: SystemTime, duration: Option<Duration>) {
+        self.run_to(at);
+        if let Some(resource) = &self.resource
+            && let Some(found) = Timed::reported(resource, self.timeline, duration)
+        {
+            self.timeline = Some(found);
+        }
+        self.restart_clock(at);
     }
 
     /// The spot as it is at `at`, held still: its timeline stops there.
@@ -367,7 +387,7 @@ impl Spot {
         if let Some(timeline) = &mut self.timeline {
             change(timeline);
         }
-        self.playing_since = (self.playback() == Some(Playback::Playing)).then_some(at);
+        self.restart_clock(at);
     }
 
     /// Brings the timeline's position up to `at`.
@@ -610,13 +630,7 @@ impl Show {
             EventKind::Played => here.change_timeline(at, Timed::play),
             EventKind::Paused => here.change_timeline(at, Timed::pause),
             EventKind::Finished => here.change_timeline(at, Timed::end),
-            EventKind::Timeline { duration } => {
-                if here.resource.is_some() {
-                    here.run_to(at);
-                    here.timeline = Some(Timed::reported(here.timeline, *duration));
-                    here.change_timeline(at, |_| {});
-                }
-            }
+            EventKind::Timeline { duration } => here.found_timeline(at, *duration),
             EventKind::Black { on } => self.black = *on,
             EventKind::Cleared => {
                 *here = Spot {
