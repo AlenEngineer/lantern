@@ -314,18 +314,26 @@ pub struct Spot {
     /// and video go on playing, and it changes by showman's own rules
     /// ([`Timed::reported`], [`Timed::play`], [`Timed::pause`],
     /// [`Timed::seek`], [`Timed::end`]), its position as of
-    /// `playing_since` while it plays.
-    pub timeline: Option<Timed>,
+    /// `playing_since` while it plays: read through
+    /// [`playback`](Self::playback), [`media_at`](Self::media_at) and
+    /// [`duration`](Self::duration), as its position alone is stale
+    /// while it plays.
+    timeline: Option<Timed>,
     /// Since when the timeline has run on from its position: `None`
     /// unless it is playing on stage. A spot kept to come back to is held
     /// still.
-    pub playing_since: Option<SystemTime>,
+    playing_since: Option<SystemTime>,
 }
 
 impl Spot {
     /// Whether it is a place on the plan.
     pub fn on_plan(&self) -> bool {
         self.step.is_some()
+    }
+
+    /// How long its timeline is, where the stage has said.
+    pub fn duration(&self) -> Option<Duration> {
+        self.timeline.and_then(|timeline| timeline.duration)
     }
 
     /// Whether its timeline is playing, paused, or played to its end;
@@ -342,10 +350,8 @@ impl Spot {
             .playing_since
             .map(|since| now.duration_since(since).unwrap_or_default())
             .unwrap_or_default();
-        self.timeline.map(|timeline| {
-            let at = timeline.position + played;
-            timeline.duration.map_or(at, |end| at.min(end))
-        })
+        self.timeline
+            .map(|timeline| timeline.within(timeline.position + played))
     }
 
     /// The spot kept to come back to, put back at `at`: a timeline that

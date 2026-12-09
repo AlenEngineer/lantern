@@ -1,21 +1,1451 @@
 {
-  "black": false,
-  "ended": {
-    "nanos_since_epoch": 7,
-    "secs_since_epoch": 1796812234
-  },
-  "place": {
-    "frame": 0,
-    "from": "shelf",
-    "playing_since": null,
-    "resource": "test:notice",
-    "step": null,
-    "timeline": null
-  },
+  "after": [
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 0,
+        "timeline": null
+      },
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 0,
+        "timeline": null
+      },
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 0
+        },
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "paused",
+          "position_ms": 0
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 0
+        },
+        "playing_since": {
+          "nanos_since_epoch": 7,
+          "secs_since_epoch": 1796812207
+        },
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "playing",
+          "position_ms": 0
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 90
+        },
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "ended",
+          "position_ms": 90500
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 0
+        },
+        "playing_since": {
+          "nanos_since_epoch": 7,
+          "secs_since_epoch": 1796812209
+        },
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "playing",
+          "position_ms": 0
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 1
+        },
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "paused",
+          "position_ms": 1000
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 1
+        },
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "paused",
+          "position_ms": 1000
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 1
+        },
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "paused",
+          "position_ms": 1000
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": null,
+        "media_at": null,
+        "playing_since": null,
+        "resource": null,
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          2,
+          "Reading"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          2,
+          "Reading"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ],
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ],
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": {
+        "nanos_since_epoch": 7,
+        "secs_since_epoch": 1796812234
+      },
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": null,
+        "timeline": null
+      },
+      "return_point": {
+        "frame": 0,
+        "from": "history",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:reading",
+        "step": 2,
+        "timeline": null
+      },
+      "rows": [
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ],
+        [
+          3,
+          "Offering"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          6,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ]
+      ]
+    }
+  ],
+  "id": "20261209-103000-000",
+  "path": "sunday.json",
   "plan": {
     "next_id": 7,
     "next_note": 1,
+    "next_span": 1,
     "schema_version": 2,
+    "spans": [
+      {
+        "flow": {
+          "repeat": {
+            "times": 2
+          }
+        },
+        "id": 0,
+        "over": {
+          "steps": {
+            "first": 0,
+            "last": 1
+          }
+        }
+      }
+    ],
     "starts": "10:30",
     "steps": [
       {
@@ -115,12 +1545,8 @@
       }
     ]
   ],
-  "return_point": {
-    "frame": 0,
-    "from": "history",
-    "playing_since": null,
-    "resource": "test:reading",
-    "step": 2,
-    "timeline": null
+  "started": {
+    "nanos_since_epoch": 0,
+    "secs_since_epoch": 1796812200
   }
 }

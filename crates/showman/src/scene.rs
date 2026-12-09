@@ -330,19 +330,26 @@ impl Timed {
             return None;
         }
         Some(match was {
-            Some(was) => Timed {
-                duration,
-                position: duration.map_or(was.position, |end| was.position.min(end)),
-                ..was
-            },
+            Some(was) => {
+                let now = Timed { duration, ..was };
+                Timed {
+                    position: now.within(was.position),
+                    ..now
+                }
+            }
             None => Timed::start(duration),
         })
+    }
+
+    /// `at`, kept within the length where it is known.
+    pub fn within(&self, at: Duration) -> Duration {
+        self.duration.map_or(at, |end| at.min(end))
     }
 
     /// Moves the playhead, clamped to the length when known. A timeline
     /// moved off its end is no longer ended.
     pub fn seek(&mut self, position: Duration) {
-        self.position = self.duration.map_or(position, |end| position.min(end));
+        self.position = self.within(position);
         if self.playback == Playback::Ended {
             self.playback = Playback::Paused;
         }

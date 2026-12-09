@@ -996,6 +996,8 @@ fn golden() -> Show {
     let welcome = plan
         .add_note(&[NoteOn::Step(note)], "Greet visitors")
         .unwrap();
+    // A loop for the edits to cross, so how they carry steps matters.
+    plan.loop_over(song, note).unwrap();
     let mut show = Show::new(at(0), Some(PlanRef::new(Some("sunday.json".into()), plan))).unwrap();
     let place = |index| Place {
         index,
@@ -1088,10 +1090,13 @@ fn golden() -> Show {
     show
 }
 
-/// What a show folds to, as JSON: checked in beside its log, so a change
-/// to what an event or an edit does shows as a difference.
+/// What a show folds to, as JSON: the place, the return point, the
+/// stage's black and the copy's rows after each event, with its timeline
+/// read at the event's time; then the steps reached and the copy itself.
+/// Checked in beside its log, so a change to what an event or an edit
+/// does shows as a difference.
 fn folded(show: &Show) -> serde_json::Value {
-    let spot = |spot: &Spot| {
+    let spot = |spot: &Spot, at: SystemTime| {
         serde_json::json!({
             "step": spot.step,
             "resource": spot.resource.as_ref().map(|resource| &resource.id),
@@ -1099,84 +1104,63 @@ fn folded(show: &Show) -> serde_json::Value {
             "frame": spot.frame,
             "timeline": spot.timeline,
             "playing_since": spot.playing_since,
+            "media_at": spot.media_at(at),
         })
     };
+    let mut replay = Show::with_id(show.id().clone(), show.started(), show.plan_ref().cloned());
+    let mut after = Vec::new();
+    for event in show.events() {
+        replay.apply(event.clone()).unwrap();
+        let rows: Vec<(StepId, &str)> = replay
+            .plan()
+            .map(|plan| {
+                plan.steps()
+                    .iter()
+                    .map(|step| (step.id, step.label.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        after.push(serde_json::json!({
+            "place": spot(replay.place(), event.at),
+            "return_point": replay.return_point().map(|back| spot(back, event.at)),
+            "black": replay.is_black(),
+            "ended": replay.ended(),
+            "rows": rows,
+        }));
+    }
     serde_json::json!({
-        "plan": show.plan(),
-        "place": spot(show.place()),
-        "return_point": show.return_point().map(spot),
+        "id": show.id(),
+        "started": show.started(),
+        "path": show.plan_ref().and_then(|plan| plan.path.as_ref()),
+        "after": after,
         "reached": show.reached(),
-        "black": show.is_black(),
-        "ended": show.ended(),
+        "plan": show.plan(),
     })
 }
 
-/// The name of each kind of event, an edit by its command. A new kind
-/// can't be added without naming it here; name it in [`KINDS`] too, and
-/// the format 1 log, which can't hold it, fails: a new kind is a new
-/// format.
-fn kind_name(kind: &EventKind) -> &'static str {
-    match kind {
-        EventKind::Took { .. } => "took",
-        EventKind::Reached { .. } => "reached",
-        EventKind::Moved { .. } => "moved",
-        EventKind::Played => "played",
-        EventKind::Paused => "paused",
-        EventKind::Finished => "finished",
-        EventKind::Timeline { .. } => "timeline",
-        EventKind::Black { .. } => "black",
-        EventKind::Cleared => "cleared",
-        EventKind::BackToPlan => "back_to_plan",
-        EventKind::Ended => "ended",
-        EventKind::Edited { command } => match command {
-            PlanCommand::InsertSteps { .. } => "insert_steps",
-            PlanCommand::CreateSectionWithSteps { .. } => "create_section_with_steps",
-            PlanCommand::MoveSteps { .. } => "move_steps",
-            PlanCommand::MoveSection { .. } => "move_section",
-            PlanCommand::RemoveSteps { .. } => "remove_steps",
-            PlanCommand::DuplicateSteps { .. } => "duplicate_steps",
-            PlanCommand::RenameStep { .. } => "rename_step",
-            PlanCommand::SetStepSound { .. } => "set_step_sound",
-            PlanCommand::ReplaceStep { .. } => "replace_step",
-            PlanCommand::SetTitle { .. } => "set_title",
-            PlanCommand::SetStarts { .. } => "set_starts",
-            PlanCommand::SetTarget { .. } => "set_target",
-            PlanCommand::SetTemplate { .. } => "set_template",
-            PlanCommand::SetNoteText { .. } => "set_note_text",
-            PlanCommand::RemoveNote { .. } => "remove_note",
-        },
-    }
+/// The names serde gives the variants of `T`, an enum tagged by `type`:
+/// every one there is, so a new kind of event or edit can't be missed.
+fn variants<T: serde::de::DeserializeOwned + std::fmt::Debug>() -> Vec<String> {
+    let error = serde_json::from_value::<T>(serde_json::json!({ "type": "\u{1}" }))
+        .unwrap_err()
+        .to_string();
+    let (_, names) = error
+        .split_once("expected one of")
+        .expect("serde lists the variants");
+    names
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
 }
 
-/// Every name [`kind_name`] gives.
-const KINDS: [&str; 26] = [
-    "took",
-    "reached",
-    "moved",
-    "played",
-    "paused",
-    "finished",
-    "timeline",
-    "black",
-    "cleared",
-    "back_to_plan",
-    "ended",
-    "insert_steps",
-    "create_section_with_steps",
-    "move_steps",
-    "move_section",
-    "remove_steps",
-    "duplicate_steps",
-    "rename_step",
-    "set_step_sound",
-    "replace_step",
-    "set_title",
-    "set_starts",
-    "set_target",
-    "set_template",
-    "set_note_text",
-    "remove_note",
-];
+/// The kind of `event` as written: its `type`, an edit's by its command.
+fn kind_of(event: &ShowEvent) -> String {
+    let line = serde_json::to_value(event).unwrap();
+    let kind = line.get("command").unwrap_or(&line);
+    kind["type"].as_str().unwrap().to_owned()
+}
 
 /// Writes the log of a new format, `v<format>.jsonl`, and what it folds
 /// to, into empty files. Never over an older format's: those must go on
@@ -1217,15 +1201,21 @@ fn a_format_1_log_reads_as_it_did() {
             .collect::<Vec<_>>()
     };
     assert_eq!(events(&again), events(log));
-    // ...and does what it did.
-    let expected: serde_json::Value =
+    // ...and does what it did, after each one. The copy is compared as a
+    // plan, so a plan read in a newer plan format still matches.
+    let mut expected: serde_json::Value =
         serde_json::from_slice(include_bytes!("v1.folded.json")).unwrap();
-    assert_eq!(folded(&read), expected);
+    let mut folded = folded(&read);
+    let plan = |folded: &mut serde_json::Value| {
+        Plan::from_json(&folded["plan"].take().to_string()).unwrap()
+    };
+    assert_eq!(plan(&mut folded), plan(&mut expected));
+    assert_eq!(folded, expected);
     // It holds every kind there is.
-    let kinds: std::collections::BTreeSet<&str> = read
-        .events()
-        .iter()
-        .map(|event| kind_name(&event.kind))
-        .collect();
-    assert_eq!(kinds, KINDS.into_iter().collect());
+    let held: std::collections::BTreeSet<String> = read.events().iter().map(kind_of).collect();
+    let mut every: std::collections::BTreeSet<String> =
+        variants::<EventKind>().into_iter().collect();
+    assert!(every.remove("edited"));
+    every.extend(variants::<PlanCommand>());
+    assert_eq!(held, every);
 }
