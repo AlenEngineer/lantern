@@ -1711,7 +1711,69 @@
           "nanos": 500000000,
           "secs": 1
         },
-        "playback": "playing",
+        "playback": "paused",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "playback": "paused",
         "resource": "test:audio",
         "step": null
       },
@@ -1773,7 +1835,7 @@
           "nanos": 500000000,
           "secs": 1
         },
-        "playback": "playing",
+        "playback": "paused",
         "resource": "test:audio",
         "step": null
       },
@@ -1835,7 +1897,7 @@
           "nanos": 500000000,
           "secs": 0
         },
-        "playback": "playing",
+        "playback": "paused",
         "resource": "test:audio",
         "step": null
       },
@@ -1897,7 +1959,7 @@
           "nanos": 500000000,
           "secs": 0
         },
-        "playback": "playing",
+        "playback": "paused",
         "resource": "test:audio",
         "step": null
       },
@@ -1957,9 +2019,9 @@
         "from": "search",
         "media_at": {
           "nanos": 500000000,
-          "secs": 1
+          "secs": 0
         },
-        "playback": "playing",
+        "playback": "paused",
         "resource": "test:audio",
         "step": null
       },
@@ -9063,7 +9125,7 @@
       "black": false,
       "ended": {
         "nanos_since_epoch": 7,
-        "secs_since_epoch": 1796812270
+        "secs_since_epoch": 1796812271
       },
       "place": {
         "duration": null,
