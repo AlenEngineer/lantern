@@ -90,8 +90,12 @@ const KEEP_BUDGET: usize = 512 * 1024 * 1024;
 /// 10 MB at 1920 pixels.
 const PAGES_ROOM: usize = 96 * 1024 * 1024;
 
-/// About what a page takes decoded: 1920 by 1358 pixels, four bytes each.
-const PAGE_BYTES: usize = 1920 * 1358 * 4;
+/// How wide or tall a page is made, whichever is longer, in pixels.
+const PAGE_SIZE: usize = 1920;
+
+/// About what a page takes decoded: an A4 page at [`PAGE_SIZE`], four
+/// bytes a pixel.
+const PAGE_BYTES: usize = PAGE_SIZE * (PAGE_SIZE * 707 / 1000) * 4;
 
 /// How many of them load at a time.
 const KEEP_AT_ONCE: usize = 2;
@@ -2103,7 +2107,8 @@ impl Stage {
         let shown = self.shown(stage);
         let next = self.next_pages();
         self.pages.decoded(page, &shown, &next);
-        self.ready_pages(stage)
+        let room = self.room_for(PAGE_BYTES, 0);
+        self.pages.ready(&shown, &next, room)
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
@@ -2451,7 +2456,7 @@ fn render_pdf(path: &Path, cache: &Path) -> Result<Vec<Handle>, String> {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|err| fail(&err))?;
         let output = crate::media::programs::command("pdftoppm")
-            .args(["-png", "-scale-to", "1920"])
+            .args(["-png", "-scale-to", &PAGE_SIZE.to_string()])
             .arg(path)
             .arg(dir.join("page"))
             .output()
@@ -2741,6 +2746,23 @@ mod tests {
         assert_eq!(
             face(&mut stage, &engine),
             Some(Handle::from_path(&files[0]))
+        );
+    }
+
+    #[test]
+    fn a_page_nobody_is_decoding_is_drawn_from_its_file_not_held() {
+        let (engine, mut stage, _, files) = picture_then_pdf();
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let (first, one) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one));
+        // Turned to a page no decode was started for: the hold would
+        // never end, so it is drawn from its file, as before.
+        engine.goto_frame(2);
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(Handle::from_path(&files[2]))
         );
     }
 

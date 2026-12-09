@@ -38,15 +38,6 @@ pub enum Shown {
     },
 }
 
-impl Shown {
-    fn scene(&self) -> Option<SceneId> {
-        match self {
-            Shown::Nothing => None,
-            Shown::Picture(scene, _) | Shown::Page { scene, .. } => Some(*scene),
-        }
-    }
-}
-
 /// How many pages shown lately stay decoded besides those wanted: going
 /// back to a PDF after a text slide shows its page at once, as it did when
 /// iced kept it.
@@ -70,11 +61,29 @@ pub struct Pages {
     /// The pages shown lately, the latest last: [`RECENT`] of them stay
     /// decoded while they aren't wanted.
     recent: VecDeque<PathBuf>,
-    /// The still the stage shows, and the scene it is shown for: the
-    /// picture or page on, or, while the page turned to is still being
-    /// decoded, the one that was on, so the stage never shows black in
-    /// between.
-    face: Option<(SceneId, Handle)>,
+    /// The still the stage shows: the picture or page on, or, while the
+    /// page turned to is still being decoded, the one that was on, so the
+    /// stage never shows black in between.
+    face: Option<Face>,
+}
+
+/// A still on the stage: its pixels, the scene it is shown for, and the
+/// scene it came from (another, while it stands in for a page).
+#[derive(Debug, Clone)]
+struct Face {
+    picture: Handle,
+    on: SceneId,
+    from: SceneId,
+}
+
+impl Face {
+    fn of(scene: SceneId, picture: &Handle) -> Self {
+        Face {
+            picture: picture.clone(),
+            on: scene,
+            from: scene,
+        }
+    }
 }
 
 impl Pages {
@@ -109,35 +118,43 @@ impl Pages {
     }
 
     /// Follows what is on: the picture, or the page once it's decoded.
-    /// Gives the same face however often it is called.
+    /// While the page is being decoded, and only then, what was on stays
+    /// on: of the same scene, or of any for a page laid out alone. Gives
+    /// the same face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
         let held = self.face.take();
-        let face = match shown {
+        self.face = match shown {
             Shown::Nothing => None,
-            Shown::Picture(_, picture) => Some(picture.clone()),
+            Shown::Picture(scene, picture) => Some(Face::of(*scene, picture)),
             Shown::Page {
                 scene, at, alone, ..
-            } => match file(at) {
+            } => Some(match file(at) {
                 Some(file) => match self.pixels.get(file) {
-                    Some(page) => {
-                        if self.recent.back().is_none_or(|last| last != file) {
-                            self.recent.retain(|seen| seen != file);
-                            self.recent.push_back(file.to_path_buf());
-                            if self.recent.len() > RECENT {
-                                self.recent.pop_front();
-                            }
-                        }
-                        Some(page.clone())
-                    }
-                    // The page before, of this file or, alone, of any.
+                    Some(page) => Face::of(*scene, page),
                     None => held
-                        .filter(|(was, _)| was == scene || *alone)
-                        .map(|(_, face)| face),
+                        .filter(|held| {
+                            self.decoding.contains(file) && (held.from == *scene || *alone)
+                        })
+                        .map(|held| Face { on: *scene, ..held })
+                        // Not being decoded: drawn from its file, as before.
+                        .unwrap_or_else(|| Face::of(*scene, at)),
                 },
-                None => Some(at.clone()),
-            },
+                None => Face::of(*scene, at),
+            }),
         };
-        self.face = shown.scene().zip(face);
+    }
+
+    /// Notes that the page in `file` was shown: the latest of those
+    /// shown lately.
+    fn seen(&mut self, file: &Path) {
+        if self.recent.back().is_some_and(|last| last == file) {
+            return;
+        }
+        self.recent.retain(|seen| seen != file);
+        self.recent.push_back(file.to_path_buf());
+        if self.recent.len() > RECENT {
+            self.recent.pop_front();
+        }
     }
 
     /// Readies the pages the stage may show next: decodes the page on
@@ -146,6 +163,11 @@ impl Pages {
     /// no longer wanted, but for the few shown lately.
     pub fn ready(&mut self, shown: &Shown, next: &[Handle], room: bool) -> iced::Task<PageReady> {
         let wanted = Self::wanted(shown, next);
+        if let Shown::Page { at, .. } = shown
+            && let Some(file) = file(at).filter(|file| self.pixels.contains_key(*file))
+        {
+            self.seen(file);
+        }
         let recent = &self.recent;
         self.pixels.retain(|file, _| {
             wanted.iter().any(|(want, _)| want == file) || (room && recent.contains(file))
@@ -183,13 +205,13 @@ impl Pages {
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.face
             .as_ref()
-            .filter(|(shown, _)| *shown == scene)
-            .map(|(_, face)| face)
+            .filter(|face| face.on == scene)
+            .map(|face| &face.picture)
     }
 
     /// The still the stage shows, for any scene.
     pub fn shown(&self) -> Option<&Handle> {
-        self.face.as_ref().map(|(_, face)| face)
+        self.face.as_ref().map(|face| &face.picture)
     }
 
     /// The pages decoded ahead, to put on the graphics card before they
