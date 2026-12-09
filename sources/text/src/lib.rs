@@ -37,8 +37,8 @@ impl TextSource {
         if body.is_empty() {
             return None;
         }
-        // Named by its first slide, on one line: run together, the slides
-        // after it read as more of the same sentence.
+        // Name the resource by its first slide on one line so multi-slide
+        // titles stay distinct from subsequent slides.
         let first = body.split("\n\n").next().unwrap_or_default();
         let title = first.split_whitespace().collect::<Vec<_>>().join(" ");
         let slides = body.split("\n\n").count();

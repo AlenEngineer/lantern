@@ -12,7 +12,6 @@ use crate::handlers::plan_edit::typed_into;
 use crate::library::search::SearchMsg;
 use crate::media::{web_player, yt_titles};
 use crate::output::outputs;
-use crate::plan::files;
 use crate::{App, Message, after, in_thread, log, stage};
 
 impl App {
@@ -132,7 +131,7 @@ impl App {
     pub(crate) fn query(&mut self, query: String) -> Task<Message> {
         // A search from anywhere (a bang row, a live slot, a script) opens it.
         self.searching.open = true;
-        self.end_inline_edit();
+        self.end_inline_edit(true);
         self.searching.stepping = false;
         // What was searched is on stage: typing starts the next search.
         let fresh = std::mem::take(&mut self.searching.spent)
@@ -168,21 +167,6 @@ impl App {
             pause,
             operation::snap_to(RESULTS, scrollable::RelativeOffset::START),
         ])
-    }
-
-    /// The search has the keyboard now, so what was being typed in a row
-    /// is done: a step's name or length, the plan's times, its name. Each
-    /// is kept as typed. Left open, its scope
-    /// ([`InputScope::InlineEdit`](crate::input::InputScope)) would keep
-    /// Enter, the arrows and a drag from the search that took the focus.
-    pub(crate) fn end_inline_edit(&mut self) {
-        self.plan_edit.editing = None;
-        self.plan_edit.target_typed = None;
-        self.plan_edit.starts_typed = None;
-        if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
-            self.plan_files.plans.submit_name(&self.engine.0);
-            self.name_done();
-        }
     }
 
     /// Puts `text` in the search box, with the cursor after it, and searches it.

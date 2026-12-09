@@ -279,18 +279,7 @@ impl App {
                 return self.preload();
             }
             Op::AddToPlan => {
-                // While searching, the result picked or else the first;
-                // otherwise what's in preview.
-                let resource = if self.searching.search.text().is_empty() {
-                    engine.stage().preview.map(|scene| scene.resource.clone())
-                } else {
-                    self.searching
-                        .search
-                        .picked()
-                        .cloned()
-                        .or_else(|| self.searching.search.first())
-                };
-                if let Some(resource) = resource {
+                if let Some(resource) = self.to_add() {
                     let id = engine.add_resource(self.selected, &resource);
                     self.selected = Some(id);
                     // It travels from where it was found, or looked at, to
@@ -487,7 +476,7 @@ impl App {
             }
             Op::Search => {
                 self.searching.open = true;
-                self.end_inline_edit();
+                self.end_inline_edit(true);
                 return Task::batch([
                     operation::focus(SEARCH_BOX),
                     operation::move_cursor_to_end(SEARCH_BOX),

@@ -174,9 +174,7 @@ impl App {
     fn close_under_popover(&mut self) {
         self.rail.ring = None;
         self.rail.repeat_until.clear();
-        self.plan_edit.editing = None;
-        self.plan_edit.target_typed = None;
-        self.plan_edit.starts_typed = None;
+        self.end_inline_edit(false);
     }
 
     /// The step `step`'s sound is `sound` now, or none: as the plan pane

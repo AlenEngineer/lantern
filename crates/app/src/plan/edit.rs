@@ -248,9 +248,8 @@ impl App {
         if !self.row_changes(id) {
             return None;
         }
-        // Each on one line, cut at its own edge where the row is too
-        // narrow for them all: wrapped, the last was a letter a line,
-        // and run on, it was drawn over the one after it.
+        // Keep each hover action on one line and clip at its own edge so
+        // narrow rows never wrap or overlap neighbouring controls.
         let one_line = iced::widget::text::Wrapping::None;
         let small = |content: Element<'static, Message>, tone, about: String, message| {
             lantern_ui::hinted(

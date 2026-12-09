@@ -2427,16 +2427,24 @@ impl App {
         }
     }
 
-    /// Whether [`Op::AddToPlan`] has something to add, so its button is
-    /// there to press whenever its key would do something: while
-    /// searching, the result picked or else the first; otherwise what the
-    /// preview holds.
-    fn addable(&self) -> bool {
+    /// The resource [`Op::AddToPlan`] would add: while searching, the
+    /// result picked or else the first; otherwise what the preview holds.
+    pub(crate) fn to_add(&self) -> Option<std::sync::Arc<lantern_engine::Resource>> {
         let search = &self.searching.search;
-        match search.text().is_empty() {
-            true => self.stage.preview.is_some(),
-            false => search.picked().is_some() || search.first().is_some(),
+        if search.text().is_empty() {
+            self.engine
+                .0
+                .stage()
+                .preview
+                .map(|scene| scene.resource.clone())
+        } else {
+            search.picked().cloned().or_else(|| search.first())
         }
+    }
+
+    /// Whether [`Op::AddToPlan`] has something to add.
+    fn addable(&self) -> bool {
+        self.to_add().is_some()
     }
 
     /// What can be done with what is being looked at, as pills `wide`:

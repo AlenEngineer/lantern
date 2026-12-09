@@ -1078,6 +1078,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Blind-usability fixes across planning, search, Run and Live: opening or
+  focusing search closes any open inline edit so `Down`, `Ctrl+Enter`,
+  dragging and `Escape` work immediately; `Add to the plan` stays enabled
+  whenever `Ctrl+Enter` would add a result; `Time` (`!t`) no longer shows
+  `Text` (`!x`) slide copy; selecting a Text slide or Countdown renders in
+  Plan's `PREVIEW` pane; multi-slide text steps take their title from the
+  first slide; `Run` disarms when switching to `Live` and disables with a
+  clear tooltip there; `Live` shows an empty-state hint; `Begin` stays
+  reachable when previewing a step before starting; Settings dropdown
+  chevrons use glyphs present in bundled Inter; inspector scrollbars keep
+  their gutter and bottom padding; `1 of 3`, step hover actions, `Make a
+  copy`, `Unlock to edit` and pill labels stay on one line; `Run` preview
+  corners stay inside their rounded ring; `Rehearse` has its own row; the
+  text-slide editor uses the rounded input border; and the library shelf
+  distinguishes `OPEN A SEARCH` chips and click-only `✎ Text slide…` from
+  draggable chips.
 - Keys no longer reach what an open window hides. With the settings open,
   the arrows, Delete, Ctrl+Z, Ctrl+N, Ctrl+D, Alt+arrows and typing leave
   the plan, the library and the search alone; with a step's ring open,

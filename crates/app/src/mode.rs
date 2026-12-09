@@ -824,12 +824,12 @@ impl App {
                 Mode::Run => START,
                 Mode::Live => "Show with no plan",
             };
-            hinted(
-                p,
-                pill,
-                keys::with_key(does, Op::Mode(mode)),
-                tooltip::Position::Bottom,
-            )
+            let hint = if starts && !can_start {
+                does.to_string()
+            } else {
+                keys::with_key(does, Op::Mode(mode))
+            };
+            hinted(p, pill, hint, tooltip::Position::Bottom)
         });
         let track = p.surface_container_highest;
         let mut switch = row![
@@ -925,8 +925,8 @@ impl App {
         }
         // A service waiting for the operator, with nothing on the projector:
         // cut short, where it was and the way back to it; just started, its
-        // first step. The way in is the dashboard's Begin, the one button
-        // for going on: a second here would be the same press twice.
+        // first step. Show Begin on this card only when the Next pane is
+        // occupied by a step preview and hides the dashboard's Begin button.
         let plan = self.engine.0.plan();
         let label_of = |step: StepId| {
             plan.get(step)
@@ -952,7 +952,7 @@ impl App {
                         None => "Ready.".to_string(),
                     },
                     "Nothing is on the projector, and nothing plays, until you begin.",
-                    None,
+                    self.next_previews().then_some("Begin"),
                 ))
             }
             None => None,
@@ -1062,13 +1062,18 @@ impl App {
             };
             line = line.push(hinted(
                 p,
-                button(text(label).size(META).font(BOLD))
-                    .padding([4, 10])
-                    .on_press(Message::Key {
-                        op: Op::Unlock,
-                        only_if_empty: false,
-                    })
-                    .style(look::pill(p, tone)),
+                button(
+                    text(label)
+                        .size(META)
+                        .font(BOLD)
+                        .wrapping(text::Wrapping::None),
+                )
+                .padding([4, 10])
+                .on_press(Message::Key {
+                    op: Op::Unlock,
+                    only_if_empty: false,
+                })
+                .style(look::pill(p, tone)),
                 keys::with_key(does, Op::Unlock),
                 tooltip::Position::Bottom,
             ));
@@ -1093,9 +1098,8 @@ impl App {
     }
 
     /// The pane in Live, where the plan would be: what was shown this
-    /// session, newest last, and the way to make a plan of it. Before
-    /// anything is shown it says how to show something: empty, it read
-    /// as a pane that had failed to load.
+    /// session, newest last, and the way to make a plan of it. When nothing
+    /// has been shown yet, it explains how to show something live.
     pub(crate) fn session_pane(&self) -> Element<'_, Message> {
         let p = self.palette;
         let shown: Vec<_> = self

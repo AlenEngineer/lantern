@@ -406,9 +406,8 @@ impl App {
             );
         }
 
-        // Each as wide as its words, on one line: three to a row in a
-        // narrow panel, "Make a copy" broke in two and its pill was a
-        // tall oval. What the row has no room for goes under it.
+        // Each action keeps its label on one line and wraps to a second row
+        // when the panel is too narrow for all three.
         let act = |words: &'static str, tone: Tone, message: Option<Message>| {
             button(
                 text(words)
@@ -416,7 +415,7 @@ impl App {
                     .font(look::MEDIUM)
                     .wrapping(Wrapping::None),
             )
-            .padding([8, 14])
+            .padding([8, 12])
             .on_press_maybe(message)
             .style(look::pill(p, tone))
         };

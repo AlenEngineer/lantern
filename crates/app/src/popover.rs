@@ -314,7 +314,9 @@ impl App {
                         text_editor::Status::Focused { is_hovered } => {
                             text_input::Status::Focused { is_hovered }
                         }
-                        _ => text_input::Status::Active,
+                        text_editor::Status::Hovered => text_input::Status::Hovered,
+                        text_editor::Status::Disabled => text_input::Status::Disabled,
+                        text_editor::Status::Active => text_input::Status::Active,
                     },
                 );
                 text_editor::Style {

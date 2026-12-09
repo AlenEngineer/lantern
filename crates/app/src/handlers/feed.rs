@@ -549,6 +549,7 @@ impl App {
         self.searching.open = true;
         let text = hint.map(|query| query.text).unwrap_or_default();
         if text.is_empty() {
+            self.end_inline_edit(true);
             return operation::focus(SEARCH_BOX);
         }
         // The slot's bang becomes the chip, so a space ends it.

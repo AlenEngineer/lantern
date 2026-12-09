@@ -286,7 +286,7 @@ and nothing is on the projector, and nothing plays, until you press
   projector.
 - **Run**: a plan in front of people. The plan is locked: its steps can't
   be renamed, moved, removed or added to, and no other plan can be opened.
-  Search still shows things on the fly. **Unlock** (Ctrl+E) lets what is
+  Search still shows things on the fly. **Unlock to edit** (Ctrl+E) lets what is
   still ahead be changed, for the hymn that is swapped at the last minute;
   what the service has reached or passed stays as it was, the projector is
   untouched meanwhile, and the plan locks again when the service moves to
