@@ -57,10 +57,11 @@ place() {
     fi
 }
 
+# E2E_CURSOR=1 draws the mouse pointer into the shots, to see where it shows.
 capture() {
     local class=$1 file=$2 geometry
     geometry=$(client "$class" | jq -r '"\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"')
-    grim -g "$geometry" "$file"
+    grim ${E2E_CURSOR:+-c} -g "$geometry" "$file"
 }
 
 moved=0
