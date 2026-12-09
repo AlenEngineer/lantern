@@ -170,6 +170,24 @@ mod millis {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
         u64::deserialize(d).map(Duration::from_millis)
     }
+
+    /// A length that may be unknown, the same way.
+    pub mod opt {
+        use std::time::Duration;
+
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(at: &Option<Duration>, s: S) -> Result<S::Ok, S::Error> {
+            match at {
+                Some(at) => super::serialize(at, s),
+                None => s.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Duration>, D::Error> {
+            Option::<u64>::deserialize(d).map(|at| at.map(Duration::from_millis))
+        }
+    }
 }
 
 /// Where something the operator took came from.
@@ -236,6 +254,14 @@ pub enum EventKind {
     Paused,
     /// What is on stage played to its end, as the stage reports.
     Finished,
+    /// The stage found the timeline of what is on stage, and its length
+    /// where it knows it, as it reports: something guessed as frames
+    /// turns out to play, or a video's length becomes known.
+    Timeline {
+        /// Its length; `None` where unknown, as for a stream.
+        #[serde(default, with = "millis::opt")]
+        duration: Option<Duration>,
+    },
     /// The stage went black, or came back. What is on it stays.
     Black {
         /// Whether it is black now.
@@ -281,10 +307,11 @@ pub struct Spot {
     /// The frame of what is on stage, from 0.
     pub frame: usize,
     /// The timeline of what is on stage, if it has one: audio and video,
-    /// or anything a point on a timeline was recorded for. Audio and video
-    /// go on playing, and it changes by showman's own rules
-    /// ([`Timed::play`], [`Timed::pause`], [`Timed::seek`], [`Timed::end`]),
-    /// its position as of `playing_since` while it plays.
+    /// or what the stage found one in ([`EventKind::Timeline`]). Audio
+    /// and video go on playing, and it changes by showman's own rules
+    /// ([`Timed::reported`], [`Timed::play`], [`Timed::pause`],
+    /// [`Timed::seek`], [`Timed::end`]), its position as of
+    /// `playing_since` while it plays.
     pub timeline: Option<Timed>,
     /// Since when the timeline has run on from its position: `None`
     /// unless it is playing on stage. A spot kept to come back to is held
@@ -305,14 +332,24 @@ impl Spot {
     }
 
     /// Where the timeline of what is on stage is at `now`: where it was
-    /// last recorded, plus how long it has played since. `None` without
-    /// a timeline.
+    /// last recorded, plus how long it has played since, up to its length
+    /// where known. `None` without a timeline.
     pub fn media_at(&self, now: SystemTime) -> Option<Duration> {
         let played = self
             .playing_since
             .map(|since| now.duration_since(since).unwrap_or_default())
             .unwrap_or_default();
-        self.timeline.map(|timeline| timeline.position + played)
+        self.timeline.map(|timeline| {
+            let at = timeline.position + played;
+            timeline.duration.map_or(at, |end| at.min(end))
+        })
+    }
+
+    /// The spot kept to come back to, put back at `at`: a timeline that
+    /// was playing plays on from where it was held.
+    fn resumed(mut self, at: SystemTime) -> Spot {
+        self.playing_since = (self.playback() == Some(Playback::Playing)).then_some(at);
+        self
     }
 
     /// The spot as it is at `at`, held still: its timeline stops there.
@@ -377,6 +414,13 @@ pub enum Refused {
     Unwritable(String),
 }
 
+impl Refused {
+    /// [`Refused::Unwritable`], for why.
+    fn unwritable(why: impl fmt::Display) -> Refused {
+        Refused::Unwritable(why.to_string())
+    }
+}
+
 /// An event made ready to keep: its line in the file, the event as that
 /// line reads back, and the plan's copy after it, if it changes that.
 struct Prepared {
@@ -431,17 +475,13 @@ impl Show {
     /// read back, as a path that isn't Unicode can't.
     pub fn new(started: SystemTime, plan: Option<PlanRef>) -> Result<Show, Refused> {
         let started = within_ids(started);
-        let plan = match plan {
-            Some(PlanRef { path, plan }) => {
-                let unwritable = |error: &dyn fmt::Display| Refused::Unwritable(error.to_string());
-                let json = serde_json::to_string(&plan).map_err(|e| unwritable(&e))?;
-                let plan = Plan::from_json(&json).map_err(|e| unwritable(&e))?;
-                let plan_ref = PlanRef { path, plan };
-                file::line(&plan_ref).map_err(|e| unwritable(&e))?;
-                Some(plan_ref)
-            }
-            None => None,
-        };
+        // Kept as it reads back from its line, as events are.
+        let plan = plan
+            .map(|plan| {
+                let line = file::line(&plan).map_err(Refused::unwritable)?;
+                serde_json::from_slice::<PlanRef>(&line).map_err(Refused::unwritable)
+            })
+            .transpose()?;
         Ok(Show::with_id(ShowId::from_time(started), started, plan))
     }
 
@@ -495,9 +535,8 @@ impl Show {
 
     /// `event` made ready to keep, or why it can't be. Changes nothing.
     fn prepare(&self, event: ShowEvent) -> Result<Prepared, Refused> {
-        let unwritable = |error: serde_json::Error| Refused::Unwritable(error.to_string());
-        let line = file::line(&event).map_err(unwritable)?;
-        let event = serde_json::from_slice(&line).map_err(unwritable)?;
+        let line = file::line(&event).map_err(Refused::unwritable)?;
+        let event = serde_json::from_slice(&line).map_err(Refused::unwritable)?;
         let copy = self.check(&event)?;
         Ok(Prepared { line, event, copy })
     }
@@ -567,19 +606,17 @@ impl Show {
             } => here.frame = *frame,
             EventKind::Moved {
                 to: Position::Media(point),
-            } => {
-                // A point recorded for something the guess gave no
-                // timeline, as a stage that finds one reports.
-                here.timeline.get_or_insert(Timed {
-                    playback: Playback::Paused,
-                    position: *point,
-                    duration: None,
-                });
-                here.change_timeline(at, |timeline| timeline.seek(*point));
-            }
+            } => here.change_timeline(at, |timeline| timeline.seek(*point)),
             EventKind::Played => here.change_timeline(at, Timed::play),
             EventKind::Paused => here.change_timeline(at, Timed::pause),
             EventKind::Finished => here.change_timeline(at, Timed::end),
+            EventKind::Timeline { duration } => {
+                if here.resource.is_some() {
+                    here.run_to(at);
+                    here.timeline = Some(Timed::reported(here.timeline, *duration));
+                    here.change_timeline(at, |_| {});
+                }
+            }
             EventKind::Black { on } => self.black = *on,
             EventKind::Cleared => {
                 *here = Spot {
@@ -589,10 +626,7 @@ impl Show {
             }
             EventKind::BackToPlan => {
                 if let Some(back) = self.back.take() {
-                    *here = back;
-                    if here.playback() == Some(Playback::Playing) {
-                        here.playing_since = Some(at);
-                    }
+                    *here = back.resumed(at);
                 }
             }
             EventKind::Edited { .. } => {}

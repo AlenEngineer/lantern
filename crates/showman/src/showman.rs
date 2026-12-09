@@ -944,7 +944,7 @@ mod tests {
                     }
                     Op::Seek(at) => {
                         stage.seek(secs(at));
-                        own.seek(duration.map_or(secs(at), |end| secs(at).min(end)));
+                        own.seek(secs(at));
                     }
                     Op::End => {
                         stage.report(id, MediaReport::Ended);
@@ -955,6 +955,18 @@ mod tests {
             }
         }
         assert_eq!(Timed::guessed(&document()), None);
+
+        // A timeline the stage finds in what was guessed as frames.
+        let mut stage = Showman::new();
+        stage.show(document());
+        let id = program_id(&stage);
+        stage.report(
+            id,
+            MediaReport::Timeline {
+                duration: Some(secs(9)),
+            },
+        );
+        assert_eq!(Timed::reported(None, Some(secs(9))), timed(&stage));
     }
 
     #[test]

@@ -230,13 +230,14 @@ The two working modes meet here:
 
 A **`Show`** is a service as it was performed: an append-only log of
 `ShowEvent`s (took this from the plan, a search, the shelf or history; reached
-a step; moved to that frame or point; played, paused, played to the end; went
-black, cleared; back to the plan; edited the plan; ended), each with its time,
+a step; moved to that frame or point; played, paused, played to the end; the
+stage found a timeline or its length; went black, cleared; back to the plan;
+edited the plan; ended), each with its time,
 after a header naming when it started and a snapshot of the plan it ran. What
 the run needs is a pure fold of that log: where the service is (step, frame,
 media point, and playback: audio and video go on playing, as the stage plays
-them, and change by the stage's own rules, `Timed::play`, `pause`, `seek` and
-`end`), where "back
+them, and change by the stage's own rules, `Timed::reported`, `play`, `pause`,
+`seek` and `end`, which the stage's own operations are tested against), where "back
 to the plan" returns to (the last place on the plan before the current detour,
 frame and all; nothing once the plan is rejoined), when each step was first
 reached, the elapsed time, everything shown, and the service's own copy of its
@@ -496,7 +497,8 @@ These are short ADRs. Add new ones at the end.
     so the plan's file never changes by being run. Old logs are replayed by
     what their commands mean, so a change to how a `ShowEvent` or a
     `PlanCommand` is written, or to what a command does, raises
-    `SHOW_FORMAT_VERSION`.
+    `SHOW_FORMAT_VERSION`. A format 1 log with every kind of event and edit
+    (`show/v1.jsonl`) must go on reading as it did.
 
 ## Writing a new source
 

@@ -273,12 +273,11 @@ impl Media {
             }),
             (Media::Timed(_), R::Frames(_)) => None,
 
-            (Media::Timed(timed), R::Timeline { duration }) => Some(Media::Timed(Timed {
-                duration: *duration,
-                ..*timed
-            })),
+            (Media::Timed(timed), R::Timeline { duration }) => {
+                Some(Media::Timed(Timed::reported(Some(*timed), *duration)))
+            }
             (Media::Frames { .. } | Media::Failed { .. }, R::Timeline { duration }) => {
-                Some(Media::Timed(Timed::start(*duration)))
+                Some(Media::Timed(Timed::reported(None, *duration)))
             }
 
             (Media::Timed(timed), R::Position(position)) if timed.playback != Playback::Ended => {
@@ -322,9 +321,20 @@ impl Timed {
         }
     }
 
-    /// Moves the playhead. A timeline moved off its end is no longer ended.
+    /// The timeline after the stage reports one `duration` long: `was`,
+    /// with that length, or, where there was none, a new one paused at the
+    /// start. As [`MediaReport::Timeline`] does.
+    pub fn reported(was: Option<Timed>, duration: Option<Duration>) -> Timed {
+        match was {
+            Some(was) => Timed { duration, ..was },
+            None => Timed::start(duration),
+        }
+    }
+
+    /// Moves the playhead, clamped to the length when known. A timeline
+    /// moved off its end is no longer ended.
     pub fn seek(&mut self, position: Duration) {
-        self.position = position;
+        self.position = self.duration.map_or(position, |end| position.min(end));
         if self.playback == Playback::Ended {
             self.playback = Playback::Paused;
         }

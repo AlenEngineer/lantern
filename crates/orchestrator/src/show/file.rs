@@ -37,7 +37,7 @@ pub enum ShowError {
     /// show.
     #[error("show {0} is being recorded elsewhere")]
     Busy(ShowId),
-    /// The show can't take the event.
+    /// The show can't take the event, or can't be written.
     #[error(transparent)]
     Refused(#[from] Refused),
 }
@@ -98,16 +98,15 @@ impl Show {
 
     /// The show as its file holds it: the header, then a line per event.
     pub fn to_jsonl(&self) -> Result<Vec<u8>, ShowError> {
-        let unwritable = |error: serde_json::Error| Refused::Unwritable(error.to_string());
         let mut out = line(&HeaderOut {
             lantern_show: SHOW_FORMAT_VERSION,
             id: self.id(),
             started: self.started(),
             plan: self.plan_ref(),
         })
-        .map_err(unwritable)?;
+        .map_err(Refused::unwritable)?;
         for event in self.events() {
-            out.extend(line(event).map_err(unwritable)?);
+            out.extend(line(event).map_err(Refused::unwritable)?);
         }
         Ok(out)
     }

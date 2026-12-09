@@ -234,6 +234,60 @@ fn a_timeline_plays_as_it_goes_on_and_holds_at_its_end() {
 }
 
 #[test]
+fn a_timeline_the_stage_reports_sets_its_length_or_makes_one() {
+    let (mut show, [song, ..]) = show();
+    let length = |secs| EventKind::Timeline {
+        duration: Some(Duration::from_secs(secs)),
+    };
+    // Nothing on stage, nothing to report on or seek.
+    show.record(at(0), length(5)).unwrap();
+    show.record(
+        at(0),
+        EventKind::Moved {
+            to: Position::Media(Duration::from_secs(3)),
+        },
+    )
+    .unwrap();
+    assert_eq!(show.place().timeline, None);
+
+    show.record(at(10), took("video", Some(song), Origin::Plan, 0))
+        .unwrap();
+    show.record(at(11), length(30)).unwrap();
+    // It stops at its length, and ends there.
+    assert_eq!(
+        show.place().media_at(at(100)),
+        Some(Duration::from_secs(30))
+    );
+    show.record(at(41), EventKind::Finished).unwrap();
+    assert_eq!(
+        show.place().media_at(at(100)),
+        Some(Duration::from_secs(30))
+    );
+    show.record(
+        at(42),
+        EventKind::Moved {
+            to: Position::Media(Duration::from_secs(99)),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        show.place().media_at(at(100)),
+        Some(Duration::from_secs(30))
+    );
+    assert_eq!(show.place().playback(), Some(Playback::Paused));
+
+    // Something guessed as a still that turns out to play: paused at the
+    // start, as the stage makes it.
+    show.record(at(50), took("image", Some(song), Origin::Plan, 0))
+        .unwrap();
+    show.record(at(51), EventKind::Timeline { duration: None })
+        .unwrap();
+    assert_eq!(show.place().playback(), Some(Playback::Paused));
+    show.record(at(52), EventKind::Played).unwrap();
+    assert_eq!(show.place().media_at(at(55)), Some(Duration::from_secs(3)));
+}
+
+#[test]
 fn a_live_slot_filled_from_a_search_is_on_the_plan() {
     let (plan, _) = plan();
     let mut plan = plan;
@@ -443,6 +497,9 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         EventKind::Moved {
             to: Position::Media(Duration::from_millis(1500)),
         },
+        EventKind::Timeline {
+            duration: Some(Duration::from_millis(90_500)),
+        },
         EventKind::Played,
         EventKind::Finished,
         EventKind::Played,
@@ -536,6 +593,8 @@ fn a_show_in_memory_is_the_show_its_file_reads_back_as() {
                 target: Some(Duration::from_millis(90_500)),
             },
         },
+        took("video", Some(song), Origin::Plan, 0),
+        EventKind::Paused,
         EventKind::Moved {
             to: Position::Media(Duration::from_nanos(1_500_000_001)),
         },
@@ -908,4 +967,145 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
             }
         }
     }
+}
+
+/// A show with every kind of event and every kind of edit, as format 1
+/// writes it: `v1.jsonl` beside this file holds it.
+fn golden() -> Show {
+    use crate::timing::TimeOfDay;
+    use crate::{Carry, NoteOn, StepSound};
+
+    let (mut plan, [song, note, reading]) = plan();
+    let welcome = plan
+        .add_note(&[NoteOn::Step(note)], "Greet visitors")
+        .unwrap();
+    let mut show = Show::new(at(0), Some(PlanRef::new(Some("sunday.json".into()), plan))).unwrap();
+    let place = |index| Place {
+        index,
+        section: None,
+    };
+    let mut n = 0;
+    let mut record = |show: &mut Show, kind: EventKind| {
+        n += 1;
+        show.record(nth(n), kind).unwrap();
+    };
+    for kind in every_kind([song, note, reading]) {
+        record(&mut show, kind);
+    }
+    let edits = [
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Offering", Action::Note)],
+            at: place(1),
+        },
+        PlanCommand::CreateSectionWithSteps {
+            name: "Word".into(),
+            steps: vec![Step::new("Sermon", Action::Blank)],
+            at: place(5),
+        },
+        PlanCommand::MoveSteps {
+            ids: vec![song],
+            to: place(2),
+            how: Carry::Stripped,
+        },
+        PlanCommand::RemoveSteps { ids: vec![reading] },
+        PlanCommand::DuplicateSteps { ids: vec![song] },
+        PlanCommand::RenameStep {
+            id: song,
+            label: "Opening song".into(),
+        },
+        PlanCommand::SetStepSound {
+            id: song,
+            sound: Some(Box::new(StepSound::new(resource("bell")))),
+        },
+        PlanCommand::SetTitle {
+            title: "Sunday, again".into(),
+        },
+        PlanCommand::SetStarts {
+            starts: TimeOfDay::parse("10:30"),
+        },
+        PlanCommand::SetTarget {
+            target: Some(Duration::from_secs(5400)),
+        },
+        PlanCommand::SetTemplate { template: false },
+        PlanCommand::SetNoteText {
+            id: welcome,
+            text: "Greet everyone".into(),
+        },
+        PlanCommand::RemoveNote { id: welcome },
+    ];
+    for command in edits {
+        record(&mut show, EventKind::Edited { command });
+    }
+    let copy = show.plan().unwrap();
+    let section = copy
+        .steps()
+        .iter()
+        .find(|step| step.is_section())
+        .unwrap()
+        .id;
+    let mut sermon = copy
+        .steps()
+        .iter()
+        .find(|step| step.label == "Sermon")
+        .unwrap()
+        .clone();
+    sermon.estimate = Some(Duration::from_secs(1800));
+    record(
+        &mut show,
+        EventKind::Edited {
+            command: PlanCommand::MoveSection {
+                section,
+                to: place(0),
+            },
+        },
+    );
+    record(
+        &mut show,
+        EventKind::Edited {
+            command: PlanCommand::ReplaceStep {
+                step: Box::new(sermon),
+            },
+        },
+    );
+    record(&mut show, EventKind::Ended);
+    show
+}
+
+/// Writes `v1.jsonl` again. Only for a new format: a log this version
+/// wrote must go on reading as it did.
+#[test]
+#[ignore = "writes the format 1 fixture"]
+fn write_the_format_1_log() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/show/v1.jsonl");
+    std::fs::write(path, golden().to_jsonl().unwrap()).unwrap();
+}
+
+#[test]
+fn a_format_1_log_reads_as_it_did() {
+    let (read, report) = Show::from_jsonl(include_bytes!("v1.jsonl")).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    let golden = golden();
+    assert_same(&golden, &read);
+    assert_eq!(read.events().len(), 34);
+    let kinds: std::collections::BTreeSet<String> = read
+        .events()
+        .iter()
+        .map(|event| match &event.kind {
+            EventKind::Edited { command } => format!("{command:?}")
+                .split([' ', '(', '{'])
+                .next()
+                .unwrap()
+                .to_owned(),
+            kind => format!("{kind:?}")
+                .split([' ', '(', '{'])
+                .next()
+                .unwrap()
+                .to_owned(),
+        })
+        .collect();
+    assert_eq!(
+        kinds.len(),
+        15 + 11,
+        "every command and every other kind: {kinds:?}"
+    );
 }
