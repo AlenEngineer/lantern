@@ -742,7 +742,7 @@ impl App {
 
     /// What was shown since Live began, for showing again.
     fn phone_shown(&self) -> Vec<Shown> {
-        let on = self.stage.program.as_ref().map(|scene| &scene.resource.id);
+        let on = self.stage.program.as_ref().map(|scene| &scene.resource);
         self.engine
             .0
             .log()
@@ -754,7 +754,7 @@ impl App {
                 at: chrono::DateTime::<chrono::Local>::from(entry.at)
                     .format("%H:%M")
                     .to_string(),
-                live: on == Some(&entry.resource.id),
+                live: on.is_some_and(|on| on.shows_same(&entry.resource)),
                 title: entry.resource.title,
             })
             .collect()
