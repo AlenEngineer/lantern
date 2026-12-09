@@ -153,11 +153,6 @@ impl History {
         self.saved = Some(revision);
     }
 
-    /// No state of the plan known here is saved.
-    pub(crate) fn forget_saved(&mut self) {
-        self.saved = None;
-    }
-
     /// Forgets every edit: another plan came in, at `revision`, saved.
     pub(crate) fn restart(&mut self, revision: u64) {
         let edits = self.edits;

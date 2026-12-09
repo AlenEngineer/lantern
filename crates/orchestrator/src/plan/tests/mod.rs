@@ -85,8 +85,8 @@ fn a_step_id_is_the_number_it_is_saved_as() {
 fn a_step_shows_its_own_or_the_picture_in_its_place() {
     let mut plan = Plan::default();
     let hymn = plan.show(resource("hymn"));
-    let (own, other) = (resource("hymn").id, resource("other").id);
-    let shows = |plan: &Plan, id| plan.get(hymn).unwrap().shows(id);
+    let (own, other) = (resource("hymn"), resource("other"));
+    let shows = |plan: &Plan, seen| plan.get(hymn).unwrap().shows(seen);
     assert!(shows(&plan, &own) && !shows(&plan, &other));
 
     plan.get_mut(hymn).unwrap().picture = Picture::File(resource("other"));
@@ -100,6 +100,12 @@ fn a_step_shows_its_own_or_the_picture_in_its_place() {
 
     let prayer = plan.push("Prayer", Action::Blank);
     assert!(!plan.get(prayer).unwrap().shows(&own), "it shows nothing");
+
+    // Its own with other words since is not what it shows now.
+    plan.get_mut(hymn).unwrap().picture = Picture::Own;
+    let mut before = own.clone();
+    before.location = Location::Inline("the words before".into());
+    assert!(shows(&plan, &own) && !shows(&plan, &before));
 }
 
 #[test]

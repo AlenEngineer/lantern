@@ -1109,10 +1109,10 @@ impl App {
             .into_iter()
             .skip(self.service.live_from)
             .collect();
-        let on = self.stage.program.as_ref().map(|scene| &scene.resource.id);
+        let on = self.stage.program.as_ref().map(|scene| &scene.resource);
         let mut rows = column![].spacing(2);
         for entry in &shown {
-            let live = on == Some(&entry.resource.id);
+            let live = on.is_some_and(|on| on.shows_same(&entry.resource));
             let colour = if live { p.tertiary } else { p.on_surface };
             rows = rows.push(
                 row![

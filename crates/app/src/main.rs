@@ -288,6 +288,18 @@ pub(crate) struct Left {
     pub(crate) more: bool,
 }
 
+/// What a step shows, compared as [`lantern_engine::Resource::shows_same`]
+/// compares: by what is shown, not by every field, and not by the id
+/// alone, since a text keeps its id when its words change.
+#[derive(Debug, Clone)]
+pub(crate) struct Shows(pub(crate) lantern_engine::Resource);
+
+impl PartialEq for Shows {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.shows_same(&other.0)
+    }
+}
+
 struct App {
     engine: Shared<Engine>,
     library: Shared<Library>,
@@ -378,7 +390,7 @@ struct App {
     pub(crate) balk: Option<(Option<iced::Point>, bool)>,
     /// The plan's file and its steps with what each shows, as last looked
     /// at: a step that is new or shows something else flashes.
-    seen: (Option<PathBuf>, HashMap<StepId, Option<ResourceId>>),
+    seen: (Option<PathBuf>, HashMap<StepId, Option<Shows>>),
     /// The plan's revision when `seen` was last taken: an update that
     /// finds it the same has nothing in the plan to look at again.
     seen_at: Option<u64>,
@@ -435,7 +447,7 @@ impl App {
                 ));
             }
         }));
-        let usage = usage::Usage::read(&store.data());
+        let usage = usage::Usage::open(&store.data());
         // The look where a plan says nothing of its own.
         engine.0.set_default_look(config.stage.clone());
         let plans = Plans::start(store, &engine.0);
@@ -714,11 +726,8 @@ impl App {
             subscriptions.push(iced::event::listen_with(cursor_event));
         }
         // Changes waiting to be saved are written once they're due.
-        if self.plan_files.plans.due().is_some() {
-            subscriptions.push(
-                iced::time::every(Duration::from_millis(200))
-                    .map(|_| Message::PlanFiles(PlanFilesMsg::SaveDue)),
-            );
+        if let Some(due) = self.plan_files.plans.due() {
+            subscriptions.push(Subscription::run_with(due, save_when_due));
         }
         // A search on screen follows files added to or removed from a folder.
         if !self.searching.search.query.is_empty() {
@@ -911,6 +920,14 @@ fn in_thread<T: Send + 'static>(
             .await
             .unwrap_or_else(|_| Err("it stopped before it finished".into()))
     }
+}
+
+/// Wakes the app once, at `due`, to write the plan's changes waiting
+/// for then ([`Plans::keep`]), and is done.
+fn save_when_due(due: &Instant) -> impl iced::futures::Stream<Item = Message> + use<> {
+    use iced::futures::StreamExt as _;
+    let wait = due.saturating_duration_since(Instant::now());
+    iced::futures::stream::once(after(wait)).map(|()| Message::PlanFiles(PlanFilesMsg::SaveDue))
 }
 
 fn after(delay: Duration) -> impl Future<Output = ()> {

@@ -323,11 +323,6 @@ impl Session {
         self.history.mark_saved(revision);
     }
 
-    /// The plan is not saved anywhere, as it is now or as it was.
-    pub fn forget_saved(&mut self) {
-        self.history.forget_saved();
-    }
-
     /// Whether the plan is other than the one saved: its revision isn't
     /// the saved one.
     pub fn is_dirty(&self) -> bool {
@@ -336,7 +331,7 @@ impl Session {
 
     /// Swaps in a different plan and starts over. The log is kept; the
     /// edits of the plan before are forgotten, and the new plan counts
-    /// as saved ([`forget_saved`](Self::forget_saved) says it isn't).
+    /// as saved.
     pub fn replace_plan(&mut self, plan: Plan) {
         self.plan = plan;
         self.revision += 1;
@@ -1277,9 +1272,6 @@ mod tests {
         assert!(!s.is_dirty());
         s.redo();
         assert!(s.is_dirty());
-        s.forget_saved();
-        s.undo();
-        assert!(s.is_dirty(), "saved nowhere now");
 
         // Saved from a copy taken earlier: an edit since keeps it dirty.
         let at = s.revision();

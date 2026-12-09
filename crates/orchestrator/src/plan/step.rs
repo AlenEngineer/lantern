@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use lantern_resource::{Query, Resource, ResourceId};
+use lantern_resource::{Query, Resource};
 use lantern_showman::{FadeTime, Layout, LookChange};
 use serde::{Deserialize, Serialize};
 
@@ -313,16 +313,17 @@ impl Step {
         matches!(self.action, Action::Section { .. })
     }
 
-    /// Whether the resource `id` is what this step puts on stage: its
-    /// own, the picture set in its place, any picture kept from before,
-    /// never one when it shows nothing.
-    pub fn shows(&self, id: &ResourceId) -> bool {
+    /// Whether `seen` is what this step puts on stage: its own, the
+    /// picture set in its place, any picture kept from before, never one
+    /// when it shows nothing. Its own as it is now: a text whose words
+    /// were changed since it went on is not ([`Resource::shows_same`]).
+    pub fn shows(&self, seen: &Resource) -> bool {
         let Action::Show { resource } = &self.action else {
             return false;
         };
         match &self.picture {
-            Picture::Own => resource.id == *id,
-            Picture::File(file) => file.id == *id,
+            Picture::Own => resource.shows_same(seen),
+            Picture::File(file) => file.shows_same(seen),
             Picture::Keep => true,
             Picture::Black => false,
         }

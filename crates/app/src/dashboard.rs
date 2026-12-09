@@ -2417,7 +2417,7 @@ impl App {
         let step = self.cued()?;
         match (&self.stage.preview, &step.action) {
             (None, _) => Some(step),
-            (Some(scene), Action::Show { resource }) if resource.id == scene.resource.id => {
+            (Some(scene), Action::Show { resource }) if resource.shows_same(&scene.resource) => {
                 Some(step)
             }
             (Some(_), _) => None,
@@ -2593,7 +2593,7 @@ impl App {
             .picked()
             .cloned()
             .or_else(|| self.shelf.pick.as_ref().and_then(|id| self.shelf_file(id)))?;
-        (pick.id != shown.id).then_some((step, pick))
+        (!pick.shows_same(shown)).then_some((step, pick))
     }
 
     fn next_section(&self) -> Vec<Element<'_, Message>> {

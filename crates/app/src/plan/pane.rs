@@ -2989,7 +2989,7 @@ impl App {
         let at = self
             .stage
             .picture()
-            .filter(|scene| on_stage && scene.resource.id == resource.id)
+            .filter(|scene| on_stage && scene.resource.shows_same(resource))
             .map(lantern_engine::Scene::frame);
         let id = step.id;
         // Each is a way to its slide: in a run it goes on the projector,
@@ -3154,7 +3154,7 @@ impl App {
                 self.stage
                     .program
                     .as_ref()
-                    .is_some_and(|scene| step.shows(&scene.resource.id))
+                    .is_some_and(|scene| step.shows(&scene.resource))
                     || self.apart_of(step.id).is_some()
             }
             _ => false,
@@ -4057,7 +4057,7 @@ impl App {
         };
         // How far the stage is into this step, when it is the one up.
         let on_stage = |step: &Step| match (&step.action, &self.stage.program) {
-            (Action::Show { resource }, Some(scene)) if scene.resource.id == resource.id => {
+            (Action::Show { resource }, Some(scene)) if scene.resource.shows_same(resource) => {
                 Some(progress(&scene.media, &scene.resource).map_or(0.0, |(_, done)| done))
             }
             _ => None,
@@ -4932,7 +4932,7 @@ impl App {
             .stage
             .program
             .as_ref()
-            .is_some_and(|scene| scene.resource.id == resource.id);
+            .is_some_and(|scene| scene.resource.shows_same(resource));
         let tone = match (on_stage, lined_up) {
             (true, _) => Tone::Live,
             (false, true) => Tone::Selected,
@@ -5017,7 +5017,7 @@ impl App {
             .stage
             .program
             .as_ref()
-            .is_some_and(|scene| scene.resource.id == resource.id);
+            .is_some_and(|scene| scene.resource.shows_same(resource));
         let issue = crate::run::ready::issue_of(
             resource,
             self.config.youtube,

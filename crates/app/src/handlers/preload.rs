@@ -40,7 +40,7 @@ impl App {
         self.engine.0.edit_plan(|plan| {
             plan.standby
                 .iter()
-                .position(|r| r.id == preview.resource.id)
+                .position(|r| r.shows_same(&preview.resource))
         })
     }
 

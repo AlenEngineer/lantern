@@ -194,15 +194,19 @@ impl App {
         let Some(Popover::Text(draft)) = &self.popover else {
             return Task::none();
         };
-        let Some(made) = library::text_source().written(&draft.content.text()) else {
+        let written = draft.content.text();
+        if lantern_source_text::written_body(&written).is_none() {
             return Task::none();
-        };
+        }
         let goes = draft.goes;
         if !self.text_target(goes) {
             return self.close_popover();
         }
         match goes {
             TextGoes::NewAfter(after) => {
+                let Some(made) = library::text_source().written(&written) else {
+                    return Task::none();
+                };
                 // Where Ctrl+Enter adds a result: after the step, or with
                 // none where a new step goes.
                 let after = after.filter(|id| self.engine.0.plan().get(*id).is_some());
@@ -214,12 +218,15 @@ impl App {
                 let Some(mut step) = self.engine.0.plan().get(id).cloned() else {
                     return self.close_popover();
                 };
+                let Action::Show { resource: was } = &step.action else {
+                    return self.close_popover();
+                };
+                let Some(made) = library::text_source().edited(was, &written) else {
+                    return Task::none();
+                };
                 // A step named after its words is named after the new
                 // ones; a name the operator gave stays.
-                let named_after = match &step.action {
-                    Action::Show { resource } => resource.title == step.label,
-                    _ => false,
-                };
+                let named_after = was.title == step.label;
                 if named_after || step.label.trim().is_empty() {
                     step.label.clone_from(&made.title);
                 }
@@ -505,7 +512,10 @@ mod tests {
         let written = library::text_source()
             .written("Bienvenidos\na todos\n\nDios les bendiga")
             .unwrap();
-        assert_eq!(*resource, written);
+        assert_eq!(resource.location, written.location);
+        assert_eq!(resource.title, written.title);
+        assert!(resource.id.belongs_to(library::text_source().id()));
+        let first_id = resource.id.clone();
         assert_eq!(resource.kind, Kind::Text);
         assert_eq!(
             resource.location.as_text(),
@@ -534,6 +544,41 @@ mod tests {
         assert_eq!(step.label, "Welcome words");
         assert_eq!(written_text(step), Some("Hola"));
         assert_eq!(plan.len(), steps + 1);
+        // The same text with new words: its id stays, and with it its usage.
+        let Action::Show { resource } = &step.action else {
+            panic!("it shows the text");
+        };
+        assert_eq!(resource.id, first_id);
+    }
+
+    #[test]
+    fn a_verses_words_changed_are_the_operators_own_text() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        planned(&mut app);
+        let verse = Resource::new(
+            ResourceId::new(&SourceId::new("bible-rvr").unwrap(), "John.3.16"),
+            "Juan 3:16",
+            Kind::Text,
+            Location::Inline("Porque de tal manera".into()),
+        );
+        let id = app.engine.0.edit_plan(|plan| plan.show(verse));
+        popover(&mut app, PopoverMsg::OpenText(TextGoes::Replace(id)));
+        let Some(Popover::Text(draft)) = &mut app.popover else {
+            panic!("its words open");
+        };
+        draft.content = text_editor::Content::with_text("Porque de tal manera amó Dios");
+        popover(&mut app, PopoverMsg::Commit);
+        let plan = app.engine.0.plan();
+        let Action::Show { resource } = &plan.get(id).unwrap().action else {
+            panic!("it shows the text");
+        };
+        // Not John 3:16 any more: its words are the operator's.
+        assert!(resource.id.belongs_to(library::text_source().id()));
+        assert_eq!(
+            resource.location.as_text(),
+            Some("Porque de tal manera amó Dios")
+        );
     }
 
     #[test]

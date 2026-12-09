@@ -11,8 +11,7 @@ use iced::Task;
 use iced::futures::{SinkExt, Stream, StreamExt};
 use iced::widget::operation;
 use lantern_engine::{
-    Action, Engine, Media, MediaReport, ResourceId, SceneId, StageEvent, StageFeed, StageState,
-    Step, StepId,
+    Action, Engine, Media, MediaReport, SceneId, StageEvent, StageFeed, StageState, Step, StepId,
 };
 
 use crate::dashboard::SEARCH_BOX;
@@ -22,7 +21,7 @@ use crate::output::pages::PageReady;
 use crate::plan::files;
 use crate::stage::Loaded;
 use crate::stage_view::frame_count;
-use crate::{App, Message, Shared, log, mode, stage};
+use crate::{App, Message, Shared, Shows, log, mode, stage};
 
 /// What the engine's stage feed and the app's clocks bring.
 #[derive(Debug, Clone)]
@@ -233,12 +232,14 @@ impl App {
             return;
         }
         self.seen_at = revision;
-        let steps: HashMap<StepId, Option<ResourceId>> = self.engine.0.edit_plan(|plan| {
+        // What each shows: a text whose words change keeps its id, and
+        // its step flashes all the same.
+        let steps: HashMap<StepId, Option<Shows>> = self.engine.0.edit_plan(|plan| {
             plan.steps()
                 .iter()
                 .map(|step| {
                     let shows = match &step.action {
-                        Action::Show { resource } => Some(resource.id.clone()),
+                        Action::Show { resource } => Some(Shows(resource.clone())),
                         _ => None,
                     };
                     (step.id, shows)
@@ -334,7 +335,7 @@ impl App {
             Action::Show { resource } => self
                 .stage
                 .picture()
-                .filter(|scene| scene.resource.id == resource.id)
+                .filter(|scene| scene.resource.shows_same(resource))
                 .map_or(0, lantern_engine::Scene::frame),
             _ => 0,
         };
@@ -434,7 +435,7 @@ impl App {
                 && matches!(
                     (&step.action, &self.stage.program),
                     (lantern_engine::Action::Show { resource }, Some(scene))
-                        if resource.id == scene.resource.id
+                        if resource.shows_same(&scene.resource)
                 )
         });
         if self.service.mode != mode::Mode::Plan

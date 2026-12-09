@@ -284,7 +284,11 @@ impl App {
                 return self.switch_plan(Switch::FromTemplate(path));
             }
             PlanFilesMsg::SetTemplate(path, template) => {
-                if let Err(err) = self.plan_files.plans.store().set_template(&path, template) {
+                if let Err(err) =
+                    self.plan_files
+                        .plans
+                        .set_template(&self.engine.0, &path, template)
+                {
                     log(format!("plans: {}: {err}", path.display()));
                 }
                 // The list shows it in its new group.

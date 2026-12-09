@@ -1094,6 +1094,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
   shows what was on until the next page is ready. A big picture cut to no
   longer flashes black for a frame or two either.
 
+- A text slide keeps what Lantern knows about it when its words are
+  edited: fixing a typo with "edit text" no longer makes it a different
+  slide that was never used. A text's id is now short and no longer its
+  words; plans saved before still open. The record of what was used
+  (`usage` in the data folder) is now one JSON object a line, so no id can
+  break it: the old file, whose text ids ran over several lines and read
+  back wrong, is read with those records put back together and written
+  again the new way (an older Lantern reads that file as no usage at all).
+  Editing the words of a text that is on stage still shows "The plan is
+  waiting" until it is shown again with the new words.
+- Saving as you edit, followed up: a plan saved before it had a name
+  (`untitled.json`) takes its name in its file once named; a plan's file
+  changed or deleted outside Lantern is no longer overwritten by itself
+  (the reason shows, and Save or Try again replaces it); Ctrl+S's tick
+  shows only when the plan was saved; Make a copy while the name is being
+  typed names the original, and the copy “<name> copy”; and a save waits
+  for its moment without waking the app every 200 ms.
 - The projector never shows the mouse pointer or the desktop: the pointer
   is hidden over the stage window, and ending the service (or leaving
   Live) leaves the stage open and empty until you close it with F7 or

@@ -97,7 +97,12 @@ the source that produced it is gone or has been re-indexed.
   `Inline(text)` for lyrics, verses and announcements. In inline text, blank
   lines separate slides.
 - **`ResourceId`** is `"<source-id>:<key>"`. The prefix tells the engine
-  which source owns the resource. The key must be stable across scans.
+  which source owns the resource. The key must be stable across scans, and
+  is short and on one line: never the content itself. An id names the
+  thing, not what it says: a text written in Lantern gets a fresh id and
+  keeps it when its words are edited (text typed after `!x` is named by a
+  hash of its words). So whether two resources show the same is
+  `Resource::shows_same` (the id and the `Location`), not the id alone.
 
 ### Source, the extension point
 
@@ -227,6 +232,45 @@ The two working modes meet here:
   into a step.
 - **Detours.** Show anything at any time with `show_now`. The cursor
   doesn't move, and `resume` puts the current step back on stage.
+
+A **`Show`** is a service as it was performed: an append-only log of
+`ShowEvent`s (took this from the plan, a search, the shelf or history; reached
+a step; moved to that frame or point; played, paused, played to the end; the
+stage found a timeline or its length; went black, cleared; back to the plan;
+edited the plan; ended), each with its time,
+after a header naming when it started and a snapshot of the plan it ran. What
+the run needs is a pure fold of that log: where the service is (step, frame,
+media point, and playback: audio and video go on playing, as the stage plays
+them, and change by the stage's own rules, `Timed::reported`, `play`, `pause`,
+`seek` and `end`, which the stage's own operations are tested against), where "back
+to the plan" returns to (the last place on the plan before the current detour,
+frame and all; nothing once the plan is rejoined), when each step was first
+reached, the elapsed time, everything shown, and the service's own copy of its
+plan, which is the snapshot with every `Edited` command applied in order. Not
+in the log yet: how many times each loop has gone round and the seed drawn
+orders come from, which `Session` still keeps. The three are kept apart:
+
+- **`Plan`**: what was prepared. Its file changes only when the plan is
+  edited as a plan, never by running it.
+- **`Show`**: what happened while it ran. Mid-service edits go into the show's
+  copy, not the plan's file, and nothing the run did is written into the plan.
+- **`Session`**: today's runner, which still mixes the two (cursor, `log`,
+  `entered`, loop rounds, and a live slot's `shown` written into the plan).
+  The engine and app move onto `Show` in later changes, and the run state
+  leaves `Session` as `Show` takes each part of it.
+
+A `ShowStore` keeps each show as `<folder>/<id>.jsonl` (the app is to use
+`<data>/lantern/shows/`, once it records shows): the header line, then one
+line per event. A **`Recording`**, which `create` and `resume` return, is the
+only way an event reaches the file: it writes the line and flushes it to disk,
+then folds the event in, so the show in memory and its file never disagree,
+and each event is kept as its line reads back. It holds a lock on
+`<id>.lock` beside the file, so two Lanterns never record one show. The id is
+the start time in UTC, so names sort by time. Reading passes over a cut-off or
+garbled line and reports it, so a crash mid-write loses at most the event
+being written; `latest_unfinished` finds the newest show without an `Ended`
+to recover after a crash, and `resume` cuts a torn last line away before
+recording on.
 
 Two things the app shows are worked out here, with no screen in them:
 **`fill`** chooses, from lengths alone, the things that come to the time
@@ -458,6 +502,20 @@ These are short ADRs. Add new ones at the end.
     `with_stage` used to hand out the whole `Showman`, which skipped the log.
     Now each control is an engine method, and `operate` logs whatever new
     scene ends up on program. A new method can't forget to log.
+11. **A service is a log, and its plan is a copy.** What happens during a
+    service is appended to its `Show` as it happens, and the run is folded
+    from that log, never kept beside it (except, for now, loop rounds and the
+    draw seed, which `Session` still keeps). Edits made during the
+    service are logged `PlanCommand`s applied to the show's copy of the plan,
+    so the plan's file never changes by being run. Old logs are replayed by
+    what their commands mean, so a change to how a `ShowEvent` or a
+    `PlanCommand` is written, or to what a command does, raises
+    `SHOW_FORMAT_VERSION`. That includes the steps and resources they hold:
+    those are written as the plan's file and the resource crate write them,
+    with no version of their own. A format 1 log with every kind of event
+    and edit (`show/v1.jsonl`) must go on reading as it did. Times are kept
+    as finely as the platform's clock holds: Windows drops digits under
+    100 ns, which no fold notices.
 
 ## Writing a new source
 
@@ -466,7 +524,9 @@ These are short ADRs. Add new ones at the end.
 2. Implement `Source`. Pick `Capabilities::INDEXED`, `LIVE`, or both, or
    `ON_REQUEST` for a slow or metered live source. Return its `bangs()` if
    the operator should be able to search it alone.
-3. Build ids with `ResourceId::new(self.id(), key)` and a stable key.
+3. Build ids with `ResourceId::new(self.id(), key)` and a stable key:
+   short, on one line, not the content (hash it if the content is all
+   there is).
 4. Choose the `Kind` by *how it should be presented*. Put source-specific
    data in `meta` and document the keys in the crate docs.
 5. For live sources, return `Ok(vec![])` quickly for queries that aren't
