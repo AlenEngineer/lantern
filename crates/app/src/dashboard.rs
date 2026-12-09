@@ -22,7 +22,7 @@ use crate::library::search::SearchMsg;
 use crate::library::search::{Group, Live, supported};
 use crate::media::youtube::YoutubeVideo;
 use crate::mode::{ModeMsg, ShowMsg};
-use crate::own::OWN_SOURCES;
+use crate::own::{OWN_SOURCES, TEXT_BANG};
 use crate::plan::pane::{
     Facts, Says, Under, item_facts, section_hue, section_status, step_facts, under_name,
 };
@@ -45,6 +45,8 @@ pub const SEARCH_BOX: &str = "search";
 pub const RESULTS: &str = "results";
 /// The id of the preview while planning, to scroll it.
 pub const PREVIEW: &str = "plan-preview";
+/// The room under the last of the preview while planning.
+const PREVIEW_FOOT: f32 = 12.0;
 pub const NAME_BOX: &str = "plan-name";
 /// The field for the path of a plan to import.
 pub const IMPORT_BOX: &str = "plan-import";
@@ -61,9 +63,6 @@ const CENTRE_LEAST: f32 = 320.0;
 /// blackout, settings and what isn't ready): the plan's part of the strip
 /// leaves it this.
 const STRIP_RIGHT: f32 = 380.0;
-/// The same while planning, where the way into a service, wider, has
-/// Blackout's place. The bangs are counted apart.
-const STRIP_RIGHT_PLANNING: f32 = 460.0;
 /// About how wide the middle of the strip is while the stage is in use:
 /// the modes, and in a run the way out of it.
 const STRIP_MIDDLE: f32 = 340.0;
@@ -1194,20 +1193,8 @@ impl App {
         // way to the modes and to what is right of them.
         let header_room = match layout.strip {
             Strip::Planning => {
-                let clock = match clock_shown {
-                    true => crate::ui::widgets::steady("00:00", BODY) + 24.0,
-                    false => 0.0,
-                };
-                let unnamed = match search_named {
-                    true => 0.0,
-                    false => crate::ui::widgets::steady("Search", BODY) + 8.0,
-                };
-                let beside = crate::mode::SWITCH
-                    + 12.0
-                    + clock
-                    + STRIP_RIGHT_PLANNING
-                    + STRIP_BANG * bangs.len() as f32
-                    - unnamed;
+                let beside =
+                    crate::mode::SWITCH + 12.0 + right_wide + STRIP_BANG * bangs.len() as f32;
                 (self.centre_middle() - crate::mode::SWITCH / 2.0 - EDGE - 12.0)
                     .min(wide - 2.0 * EDGE - 24.0 - beside)
             }
@@ -1511,7 +1498,7 @@ impl App {
             match (&self.searching.search.scope, self.searching.search.bang()) {
                 (Scope::Bang(bang), Some(_)) => {
                     let sources = bang.sources.join(", ");
-                    let placeholder = if bang.bang == "t" {
+                    let placeholder = if bang.bang == TEXT_BANG {
                         "Write a slide".to_string()
                     } else {
                         format!("Search {sources}")
@@ -1607,7 +1594,7 @@ impl App {
             )),
             (_, Live::Waiting(_) | Live::Running(_)) => Some("Still searching…".into()),
             (Scope::Bang(bang), _) if search.text().is_empty() => {
-                if bang.bang == "t" {
+                if bang.bang == TEXT_BANG {
                     Some("Type the words for the slide.".into())
                 } else {
                     Some(format!(
@@ -2163,7 +2150,7 @@ impl App {
                     crate::stage_view::Over::Nothing,
                 ),
                 Edge::None,
-                2,
+                SQUARE_INSET,
             ),
             _ => empty_monitor(p, "Nothing on the projector", Edge::None),
         };
@@ -2270,6 +2257,8 @@ impl App {
     /// it.
     fn plan_preview(&self, width: f32) -> Element<'_, Message> {
         let p = self.palette;
+        // The bar has its own room beside what scrolls, as in every pane.
+        let inside = width - lantern_ui::SCROLLBAR_GUTTER;
         let mut head = row![
             caption(p, "PREVIEW"),
             hinted(
@@ -2289,16 +2278,19 @@ impl App {
                 Tone::Selected,
             ));
         }
+        // The step whose name and facts are under it: one added from the
+        // search, or opened to rename, is selected without being lined up,
+        // and is drawn all the same.
         let mut preview: Vec<Element<'_, Message>> = vec![
             head.into(),
-            self.preview_picture(self.cued_alone().as_ref(), Edge::Hairline),
+            self.preview_picture(self.previewed_step().as_ref(), Edge::Hairline),
         ];
         if let Some(controls) = self.rehearsal_controls() {
             preview.push(controls);
         }
         let frames = self.frames();
         let count = (!frames.is_empty()).then_some(frames.len());
-        if let Some(film) = self.filmstrip(frames, width) {
+        if let Some(film) = self.filmstrip(frames, inside) {
             preview.push(film);
         }
         // Its name, a step of the plan's in `primary`, and its facts.
@@ -2330,7 +2322,7 @@ impl App {
                 .vertical_spacing(6)
                 .into(),
         );
-        let mut preview = beside(preview, width);
+        let mut preview = beside(preview, inside);
         for problem in self.problems() {
             preview = preview.push(text(problem).size(META).color(p.error));
         }
@@ -2339,14 +2331,10 @@ impl App {
         {
             preview = preview.push(self.look_and_timing_card(&step, CardAt::Preview));
         }
-        // Its bar floats over its edge, only while there is more than
-        // fits, so the picture keeps the pane's width.
-        scrollable(preview)
-            .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new().width(4).scroller_width(4),
-            ))
-            .style(look::scrollbar)
-            .height(Fill)
+        // Scrolled to its end, the last of it stands clear of the pane's
+        // foot.
+        scrolling(preview.padding(iced::Padding::default().bottom(PREVIEW_FOOT)))
+            .width(width)
             .id(PREVIEW)
             .into()
     }
@@ -2410,8 +2398,8 @@ impl App {
     }
 
     /// What is being looked at, as a monitor with `edge`: what the
-    /// preview holds, else `cued`, the selected step that shows nothing
-    /// of its own.
+    /// preview holds, else `cued`, the selected step with nothing lined
+    /// up.
     fn preview_picture(&self, cued: Option<&Step>, edge: Edge) -> Element<'_, Message> {
         match (self.stage.preview.as_ref(), cued) {
             (Some(scene), _) => {
@@ -2436,6 +2424,18 @@ impl App {
                 Some(step)
             }
             (Some(_), _) => None,
+        }
+    }
+
+    /// Whether [`Op::AddToPlan`] has something to add, so its button is
+    /// there to press whenever its key would do something: while
+    /// searching, the result picked or else the first; otherwise what the
+    /// preview holds.
+    fn addable(&self) -> bool {
+        let search = &self.searching.search;
+        match search.text().is_empty() {
+            true => self.stage.preview.is_some(),
+            false => search.picked().is_some() || search.first().is_some(),
         }
     }
 
@@ -2470,17 +2470,18 @@ impl App {
             keys::with_key("Put it on the projector", Op::Enter),
             tooltip::Position::Top,
         );
-        let adds = |tone, label: &str, key: Op| {
-            hinted(
-                p,
-                pill(p, label, tone, PILL, has.then_some(op(Op::AddToPlan))).width(wide),
-                keys::with_key("After the selected step", key),
-                tooltip::Position::Top,
-            )
-        };
         let together = match self.searching() {
             true => self.searching.search.together().len(),
             false => 0,
+        };
+        let can_add = together > 0 || self.addable();
+        let adds = |tone, label: &str, key: Op| {
+            hinted(
+                p,
+                pill(p, label, tone, PILL, can_add.then_some(op(Op::AddToPlan))).width(wide),
+                keys::with_key("After the selected step", key),
+                tooltip::Position::Top,
+            )
         };
         let add_together = format!("Add {together} to the plan");
         let mut acts = vec![match (self.service.mode, self.can_edit()) {
@@ -2886,7 +2887,7 @@ impl App {
                 Message::Feed(FeedMsg::Broke(scene, why))
             }),
             edge,
-            2,
+            SQUARE_INSET,
         )
     }
 
@@ -2940,7 +2941,7 @@ impl App {
                         .padding(8),
                 ],
                 edge,
-                2,
+                ROUND_INSET,
             )
         };
         let picture: Element<'a, Message> = match (slide, content) {
@@ -2958,7 +2959,7 @@ impl App {
             (None, None) if still.is_some() => {
                 return marked(still.as_ref().unwrap(), None, loading);
             }
-            // A slide is a miniature of the stage, edge to edge.
+            // A slide is a miniature of the stage.
             (Some(body), _) => {
                 let look = &self.look;
                 return framed_with(
@@ -2968,13 +2969,15 @@ impl App {
                         crate::stage_view::Over::Text,
                     ),
                     edge,
-                    2,
+                    SQUARE_INSET,
                 );
             }
-            // A picture fills its frame, as a slide and a still do.
-            (None, Some(Content::Image(handle))) => return framed_with(thumb(handle), edge, 2),
+            // A picture fills its frame, as a still does.
+            (None, Some(Content::Image(handle))) => {
+                return framed_with(thumb(handle), edge, ROUND_INSET);
+            }
             (None, Some(Content::Pages(pages))) => {
-                return framed_with(thumb(&pages[frame.min(pages.len() - 1)]), edge, 2);
+                return framed_with(thumb(&pages[frame.min(pages.len() - 1)]), edge, ROUND_INSET);
             }
             (None, Some(Content::Video { .. })) => row![
                 look::icon(Icon::Play, 18.0, p.on_surface_variant),
@@ -3585,6 +3588,14 @@ fn framed<'a>(content: impl Into<Element<'a, Message>>, edge: Edge) -> Element<'
     framed_with(content, edge, 12)
 }
 
+/// How far inside a monitor's edge a picture with corners as round as the
+/// monitor's sits (see [`thumb`]): the width of its ring.
+const ROUND_INSET: u16 = 2;
+/// The same for one with square corners (a slide, a video): at the ring
+/// they would be drawn over the monitor's round ones, so it sits where a
+/// square corner just clears the ring's inner curve.
+const SQUARE_INSET: u16 = 5;
+
 /// A monitor, its content `padding` inside its edge.
 fn framed_with<'a>(
     content: impl Into<Element<'a, Message>>,
@@ -3627,13 +3638,123 @@ fn thumb(handle: &image::Handle) -> Element<'static, Message> {
         .height(Fill)
         .content_fit(iced::ContentFit::Contain)
         // Inside the monitor's edge, round as it is.
-        .border_radius(look::ROW_RADIUS - 2.0)
+        .border_radius(look::ROW_RADIUS - f32::from(ROUND_INSET))
         .into()
 }
 
 #[cfg(test)]
 mod tests {
     use super::opening;
+
+    /// Each text in `element` with the box it is set in, laid out with no
+    /// window.
+    fn words(mut element: iced::Element<'_, crate::Message>) -> Vec<(String, iced::Rectangle)> {
+        use iced::advanced::renderer::Headless;
+        use iced::advanced::widget::{Id, Operation, Tree};
+        use iced::advanced::{Layout, layout};
+        struct Words(Vec<(String, iced::Rectangle)>);
+        impl Operation for Words {
+            fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+                operate(self);
+            }
+            fn text(&mut self, _: Option<&Id>, bounds: iced::Rectangle, text: &str) {
+                self.0.push((text.to_string(), bounds));
+            }
+        }
+        let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .expect("a renderer that needs no window");
+        let mut tree = Tree::new(element.as_widget());
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(1280.0, 720.0));
+        let node = element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &limits);
+        let mut words = Words(Vec::new());
+        element
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &renderer, &mut words);
+        words.0
+    }
+
+    #[test]
+    fn a_step_selected_with_nothing_lined_up_is_pictured_while_planning() {
+        use crate::handlers::PlanEditMsg;
+        use lantern_source_clock::Clock;
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        const PANE: f32 = 320.0;
+        // Whether the preview's monitor sets `slide`: in a box as large
+        // as the monitor, where its name and facts are lines of text.
+        let pictured = |app: &crate::App, slide: &str| {
+            words(app.plan_preview(PANE))
+                .iter()
+                .any(|(text, at)| text == slide && at.width > PANE / 2.0 && at.height > 100.0)
+        };
+        let text = crate::library::text_source()
+            .written("Cristo\nvive")
+            .unwrap();
+        let countdown = crate::library::clock_source()
+            .resource(Clock::Down(std::time::Duration::from_secs(300)));
+        for (resource, slide) in [(text, "Cristo\nvive"), (countdown, "5:00")] {
+            // As Ctrl+Enter leaves the first result it adds: selected,
+            // and never lined up.
+            let id = app.engine.0.add_resource(app.selected, &resource);
+            app.selected = Some(id);
+            app.stage = app.engine.0.stage();
+            assert!(app.stage.preview.is_none());
+            assert!(pictured(&app, slide), "{slide:?}, not lined up");
+            // Clicked, it is lined up, and pictured the same.
+            let _ = app.update(crate::Message::PlanEdit(PlanEditMsg::Select(id)));
+            app.stage = app.engine.0.stage();
+            assert!(app.stage.preview.is_some());
+            assert!(pictured(&app, slide), "{slide:?}, lined up");
+            app.engine.0.clear_preview();
+        }
+    }
+
+    #[test]
+    fn add_to_the_plan_is_there_to_press_whenever_its_key_would_add() {
+        use crate::keys::Op;
+        use crate::library::search::SearchMsg;
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        assert!(!app.addable(), "nothing found, nothing looked at");
+        app.engine.0.reindex();
+        let _ = app.op(Op::Search);
+        let _ = app.update(crate::Message::Search(SearchMsg::Query("countdown".into())));
+        // Found, and none picked: the key adds the first.
+        assert!(app.searching.search.first().is_some());
+        assert!(app.searching.search.picked().is_none() && app.stage.preview.is_none());
+        assert!(app.addable());
+        let _ = app.op(Op::AddToPlan);
+        assert_eq!(app.engine.0.plan().len(), 1, "and what it says, it does");
+    }
+
+    #[test]
+    fn only_the_text_sources_box_asks_for_words_to_write() {
+        use crate::library::search::SearchMsg;
+        let note = |bang: &str| {
+            let home = tempfile::tempdir().unwrap();
+            let mut app = crate::handlers::tests::app(home.path());
+            let _ = app.update(crate::Message::Search(SearchMsg::Bang(bang.into())));
+            app.results_note(0).unwrap()
+        };
+        assert_eq!(note("x"), "Type the words for the slide.");
+        assert_eq!(note("t"), "Type what to look for in Time.");
+    }
+
+    #[test]
+    fn a_square_picture_clears_the_round_corners_of_its_monitor() {
+        use super::{ROUND_INSET, SQUARE_INSET};
+        use crate::ui::look::ROW_RADIUS;
+        // From the centre of the corner's curve to the picture's corner,
+        // against the ring's inner curve.
+        let reach = (ROW_RADIUS - f32::from(SQUARE_INSET)) * std::f32::consts::SQRT_2;
+        assert!(reach <= ROW_RADIUS - f32::from(ROUND_INSET), "{reach}");
+    }
 
     #[test]
     fn the_strip_leaves_out_whole_parts_least_wanted_first() {

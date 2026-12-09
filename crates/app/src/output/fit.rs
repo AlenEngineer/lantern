@@ -308,6 +308,18 @@ where
         layout::Node::new(bounds)
     }
 
+    // As iced's own text: what reads a screen for its words finds a
+    // slide's among them.
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn widget::Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.content);
+    }
+
     fn draw(
         &self,
         tree: &Tree,
