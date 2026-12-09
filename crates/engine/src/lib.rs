@@ -275,11 +275,6 @@ impl Engine {
         (session.plan().clone(), session.revision())
     }
 
-    /// The plan is not saved anywhere: one made from a template.
-    pub fn forget_plan_saved(&self) {
-        lock(&self.session).forget_saved();
-    }
-
     /// What a command would do to the plan, with the plan left as it
     /// is: where its rows land, the ids it would give, the spans it would
     /// change. See [`Plan::preview_command`].
@@ -329,8 +324,7 @@ impl Engine {
     }
 
     /// Replaces the plan and rewinds to the start. The edits of the plan
-    /// before are forgotten, and the new one counts as saved
-    /// ([`forget_plan_saved`](Self::forget_plan_saved) says it isn't).
+    /// before are forgotten, and the new one counts as saved.
     /// The stage is left alone: what is on keeps the look it went up with until something
     /// else goes on, or the default look is set again. With nothing on,
     /// the stage takes the new plan's look.
@@ -1547,8 +1541,6 @@ mod tests {
         engine.open_plan(&path).unwrap();
         assert!(!engine.plan_is_dirty(), "as it was read");
         assert_eq!(engine.undo_label(), None);
-        engine.forget_plan_saved();
-        assert!(engine.plan_is_dirty());
     }
 
     #[test]

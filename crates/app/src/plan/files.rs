@@ -13,7 +13,13 @@
 //! neither does reopening it at startup; whether the open plan has changes
 //! that aren't on disk is the engine's to say ([`Engine::plan_is_dirty`]).
 //! Only a write that fails leaves changes unsaved: Save shows then, and
-//! replacing the plan asks before they're lost.
+//! replacing the plan asks before they're lost. A file changed or removed
+//! outside Lantern since it was read or written is never overwritten by
+//! itself: that write fails, and Save (or Try again) replaces it.
+//!
+//! A plan saved before it had a name is in a file named after the default
+//! title (`untitled.json`); named later, its file takes the new name. A
+//! file named any other way keeps its name.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -95,8 +101,8 @@ pub(crate) enum PlanFilesMsg {
     TakeIn(lantern_engine::ResourceId),
     /// It was read again: how many pages it has now, or why it can't be.
     TookIn(lantern_engine::ResourceId, Result<usize, String>),
-    /// Time to see whether the plan's changes are due to be written
-    /// ([`Plans::keep`], which runs after every message).
+    /// The plan's changes are due to be written, at [`Plans::due`]: the
+    /// write is [`Plans::keep`]'s, which runs after every message.
     SaveDue,
 }
 
@@ -310,11 +316,12 @@ impl Store {
         }
     }
 
-    /// Makes the saved plan at `path` a template, or not.
-    pub fn set_template(&self, path: &Path, template: bool) -> io::Result<()> {
+    /// Makes the saved plan at `path` a template, or not. Never the open
+    /// plan's file: [`Plans::set_template`] sees to that.
+    fn set_template(&self, path: &Path, template: bool) -> io::Result<()> {
         let mut plan = Plan::load(path).map_err(io::Error::other)?;
         plan.template = template;
-        self.write(path, &plan)
+        self.write(path, &plan).map(|_| ())
     }
 
     /// A file for a new plan with this title that no other plan uses:
@@ -322,21 +329,52 @@ impl Store {
     fn free_path(&self, title: &str) -> PathBuf {
         let slug = slug(title);
         (1..)
-            .map(|n| match n {
-                1 => self.dir.join(format!("{slug}.json")),
-                n => self.dir.join(format!("{slug}-{n}.json")),
-            })
+            .map(|n| self.dir.join(format!("{}.json", numbered(&slug, n))))
             .find(|path| !path.exists())
             .expect("some numbered name is free")
     }
 
+    /// Renames the plan's file at `path`, just written, after `title`
+    /// while it is still named after the default title and the plan has
+    /// another; returns where the file is now. A file named any other way
+    /// keeps its name, and so does one that can't be renamed: the plan is
+    /// saved all the same, and the next write tries again.
+    ///
+    /// Where a file's name came from is told by the name alone, the one
+    /// record that outlives a restart: a plan the operator titled
+    /// "Untitled 2" keeps `untitled-2.json` while it keeps that title, and
+    /// renamed later, its file takes the new name too.
+    fn rename_after_title(&self, path: PathBuf, title: &str) -> PathBuf {
+        if path.parent() != Some(self.dir.as_path())
+            || !named_like(&path, &slug(&Plan::default().title))
+            || named_like(&path, &slug(title))
+        {
+            return path;
+        }
+        let to = self.free_path(title);
+        match std::fs::rename(&path, &to) {
+            Ok(()) => to,
+            Err(err) => {
+                crate::log(format!(
+                    "plans: couldn't rename {} after its plan: {err}",
+                    path.display()
+                ));
+                path
+            }
+        }
+    }
+
     /// Writes beside the file and renames over it, so a crash mid-write
-    /// never leaves half a plan.
-    pub(crate) fn write(&self, path: &Path, plan: &Plan) -> io::Result<()> {
+    /// never leaves half a plan. Returns the file as written, taken
+    /// before the rename (which keeps it), so nothing written after it is
+    /// taken for Lantern's.
+    fn write(&self, path: &Path, plan: &Plan) -> io::Result<Option<Stamp>> {
         std::fs::create_dir_all(&self.dir)?;
         let partial = path.with_extension("json.partial");
         std::fs::write(&partial, plan.to_json())?;
-        std::fs::rename(&partial, path)
+        let stamp = Stamp::of(&partial).ok();
+        std::fs::rename(&partial, path)?;
+        Ok(stamp)
     }
 
     /// Makes the folder plans are saved in unwritable, on any system and
@@ -413,6 +451,79 @@ pub enum Switch {
 /// typed into a step, is one write.
 pub const SAVE_AFTER: Duration = Duration::from_millis(800);
 
+/// A file as Lantern last read or wrote it: when it was modified, and
+/// how long it was. Different now, something else changed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    modified: SystemTime,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(path: &Path) -> io::Result<Stamp> {
+        let meta = std::fs::metadata(path)?;
+        Ok(Stamp {
+            modified: meta.modified()?,
+            len: meta.len(),
+        })
+    }
+}
+
+/// The open plan's file, and how it was when Lantern last read or wrote
+/// it.
+struct PlanFile {
+    path: PathBuf,
+    /// `None` where it couldn't be told: then nothing is compared.
+    seen: Option<Stamp>,
+}
+
+impl PlanFile {
+    /// The file as it is now, taken to be what Lantern is about to read.
+    fn at(path: PathBuf) -> PlanFile {
+        let seen = Stamp::of(&path).ok();
+        PlanFile { path, seen }
+    }
+
+    /// Why the file isn't as Lantern left it, if it isn't: changed,
+    /// moved or deleted by something else since.
+    fn changed_outside(&self) -> Option<&'static str> {
+        let seen = self.seen?;
+        match Stamp::of(&self.path) {
+            Ok(now) if now == seen => None,
+            Ok(_) => Some("it changed outside Lantern; Save replaces it"),
+            Err(_) => Some("it was moved or deleted outside Lantern; Save writes it again"),
+        }
+    }
+}
+
+/// Whether the file at `path` has a name [`Store::free_path`] gives a
+/// title with this slug: `slug.json`, `slug-2.json`, `slug-3.json`...
+fn named_like(path: &Path, slug: &str) -> bool {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| {
+            let n = match stem.strip_prefix(slug) {
+                Some("") => 1,
+                Some(rest) => match rest.strip_prefix('-').and_then(|n| n.parse().ok()) {
+                    Some(n) => n,
+                    None => return false,
+                },
+                None => return false,
+            };
+            // Read back exactly as written: never `-0`, `-02` or `-+2`.
+            n >= 1 && stem == numbered(slug, n)
+        })
+}
+
+/// The `n`th file name for a title with this slug, without `.json`:
+/// `slug`, then `slug-2`, `slug-3`...
+fn numbered(slug: &str, n: u32) -> String {
+    match n {
+        1 => slug.to_string(),
+        n => format!("{slug}-{n}"),
+    }
+}
+
 /// What the plan panel shows besides the steps.
 #[derive(Debug)]
 pub enum Mode {
@@ -445,7 +556,7 @@ impl Notice {
 /// whether it is as it was saved.
 pub struct Plans {
     store: Store,
-    file: Option<PathBuf>,
+    file: Option<PlanFile>,
     pub mode: Mode,
     pub notice: Option<Notice>,
     /// The plan just deleted and the file it had, until another plan is
@@ -504,7 +615,7 @@ impl Plans {
 
     /// The open plan's file, once it has one.
     pub fn file(&self) -> Option<&Path> {
-        self.file.as_deref()
+        self.file.as_ref().map(|file| file.path.as_path())
     }
 
     /// Whether `plan` is a new one nobody has touched: it gets a name first.
@@ -550,7 +661,7 @@ impl Plans {
                 if matches!(self.notice, Some(Notice::Done(_))) {
                     self.notice = None;
                 }
-                self.write_out(engine);
+                self.write_out(engine, false);
             }
             Some(_) => {}
         }
@@ -561,7 +672,7 @@ impl Plans {
     /// typed isn't taken in; it is the operator's to finish. Returns
     /// whether nothing is left unsaved.
     pub fn flush(&mut self, engine: &Engine) -> bool {
-        !self.has_changes(engine) || self.write_out(engine)
+        !self.has_changes(engine) || self.write_out(engine, false)
     }
 
     /// Whether the plan has changes a write would keep: it differs from
@@ -578,11 +689,12 @@ impl Plans {
     }
 
     /// Saves to the plan's file, or to a new one named after its title,
-    /// and says so. A name being edited is applied first. Returns whether
+    /// and says so. A name being edited is applied first. The operator
+    /// asked: a file changed outside Lantern is replaced. Returns whether
     /// it saved.
     pub fn save(&mut self, engine: &Engine) -> bool {
         self.submit_name(engine);
-        if !self.write_out(engine) {
+        if !self.write_out(engine, true) {
             return false;
         }
         // The plan's name, not its file's: errors are where a path helps.
@@ -591,22 +703,38 @@ impl Plans {
     }
 
     /// Writes the plan to its file, or to a new one named after its
-    /// title, which is then the one reopened at the next start. A failure
+    /// title, which is then the one reopened at the next start. Its file
+    /// changed outside Lantern is left alone unless `overwrite`. A failure
     /// is in the notice. Returns whether it saved.
-    fn write_out(&mut self, engine: &Engine) -> bool {
+    ///
+    /// On the UI thread: a plan is small, and the write is over before the
+    /// next frame on a local drive.
+    fn write_out(&mut self, engine: &Engine, overwrite: bool) -> bool {
         self.due = None;
         let (plan, revision) = engine.plan_and_revision();
-        let path = self
-            .file
+        let was = self.file().map(Path::to_path_buf);
+        let path = was
             .clone()
             .unwrap_or_else(|| self.store.free_path(&plan.title));
-        if let Err(err) = self.store.write(&path, &plan) {
-            self.notice = Some(Notice::couldnt("save", &path, err));
-            self.failed_at = Some(revision);
-            return false;
-        }
+        let outside = match &self.file {
+            Some(file) if !overwrite => file.changed_outside(),
+            _ => None,
+        };
+        let written = match outside {
+            Some(why) => Err(io::Error::other(why)),
+            None => self.store.write(&path, &plan),
+        };
+        let seen = match written {
+            Ok(seen) => seen,
+            Err(err) => {
+                self.notice = Some(Notice::couldnt("save", &path, err));
+                self.failed_at = Some(revision);
+                return false;
+            }
+        };
+        let path = self.store.rename_after_title(path, &plan.title);
         // A new file is the one the next start reopens.
-        let forgotten = match self.file.as_ref() == Some(&path) {
+        let forgotten = match was.as_ref() == Some(&path) {
             true => None,
             false => self.unremembered(&path, &format!("Saved “{}”", plan.title)),
         };
@@ -617,9 +745,23 @@ impl Plans {
             self.notice = None;
         }
         self.failed_at = None;
-        self.file = Some(path);
+        self.file = Some(PlanFile { path, seen });
         engine.mark_plan_saved_at(revision);
         true
+    }
+
+    /// Makes the saved plan at `path` a template, or a plan again. The
+    /// open plan's own file is changed as an edit of the plan: written
+    /// behind its back, it would look changed outside Lantern. It is
+    /// saved at once, so the list read next shows it starred or not; a
+    /// write that fails is in the notice, as any.
+    pub fn set_template(&mut self, engine: &Engine, path: &Path, template: bool) -> io::Result<()> {
+        if self.file() == Some(path) {
+            let _ = engine.apply_command(lantern_engine::PlanCommand::SetTemplate { template });
+            self.flush(engine);
+            return Ok(());
+        }
+        self.store.set_template(path, template)
     }
 
     /// Reads the list of saved plans again, when it's showing.
@@ -687,8 +829,12 @@ impl Plans {
 
     /// Makes the open plan a copy of itself, as it is now: given a new
     /// name and a file of its own. The plan's own file takes its changes
-    /// first. Returns whether the copy was saved.
+    /// first, a name being typed among them. Returns whether the copy was
+    /// saved.
     pub fn duplicate(&mut self, engine: &Engine) -> bool {
+        // The name being typed is the original's: the copy is named
+        // after it, never given it over its own.
+        self.submit_name(engine);
         // The plan's own file takes its changes first, as before any
         // other plan takes its place.
         if !self.flush(engine) {
@@ -707,15 +853,15 @@ impl Plans {
     pub fn delete(&mut self, engine: &Engine) -> bool {
         let gone = engine.plan();
         let title = gone.title.clone();
-        if let Some(path) = self.file.clone() {
-            if let Err(err) = std::fs::remove_file(&path) {
-                self.notice = Some(Notice::couldnt("delete", &path, err));
+        let file = self.file().map(Path::to_path_buf);
+        if let Some(path) = &file {
+            if let Err(err) = std::fs::remove_file(path) {
+                self.notice = Some(Notice::couldnt("delete", path, err));
                 return false;
             }
             // Nothing to reopen at the next start.
             let _ = std::fs::remove_file(&self.store.last);
         }
-        let file = self.file.clone();
         self.load(engine, Switch::New, false);
         self.browse();
         // Kept until another plan is opened; an imported plan's
@@ -745,7 +891,7 @@ impl Plans {
         // Any file the open plan has was made since the delete: another
         // plan opened would have put the deleted one past bringing back.
         if let Some(begun) = self.file.take() {
-            let _ = std::fs::remove_file(begun);
+            let _ = std::fs::remove_file(begun.path);
         }
         // Its name may have been taken since.
         let path = if path.exists() {
@@ -837,26 +983,24 @@ impl Plans {
         self.deleted = None;
         let (file, plan, notice) = match to {
             Switch::New => (None, Plan::default(), None),
+            // Saved nowhere yet, and nothing to save until it is edited:
+            // then it gets its own file, as any change does. One opened
+            // and left untouched leaves nothing.
             Switch::FromTemplate(path) => match Plan::load(&path) {
                 Ok(template) => {
                     let plan = template.from_template(format!("{} {}", template.title, today()));
-                    // Saved nowhere yet, and nothing to save until it is
-                    // edited: then it gets its own file, as any change
-                    // does. One opened and left untouched leaves nothing.
-                    engine.load_plan(plan);
-                    self.file = None;
-                    self.due = None;
-                    self.failed_at = None;
-                    self.notice = Some(Notice::Done(format!("New plan from {}", template.title)));
-                    return true;
+                    let notice = Notice::Done(format!("New plan from {}", template.title));
+                    (None, plan, Some(notice))
                 }
                 Err(err) => {
                     self.notice = Some(Notice::couldnt("open", &path, err));
                     return false;
                 }
             },
-            Switch::Open(path) => match Plan::load(&path) {
-                Ok(plan) => {
+            // Seen before it is read: a change made in between shows as
+            // one at the next write, never goes unnoticed.
+            Switch::Open(path) => match (PlanFile::at(path.clone()), Plan::load(&path)) {
+                (file, Ok(plan)) => {
                     let done = format!("Opened “{}”", plan.title);
                     let notice = match remember {
                         true => self
@@ -864,9 +1008,9 @@ impl Plans {
                             .unwrap_or(Notice::Done(done)),
                         false => Notice::Done(done),
                     };
-                    (Some(path), plan, Some(notice))
+                    (Some(file), plan, Some(notice))
                 }
-                Err(err) => {
+                (_, Err(err)) => {
                     self.notice = Some(Notice::couldnt("open", &path, err));
                     return false;
                 }
@@ -929,11 +1073,11 @@ mod tests {
         rename(&mut plans, &engine, "Domingo");
         add_step(&engine);
         assert!(plans.save(&engine));
-        let original = plans.file.clone().unwrap();
+        let original = plans.file().unwrap().to_path_buf();
 
         add_step(&engine);
         assert!(plans.duplicate(&engine));
-        let copy = plans.file.clone().unwrap();
+        let copy = plans.file().unwrap().to_path_buf();
         assert_ne!(copy, original);
         assert_eq!(engine.plan().title, "Domingo copy");
         assert_eq!(
@@ -1041,7 +1185,7 @@ mod tests {
         engine.edit_plan(|plan| plan.section("Alabanza", None));
         add_step(&engine);
         assert!(plans.save(&engine));
-        let path = plans.file.clone().unwrap();
+        let path = plans.file().unwrap().to_path_buf();
 
         store.set_template(&path, true).unwrap();
         let listed = store.list().unwrap();
@@ -1069,7 +1213,8 @@ mod tests {
             "edited, it is written to a file of its own"
         );
         assert_eq!(
-            plans.file, None,
+            plans.file(),
+            None,
             "saving makes a new file, never the template"
         );
         assert!(
@@ -1089,7 +1234,7 @@ mod tests {
             rename(&mut plans, &engine, "Sunday service");
             add_step(&engine);
             assert!(plans.save(&engine));
-            saved.push(plans.file.clone().unwrap());
+            saved.push(plans.file().unwrap().to_path_buf());
         }
         let names: Vec<_> = saved.iter().map(|path| file_name(path)).collect();
         assert_eq!(
@@ -1323,7 +1468,7 @@ mod tests {
         rename(&mut plans, &engine, "Sunday");
         add_step(&engine);
         plans.save(&engine);
-        let file = plans.file.clone().unwrap();
+        let file = plans.file().unwrap().to_path_buf();
         let last = data.path().join("last-plan");
         // Both files, as they were saved, made old so a write would show.
         let then = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
@@ -1356,6 +1501,172 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_saved_before_it_had_a_name_takes_its_name_in_its_file() {
+        let (data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        let untitled = plans.file().unwrap().to_path_buf();
+        assert_eq!(file_name(&untitled), "untitled.json");
+
+        rename(&mut plans, &engine, "Domingo");
+        assert!(plans.flush(&engine));
+        let named = plans.file().unwrap().to_path_buf();
+        assert_eq!(
+            file_name(&named),
+            "domingo.json",
+            "named, it takes the name"
+        );
+        assert!(!untitled.exists(), "one file, renamed");
+        assert_eq!(Plan::load(&named).unwrap().title, "Domingo");
+        assert_eq!(
+            std::fs::read_to_string(data.path().join("last-plan")).unwrap(),
+            named.to_string_lossy(),
+            "the next start reopens it by its new name"
+        );
+
+        // Named once, the file keeps its name while it no longer looks
+        // like the default title's: the operator may know it.
+        rename(&mut plans, &engine, "Lunes");
+        assert!(plans.flush(&engine));
+        assert_eq!(plans.file(), Some(named.as_path()));
+        assert_eq!(Plan::load(&named).unwrap().title, "Lunes");
+
+        // The next plan saved before its name is untitled.json again.
+        assert!(plans.switch(&engine, Switch::New));
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        assert_eq!(plans.file(), Some(untitled.as_path()));
+
+        // A plan named first never gets the default title's file.
+        assert!(plans.switch(&engine, Switch::New));
+        rename(&mut plans, &engine, "Alpha");
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        let alpha = plans.file().unwrap().to_path_buf();
+        rename(&mut plans, &engine, "Beta");
+        assert!(plans.flush(&engine));
+        assert_eq!(plans.file(), Some(alpha.as_path()), "alpha.json stays");
+        assert!(named_like(Path::new("untitled-12.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-copy.json"), "untitled"));
+        assert!(!named_like(Path::new("untitledness.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-02.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-+2.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-1.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-0.json"), "untitled"));
+
+        // Titled like a numbered default by the operator, a file named
+        // after that title is its own while the title stays.
+        assert!(plans.switch(&engine, Switch::New));
+        rename(&mut plans, &engine, "Untitled 2");
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        assert_eq!(file_name(plans.file().unwrap()), "untitled-2.json");
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        assert_eq!(file_name(plans.file().unwrap()), "untitled-2.json", "kept");
+    }
+
+    #[test]
+    fn a_file_changed_outside_lantern_is_replaced_only_when_asked() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        rename(&mut plans, &engine, "Domingo");
+        add_step(&engine);
+        assert!(plans.save(&engine));
+        let file = plans.file().unwrap().to_path_buf();
+        let theirs = Plan::new("Edited by hand").to_json();
+        std::fs::write(&file, &theirs).unwrap();
+
+        // Saving as it goes fails, says why, and leaves their file.
+        add_step(&engine);
+        let now = Instant::now();
+        plans.keep(&engine, now);
+        plans.keep(&engine, now + SAVE_AFTER);
+        assert!(plans.unsaved(&engine), "Save shows");
+        assert!(
+            matches!(&plans.notice, Some(Notice::Failed(why)) if why.contains("changed outside Lantern")),
+            "{:?}",
+            plans.notice
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+
+        // Replacing the plan asks; Try again replaces their file.
+        assert!(!plans.switch(&engine, Switch::New));
+        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
+        assert!(plans.save_first(&engine));
+        assert_eq!(
+            Plan::load(&file).unwrap().len(),
+            2,
+            "Try again overwrote it"
+        );
+
+        // Unchanged in length, only touched: changed all the same.
+        assert!(plans.switch(&engine, Switch::Open(file.clone())));
+        let then = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(then)
+            .unwrap();
+        add_step(&engine);
+        assert!(!plans.flush(&engine));
+        assert_eq!(Plan::load(&file).unwrap().len(), 2, "left alone");
+        assert!(plans.save(&engine), "Save replaces it");
+        assert_eq!(Plan::load(&file).unwrap().len(), 3);
+
+        // Deleted outside Lantern: not written again by itself.
+        std::fs::remove_file(&file).unwrap();
+        add_step(&engine);
+        assert!(!plans.flush(&engine));
+        assert!(!file.exists());
+        assert!(
+            matches!(&plans.notice, Some(Notice::Failed(why)) if why.contains("deleted outside Lantern"))
+        );
+        assert!(plans.save(&engine));
+        assert_eq!(Plan::load(&file).unwrap().len(), 4, "Save writes it again");
+
+        // Lantern's own writes are never taken for someone else's.
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        plans
+            .set_template(&engine, &file, true)
+            .expect("the open plan's own star");
+        assert!(
+            Plan::load(&file).unwrap().template,
+            "written at once, for the list read next"
+        );
+        assert!(!plans.unsaved(&engine), "starred as an edit, saved as one");
+        plans.set_template(&engine, &file, false).unwrap();
+        assert!(!store.list().unwrap()[0].summary.as_ref().unwrap().template);
+    }
+
+    #[test]
+    fn a_copy_made_while_the_name_is_typed_is_named_after_it() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        rename(&mut plans, &engine, "Alpha");
+        add_step(&engine);
+        assert!(plans.save(&engine));
+        let original = plans.file().unwrap().to_path_buf();
+        plans.edit_name(&engine);
+        plans.type_name("Beta".into());
+
+        assert!(plans.duplicate(&engine));
+        assert_eq!(engine.plan().title, "Beta copy");
+        assert_eq!(
+            Plan::load(plans.file().unwrap()).unwrap().title,
+            "Beta copy"
+        );
+        assert_eq!(
+            Plan::load(&original).unwrap().title,
+            "Beta",
+            "the name typed is the original's"
+        );
+    }
+
+    #[test]
     fn startup_reopens_the_last_plan_or_says_why_not() {
         let (_data, store, engine) = setup();
         let mut plans = Plans::start(store.clone(), &engine);
@@ -1370,7 +1681,7 @@ mod tests {
         assert!(!plans.is_dirty(&engine));
         assert!(plans.open_named(&engine, "sunday"), "by file name");
 
-        std::fs::write(plans.file.as_ref().unwrap(), "{ not a plan").unwrap();
+        std::fs::write(plans.file().unwrap(), "{ not a plan").unwrap();
         let engine = Engine::new();
         let plans = Plans::start(store, &engine);
         assert_eq!(engine.plan(), Plan::default());

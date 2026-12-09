@@ -475,8 +475,10 @@ impl App {
                 return self.searched(edit);
             }
             Op::Save => {
-                self.plan_files.plans.save(&engine);
-                self.motion.saved();
+                // The tick says it's saved: only when it is.
+                if self.plan_files.plans.save(&engine) {
+                    self.motion.saved();
+                }
             }
             Op::Search => {
                 self.searching.open = true;

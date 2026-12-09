@@ -488,14 +488,20 @@ another plan takes its place, and when Lantern closes, to
 `~/.local/share/lantern/plans/<name>.json` (or under `$XDG_DATA_HOME`). A
 new plan gets its file once it has a name or a step, one started from a
 template once you change it, and never replaces another one with the
-same name (`sunday-service-2.json`). A name you're still typing is kept
+same name (`sunday-service-2.json`). One saved before you named it is
+`untitled.json` until you do, and then takes the name; a file named any
+other way keeps its name. A name you're still typing is kept
 when Lantern closes. Undo (Ctrl+Z)
 takes back an edit whether or not it was saved. Ctrl+S saves at once and
 says so. **Open** (Ctrl+O) lists the saved plans, newest first. **New**
 (Ctrl+N) starts an empty one. If a change can't be written (a full disk,
 a folder you can't write to), the reason shows under the plan's name and
 **Save** shows in the strip to try again; leaving that plan asks whether to
-**Try again**, **Discard** the changes, or **Keep editing**. The app
+**Try again**, **Discard** the changes, or **Keep editing**. The same
+happens when the plan's file was changed, moved or deleted by something
+else since Lantern opened or saved it (edited by hand, or by Lantern on
+another computer sharing the folder): Lantern never writes over it by
+itself, and Save or Try again replaces it with your plan. The app
 reopens the last plan you opened or saved, and says why if it can't.
 
 **Undo.** Every edit of the plan can be taken back: its name, start and
@@ -574,7 +580,7 @@ colour so the words read; an empty stage shows it as it is.
 Settings: click the plan's name in the header and its panel opens where the
 side panel is. It has the plan's name, when it starts, its target time,
 whether it is a template, its own media, its own look, **Make a copy**
-(saves the plan as it is now to a file of its own and opens it; the plan's own file keeps it as it was copied), **Export** and **Delete** (press twice;
+(saves the plan as it is now to a file of its own, named “<name> copy”, and opens it; the plan's own file keeps it as it was copied, with a name you were typing), **Export** and **Delete** (press twice;
 Ctrl+Z right after brings the plan back). Settings keeps what holds for
 this computer and for every plan.
 
