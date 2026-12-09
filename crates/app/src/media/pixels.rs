@@ -2,6 +2,32 @@
 //! whether a picture is too small for the screen it is shown on.
 
 use std::fmt;
+use std::path::Path;
+
+use iced::widget::image::Handle;
+
+/// The memory a picture's pixels take: none for one still in its file.
+pub fn bytes(handle: &Handle) -> usize {
+    match handle {
+        Handle::Rgba { pixels, .. } => pixels.len(),
+        Handle::Bytes(_, bytes) => bytes.len(),
+        Handle::Path(..) => 0,
+    }
+}
+
+/// The picture in the file at `path`, decoded, so iced draws it the
+/// frame it is shown instead of reading it then. Blocks: call it on a
+/// worker thread.
+pub fn decode_image(path: &Path) -> Result<Handle, String> {
+    let image = image::ImageReader::open(path)
+        .and_then(|reader| reader.with_guessed_format())
+        .map_err(|err| format!("{}: {err}", path.display()))?
+        .decode()
+        .map_err(|err| format!("{}: {err}", path.display()))?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    Ok(Handle::from_rgba(width, height, image.into_raw()))
+}
 
 /// A picture's or a screen's size, in its own pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

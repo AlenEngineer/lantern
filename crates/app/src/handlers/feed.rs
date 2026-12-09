@@ -75,10 +75,7 @@ impl App {
                 return Task::batch([loads, self.ready_pages()]);
             }
             FeedMsg::Page(page) => {
-                return self
-                    .media
-                    .page_ready(page, &self.stage)
-                    .map(|page| Message::Feed(FeedMsg::Page(page)));
+                return pages(self.media.page_ready(page, &self.stage));
             }
             FeedMsg::Ended(scene) => {
                 self.media.ended(scene, &self.engine.0);
@@ -175,12 +172,7 @@ impl App {
             StageEvent::FadingOut { .. } => self.media.sync_fades(&self.stage),
             // A page turned: it shows once decoded, and the ones either
             // side of it are readied.
-            StageEvent::Frame { .. } => {
-                return self
-                    .media
-                    .frame_changed(&self.stage)
-                    .map(|page| Message::Feed(FeedMsg::Page(page)));
-            }
+            StageEvent::Frame { .. } => return pages(self.media.frame_changed(&self.stage)),
             StageEvent::Blackout { .. } => self.media.sync_web(&self.stage),
             // The look is followed after every message (`sync_look`), and
             // a layout only draws differently.
@@ -427,9 +419,7 @@ impl App {
 
     /// Readies the pages the stage may show next ([`stage::Stage::ready_pages`]).
     pub(crate) fn ready_pages(&mut self) -> Task<Message> {
-        self.media
-            .ready_pages(&self.stage)
-            .map(|page| Message::Feed(FeedMsg::Page(page)))
+        pages(self.media.ready_pages(&self.stage))
     }
 
     pub(crate) fn program_changed(&mut self) -> Task<Message> {
@@ -633,4 +623,9 @@ pub(crate) fn stage_feed(engine: &Shared<Engine>) -> impl Stream<Item = Message>
             }
         }
     })
+}
+
+/// Decoding pages, as the app's messages.
+fn pages(decoding: Task<PageReady>) -> Task<Message> {
+    decoding.map(|page| Message::Feed(FeedMsg::Page(page)))
 }

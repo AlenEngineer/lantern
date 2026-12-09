@@ -35,6 +35,7 @@ use lantern_engine::{
 };
 
 use crate::config::YoutubeMode;
+use crate::media::pixels::{bytes, decode_image};
 use crate::media::web_player::{Command as WebCommand, Event as WebEvent, WebPlayer};
 use crate::media::youtube::{Downloads, NotReady, Stream, YoutubeVideo};
 use crate::output::fading::{Fades, Levels, loudness};
@@ -76,15 +77,6 @@ impl Content {
             Content::Pages(pages) => pages.iter().map(bytes).sum(),
             Content::Video { .. } | Content::Sound(_) | Content::Official { .. } => 0,
         }
-    }
-}
-
-/// The memory a picture's pixels take: none for one still in its file.
-pub(crate) fn bytes(handle: &Handle) -> usize {
-    match handle {
-        Handle::Rgba { pixels, .. } => pixels.len(),
-        Handle::Bytes(_, bytes) => bytes.len(),
-        Handle::Path(..) => 0,
     }
 }
 
@@ -1626,7 +1618,6 @@ impl Stage {
         let task = self.show(stage, engine);
         self.ready.retain(|id, _| self.upcoming.contains(id));
         self.sync_wanted();
-        self.sync_face(stage);
         task
     }
 
@@ -1698,18 +1689,6 @@ impl Stage {
     /// A load that was passed over before it started, and is wanted after
     /// all, starts again: the task returned.
     pub fn loaded(
-        &mut self,
-        loaded: &Loaded,
-        stage: &StageState,
-        engine: &Engine,
-    ) -> iced::Task<Arc<Loaded>> {
-        let task = self.take_loaded(loaded, stage, engine);
-        // What landed may be what the stage shows.
-        self.sync_face(stage);
-        task
-    }
-
-    fn take_loaded(
         &mut self,
         loaded: &Loaded,
         stage: &StageState,
@@ -2097,9 +2076,10 @@ impl Stage {
             .collect()
     }
 
-    /// Follows what the stage shows of its still. Every method that
-    /// changes what is on calls it.
-    fn sync_face(&mut self, stage: &StageState) {
+    /// Follows what the stage shows of its still: the picture on, the
+    /// page it's at once decoded, or what was on while that is readied.
+    /// The app calls it after every message, as it follows the look.
+    pub fn sync_face(&mut self, stage: &StageState) {
         let shown = self.shown(stage);
         self.pages.sync(&shown);
     }
@@ -2117,15 +2097,15 @@ impl Stage {
         self.pages.ready(&shown, &next, room)
     }
 
-    /// The page on stage was turned: it shows once decoded, and the ones
-    /// either side of it are readied.
+    /// The page on stage was turned: the ones either side of it are
+    /// readied.
     pub fn frame_changed(&mut self, stage: &StageState) -> iced::Task<PageReady> {
         self.sync_fades(stage);
         self.ready_pages(stage)
     }
 
-    /// A page was decoded: kept if still wanted, and shown if the stage is
-    /// at it. Then readies what comes after it.
+    /// A page was decoded: kept if still wanted. Then readies what comes
+    /// after it.
     pub fn page_ready(&mut self, page: PageReady, stage: &StageState) -> iced::Task<PageReady> {
         let shown = self.shown(stage);
         let next = self.next_pages();
@@ -2232,17 +2212,6 @@ impl Stage {
         self.sync_wanted();
         iced::Task::batch(tasks)
     }
-}
-
-pub(crate) fn decode_image(path: &Path) -> Result<Handle, String> {
-    let image = image::ImageReader::open(path)
-        .and_then(|reader| reader.with_guessed_format())
-        .map_err(|err| format!("{}: {err}", path.display()))?
-        .decode()
-        .map_err(|err| format!("{}: {err}", path.display()))?
-        .into_rgba8();
-    let (width, height) = image.dimensions();
-    Ok(Handle::from_rgba(width, height, image.into_raw()))
 }
 
 /// The biggest image download accepted, so a wrong link can't fill the cache.
@@ -2680,14 +2649,18 @@ mod tests {
         let pages = files.iter().map(Handle::from_path).collect();
         let _load = stage.preload([pdf.clone()]);
         let _ = stage.loaded(&finished(&pdf, Ok(Content::Pages(pages))), &state, &engine);
-        // As the app does after every load.
+        // As the app does after every load, and every message.
         let _decode = stage.ready_pages(&state);
+        stage.sync_face(&state);
         (engine, stage, shown, files)
     }
 
     /// What the stage shows of the picture on it.
-    fn face<'a>(stage: &'a Stage, engine: &Engine) -> Option<&'a Handle> {
-        stage.face(engine.stage().picture()?.id)
+    /// Synced as the app does after every message.
+    fn face(stage: &mut Stage, engine: &Engine) -> Option<Handle> {
+        let state = engine.stage();
+        stage.sync_face(&state);
+        stage.face(state.picture()?.id).cloned()
     }
 
     /// `file` decoded, as a worker would send it, and its pixels.
@@ -2700,7 +2673,11 @@ mod tests {
     fn a_pdf_up_next_has_its_first_page_decoded_and_cuts_to_it_at_once() {
         let (engine, mut stage, picture, files) = picture_then_pdf();
         let _decode = stage.ready_pages(&engine.stage());
-        assert_eq!(face(&stage, &engine), Some(&picture), "the picture is on");
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(picture.clone()),
+            "the picture is on"
+        );
         assert!(
             stage.pages.decoding(&files[0]),
             "the next step's first page is decoded ahead"
@@ -2716,8 +2693,8 @@ mod tests {
         let _load = stage.program_changed(&engine.stage(), &engine);
         let _decode = stage.ready_pages(&engine.stage());
         assert_eq!(
-            face(&stage, &engine),
-            Some(&pixels),
+            face(&mut stage, &engine),
+            Some(pixels.clone()),
             "the page shows as it goes on"
         );
         assert!(
@@ -2733,22 +2710,26 @@ mod tests {
         engine.next();
         let _load = stage.program_changed(&engine.stage(), &engine);
         assert_eq!(
-            face(&stage, &engine),
-            Some(&picture),
+            face(&mut stage, &engine),
+            Some(picture.clone()),
             "never black in between"
         );
         let (first, one) = decoded(&files[0]);
         let _decode = stage.page_ready(first, &engine.stage());
-        assert_eq!(face(&stage, &engine), Some(&one));
+        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
 
         // A page turned to before it's decoded: the page before stays.
         assert_eq!(engine.next(), lantern_engine::Moved::Frame(1));
         let _decode = stage.frame_changed(&engine.stage());
-        assert_eq!(face(&stage, &engine), Some(&one), "never black in between");
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(one.clone()),
+            "never black in between"
+        );
         assert!(stage.pages.decoding(&files[1]) && stage.pages.decoding(&files[2]));
         let (second, two) = decoded(&files[1]);
         let _decode = stage.page_ready(second, &engine.stage());
-        assert_eq!(face(&stage, &engine), Some(&two));
+        assert_eq!(face(&mut stage, &engine), Some(two.clone()));
         // The pages either side stay decoded; the rest are let go.
         let (third, _) = decoded(&files[2]);
         let _decode = stage.page_ready(third, &engine.stage());
@@ -2763,7 +2744,10 @@ mod tests {
         let _decode = stage.frame_changed(&engine.stage());
         let broken = PageReady::of(&files[0], Err("not a PNG".into()));
         let _decode = stage.page_ready(broken, &engine.stage());
-        assert_eq!(face(&stage, &engine), Some(&Handle::from_path(&files[0])));
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(Handle::from_path(&files[0]))
+        );
     }
 
     #[test]

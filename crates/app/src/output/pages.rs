@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use iced::widget::image::Handle;
 use lantern_engine::SceneId;
 
+use crate::media::pixels::{bytes, decode_image};
+
 /// What the stage has on, as far as readying pages goes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shown {
@@ -67,7 +69,7 @@ pub struct Pages {
 impl Pages {
     /// The memory the decoded pages take.
     pub fn bytes(&self) -> usize {
-        self.pixels.values().map(crate::stage::bytes).sum()
+        self.pixels.values().map(bytes).sum()
     }
 
     /// The pages wanted, the one on stage first (`true`), then the ones
@@ -96,6 +98,7 @@ impl Pages {
     }
 
     /// Follows what is on: the picture, or the page once it's decoded.
+    /// Gives the same face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
         let held = self.face.take().map(|(_, face)| face);
         let face = match shown {
@@ -118,7 +121,6 @@ impl Pages {
         let wanted = Self::wanted(shown, next);
         self.pixels
             .retain(|file, _| wanted.iter().any(|(want, _)| want == file));
-        self.sync(shown);
         let mut tasks = Vec::new();
         for (file, now) in wanted {
             if self.pixels.contains_key(&file) || self.decoding.contains(&file) || !(now || room) {
@@ -130,9 +132,8 @@ impl Pages {
         iced::Task::batch(tasks)
     }
 
-    /// A page was decoded: kept if it is still wanted, and shown if the
-    /// stage is at it. One that couldn't be is drawn from its file, as
-    /// before: iced says why it can't.
+    /// A page was decoded: kept if it is still wanted. One that couldn't
+    /// be is drawn from its file, as before: iced says why it can't.
     pub fn decoded(&mut self, page: PageReady, shown: &Shown, next: &[Handle]) {
         self.decoding.remove(&page.file);
         let pixels = page.pixels.unwrap_or_else(|err| {
@@ -145,7 +146,6 @@ impl Pages {
         {
             self.pixels.insert(page.file, pixels);
         }
-        self.sync(shown);
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
@@ -189,12 +189,10 @@ fn file(page: &Handle) -> Option<&Path> {
 /// Decodes the page in `file` on a worker thread.
 fn decode(file: PathBuf) -> iced::Task<PageReady> {
     let path = file.clone();
-    iced::Task::future(crate::in_thread(move || crate::stage::decode_image(&path))).map(
-        move |pixels| PageReady {
-            file: file.clone(),
-            pixels,
-        },
-    )
+    iced::Task::future(crate::in_thread(move || decode_image(&path))).map(move |pixels| PageReady {
+        file: file.clone(),
+        pixels,
+    })
 }
 
 #[cfg(test)]

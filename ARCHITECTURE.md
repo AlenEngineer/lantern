@@ -359,10 +359,11 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   What it cuts to is ready before the cut. The plan's pictures and the
   next step are loaded ahead. A PDF's or a deck's pages are decoded
   around the one on stage, and the first page of one coming up next
-  (`output/pages.rs`). The stage window puts what it shows, those pages
-  and the pictures that may go on next on its graphics card
-  (`output/resident.rs`), so iced draws them in the frame they are cut
-  to. Until a page turned to is ready, what was on stays on.
+  (`output/pages.rs`). The stage window puts the picture or page on
+  program, those pages and the pictures that may go on next on its
+  graphics card (`output/resident.rs`), so iced draws them in the frame
+  they are cut to; a layout's second picture isn't covered yet. Until a
+  page turned to is ready, what was on stays on.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 
