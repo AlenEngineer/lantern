@@ -531,6 +531,23 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         took("notice", None, Origin::Shelf, 0),
         // Reaching a step ends the detour.
         EventKind::Reached { step: song },
+        // A video goes on playing, and its length comes after.
+        took("video", Some(reading), Origin::Plan, 0),
+        EventKind::Timeline {
+            duration: Some(Duration::from_secs(60)),
+        },
+        // A detour while it plays holds it; a detour from that detour
+        // keeps the same place to come back to.
+        took("aside", None, Origin::Search, 0),
+        took("kept", None, Origin::Shelf, 0),
+        EventKind::BackToPlan,
+        EventKind::Finished,
+        // Ended, a pause changes nothing and a seek pauses it there.
+        EventKind::Paused,
+        EventKind::Moved {
+            to: Position::Media(Duration::from_secs(10)),
+        },
+        EventKind::Timeline { duration: None },
         EventKind::Edited {
             command: PlanCommand::MoveSteps {
                 ids: vec![reading],
@@ -1000,8 +1017,15 @@ fn golden() -> Show {
     let welcome = plan
         .add_note(&[NoteOn::Step(note)], "Greet visitors")
         .unwrap();
-    // A loop for the edits to cross, so how they carry steps matters.
+    let parking = plan
+        .add_note(&[NoteOn::Step(song)], "Move the blue car")
+        .unwrap();
+    // Loops for the edits to cross and to carry, so how they carry steps
+    // matters: one over the song and the note, one over two prayers.
     plan.loop_over(song, note).unwrap();
+    let first = plan.insert(3, "Prayer", Action::Note);
+    let second = plan.insert(4, "Amen", Action::Note);
+    plan.loop_over(first, second).unwrap();
     let mut show = Show::new(at(0), Some(PlanRef::new(Some("sunday.json".into()), plan))).unwrap();
     let place = |index| Place {
         index,
@@ -1025,11 +1049,25 @@ fn golden() -> Show {
             steps: vec![Step::new("Sermon", Action::Blank)],
             at: place(5),
         },
+        // Out of the song's loop, past the end: carried whole it would
+        // be refused; cut loose, the loop is left with one step and goes.
+        PlanCommand::MoveSteps {
+            ids: vec![note],
+            to: place(99),
+            how: Carry::CutLoose,
+        },
+        // The prayers, with the loop wholly among them: stripped, the loop
+        // is taken away; whole or cut loose, it would go with them.
+        PlanCommand::MoveSteps {
+            ids: vec![first, second],
+            to: place(0),
+            how: Carry::Stripped,
+        },
+        // Crossing nothing.
         PlanCommand::MoveSteps {
             ids: vec![song],
-            // Out of the loop, past its end: carried whole, refused.
-            to: place(99),
-            how: Carry::Stripped,
+            to: place(1),
+            how: Carry::Whole,
         },
         PlanCommand::RemoveSteps { ids: vec![reading] },
         PlanCommand::DuplicateSteps { ids: vec![song] },
@@ -1041,21 +1079,37 @@ fn golden() -> Show {
             id: song,
             sound: Some(Box::new(StepSound::new(resource("bell")))),
         },
+        PlanCommand::SetStepSound {
+            id: song,
+            sound: None,
+        },
+        PlanCommand::SetStepSound {
+            id: song,
+            sound: Some(Box::new(StepSound::new(resource("chime")))),
+        },
         PlanCommand::SetTitle {
             title: "Sunday, again".into(),
         },
         PlanCommand::SetStarts {
             starts: TimeOfDay::parse("10:30"),
         },
-        PlanCommand::SetTarget {
-            target: Some(Duration::from_secs(5400)),
+        PlanCommand::SetStarts { starts: None },
+        PlanCommand::SetStarts {
+            starts: TimeOfDay::parse("11:00"),
         },
-        PlanCommand::SetTemplate { template: false },
+        PlanCommand::SetTarget {
+            target: Some(Duration::from_secs(6000)),
+        },
+        PlanCommand::SetTarget { target: None },
+        PlanCommand::SetTarget {
+            target: Some(Duration::from_secs(4800)),
+        },
+        PlanCommand::SetTemplate { template: true },
         PlanCommand::SetNoteText {
             id: welcome,
             text: "Greet everyone".into(),
         },
-        PlanCommand::RemoveNote { id: welcome },
+        PlanCommand::RemoveNote { id: parking },
     ];
     for command in edits {
         record(&mut show, EventKind::Edited { command });
@@ -1097,7 +1151,8 @@ fn golden() -> Show {
 
 /// What a show folds to, as JSON: the place, the return point, the
 /// stage's black and the copy's rows after each event, with its timeline
-/// read at the event's time; then the steps reached and the copy itself.
+/// read at the event's time, and the whole copy after each edit; then the
+/// steps reached and the copy itself.
 /// Checked in beside its log, so a change to what an event or an edit
 /// does shows as a difference.
 fn folded(show: &Show) -> serde_json::Value {
@@ -1107,8 +1162,8 @@ fn folded(show: &Show) -> serde_json::Value {
             "resource": spot.resource.as_ref().map(|resource| &resource.id),
             "from": spot.from,
             "frame": spot.frame,
-            "timeline": spot.timeline,
-            "playing_since": spot.playing_since,
+            "playback": spot.playback(),
+            "duration": spot.duration(),
             "media_at": spot.media_at(at),
         })
     };
@@ -1125,12 +1180,16 @@ fn folded(show: &Show) -> serde_json::Value {
                     .collect()
             })
             .unwrap_or_default();
+        let edited = matches!(event.kind, EventKind::Edited { .. });
         after.push(serde_json::json!({
             "place": spot(replay.place(), event.at),
             "return_point": replay.return_point().map(|back| spot(back, event.at)),
             "black": replay.is_black(),
             "ended": replay.ended(),
             "rows": rows,
+            // The whole copy after each edit, so a later edit can't hide
+            // what an earlier one did.
+            "plan": if edited { replay.plan() } else { None },
         }));
     }
     serde_json::json!({
@@ -1143,28 +1202,58 @@ fn folded(show: &Show) -> serde_json::Value {
     })
 }
 
-/// The names serde gives the variants of `T`, an enum tagged by `type`:
-/// every one there is, so a new kind of event or edit can't be missed.
-fn variants<T: serde::de::DeserializeOwned + std::fmt::Debug>() -> Vec<String> {
-    let error = serde_json::from_value::<T>(serde_json::json!({ "type": "\u{1}" }))
-        .unwrap_err()
-        .to_string();
+/// The names serde gives the variants of the enum `T`, `of` before each,
+/// asked with `probe`, a value naming no variant: every one there is, so a
+/// new kind can't be missed.
+fn variants<T: serde::de::DeserializeOwned + std::fmt::Debug>(
+    of: &str,
+    probe: serde_json::Value,
+) -> Vec<String> {
+    let error = serde_json::from_value::<T>(probe).unwrap_err().to_string();
+    // "expected one of `a`, `b`", or "expected `a` or `b`" for two.
     let (_, names) = error
-        .split_once("expected one of")
+        .rsplit_once("expected")
         .expect("serde lists the variants");
     names
         .split('`')
         .skip(1)
         .step_by(2)
-        .map(str::to_owned)
+        .map(|name| format!("{of}{name}"))
         .collect()
 }
 
-/// The kind of `event` as written: its `type`, an edit's by its command.
-fn kind_of(event: &ShowEvent) -> String {
+/// Every name the format writes for a kind: of events, edits, origins,
+/// carries and positions.
+fn every_name() -> std::collections::BTreeSet<String> {
+    use serde_json::json;
+    let tagged = json!({ "type": "\u{1}" });
+    let mut every: std::collections::BTreeSet<String> = variants::<EventKind>("", tagged.clone())
+        .into_iter()
+        .filter(|name| name != "edited")
+        .collect();
+    every.extend(variants::<PlanCommand>("", tagged));
+    every.extend(variants::<Origin>("origin ", json!("\u{1}")));
+    every.extend(variants::<crate::Carry>("carry ", json!("\u{1}")));
+    every.extend(variants::<Position>("position ", json!({ "\u{1}": 0 })));
+    every
+}
+
+/// The names `event` is written with: its kind (an edit's by its
+/// command), and the origin, carry or position it names.
+fn names_in(event: &ShowEvent) -> Vec<String> {
     let line = serde_json::to_value(event).unwrap();
     let kind = line.get("command").unwrap_or(&line);
-    kind["type"].as_str().unwrap().to_owned()
+    let mut names = vec![kind["type"].as_str().unwrap().to_owned()];
+    if let Some(from) = line["from"].as_str() {
+        names.push(format!("origin {from}"));
+    }
+    if let Some(how) = kind["how"].as_str() {
+        names.push(format!("carry {how}"));
+    }
+    if let Some(to) = line["to"].as_object() {
+        names.extend(to.keys().map(|key| format!("position {key}")));
+    }
+    names
 }
 
 /// Writes the log of a new format, `v<format>.jsonl`, and what it folds
@@ -1211,16 +1300,32 @@ fn a_format_1_log_reads_as_it_did() {
     let mut expected: serde_json::Value =
         serde_json::from_slice(include_bytes!("v1.folded.json")).unwrap();
     let mut folded = folded(&read);
-    let plan = |folded: &mut serde_json::Value| {
-        Plan::from_json(&folded["plan"].take().to_string()).unwrap()
+    let plans = |folded: &mut serde_json::Value| {
+        let mut plans = Vec::new();
+        let mut take = |at: &mut serde_json::Value| {
+            let plan = at["plan"].take();
+            plans.push((!plan.is_null()).then(|| Plan::from_json(&plan.to_string()).unwrap()));
+        };
+        for after in folded["after"].as_array_mut().unwrap() {
+            take(after);
+        }
+        take(folded);
+        plans
     };
-    assert_eq!(plan(&mut folded), plan(&mut expected));
+    let copies = plans(&mut folded);
+    assert_eq!(copies, plans(&mut expected));
     assert_eq!(folded, expected);
-    // It holds every kind there is.
-    let held: std::collections::BTreeSet<String> = read.events().iter().map(kind_of).collect();
-    let mut every: std::collections::BTreeSet<String> =
-        variants::<EventKind>().into_iter().collect();
-    assert!(every.remove("edited"));
-    every.extend(variants::<PlanCommand>());
-    assert_eq!(held, every);
+    // Each edit changes the copy, so none is pinned only by its own line.
+    let mut before = &read.plan_ref().unwrap().plan;
+    for (event, copy) in read.events().iter().zip(&copies) {
+        if let Some(copy) = copy {
+            assert_ne!(copy, before, "{:?} changes nothing", event.kind);
+            before = copy;
+        }
+    }
+    // It holds every kind there is, of events, edits, origins, carries
+    // and positions.
+    let held: std::collections::BTreeSet<String> =
+        read.events().iter().flat_map(names_in).collect();
+    assert_eq!(held, every_name());
 }

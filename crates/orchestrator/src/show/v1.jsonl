@@ -1,4 +1,4 @@
-{"lantern_show":1,"id":"20261209-103000-000","started":{"secs_since_epoch":1796812200,"nanos_since_epoch":0},"plan":{"path":"sunday.json","plan":{"schema_version":2,"title":"Sunday","steps":[{"id":0,"label":"Song","action":{"type":"show","resource":{"id":"test:song","title":"song","kind":"image","location":{"url":"song"}}}},{"id":1,"label":"Welcome","action":{"type":"note"}},{"id":2,"label":"Reading","action":{"type":"show","resource":{"id":"test:reading","title":"reading","kind":"image","location":{"url":"reading"}}}}],"next_id":3,"spans":[{"id":0,"over":{"steps":{"first":0,"last":1}},"flow":{"repeat":{"times":2}}}],"next_span":1,"notes":[{"id":0,"text":"Greet visitors","on":[{"step":1}]}],"next_note":1}}}
+{"lantern_show":1,"id":"20261209-103000-000","started":{"secs_since_epoch":1796812200,"nanos_since_epoch":0},"plan":{"path":"sunday.json","plan":{"schema_version":2,"title":"Sunday","steps":[{"id":0,"label":"Song","action":{"type":"show","resource":{"id":"test:song","title":"song","kind":"image","location":{"url":"song"}}}},{"id":1,"label":"Welcome","action":{"type":"note"}},{"id":2,"label":"Reading","action":{"type":"show","resource":{"id":"test:reading","title":"reading","kind":"image","location":{"url":"reading"}}}},{"id":3,"label":"Prayer","action":{"type":"note"}},{"id":4,"label":"Amen","action":{"type":"note"}}],"next_id":5,"spans":[{"id":0,"over":{"steps":{"first":0,"last":1}},"flow":{"repeat":{"times":2}}},{"id":1,"over":{"steps":{"first":3,"last":4}},"flow":{"repeat":{"times":2}}}],"next_span":2,"notes":[{"id":0,"text":"Greet visitors","on":[{"step":1}]},{"id":1,"text":"Move the blue car","on":[{"step":0}]}],"next_note":2}}}
 {"at":{"secs_since_epoch":1796812201,"nanos_since_epoch":7},"type":"took","resource":{"id":"test:song","title":"song","kind":"image","location":{"url":"song"}},"step":0,"from":"plan","frame":0}
 {"at":{"secs_since_epoch":1796812202,"nanos_since_epoch":7},"type":"moved","to":{"frame":1}}
 {"at":{"secs_since_epoch":1796812203,"nanos_since_epoch":7},"type":"reached","step":1}
@@ -17,21 +17,38 @@
 {"at":{"secs_since_epoch":1796812216,"nanos_since_epoch":7},"type":"cleared"}
 {"at":{"secs_since_epoch":1796812217,"nanos_since_epoch":7},"type":"took","resource":{"id":"test:notice","title":"notice","kind":"image","location":{"url":"notice"}},"step":null,"from":"shelf","frame":0}
 {"at":{"secs_since_epoch":1796812218,"nanos_since_epoch":7},"type":"reached","step":0}
-{"at":{"secs_since_epoch":1796812219,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_steps","ids":[2],"to":{"index":0,"section":null},"how":"cut_loose"}}
-{"at":{"secs_since_epoch":1796812220,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_target","target":5400}}
-{"at":{"secs_since_epoch":1796812221,"nanos_since_epoch":7},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Offering","action":{"type":"note"}}],"at":{"index":1,"section":null}}}
-{"at":{"secs_since_epoch":1796812222,"nanos_since_epoch":7},"type":"edited","command":{"type":"create_section_with_steps","name":"Word","steps":[{"id":0,"label":"Sermon","action":{"type":"blank"}}],"at":{"index":5,"section":null}}}
-{"at":{"secs_since_epoch":1796812223,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_steps","ids":[0],"to":{"index":99,"section":null},"how":"stripped"}}
-{"at":{"secs_since_epoch":1796812224,"nanos_since_epoch":7},"type":"edited","command":{"type":"remove_steps","ids":[2]}}
-{"at":{"secs_since_epoch":1796812225,"nanos_since_epoch":7},"type":"edited","command":{"type":"duplicate_steps","ids":[0]}}
-{"at":{"secs_since_epoch":1796812226,"nanos_since_epoch":7},"type":"edited","command":{"type":"rename_step","id":0,"label":"Opening song"}}
-{"at":{"secs_since_epoch":1796812227,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_step_sound","id":0,"sound":{"resource":{"id":"test:bell","title":"bell","kind":"image","location":{"url":"bell"}}}}}
-{"at":{"secs_since_epoch":1796812228,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_title","title":"Sunday, again"}}
-{"at":{"secs_since_epoch":1796812229,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_starts","starts":"10:30"}}
-{"at":{"secs_since_epoch":1796812230,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_target","target":5400}}
-{"at":{"secs_since_epoch":1796812231,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_template","template":false}}
-{"at":{"secs_since_epoch":1796812232,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_note_text","id":0,"text":"Greet everyone"}}
-{"at":{"secs_since_epoch":1796812233,"nanos_since_epoch":7},"type":"edited","command":{"type":"remove_note","id":0}}
-{"at":{"secs_since_epoch":1796812234,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_section","section":4,"to":{"index":0,"section":null}}}
-{"at":{"secs_since_epoch":1796812235,"nanos_since_epoch":7},"type":"edited","command":{"type":"replace_step","step":{"id":5,"label":"Sermon","action":{"type":"blank"},"estimate":1800}}}
-{"at":{"secs_since_epoch":1796812236,"nanos_since_epoch":7},"type":"ended"}
+{"at":{"secs_since_epoch":1796812219,"nanos_since_epoch":7},"type":"took","resource":{"id":"test:video","title":"video","kind":"video","location":{"url":"video"}},"step":2,"from":"plan","frame":0}
+{"at":{"secs_since_epoch":1796812220,"nanos_since_epoch":7},"type":"timeline","duration":60000}
+{"at":{"secs_since_epoch":1796812221,"nanos_since_epoch":7},"type":"took","resource":{"id":"test:aside","title":"aside","kind":"image","location":{"url":"aside"}},"step":null,"from":"search","frame":0}
+{"at":{"secs_since_epoch":1796812222,"nanos_since_epoch":7},"type":"took","resource":{"id":"test:kept","title":"kept","kind":"image","location":{"url":"kept"}},"step":null,"from":"shelf","frame":0}
+{"at":{"secs_since_epoch":1796812223,"nanos_since_epoch":7},"type":"back_to_plan"}
+{"at":{"secs_since_epoch":1796812224,"nanos_since_epoch":7},"type":"finished"}
+{"at":{"secs_since_epoch":1796812225,"nanos_since_epoch":7},"type":"paused"}
+{"at":{"secs_since_epoch":1796812226,"nanos_since_epoch":7},"type":"moved","to":{"media":10000}}
+{"at":{"secs_since_epoch":1796812227,"nanos_since_epoch":7},"type":"timeline","duration":null}
+{"at":{"secs_since_epoch":1796812228,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_steps","ids":[2],"to":{"index":0,"section":null},"how":"cut_loose"}}
+{"at":{"secs_since_epoch":1796812229,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_target","target":5400}}
+{"at":{"secs_since_epoch":1796812230,"nanos_since_epoch":7},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Offering","action":{"type":"note"}}],"at":{"index":1,"section":null}}}
+{"at":{"secs_since_epoch":1796812231,"nanos_since_epoch":7},"type":"edited","command":{"type":"create_section_with_steps","name":"Word","steps":[{"id":0,"label":"Sermon","action":{"type":"blank"}}],"at":{"index":5,"section":null}}}
+{"at":{"secs_since_epoch":1796812232,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_steps","ids":[1],"to":{"index":99,"section":null},"how":"cut_loose"}}
+{"at":{"secs_since_epoch":1796812233,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_steps","ids":[3,4],"to":{"index":0,"section":null},"how":"stripped"}}
+{"at":{"secs_since_epoch":1796812234,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_steps","ids":[0],"to":{"index":1,"section":null},"how":"whole"}}
+{"at":{"secs_since_epoch":1796812235,"nanos_since_epoch":7},"type":"edited","command":{"type":"remove_steps","ids":[2]}}
+{"at":{"secs_since_epoch":1796812236,"nanos_since_epoch":7},"type":"edited","command":{"type":"duplicate_steps","ids":[0]}}
+{"at":{"secs_since_epoch":1796812237,"nanos_since_epoch":7},"type":"edited","command":{"type":"rename_step","id":0,"label":"Opening song"}}
+{"at":{"secs_since_epoch":1796812238,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_step_sound","id":0,"sound":{"resource":{"id":"test:bell","title":"bell","kind":"image","location":{"url":"bell"}}}}}
+{"at":{"secs_since_epoch":1796812239,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_step_sound","id":0,"sound":null}}
+{"at":{"secs_since_epoch":1796812240,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_step_sound","id":0,"sound":{"resource":{"id":"test:chime","title":"chime","kind":"image","location":{"url":"chime"}}}}}
+{"at":{"secs_since_epoch":1796812241,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_title","title":"Sunday, again"}}
+{"at":{"secs_since_epoch":1796812242,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_starts","starts":"10:30"}}
+{"at":{"secs_since_epoch":1796812243,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_starts","starts":null}}
+{"at":{"secs_since_epoch":1796812244,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_starts","starts":"11:00"}}
+{"at":{"secs_since_epoch":1796812245,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_target","target":6000}}
+{"at":{"secs_since_epoch":1796812246,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_target","target":null}}
+{"at":{"secs_since_epoch":1796812247,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_target","target":4800}}
+{"at":{"secs_since_epoch":1796812248,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_template","template":true}}
+{"at":{"secs_since_epoch":1796812249,"nanos_since_epoch":7},"type":"edited","command":{"type":"set_note_text","id":0,"text":"Greet everyone"}}
+{"at":{"secs_since_epoch":1796812250,"nanos_since_epoch":7},"type":"edited","command":{"type":"remove_note","id":1}}
+{"at":{"secs_since_epoch":1796812251,"nanos_since_epoch":7},"type":"edited","command":{"type":"move_section","section":6,"to":{"index":0,"section":null}}}
+{"at":{"secs_since_epoch":1796812252,"nanos_since_epoch":7},"type":"edited","command":{"type":"replace_step","step":{"id":7,"label":"Sermon","action":{"type":"blank"},"estimate":1800}}}
+{"at":{"secs_since_epoch":1796812253,"nanos_since_epoch":7},"type":"ended"}
