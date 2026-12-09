@@ -41,21 +41,19 @@ impl App {
                     .windows
                     .quitting
                     .is_some_and(|asked| asked.elapsed() < SURE_QUIT);
-                let unsaved = !self.plan_files.plans.flush(&self.engine.0);
-                if (showing || unsaved) && !sure {
+                // Saved here only to know whether to ask; once sure,
+                // `leave` saves what it can on the way out.
+                let unsaved = !sure && !self.plan_files.plans.flush(&self.engine.0);
+                if unsaved {
                     self.windows.quitting = Some(Instant::now());
-                    match unsaved {
-                        true => {
-                            self.refuse("the plan's changes couldn't be saved: close again to quit without them");
-                            log(
-                                "the dashboard was asked to close with the plan unsaved: asking again",
-                            );
-                        }
-                        false => {
-                            self.refuse("close again to quit");
-                            log("the dashboard was asked to close mid-service: asking again");
-                        }
-                    }
+                    self.refuse(
+                        "the plan's changes couldn't be saved: close again to quit without them",
+                    );
+                    log("the dashboard was asked to close with the plan unsaved: asking again");
+                } else if showing && !sure {
+                    self.windows.quitting = Some(Instant::now());
+                    self.refuse("close again to quit");
+                    log("the dashboard was asked to close mid-service: asking again");
                 } else {
                     log("the dashboard closed, exiting");
                     return self.leave();

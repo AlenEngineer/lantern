@@ -339,6 +339,22 @@ impl Store {
         std::fs::rename(&partial, path)
     }
 
+    /// Makes the folder plans are saved in unwritable, on any system and
+    /// for any user: it is moved aside and a file takes its place. False
+    /// puts it back.
+    #[cfg(test)]
+    pub(crate) fn jam(&self, jammed: bool) {
+        let aside = self.dir.with_extension("aside");
+        if jammed {
+            std::fs::create_dir_all(&self.dir).unwrap();
+            std::fs::rename(&self.dir, &aside).unwrap();
+            std::fs::write(&self.dir, "").unwrap();
+        } else {
+            std::fs::remove_file(&self.dir).unwrap();
+            std::fs::rename(&aside, &self.dir).unwrap();
+        }
+    }
+
     /// Only called for a file in the folder, so the data folder exists.
     fn remember(&self, path: &Path) -> io::Result<()> {
         std::fs::write(&self.last, path.as_os_str().as_encoded_bytes())
@@ -508,7 +524,7 @@ impl Plans {
 
     /// Whether the last write of the plan's changes failed and none has
     /// worked since: they're unsaved until one does.
-    pub fn save_failed(&self) -> bool {
+    fn save_failed(&self) -> bool {
         self.failed_at.is_some()
     }
 
@@ -529,7 +545,11 @@ impl Plans {
         match self.due {
             None => self.due = Some(now + SAVE_AFTER),
             Some(due) if now >= due => {
-                self.write_out(engine);
+                let said = matches!(self.notice, Some(Notice::Done(_)));
+                // What was opened or saved is past: the plan has moved on.
+                if self.write_out(engine) && said {
+                    self.notice = None;
+                }
             }
             Some(_) => {}
         }
@@ -591,9 +611,8 @@ impl Plans {
         };
         if forgotten.is_some() {
             self.notice = forgotten;
-        } else if self.failed_at.is_some() || matches!(self.notice, Some(Notice::Done(_))) {
-            // What was opened or saved, or the failure now put right, is
-            // past: the plan has moved on.
+        } else if self.failed_at.is_some() {
+            // The failure is put right.
             self.notice = None;
         }
         self.failed_at = None;
@@ -667,9 +686,14 @@ impl Plans {
     }
 
     /// Makes the open plan a copy of itself, as it is now: given a new
-    /// name and a file of its own. The plan's own file keeps what was
-    /// last saved in it. Returns whether the copy was saved.
+    /// name and a file of its own. The plan's own file takes its changes
+    /// first. Returns whether the copy was saved.
     pub fn duplicate(&mut self, engine: &Engine) -> bool {
+        // The plan's own file takes its changes first, as before any
+        // other plan takes its place.
+        if !self.flush(engine) {
+            return false;
+        }
         self.file = None;
         engine.edit_plan_as(lantern_engine::Edit::new("Copy plan"), |plan| {
             plan.title = format!("{} copy", plan.title);
@@ -825,7 +849,9 @@ impl Plans {
                 Ok(plan) => {
                     let done = format!("Opened “{}”", plan.title);
                     let notice = match remember {
-                        true => self.remembered(&path, done),
+                        true => self
+                            .unremembered(&path, &done)
+                            .unwrap_or(Notice::Done(done)),
                         false => Notice::Done(done),
                     };
                     (Some(path), plan, Some(notice))
@@ -844,11 +870,6 @@ impl Plans {
         self.due = None;
         self.failed_at = None;
         true
-    }
-
-    /// `done`, unless the path couldn't be remembered for the next start.
-    fn remembered(&self, path: &Path, done: String) -> Notice {
-        self.unremembered(path, &done).unwrap_or(Notice::Done(done))
     }
 
     /// Remembers `path` for the next start; if it can't, says that `done`
@@ -907,8 +928,8 @@ mod tests {
         assert_eq!(engine.plan().title, "Domingo copy");
         assert_eq!(
             Plan::load(&original).unwrap().len(),
-            1,
-            "the original keeps what was saved in it: copying writes only the copy"
+            2,
+            "the original took its changes before it was copied"
         );
         assert_eq!(
             Plan::load(&copy).unwrap().len(),
@@ -1140,14 +1161,6 @@ mod tests {
         assert!(plans.is_dirty(&engine));
     }
 
-    /// Makes the folder plans are saved in unwritable, or writable again.
-    fn jam(store: &Store, jammed: bool) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::create_dir_all(&store.dir).unwrap();
-        let mode = if jammed { 0o555 } else { 0o755 };
-        std::fs::set_permissions(&store.dir, std::fs::Permissions::from_mode(mode)).unwrap();
-    }
-
     #[test]
     fn an_edit_is_saved_a_moment_after_it_is_made() {
         let (data, store, engine) = setup();
@@ -1213,7 +1226,7 @@ mod tests {
         assert!(plans.flush(&engine));
         let file = plans.file().unwrap().to_path_buf();
         add_step(&engine);
-        jam(&store, true);
+        store.jam(true);
 
         // Saving as it goes fails once, says why, and waits for a change.
         let now = Instant::now();
@@ -1241,7 +1254,7 @@ mod tests {
         assert_eq!(engine.plan().len(), 2, "kept, as it was");
 
         // Writable again, trying again saves and goes on.
-        jam(&store, false);
+        store.jam(false);
         assert!(plans.switch(&engine, Switch::New));
         assert!(!plans.save_failed());
         assert_eq!(Plan::load(&file).unwrap().len(), 2, "saved, at last");
@@ -1250,10 +1263,10 @@ mod tests {
         // Discard drops them, when asked.
         plans.load(&engine, Switch::Open(file.clone()), true);
         add_step(&engine);
-        jam(&store, true);
+        store.jam(true);
         assert!(!plans.switch(&engine, Switch::New));
         assert!(plans.discard(&engine));
-        jam(&store, false);
+        store.jam(false);
         assert!(engine.plan().is_empty());
         assert_eq!(
             Plan::load(&file).unwrap().len(),

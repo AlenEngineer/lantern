@@ -568,7 +568,7 @@ colour so the words read; an empty stage shows it as it is.
 Settings: click the plan's name in the header and its panel opens where the
 side panel is. It has the plan's name, when it starts, its target time,
 whether it is a template, its own media, its own look, **Make a copy**
-(saves the plan as it is now to a file of its own and opens it; the plan's own file keeps what was last saved in it), **Export** and **Delete** (press twice;
+(saves the plan as it is now to a file of its own and opens it; the plan's own file keeps it as it was copied), **Export** and **Delete** (press twice;
 Ctrl+Z right after brings the plan back). Settings keeps what holds for
 this computer and for every plan.
 

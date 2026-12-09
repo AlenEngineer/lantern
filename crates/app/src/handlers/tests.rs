@@ -1496,11 +1496,7 @@ fn closing_with_changes_that_cant_be_saved_asks_again_first() {
         .0
         .edit_plan(|plan| plan.title = "Domingo".to_string());
     app.engine.0.add(None, "Welcome", Action::Blank);
-    // The folder plans go in is a file: nothing can be written there.
-    let folder = app.plan_files.plans.store().data().join("plans");
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
-    std::fs::write(&folder, "").unwrap();
+    app.plan_files.plans.store().jam(true);
     let dashboard = app.windows.dashboard;
     let _ = app.update(Message::Window(crate::windows::WindowMsg::CloseAsked(
         dashboard,

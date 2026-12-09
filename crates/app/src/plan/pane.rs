@@ -5831,10 +5831,7 @@ mod tests {
         for name in ["Welcome", "Hymn", "Prayer"] {
             app.engine.0.add(None, name, Action::Blank);
         }
-        let folder = app.plan_files.plans.store().data().join("plans");
-        let _ = std::fs::remove_dir_all(&folder);
-        std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
-        std::fs::write(&folder, "").unwrap();
+        app.plan_files.plans.store().jam(true);
         assert!(!app.plan_files.plans.flush(&app.engine.0));
         app
     }
