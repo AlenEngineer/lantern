@@ -564,12 +564,19 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         },
         EventKind::Black { on: true },
         // A seek past the length stops at it; a shorter length pulls the
-        // playhead back to its end.
+        // playhead back to its end. Each time a longer length after shows
+        // where the playhead was left.
         EventKind::Moved {
             to: Position::Media(Duration::from_secs(99)),
         },
         EventKind::Timeline {
+            duration: Some(Duration::from_secs(60)),
+        },
+        EventKind::Timeline {
             duration: Some(Duration::from_millis(500)),
+        },
+        EventKind::Timeline {
+            duration: Some(Duration::from_secs(60)),
         },
         EventKind::Black { on: false },
         // Taking a step of the plan in a detour ends it.
@@ -1131,6 +1138,11 @@ fn golden() -> Show {
         },
         PlanCommand::RemoveSteps { ids: vec![reading] },
         PlanCommand::DuplicateSteps { ids: vec![song] },
+        // With their loop wholly among them: the copies get a loop of
+        // their own.
+        PlanCommand::DuplicateSteps {
+            ids: vec![hymn, chorus],
+        },
         PlanCommand::RenameStep {
             id: song,
             label: "Opening song".into(),

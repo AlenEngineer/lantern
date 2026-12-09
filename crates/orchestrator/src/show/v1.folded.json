@@ -1764,8 +1764,132 @@
       "ended": null,
       "place": {
         "duration": {
+          "nanos": 0,
+          "secs": 60
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
           "nanos": 500000000,
           "secs": 0
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 0
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 60
         },
         "frame": 0,
         "from": "search",
@@ -1826,14 +1950,14 @@
       "ended": null,
       "place": {
         "duration": {
-          "nanos": 500000000,
-          "secs": 0
+          "nanos": 0,
+          "secs": 60
         },
         "frame": 0,
         "from": "search",
         "media_at": {
           "nanos": 500000000,
-          "secs": 0
+          "secs": 1
         },
         "playback": "playing",
         "resource": "test:audio",
@@ -4081,9 +4205,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -4117,6 +4241,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -4162,6 +4300,283 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 12,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 15,
+        "next_note": 2,
+        "next_span": 4,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
+              }
+            }
+          }
+        ],
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -4270,6 +4685,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -4308,9 +4731,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -4344,6 +4767,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -4389,6 +4826,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -4507,6 +4958,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -4545,9 +5004,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -4581,6 +5040,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -4626,6 +5099,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -4734,6 +5221,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -4772,9 +5267,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -4808,6 +5303,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -4853,6 +5362,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -4971,6 +5494,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -5009,9 +5540,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -5045,6 +5576,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -5090,6 +5635,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -5208,6 +5767,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -5246,9 +5813,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -5282,6 +5849,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -5332,239 +5913,16 @@
           },
           {
             "action": {
-              "type": "live"
-            },
-            "id": 8,
-            "label": "Notices"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:anthem",
-                "kind": "image",
-                "location": {
-                  "url": "anthem"
-                },
-                "title": "anthem"
-              },
-              "type": "show"
-            },
-            "id": 9,
-            "label": "Anthem"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 0,
-            "label": "Opening song",
-            "sound": {
-              "resource": {
-                "id": "test:chime",
-                "kind": "image",
-                "location": {
-                  "url": "chime"
-                },
-                "title": "chime"
-              }
-            }
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 12,
-            "label": "Song"
-          },
-          {
-            "action": {
-              "last": 11,
-              "type": "section"
-            },
-            "id": 10,
-            "label": "Word"
-          },
-          {
-            "action": {
-              "type": "blank"
-            },
-            "id": 11,
-            "label": "Sermon"
-          }
-        ],
-        "target": 5400,
-        "title": "Sunday, again"
-      },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
-      "rows": [
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          7,
-          "Offering"
-        ],
-        [
-          5,
-          "Hymn"
-        ],
-        [
-          6,
-          "Chorus"
-        ],
-        [
-          8,
-          "Notices"
-        ],
-        [
-          9,
-          "Anthem"
-        ],
-        [
-          0,
-          "Opening song"
-        ],
-        [
-          12,
-          "Song"
-        ],
-        [
-          10,
-          "Word"
-        ],
-        [
-          11,
-          "Sermon"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
-      },
-      "plan": {
-        "next_id": 13,
-        "next_note": 2,
-        "next_span": 3,
-        "notes": [
-          {
-            "id": 0,
-            "on": [
-              {
-                "step": 1
-              }
-            ],
-            "text": "Greet visitors"
-          },
-          {
-            "id": 1,
-            "on": [
-              {
-                "step": 0
-              }
-            ],
-            "text": "Move the blue car"
-          }
-        ],
-        "schema_version": 2,
-        "spans": [
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 2,
-            "over": {
-              "steps": {
-                "first": 5,
-                "last": 6
-              }
-            }
-          }
-        ],
-        "steps": [
-          {
-            "action": {
               "type": "note"
             },
-            "id": 3,
-            "label": "Prayer"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 7,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
+            "id": 13,
             "label": "Hymn"
           },
           {
             "action": {
               "type": "note"
             },
-            "id": 6,
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -5683,6 +6041,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -5721,9 +6087,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -5759,9 +6125,22 @@
                 "last": 6
               }
             }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
+              }
+            }
           }
         ],
-        "starts": "11:00",
         "steps": [
           {
             "action": {
@@ -5803,6 +6182,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -5921,6 +6314,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -5959,9 +6360,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -5995,6 +6396,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -6041,6 +6456,294 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Opening song",
+            "sound": {
+              "resource": {
+                "id": "test:chime",
+                "kind": "image",
+                "location": {
+                  "url": "chime"
+                },
+                "title": "chime"
+              }
+            }
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 12,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday, again"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 15,
+        "next_note": 2,
+        "next_span": 4,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
+              }
+            }
+          }
+        ],
+        "starts": "11:00",
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -6159,6 +6862,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -6197,9 +6908,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -6235,6 +6946,20 @@
                 "last": 6
               }
             }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
+              }
+            }
           }
         ],
         "starts": "11:00",
@@ -6279,6 +7004,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -6396,6 +7135,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -6434,9 +7181,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -6472,6 +7219,20 @@
                 "last": 6
               }
             }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
+              }
+            }
           }
         ],
         "starts": "11:00",
@@ -6516,6 +7277,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -6634,6 +7409,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -6672,9 +7455,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -6710,6 +7493,20 @@
                 "last": 6
               }
             }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
+              }
+            }
           }
         ],
         "starts": "11:00",
@@ -6754,6 +7551,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -6873,6 +7684,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -6911,9 +7730,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -6949,6 +7768,20 @@
                 "last": 6
               }
             }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
+              }
+            }
           }
         ],
         "starts": "11:00",
@@ -6993,6 +7826,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -7112,6 +7959,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -7150,9 +8005,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -7177,6 +8032,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -7223,6 +8092,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -7342,6 +8225,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -7380,9 +8271,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -7407,6 +8298,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -7468,6 +8373,20 @@
               "type": "note"
             },
             "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
             "label": "Chorus"
           },
           {
@@ -7580,6 +8499,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -7610,9 +8537,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -7637,6 +8564,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -7703,6 +8644,20 @@
           },
           {
             "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
+            "label": "Chorus"
+          },
+          {
+            "action": {
               "type": "live"
             },
             "id": 8,
@@ -7811,6 +8766,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -7841,9 +8804,9 @@
         "step": null
       },
       "plan": {
-        "next_id": 13,
+        "next_id": 15,
         "next_note": 2,
-        "next_span": 3,
+        "next_span": 4,
         "notes": [
           {
             "id": 0,
@@ -7868,6 +8831,20 @@
               "steps": {
                 "first": 5,
                 "last": 6
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 3,
+            "over": {
+              "steps": {
+                "first": 13,
+                "last": 14
               }
             }
           }
@@ -7935,6 +8912,20 @@
           },
           {
             "action": {
+              "type": "note"
+            },
+            "id": 13,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 14,
+            "label": "Chorus"
+          },
+          {
+            "action": {
               "type": "live"
             },
             "id": 8,
@@ -8043,6 +9034,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -8064,7 +9063,7 @@
       "black": false,
       "ended": {
         "nanos_since_epoch": 7,
-        "secs_since_epoch": 1796812267
+        "secs_since_epoch": 1796812270
       },
       "place": {
         "duration": null,
@@ -8119,6 +9118,14 @@
           "Chorus"
         ],
         [
+          13,
+          "Hymn"
+        ],
+        [
+          14,
+          "Chorus"
+        ],
+        [
           8,
           "Notices"
         ],
@@ -8140,9 +9147,9 @@
   "id": "20261209-103000-000",
   "path": "sunday.json",
   "plan": {
-    "next_id": 13,
+    "next_id": 15,
     "next_note": 2,
-    "next_span": 3,
+    "next_span": 4,
     "notes": [
       {
         "id": 0,
@@ -8167,6 +9174,20 @@
           "steps": {
             "first": 5,
             "last": 6
+          }
+        }
+      },
+      {
+        "flow": {
+          "repeat": {
+            "times": 2
+          }
+        },
+        "id": 3,
+        "over": {
+          "steps": {
+            "first": 13,
+            "last": 14
           }
         }
       }
@@ -8230,6 +9251,20 @@
           "type": "note"
         },
         "id": 6,
+        "label": "Chorus"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 13,
+        "label": "Hymn"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 14,
         "label": "Chorus"
       },
       {
