@@ -465,9 +465,9 @@ impl App {
                         goes,
                         glyph(Icon::Joined, goes),
                         if goes {
-                            "Goes straight on. Press to make it wait"
+                            "Goes straight on to the next step. Press to make it wait here"
                         } else {
-                            "Go straight on to the next"
+                            "Waits here until you advance. Press to make it go straight on to the next step"
                         },
                         joins.then_some(Message::Rail(Act::SetJoined(FlowOf::Step(id), !goes))),
                     )
@@ -508,7 +508,7 @@ impl App {
                         PETAL,
                         goes,
                         glyph(Icon::Joined, goes),
-                        "Goes straight on",
+                        "Goes straight on to the next step",
                         Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), true))),
                     )
                     .named("Goes on"),
@@ -520,7 +520,7 @@ impl App {
                         PETAL,
                         !goes,
                         glyph(Icon::Pause, !goes),
-                        "Waits here",
+                        "Waits here until you advance",
                         Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), false))),
                     )
                     .named("Waits"),
@@ -1437,24 +1437,11 @@ impl Pull {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
     use iced::advanced::text::{self, Paragraph as _};
     use lantern_engine::Action;
 
     use super::*;
     use crate::plan::edit::NewStep;
-
-    /// Inter, as the app loads it when it starts: a name is measured in
-    /// the font it is drawn in.
-    fn fonts() {
-        let mut system = iced::advanced::graphics::text::font_system()
-            .write()
-            .expect("the font system");
-        for font in look::FONTS {
-            system.load_font(Cow::Borrowed(font));
-        }
-    }
 
     /// How many lines a name's words take in `room`, were they let break
     /// as they were before a name was as wide as its words.
@@ -1479,7 +1466,7 @@ mod tests {
     /// with its colours fanned out or not: the names of its buttons,
     /// where the buttons go, and where their names do.
     fn ring_of(new: NewStep, colors: bool) -> (Vec<Option<&'static str>>, Vec<Spot>, Laid) {
-        fonts();
+        look::load_fonts();
         let home = tempfile::tempdir().unwrap();
         let mut app = crate::handlers::tests::app(home.path());
         let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(new)));

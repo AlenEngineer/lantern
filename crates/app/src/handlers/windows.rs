@@ -7,7 +7,7 @@ use iced::{Task, window};
 
 use crate::handlers::pointer::DOUBLE_CLICK;
 use crate::output::{desktop, outputs};
-use crate::windows::WindowMsg;
+use crate::windows::{Role, WindowMsg};
 use crate::{App, Message, STAGE_APP_ID, log, mode, platform};
 
 impl App {
@@ -30,7 +30,7 @@ impl App {
             WindowMsg::CheckOutputs => self.check_outputs(),
             // Closing the dashboard ends Lantern, and with it whatever is
             // on the projector: with something there, it is asked twice.
-            WindowMsg::CloseAsked(window) if window == self.windows.dashboard => {
+            WindowMsg::CloseAsked(window) if self.windows.role(window) == Role::Dashboard => {
                 let showing = match self.service.mode {
                     mode::Mode::Run => true,
                     mode::Mode::Live => self.stage.program.is_some(),
@@ -54,30 +54,41 @@ impl App {
             // only the stage: closed from outside, it stays closed until
             // it is opened again, like one closed by hand.
             WindowMsg::Placed(window, at) => {
-                if Some(window) == self.windows.stage {
+                if self.windows.role(window) == Role::Stage {
                     self.media
                         .set_stage_seen(Some((at.x as i32 + 1, at.y as i32 + 1)));
                 }
             }
-            WindowMsg::Closed(window) if window == self.windows.dashboard => {
+            WindowMsg::Closed(window) if self.windows.role(window) == Role::Dashboard => {
                 log("the dashboard closed, exiting");
                 return self.leave();
             }
             WindowMsg::Closed(window) => {
-                if Some(window) == self.windows.stage {
+                if self.windows.role(window) == Role::Stage {
                     log("stage: the window was closed");
                     self.windows.stage = None;
                     self.media.set_stage_open(false);
                     self.windows.stage_wish = Some(false);
                 }
             }
-            WindowMsg::Resized(window, size) if Some(window) != self.windows.stage => {
-                self.windows.dashboard_open = true;
-                self.windows.dashboard_size = size;
-            }
-            WindowMsg::Resized(_, size) => {
-                if self.slides.set_stage(size) {
-                    self.report_slides();
+            WindowMsg::Resized(window, size) => match self.windows.role(window) {
+                Role::Dashboard => {
+                    self.windows.dashboard_open = true;
+                    self.windows.dashboard_size = size;
+                }
+                Role::Stage => {
+                    if self.slides.set_stage(size) {
+                        self.report_slides();
+                    }
+                }
+                Role::Stray => {}
+            },
+            // Closed before it was there, a window still opens: closing
+            // can't reach one that isn't there yet. Once it is, it goes.
+            WindowMsg::Opened(window) => {
+                if self.windows.role(window) == Role::Stray {
+                    log("stage: a window no longer wanted opened: it closes");
+                    return window::close(window);
                 }
             }
         }
@@ -200,6 +211,12 @@ impl App {
                 // Hyprland drops a fullscreen window back to tiled when
                 // another window maps on its workspace. Then the keyboard
                 // goes back to the dashboard.
+                if outputs::supported() {
+                    let output = self.windows.place.as_ref().and_then(outputs::Place::output);
+                    if let Err(why) = outputs::aim_stage(output) {
+                        log(format!("outputs: can't aim the stage: {why}"));
+                    }
+                }
                 let (stage, open) = window::open(window::Settings {
                     fullscreen: true,
                     decorations: false,
@@ -212,7 +229,7 @@ impl App {
                 log("stage: the window opens");
                 // Once it is there, it is put on its screen at once, not
                 // at the next look round.
-                open.discard()
+                open.map(|stage| Message::Window(WindowMsg::Opened(stage)))
                     .chain(window::gain_focus(self.windows.dashboard))
                     .chain(
                         window::size(stage)

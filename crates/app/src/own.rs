@@ -24,6 +24,10 @@ pub(crate) struct OwnSource {
     pub phone: Option<(SourceKind, &'static str)>,
 }
 
+/// The bang of the source that shows what is typed after it: its box is
+/// written in, where every other source's is a search.
+pub(crate) const TEXT_BANG: &str = "x";
+
 /// Lantern's own sources, in the order the strip and the library show
 /// them. A folder's own bang comes after them, shown as it's typed.
 pub(crate) const OWN_SOURCES: [OwnSource; 6] = [
@@ -62,7 +66,7 @@ pub(crate) const OWN_SOURCES: [OwnSource; 6] = [
         phone: Some((SourceKind::Images, "search the web")),
     },
     OwnSource {
-        bang: "x",
+        bang: TEXT_BANG,
         icon: Icon::Pencil,
         label: "Text",
         engine_id: Some("text"),

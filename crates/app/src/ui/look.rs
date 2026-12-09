@@ -22,6 +22,22 @@ pub const FONTS: [&[u8]; 3] = [
     include_bytes!("../../fonts/Inter-Bold.ttf"),
 ];
 
+/// Loads [`FONTS`] as the app does when it starts, for a test that lays
+/// words out with no app: they are measured in the font they are drawn
+/// in, whether or not the computer has Inter.
+#[cfg(test)]
+pub fn load_fonts() {
+    static LOADED: std::sync::Once = std::sync::Once::new();
+    LOADED.call_once(|| {
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("the font system");
+        for font in FONTS {
+            system.load_font(std::borrow::Cow::Borrowed(font));
+        }
+    });
+}
+
 /// The fill and the text of a pill of `tone`, as [`pill`] draws it.
 pub fn pill_colours(p: Palette, tone: Tone) -> (Color, Color) {
     tone.colors(p)

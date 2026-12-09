@@ -477,15 +477,13 @@ impl App {
                     self.plan_edit.from_typed = None;
                 }
                 self.selected = Some(step);
-                self.shelf.pick = None;
                 self.shelf.folder = None;
                 self.shelf.in_library = false;
-                if let Some(Action::Show { resource }) = self.cued().map(|s| s.action) {
-                    self.searching.search.unpick();
-                    self.engine.0.preview(Arc::new(resource));
-                } else {
-                    self.engine.0.clear_preview();
-                }
+                // A click lines its step up afresh in any mode;
+                // `sync_preview` only follows a selection that moved, and
+                // lines up only while planning.
+                self.engine.0.clear_preview();
+                self.line_up_selected();
                 return self.preload();
             }
             PlanEditMsg::Unstandby(id) => {
@@ -532,10 +530,8 @@ impl App {
             }
             PlanEditMsg::EditStep(None) => self.plan_edit.editing = None,
             PlanEditMsg::EditStep(Some((id, part))) => {
-                if self.selected != Some(id) {
-                    self.selected = Some(id);
-                    self.engine.0.clear_preview();
-                }
+                // The preview follows: see `sync_preview`.
+                self.selected = Some(id);
                 self.plan_edit.editing = Some((id, part));
                 // It is typed where it is read, in its row: the sections
                 // it is folded away in open, so the field is there to take

@@ -1413,34 +1413,49 @@ impl App {
             .spacing(12)
             .align_y(Alignment::Center)
         };
-        let ways = column![
-            way(
-                keys::label(Op::Search),
-                format!(
-                    "Search, then {} adds the result",
-                    keys::label(Op::AddToPlan)
-                ),
+        // The plan's settings have the library's place while they are
+        // open: a way that starts in the library isn't there to take.
+        let (says, ways) = match (&self.plan_files.plans.mode, self.plan_panel_open()) {
+            (files::Mode::Renaming(_), _) => (
+                "First its name, in This plan:",
+                column![way(
+                    "Enter".to_string(),
+                    "Keeps the name, and the library is back to fill the plan".to_string(),
+                )],
             ),
-            way(
-                "Drag".to_string(),
-                "A file from the library into the plan".to_string(),
+            (_, hidden) => (
+                "Three ways to start:",
+                column![
+                    way(
+                        keys::label(Op::Search),
+                        format!(
+                            "Search, then {} adds the result",
+                            keys::label(Op::AddToPlan)
+                        ),
+                    ),
+                    way(
+                        "Drag".to_string(),
+                        match hidden {
+                            true => "A file from the library, once This plan is closed",
+                            false => "A file from the library into the plan",
+                        }
+                        .to_string(),
+                    ),
+                    way(
+                        "+".to_string(),
+                        "Add a section below, then fill it from the library".to_string(),
+                    ),
+                ],
             ),
-            way(
-                "+".to_string(),
-                "Add a section below, then fill it from the library".to_string(),
-            ),
-        ]
-        .spacing(8);
+        };
         container(
             column![
                 text("This plan is empty")
                     .size(HEADING)
                     .font(BOLD)
                     .color(p.on_surface),
-                text("Three ways to start:")
-                    .size(BODY)
-                    .color(p.on_surface_variant),
-                ways,
+                text(says).size(BODY).color(p.on_surface_variant),
+                ways.spacing(8),
             ]
             .spacing(10)
             .align_x(Alignment::Start),
@@ -1539,6 +1554,45 @@ impl App {
         room: f32,
     ) -> Element<'_, Message> {
         let p = self.palette;
+        // The gap between what is in the strip's part for the plan.
+        const GAP: f32 = 6.0;
+        // The pill round the name: its padding at both ends.
+        const ENDS: f32 = 20.0;
+        // Save as an icon, or its tick once saved.
+        const SAVE_ICON: f32 = 34.0;
+        let dirty = self.plan_files.plans.is_dirty(&self.engine.0);
+        // Saved: Save is a tick for a moment, fading.
+        let tick = self.motion.tick().filter(|_| !dirty);
+        // Where the service is shows only once it's running.
+        let at = match planning {
+            true => None,
+            false => self.engine.0.current_step().and_then(|current| {
+                let items: Vec<&Step> = plan.steps().iter().filter(|s| !s.is_section()).collect();
+                let at = items.iter().position(|s| s.id == current.id)?;
+                Some(format!("{} of {}", at + 1, items.len()))
+            }),
+        };
+        // What is beside the name keeps its room, each with the gap
+        // before it: the name is cut, never what follows it.
+        let beside = match (planning, &at) {
+            // The chevron in the pill, Undo and Redo, the sliders.
+            (true, _) => 14.0 + GAP + 62.0 + GAP + 35.0 + GAP,
+            (false, Some(at)) => widgets::steady(at, META) + GAP,
+            (false, None) => 0.0,
+        };
+        let name_room = room - ENDS - beside;
+        // Save says its word while the name is whole beside it, and is an
+        // icon where the word would cut the name. In a run always an
+        // icon, clear of the run's own buttons.
+        let save_word = widgets::steady("Save", BODY) + 32.0;
+        let worded =
+            planning && name_room - save_word - GAP >= widgets::steady(&plan.title, HEADING);
+        let name_room = match (dirty, tick) {
+            (true, _) if worded => name_room - save_word - GAP,
+            (true, _) | (false, Some(_)) => name_room - SAVE_ICON - GAP,
+            (false, None) => name_room,
+        }
+        .max(0.0);
         // A long name is cut at its edge, not drawn over what follows. It
         // is renamed in the plan's settings.
         let name = container(
@@ -1547,11 +1601,10 @@ impl App {
                 .font(BOLD)
                 .color(p.primary),
         )
-        .clip(true);
-        let items: Vec<&Step> = plan.steps().iter().filter(|s| !s.is_section()).collect();
-        let save: Option<Element<'_, Message>> = if self.plan_files.plans.is_dirty(&self.engine.0) {
-            // In a run an icon, clear of the run's own buttons.
-            let act: Element<'_, Message> = match planning {
+        .clip(true)
+        .max_width(name_room);
+        let save: Option<Element<'_, Message>> = if dirty {
+            let act: Element<'_, Message> = match worded {
                 true => pill(p, "Save", Tone::Selected, PILL_SMALL, Some(op(Op::Save))).into(),
                 false => button(look::icon(Icon::Save, 15.0, p.primary))
                     .padding([7, 9])
@@ -1566,8 +1619,7 @@ impl App {
                 tooltip::Position::Bottom,
             ))
         } else {
-            // Saved: Save is a tick for a moment, fading.
-            self.motion.tick().map(|shown| {
+            tick.map(|shown| {
                 container(look::icon(
                     Icon::Check,
                     14.0,
@@ -1580,25 +1632,9 @@ impl App {
                 .into()
             })
         };
-        let mut header = row![].spacing(6).align_y(Alignment::Center);
+        let mut header = row![].spacing(GAP).align_y(Alignment::Center);
         if planning {
             let browsing = matches!(self.plan_files.plans.mode, files::Mode::Browsing(_));
-            // The sliders' button, and Save or its tick: the name keeps
-            // them their room.
-            const TUNE: f32 = 35.0;
-            // Undo and Redo.
-            const HISTORY: f32 = 62.0;
-            let saving = match (
-                self.plan_files.plans.is_dirty(&self.engine.0),
-                save.is_some(),
-            ) {
-                (true, _) => widgets::steady("Save", BODY) + 32.0,
-                (false, true) => 34.0,
-                (false, false) => 0.0,
-            };
-            // The pill round the name: its padding and the chevron.
-            const AROUND: f32 = 40.0;
-            let name_room = room - TUNE - HISTORY - saving - 18.0 - AROUND;
             // Pressed, the list of plans takes the plan's place, the name
             // lit while it shows; pressed again, the plan is back.
             let chevron = look::icon(Icon::Down, 14.0, p.primary).rotation(match browsing {
@@ -1607,21 +1643,17 @@ impl App {
             });
             header = header.push(hinted(
                 p,
-                button(
-                    row![name.max_width(name_room.max(0.0)), chevron]
-                        .spacing(6)
-                        .align_y(Alignment::Center),
-                )
-                .padding([4, 10])
-                .on_press(op(Op::Open))
-                .style(look::pill(
-                    p,
-                    if browsing {
-                        Tone::Selected
-                    } else {
-                        Tone::Plain
-                    },
-                )),
+                button(row![name, chevron].spacing(GAP).align_y(Alignment::Center))
+                    .padding([4, 10])
+                    .on_press(op(Op::Open))
+                    .style(look::pill(
+                        p,
+                        if browsing {
+                            Tone::Selected
+                        } else {
+                            Tone::Plain
+                        },
+                    )),
                 keys::with_key("Your plans", Op::Open),
                 tooltip::Position::Bottom,
             ));
@@ -1651,26 +1683,19 @@ impl App {
             let open = self.plan_panel_open();
             header = header.push(hinted(
                 p,
-                button(row![name].spacing(8).align_y(Alignment::Center))
-                    .padding([4, 10])
-                    .style(look::pill(
-                        p,
-                        if open { Tone::Selected } else { Tone::Plain },
-                    )),
+                button(name).padding([4, 10]).style(look::pill(
+                    p,
+                    if open { Tone::Selected } else { Tone::Plain },
+                )),
                 "This plan: media, look, copy, delete".to_string(),
                 tooltip::Position::Bottom,
             ));
-            // Where the service is shows only once it's running.
-            let at = self
-                .engine
-                .0
-                .current_step()
-                .and_then(|current| items.iter().position(|s| s.id == current.id));
             if let Some(at) = at {
                 header = header.push(
-                    text(format!("{} of {}", at + 1, items.len()))
+                    text(at)
                         .size(META)
-                        .color(p.on_surface_variant),
+                        .color(p.on_surface_variant)
+                        .wrapping(iced::widget::text::Wrapping::None),
                 );
             }
         }
@@ -3673,8 +3698,9 @@ impl App {
     /// The plan's own fields in its settings, each with what it is
     /// called: its name, the time it is meant to take, what its steps
     /// come to against that, when it starts and so ends, and how it
-    /// plays. Each but what it takes is pressed to change it.
-    pub(crate) fn plan_fields(&self, plan: &Plan) -> [(&'static str, Element<'_, Message>); 5] {
+    /// plays. Each but what it takes is pressed to change it. While
+    /// planning, last, the way to rehearse it.
+    pub(crate) fn plan_fields(&self, plan: &Plan) -> Vec<(&'static str, Element<'_, Message>)> {
         let p = self.palette;
         let quiet = p.on_surface_variant;
         let can = self.can_edit();
@@ -3793,13 +3819,17 @@ impl App {
         if let Some(ends) = sums.ends(plan.starts, plan.target) {
             starts = starts.push(text(format!("ends {ends}")).size(META).color(quiet));
         }
-        [
+        let mut fields = Vec::from([
             ("Name", name),
             ("Goal", goal.into()),
             ("Takes", sum.into()),
             ("Starts", starts.into()),
             ("Plays", self.flow_buttons(p, None, plan.flow, true)),
-        ]
+        ]);
+        if self.service.mode == crate::mode::Mode::Plan {
+            fields.push(("Rehearse", self.rehearse_button(p)));
+        }
+        fields
     }
 
     pub(crate) fn flow_buttons<'a>(
@@ -3935,57 +3965,53 @@ impl App {
                 Message::Rail(rail::Act::SetShuffle(of.into(), !flow.shuffle)),
             ));
         }
-        // Rehearse it in the preview; while it is, the way to stop.
-        let rehearsing = self
-            .service
-            .rehearsal
-            .as_ref()
-            .is_some_and(|r| r.of() == of);
-        if self.service.mode == crate::mode::Mode::Plan {
-            buttons = buttons.push(hinted(
-                p,
-                button(
-                    row![
-                        look::icon(
-                            if rehearsing { Icon::Stop } else { Icon::Play },
-                            14.0,
-                            if rehearsing {
-                                p.on_primary
-                            } else {
-                                p.on_surface
-                            },
-                        ),
-                        all.then(|| {
-                            text(if rehearsing { "Stop" } else { "Rehearse" })
-                                .size(META)
-                                .color(if rehearsing {
-                                    p.on_primary
-                                } else {
-                                    p.on_surface
-                                })
-                        }),
-                    ]
-                    .spacing(5)
-                    .align_y(Alignment::Center),
-                )
-                .padding([3, 6])
-                .on_press(Message::Mode(ModeMsg::Rehearse(of)))
-                .style(look::pill(
-                    p,
-                    if rehearsing { Tone::Solid } else { Tone::Plain },
-                )),
-                if rehearsing {
-                    "Stop rehearsing".to_string()
-                } else {
-                    "Rehearse it in the preview: nothing goes on the projector".to_string()
-                },
-                tooltip::Position::Top,
-            ));
-        }
         match all {
             true => buttons.wrap().into(),
             false => buttons.into(),
         }
+    }
+
+    /// The way to rehearse the plan in the preview, and while it is
+    /// rehearsed the way to stop. It is something done, not a way the
+    /// plan plays: beside those it read as one of them, switched on.
+    fn rehearse_button<'a>(&self, p: Palette) -> Element<'a, Message> {
+        let rehearsing = self
+            .service
+            .rehearsal
+            .as_ref()
+            .is_some_and(|r| r.of().is_none());
+        let (icon, words, tone, ink, about) = match rehearsing {
+            true => (
+                Icon::Stop,
+                "Stop",
+                Tone::Solid,
+                p.on_primary,
+                "Stop rehearsing",
+            ),
+            false => (
+                Icon::Play,
+                "Start",
+                Tone::Plain,
+                p.on_surface,
+                "Rehearse it in the preview: nothing goes on the projector",
+            ),
+        };
+        hinted(
+            p,
+            button(
+                row![
+                    look::icon(icon, 14.0, ink),
+                    text(words).size(META).font(BOLD).color(ink),
+                ]
+                .spacing(5)
+                .align_y(Alignment::Center),
+            )
+            .padding([2, 8])
+            .on_press(Message::Mode(ModeMsg::Rehearse(None)))
+            .style(look::pill(p, tone)),
+            about.to_string(),
+            tooltip::Position::Top,
+        )
     }
 
     /// The rail beside the step at `index`: its dot, the line down to
@@ -5726,21 +5752,33 @@ mod tests {
     const MIN: Duration = Duration::from_secs(60);
     const SECOND: Duration = Duration::from_secs(1);
 
-    /// The ids of the fields in `element` that can take the typing, laid
-    /// out as on a window, with no window: what focusing one by its id
-    /// would find.
-    fn fields(mut element: Element<'_, Message>) -> Vec<iced::advanced::widget::Id> {
+    /// What laying an element out finds: where it and all in it are,
+    /// the ids of its fields that can take the typing (what focusing one
+    /// by its id would find), and the words of its texts.
+    struct Drawn {
+        node: iced::advanced::layout::Node,
+        fields: Vec<iced::advanced::widget::Id>,
+        words: Vec<String>,
+    }
+
+    /// `element` laid out as on a window `wide`, with no window.
+    fn drawn(mut element: Element<'_, Message>, wide: f32) -> Drawn {
+        crate::ui::look::load_fonts();
         use iced::advanced::renderer::Headless;
         use iced::advanced::widget::operation::Focusable;
         use iced::advanced::widget::{Id, Operation, Tree};
         use iced::advanced::{Layout, layout};
-        struct Fields(Vec<Id>);
-        impl Operation for Fields {
+        #[derive(Default)]
+        struct Found(Vec<Id>, Vec<String>);
+        impl Operation for Found {
             fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
                 operate(self);
             }
             fn focusable(&mut self, id: Option<&Id>, _: iced::Rectangle, _: &mut dyn Focusable) {
                 self.0.extend(id.cloned());
+            }
+            fn text(&mut self, _: Option<&Id>, _: iced::Rectangle, text: &str) {
+                self.1.push(text.to_string());
             }
         }
         let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
@@ -5750,15 +5788,201 @@ mod tests {
         ))
         .expect("a renderer that needs no window");
         let mut tree = Tree::new(element.as_widget());
-        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(1280.0, 720.0));
+        let limits = layout::Limits::new(iced::Size::ZERO, iced::Size::new(wide, 720.0));
         let node = element
             .as_widget_mut()
             .layout(&mut tree, &renderer, &limits);
-        let mut fields = Fields(Vec::new());
+        let mut found = Found::default();
         element
             .as_widget_mut()
-            .operate(&mut tree, Layout::new(&node), &renderer, &mut fields);
-        fields.0
+            .operate(&mut tree, Layout::new(&node), &renderer, &mut found);
+        Drawn {
+            node,
+            fields: found.0,
+            words: found.1,
+        }
+    }
+
+    fn fields(element: Element<'_, Message>) -> Vec<iced::advanced::widget::Id> {
+        drawn(element, 1280.0).fields
+    }
+
+    /// Where each thing in `element`'s row or column is, laid out `wide`.
+    fn parts(element: Element<'_, Message>, wide: f32) -> Vec<iced::Rectangle> {
+        let drawn = drawn(element, wide);
+        drawn
+            .node
+            .children()
+            .iter()
+            .map(|part| part.bounds())
+            .collect()
+    }
+
+    /// An app on the plan "Sunday Service" of three steps, changed since
+    /// it was saved.
+    fn sunday(home: &std::path::Path) -> App {
+        let app = crate::handlers::tests::app(home);
+        app.engine
+            .0
+            .edit_plan(|plan| plan.title = "Sunday Service".to_string());
+        for name in ["Welcome", "Hymn", "Prayer"] {
+            app.engine.0.add(None, name, Action::Blank);
+        }
+        app
+    }
+
+    #[test]
+    fn in_a_run_the_plans_name_gives_way_to_where_the_service_is() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = sunday(home.path());
+        app.service.mode = crate::mode::Mode::Run;
+        app.engine.0.next();
+        // The name, "1 of 3", Save.
+        let header = |room: f32| {
+            let plan = app.engine.0.plan();
+            parts(app.plan_header(&plan, false, room), room)
+        };
+        let roomy = header(900.0);
+        assert_eq!(roomy.len(), 3);
+        for room in [120.0, 160.0, 200.0] {
+            let tight = header(room);
+            assert!(tight[0].width < roomy[0].width, "{room}: the name is cut");
+            assert_eq!(
+                tight[1].size(),
+                roomy[1].size(),
+                "{room}: where it is, whole"
+            );
+            assert_eq!(tight[2].size(), roomy[2].size(), "{room}: Save, whole");
+            assert!(
+                tight[2].x + tight[2].width <= room,
+                "{room}: all in its room"
+            );
+        }
+    }
+
+    #[test]
+    fn save_is_an_icon_where_its_word_would_cut_the_plans_name() {
+        let home = tempfile::tempdir().unwrap();
+        let app = sunday(home.path());
+        // The name, Undo and Redo, the sliders, Save.
+        let header = |room: f32| {
+            let plan = app.engine.0.plan();
+            parts(app.plan_header(&plan, true, room), room)
+        };
+        let roomy = header(900.0);
+        assert_eq!(roomy.len(), 4);
+        // The least room the name is whole in.
+        let least = (150..900)
+            .map(|room| room as f32)
+            .find(|room| header(*room)[0].width == roomy[0].width)
+            .expect("whole in some room");
+        let tight = header(least);
+        assert!(tight[3].width < roomy[3].width, "the icon, not the word");
+        assert!(tight[3].x + tight[3].width <= least, "all in its room");
+        // Saved, the name has no more room to lose: it was whole already.
+        let saved = app.engine.0.plan();
+        app.engine.0.load_plan(saved.clone());
+        let clean = parts(app.plan_header(&saved, true, least), least);
+        assert_eq!(clean.len(), 3);
+        assert_eq!(clean[0].size(), tight[0].size());
+    }
+
+    #[test]
+    fn what_a_step_offers_under_its_name_stays_on_one_line_however_narrow() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        app.plan_files.plans.mode = files::Mode::Steps;
+        let source = lantern_engine::SourceId::new("test").unwrap();
+        // A text has two things to offer: a sound, and its words.
+        let words = Resource::new(
+            lantern_engine::ResourceId::new(&source, "words"),
+            "Words",
+            Kind::Text,
+            lantern_engine::Location::Inline("Sublime gracia".to_string()),
+        );
+        let id = app
+            .engine
+            .0
+            .add(None, "Words", Action::Show { resource: words });
+        let plan = app.engine.0.plan();
+        let step = plan.get(id).unwrap();
+        let tall = |wide: f32| {
+            let offered = app.step_own_actions(step).expect("a text offers its words");
+            drawn(offered, wide).node.size().height
+        };
+        for wide in [40.0, 90.0, 140.0] {
+            assert_eq!(tall(wide), tall(600.0), "{wide} wide");
+        }
+    }
+
+    #[test]
+    fn what_is_done_with_a_plan_is_each_on_one_line_in_the_narrowest_panel() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = sunday(home.path());
+        app.plan_files.plans.mode = files::Mode::Steps;
+        let _ = app.plan_edit(crate::plan::settings_panel::PlanEdit::Toggle);
+        // The panel's foot: Make a copy, Export, Delete.
+        let foot = |wide: f32| {
+            let card = app.plan_card().expect("the panel is open");
+            let drawn = drawn(card, wide);
+            let foot = drawn.node.children().last().unwrap();
+            let sizes: Vec<iced::Size> = foot.children().iter().map(|act| act.size()).collect();
+            (foot.size().width, sizes)
+        };
+        let (_, roomy) = foot(560.0);
+        assert_eq!(roomy.len(), 3);
+        let (wide, narrow) = foot(200.0);
+        assert_eq!(narrow, roomy, "each as wide and as tall as its words");
+        assert!(wide <= 200.0);
+    }
+
+    #[test]
+    fn an_empty_plan_being_named_does_not_point_at_the_library_its_settings_cover() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        app.plan_files.plans.mode = files::Mode::Steps;
+        let drags = |app: &App| {
+            drawn(app.start_of_plan(), 600.0)
+                .words
+                .iter()
+                .any(|words| words == "A file from the library into the plan")
+        };
+        assert!(drags(&app));
+        let _ = app.name_plan();
+        assert!(matches!(
+            app.plan_files.plans.mode,
+            files::Mode::Renaming(_)
+        ));
+        assert!(
+            app.plan_panel_open(),
+            "its settings have the library's place"
+        );
+        assert!(!drags(&app), "while its name is typed");
+        let _ = app.update(Message::PlanFiles(PlanFilesMsg::SubmitName));
+        assert!(drags(&app), "named, the library is back");
+        // Its settings opened on their own cover the library as well.
+        let _ = app.plan_edit(crate::plan::settings_panel::PlanEdit::Toggle);
+        assert!(!drags(&app), "under its settings");
+    }
+
+    #[test]
+    fn rehearsing_is_a_row_of_its_own_not_one_of_the_ways_the_plan_plays() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = sunday(home.path());
+        let rows = |app: &App| -> Vec<(&'static str, Vec<String>)> {
+            let plan = app.engine.0.plan();
+            app.plan_fields(&plan)
+                .into_iter()
+                .map(|(name, field)| (name, drawn(field, 400.0).words))
+                .collect()
+        };
+        let planning = rows(&app);
+        let plays = planning.iter().find(|(name, _)| *name == "Plays").unwrap();
+        assert_eq!(plays.1, ["Waits", "Repeat", "Shuffle"]);
+        assert_eq!(planning.last().unwrap().0, "Rehearse");
+        // In a service there is nothing to rehearse.
+        app.service.mode = crate::mode::Mode::Run;
+        assert!(rows(&app).iter().all(|(name, _)| *name != "Rehearse"));
     }
 
     #[test]

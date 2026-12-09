@@ -384,15 +384,22 @@ impl Engine {
     /// isn't it: a result shown on the fly in the middle of the plan. A
     /// step that blanks the stage is off as long as anything is on. A
     /// live slot or a note has nothing of its own on stage, so it's never
-    /// off. Under a sound, what counts is the picture it plays over.
+    /// off. Under a sound, what counts is the picture it plays over,
+    /// unless the sound is the step's own: a planned sound is on the plan
+    /// over whatever picture it found on, an earlier step's or one shown
+    /// on the fly.
     pub fn off_plan(&self) -> Option<Step> {
         let session = lock(&self.session);
         let step = session.current()?;
         let stage = lock(&self.stage);
         let state = stage.state();
         let seen = state.picture().or(state.program.as_ref())?;
+        let own = state
+            .program
+            .as_ref()
+            .is_some_and(|program| of_step(step, program));
         let off = match &step.action {
-            Action::Show { .. } => !step.shows(&seen.resource.id),
+            Action::Show { .. } => !own && !step.shows(&seen.resource.id),
             Action::Blank => true,
             Action::Live { .. } | Action::Note | Action::Section { .. } => false,
         };

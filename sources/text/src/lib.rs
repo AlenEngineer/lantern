@@ -37,8 +37,10 @@ impl TextSource {
         if body.is_empty() {
             return None;
         }
-        // Named by how it starts, on one line.
-        let title = body.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Name the resource by its first slide on one line so multi-slide
+        // titles stay distinct from subsequent slides.
+        let first = body.split("\n\n").next().unwrap_or_default();
+        let title = first.split_whitespace().collect::<Vec<_>>().join(" ");
         let slides = body.split("\n\n").count();
         let about = match slides {
             1 => "your text".to_string(),
@@ -124,7 +126,8 @@ mod tests {
             two[0].location.as_text(),
             Some("Feliz sábado\na todos\n\nDios les bendiga")
         );
-        assert_eq!(two[0].title, "Feliz sábado a todos Dios les bendiga");
+        // It is named by its first slide: the others don't run into it.
+        assert_eq!(two[0].title, "Feliz sábado a todos");
         assert_eq!(two[0].subtitle.as_deref(), Some("your text · 2 slides"));
         // The same text is the same thing; nothing typed is nothing.
         assert_eq!(ask("Bienvenidos a la iglesia")[0].id, found[0].id);
@@ -152,6 +155,11 @@ mod tests {
         let bars = source.written("3 | 4 || 5").unwrap();
         assert_eq!(bars.location.as_text(), Some("3 | 4 || 5"));
         assert_eq!(bars.subtitle.as_deref(), Some("your text"));
+        let slides = source
+            .written("Welcome\nEveryone\n\nAnnouncements")
+            .unwrap();
+        assert_eq!(slides.title, "Welcome Everyone");
+        assert_eq!(slides.subtitle.as_deref(), Some("your text · 2 slides"));
         assert!(source.written(" \n\n ").is_none());
     }
 }

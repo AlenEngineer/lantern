@@ -23,6 +23,7 @@ use crate::keys::Op;
 use crate::library::search::SearchMsg;
 use crate::plan::drag::{Carry, DragPayload, DragSource, DropCtx, Half, Refusal, Resolved, Verb};
 use crate::plan::{drag, edit, rail};
+use crate::windows::Role;
 use crate::{App, Clicked, Message, mode};
 
 /// The pointer over the dashboard: its button, where it moves, and the
@@ -110,8 +111,10 @@ impl App {
                     carry.aimed = None;
                 }
             }
-            PointerMsg::Button(window, _) | PointerMsg::Cursor(window, _)
-                if window.is_some() && window == self.windows.stage => {}
+            // Only the dashboard's pointer: not the stage's, nor a stray
+            // window's.
+            PointerMsg::Button(Some(window), _) | PointerMsg::Cursor(Some(window), _)
+                if self.windows.role(window) != Role::Dashboard => {}
             PointerMsg::Cursor(_, at) if self.windows.resizing.is_some() => {
                 let side = self.windows.resizing.expect("checked above");
                 self.drag_side(side, Some(at.x));

@@ -31,7 +31,9 @@ pub(crate) fn chip<'a>(p: Palette, label: &str, tone: Tone) -> Element<'a, Messa
 }
 
 /// A button with rounded ends, `height` tall. With no message it is
-/// there but can't be pressed.
+/// there but can't be pressed. Its label stays on one line, cut where
+/// the pill is too narrow for it: a second line would be sliced by the
+/// height.
 pub(crate) fn pill<'a>(
     p: Palette,
     label: &str,
@@ -41,7 +43,7 @@ pub(crate) fn pill<'a>(
 ) -> button::Button<'a, Message> {
     let weight = if tone == Tone::Plain { MEDIUM } else { BOLD };
     button(
-        container(text(label.to_string()).size(BODY).font(weight))
+        container(single_line(label).size(BODY).font(weight))
             .center_x(Length::Shrink)
             .center_y(Fill),
     )

@@ -26,7 +26,7 @@ use lantern_engine::{
     Action, Bang, FolderPath, Location, Query, Resource, ResourceId, folder_order,
 };
 
-use crate::dashboard::bang_about;
+use crate::dashboard::{SCROLL_FOOT, bang_about};
 use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::library::gallery;
 use crate::library::search::SearchMsg;
@@ -175,8 +175,9 @@ const PICTURE: f32 = 52.0;
 const SIGHT: f32 = 400.0;
 
 /// The names over the library's own two groups: what each one's press
-/// does.
-const SEARCHES: &str = "SEARCH";
+/// does. The first is not the find box over it, which filters what is
+/// here: its press opens the search.
+const SEARCHES: &str = "OPEN A SEARCH";
 const ADDS: &str = "ADD A STEP";
 
 /// The id of the library's filter box, to focus it.
@@ -1312,6 +1313,7 @@ impl App {
                 .padding([4, 8]),
             );
         }
+        let rows = rows.padding(Padding::default().bottom(SCROLL_FOOT));
         let rows = scrolling(track::seen(Key::ShelfRows, &self.rail.places, rows))
             .id(ROWS)
             .on_scroll(|seen| Message::Shelf(ShelfMsg::Scrolled(seen.absolute_offset().y)));
@@ -1700,9 +1702,11 @@ impl App {
     }
 
     /// One of the library's own, small: its picture and its name. One
-    /// that adds a step says so with a + before it, and can be pulled
-    /// into the plan; one that searches has its picture alone. What
-    /// answers a search is in its tip.
+    /// that adds a step at a press says so with a + before it, and can
+    /// be pulled into the plan; one that opens a box to write in has no
+    /// +, and … after its name as a menu's would, as it can't be pulled;
+    /// one that searches has its picture alone. What answers a search is
+    /// in its tip.
     fn own_chip(&self, own: Own) -> Element<'_, Message> {
         let p = self.palette;
         let can = match own.does {
@@ -1716,11 +1720,15 @@ impl App {
             Does::Add(new) => Message::Shelf(ShelfMsg::Add(new)),
         });
         let mut line = row![].spacing(5).align_y(Alignment::Center);
-        if own.adds() {
+        if matches!(own.does, Does::Add(_)) {
             line = line.push(look::icon(Icon::Plus, 12.0, p.on_surface_variant));
         }
+        let name = match own.does {
+            Does::Write => format!("{}…", own.name),
+            Does::Search(_) | Does::Add(_) => own.name.to_string(),
+        };
         let line = line.push(look::icon(own.icon, 14.0, p.primary)).push(
-            text(own.name)
+            text(name)
                 .size(META)
                 .font(MEDIUM)
                 .wrapping(iced::widget::text::Wrapping::None),
@@ -1730,9 +1738,12 @@ impl App {
             .on_press_maybe(press)
             .style(look::pill(p, Tone::Plain));
         let about = match &own.does {
-            Does::Search(_) => format!("Search {}", own.about),
+            Does::Search(_) => format!("Opens the search on {}", own.about),
             Does::Add(_) => format!("{}. Press it, or pull it into the plan", own.about),
-            Does::Write => own.about.clone(),
+            Does::Write => format!(
+                "{}. Press it to write: it can't be pulled into the plan",
+                own.about
+            ),
         };
         let tipped = hinted(p, pressed, about, tooltip::Position::Bottom);
         let Does::Add(new) = own.does else {

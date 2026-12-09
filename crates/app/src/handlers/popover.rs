@@ -174,9 +174,7 @@ impl App {
     fn close_under_popover(&mut self) {
         self.rail.ring = None;
         self.rail.repeat_until.clear();
-        self.plan_edit.editing = None;
-        self.plan_edit.target_typed = None;
-        self.plan_edit.starts_typed = None;
+        self.end_inline_edit(false);
     }
 
     /// The step `step`'s sound is `sound` now, or none: as the plan pane
@@ -410,6 +408,66 @@ mod tests {
         // A step that shows nothing has no sound to pick.
         popover(&mut app, PopoverMsg::OpenSound(note));
         assert!(app.popover.is_none());
+    }
+
+    #[test]
+    fn a_text_added_while_planning_is_what_the_preview_shows() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let (still, _) = planned(&mut app);
+        let _ = app.update(Message::PlanEdit(crate::handlers::PlanEditMsg::Select(
+            still,
+        )));
+        popover(
+            &mut app,
+            PopoverMsg::OpenText(TextGoes::NewAfter(Some(still))),
+        );
+        let Some(Popover::Text(draft)) = &mut app.popover else {
+            panic!("the text box opens");
+        };
+        draft.content = text_editor::Content::with_text("Bienvenidos");
+        press(&mut app, Key::Named(Named::Enter), Modifiers::CTRL);
+
+        let added = app
+            .selected
+            .and_then(|id| app.engine.0.plan().get(id).cloned());
+        let Some(Action::Show { resource }) = added.map(|step| step.action) else {
+            panic!("the new text is selected");
+        };
+        let preview = app
+            .engine
+            .0
+            .stage()
+            .preview
+            .map(|scene| scene.resource.id.clone());
+        assert_eq!(
+            preview,
+            Some(resource.id),
+            "not the still it was added after"
+        );
+    }
+
+    #[test]
+    fn a_selected_texts_new_words_are_what_the_preview_shows() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        planned(&mut app);
+        popover(&mut app, PopoverMsg::OpenText(TextGoes::NewAfter(None)));
+        let Some(Popover::Text(draft)) = &mut app.popover else {
+            panic!("the text box opens");
+        };
+        draft.content = text_editor::Content::with_text("Hola");
+        press(&mut app, Key::Named(Named::Enter), Modifiers::CTRL);
+        let id = app.selected.expect("the new text is selected");
+
+        popover(&mut app, PopoverMsg::OpenText(TextGoes::Replace(id)));
+        let Some(Popover::Text(draft)) = &mut app.popover else {
+            panic!("its words open again");
+        };
+        draft.content = text_editor::Content::with_text("Adiós");
+        press(&mut app, Key::Named(Named::Enter), Modifiers::CTRL);
+        let preview = app.engine.0.stage().preview.expect("lined up");
+        assert_eq!(preview.resource.location.as_text(), Some("Adiós"));
     }
 
     #[test]

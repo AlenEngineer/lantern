@@ -32,6 +32,12 @@ const MENU_EDGE: f32 = 8.0;
 const MENU_RADIUS: f32 = 8.0;
 const MENU_MAX_HEIGHT: f32 = 260.0;
 
+// The full-size triangles, drawn small: Inter has no U+25BE/U+25B4, and
+// basic shaping never falls back to a font that does, so those drew a box.
+const CHEVRON_CLOSED: &str = "▼";
+const CHEVRON_OPEN: &str = "▲";
+const CHEVRON_SCALE: f32 = 0.6;
+
 /// A reusable dropdown selector generic over option type `T` and `Message`.
 pub struct Dropdown<'a, T, Message> {
     palette: Palette,
@@ -248,12 +254,16 @@ where
             *viewport,
         );
 
-        let chevron = if state.is_open { "▴" } else { "▾" };
+        let chevron = if state.is_open {
+            CHEVRON_OPEN
+        } else {
+            CHEVRON_CLOSED
+        };
         renderer.fill_text(
             text::Text {
                 content: chevron.to_string(),
                 bounds: Size::new(chevron_space, bounds.height),
-                size: Pixels(self.text_size),
+                size: Pixels(self.text_size * CHEVRON_SCALE),
                 line_height: text::LineHeight::default(),
                 font: UI,
                 align_x: text::Alignment::Right,
@@ -598,6 +608,37 @@ mod tests {
             state,
             trigger: Rectangle::new(Point::ORIGIN, Size::new(160.0, 28.0)),
             text_size: BODY,
+        }
+    }
+
+    #[test]
+    fn the_chevrons_are_glyphs_the_bundled_font_has() {
+        use iced::advanced::graphics::text::cosmic_text::{
+            Attrs, Buffer, Family, FontSystem, Metrics, Shaping, fontdb,
+        };
+
+        // Inter alone, so a glyph it lacks has nowhere to fall back to.
+        let mut inter = fontdb::Database::new();
+        inter.load_font_data(include_bytes!("../../../app/fonts/Inter-Regular.ttf").to_vec());
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".to_string(), inter);
+        for chevron in [CHEVRON_CLOSED, CHEVRON_OPEN] {
+            let mut line = Buffer::new(&mut fonts, Metrics::new(BODY, BODY));
+            line.set_text(
+                &mut fonts,
+                chevron,
+                &Attrs::new().family(Family::Name("Inter")),
+                Shaping::Basic,
+                None,
+            );
+            line.shape_until_scroll(&mut fonts, false);
+            let glyphs: Vec<u16> = line
+                .layout_runs()
+                .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.glyph_id))
+                .collect();
+            assert!(
+                !glyphs.is_empty() && glyphs.iter().all(|&id| id != 0),
+                "{chevron} is not in Inter: {glyphs:?}"
+            );
         }
     }
 

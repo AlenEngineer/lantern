@@ -353,6 +353,50 @@ pub fn blur_dashboard(on: bool) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Has Hyprland map the next stage window straight onto `output`, or
+/// wherever it likes with `None`. Asked before the window opens: on
+/// Wayland a window can't ask for a screen, so without this it maps
+/// fullscreen on the focused one, the dashboard's, and goes black there
+/// until [`put_stage_on`] moves it.
+pub fn aim_stage(output: Option<&str>) -> Result<(), String> {
+    if !supported() {
+        return Err(UNSUPPORTED.into());
+    }
+    let done = Command::new("hyprctl")
+        .args(["eval", &stage_rule(output)])
+        .output()
+        .map_err(|err| format!("hyprctl: {err}"))?;
+    let said = String::from_utf8_lossy(&done.stdout);
+    if !done.status.success() || !said.trim().eq_ignore_ascii_case("ok") {
+        return Err(format!("hyprctl eval: {}", said.trim()));
+    }
+    Ok(())
+}
+
+/// The Lua that aims the stage at `output`. Hyprland keeps one rule per
+/// name and merges a redeclaration into it, so every open restates the
+/// same named rule, never adding another.
+///
+/// `no_initial_focus` would keep the keyboard on the dashboard, but in
+/// Hyprland 0.57 it also drops the window's fullscreen request.
+fn stage_rule(output: Option<&str>) -> String {
+    let id = crate::STAGE_APP_ID;
+    let aim = match output {
+        Some(output) => format!("enabled = true, monitor = {}", lua_string(output)),
+        None => "enabled = false".to_string(),
+    };
+    format!(
+        "hl.window_rule({{ name = {}, match = {{ class = {} }}, {aim} }})",
+        lua_string(id),
+        lua_string(&format!("^{id}$")),
+    )
+}
+
+/// `text` as a Lua string literal.
+fn lua_string(text: &str) -> String {
+    format!("{text:?}")
+}
+
 /// Moves the stage window to `output`'s visible workspace, where it stays
 /// fullscreen. `output` is a connector, or a screen's make and model.
 /// Nothing to do when it's there already or not mapped yet.
@@ -629,6 +673,23 @@ mod tests {
         memory.keep(&home, "BOE 0x07C9").unwrap();
         assert_eq!(memory.of(&home).as_deref(), Some("BOE 0x07C9"));
         assert_eq!(memory.of("BOE 0x07C9 + Epson").as_deref(), Some("Epson"));
+    }
+
+    #[test]
+    fn the_stage_is_aimed_by_one_named_rule() {
+        assert_eq!(
+            stage_rule(Some("HDMI-A-1")),
+            r#"hl.window_rule({ name = "lantern-stage", match = { class = "^lantern-stage$" }, enabled = true, monitor = "HDMI-A-1" })"#
+        );
+        assert_eq!(
+            stage_rule(None),
+            r#"hl.window_rule({ name = "lantern-stage", match = { class = "^lantern-stage$" }, enabled = false })"#,
+            "nowhere known: the rule is off"
+        );
+        assert!(
+            stage_rule(Some("a\"b\\c")).contains(r#"monitor = "a\"b\\c""#),
+            "a name can't end the string"
+        );
     }
 
     #[test]

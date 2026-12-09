@@ -132,17 +132,27 @@ impl App {
                 Task::none()
             }
             InputScope::InlineEdit => {
-                if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
-                    self.plan_files.plans.cancel();
-                    self.name_done();
-                }
-                self.plan_edit.editing = None;
-                self.plan_edit.target_typed = None;
-                self.plan_edit.starts_typed = None;
+                self.end_inline_edit(false);
                 iced::widget::operation::focus(SEARCH_BOX)
             }
             InputScope::Workspace => self.clear_search(),
         }
+    }
+
+    /// Ends every field counted in [`Self::input_scope`] as [`InputScope::InlineEdit`].
+    /// When `keep` is true, an in-progress plan rename is submitted; otherwise it is cancelled.
+    pub(crate) fn end_inline_edit(&mut self, keep: bool) {
+        if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
+            if keep {
+                self.plan_files.plans.submit_name(&self.engine.0);
+            } else {
+                self.plan_files.plans.cancel();
+            }
+            self.name_done();
+        }
+        self.plan_edit.editing = None;
+        self.plan_edit.target_typed = None;
+        self.plan_edit.starts_typed = None;
     }
 }
 

@@ -70,7 +70,7 @@ use crate::stage::Stage;
 use crate::stage_view::slide;
 use crate::ui::palette::Palette;
 use crate::ui::{length, look, motion, palette};
-use crate::windows::WindowMsg;
+use crate::windows::{Role, WindowMsg};
 
 /// The Wayland app id of the audience window. A Hyprland rule matches it to
 /// send the window to the projector.
@@ -524,10 +524,9 @@ impl App {
     }
 
     fn title(&self, window: window::Id) -> String {
-        if Some(window) == self.windows.stage {
-            "lantern stage".into()
-        } else {
-            "lantern".into()
+        match self.windows.role(window) {
+            Role::Stage | Role::Stray => "lantern stage".into(),
+            Role::Dashboard => "lantern".into(),
         }
     }
 
@@ -555,6 +554,7 @@ impl App {
         let edits = self.engine.0.plan_edits();
         let round = self.engine.0.follows_back();
         let was_at = self.engine.0.current_step().map(|step| step.id);
+        let (was_selected, was_cued) = (self.selected, self.cued_resource());
         // Under an open popover its own keys are its messages.
         let routed = match &message {
             Message::Key { op, .. } => self.popover_key(*op),
@@ -614,6 +614,7 @@ impl App {
         // Whatever put it there: something new on the projector rings.
         self.motion
             .stage_shows(self.stage.program.as_ref().map(|scene| scene.id));
+        self.sync_preview(was_selected, was_cued);
         self.sync_lock();
         self.sync_audition();
         // Warming the library waits while anything may be on the projector.
@@ -664,10 +665,12 @@ impl App {
     }
 
     fn view(&self, window: window::Id) -> Element<'_, Message> {
-        if Some(window) == self.windows.stage {
-            self.stage_view()
-        } else {
-            self.dashboard_view()
+        match self.windows.role(window) {
+            Role::Stage => self.stage_view(),
+            Role::Dashboard => self.dashboard_view(),
+            // Black until it closes, never the dashboard on the
+            // audience's screen.
+            Role::Stray => stage_view::black(iced::widget::Space::new()),
         }
     }
 

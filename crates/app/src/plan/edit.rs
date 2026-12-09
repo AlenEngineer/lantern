@@ -248,10 +248,14 @@ impl App {
         if !self.row_changes(id) {
             return None;
         }
+        // Keep each hover action on one line and clip at its own edge so
+        // narrow rows never wrap or overlap neighbouring controls.
+        let one_line = iced::widget::text::Wrapping::None;
         let small = |content: Element<'static, Message>, tone, about: String, message| {
             lantern_ui::hinted(
                 p,
                 button(content)
+                    .clip(true)
                     .padding([1, 6])
                     .on_press(message)
                     .style(look::row(p, tone)),
@@ -262,7 +266,7 @@ impl App {
         let worded = |icon: Icon, words: &'static str, color| -> Element<'static, Message> {
             row![
                 look::icon(icon, 13.0, color),
-                text(words).size(META).color(color)
+                text(words).size(META).color(color).wrapping(one_line)
             ]
             .spacing(4)
             .align_y(Alignment::Center)
@@ -340,7 +344,11 @@ impl App {
         if self.loose(step).is_some() {
             any = true;
             actions = actions.push(small(
-                text("keep a copy").size(META).color(p.tertiary).into(),
+                text("keep a copy")
+                    .size(META)
+                    .color(p.tertiary)
+                    .wrapping(one_line)
+                    .into(),
                 Tone::Plain,
                 "This file is outside your media folders. Copy it to where Lantern keeps plans' media, so the plan still has it if the original moves".into(),
                 Message::PlanFiles(PlanFilesMsg::KeepCopy(id)),
