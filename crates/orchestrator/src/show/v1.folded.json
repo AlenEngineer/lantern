@@ -126,42 +126,6 @@
       "place": {
         "frame": 2,
         "from": "search",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:aside",
-        "step": null,
-        "timeline": null
-      },
-      "return_point": {
-        "frame": 1,
-        "from": "plan",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:song",
-        "step": 1,
-        "timeline": null
-      },
-      "rows": [
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          2,
-          "Reading"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "frame": 2,
-        "from": "search",
         "media_at": {
           "nanos": 0,
           "secs": 0
@@ -206,8 +170,51 @@
         "frame": 2,
         "from": "search",
         "media_at": {
-          "nanos": 0,
-          "secs": 0
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "playing_since": null,
+        "resource": "test:aside",
+        "step": null,
+        "timeline": {
+          "duration_ms": 90500,
+          "playback": "paused",
+          "position_ms": 1500
+        }
+      },
+      "return_point": {
+        "frame": 1,
+        "from": "plan",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:song",
+        "step": 1,
+        "timeline": null
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 2,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 1
         },
         "playing_since": {
           "nanos_since_epoch": 7,
@@ -218,7 +225,7 @@
         "timeline": {
           "duration_ms": 90500,
           "playback": "playing",
-          "position_ms": 0
+          "position_ms": 1500
         }
       },
       "return_point": {
@@ -560,22 +567,14 @@
       "ended": null,
       "place": {
         "frame": 0,
-        "from": "shelf",
+        "from": null,
         "media_at": null,
         "playing_since": null,
-        "resource": "test:notice",
-        "step": null,
-        "timeline": null
-      },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
+        "resource": null,
         "step": 2,
         "timeline": null
       },
+      "return_point": null,
       "rows": [
         [
           0,
@@ -605,13 +604,69 @@
       },
       "return_point": {
         "frame": 0,
-        "from": "history",
+        "from": null,
         "media_at": null,
         "playing_since": null,
-        "resource": "test:reading",
+        "resource": null,
         "step": 2,
         "timeline": null
       },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": 0,
+        "timeline": null
+      },
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": 0,
+        "timeline": null
+      },
+      "return_point": null,
       "rows": [
         [
           2,
@@ -636,18 +691,10 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           2,
@@ -672,58 +719,10 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
-      "rows": [
-        [
-          2,
-          "Reading"
-        ],
-        [
-          3,
-          "Offering"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "frame": 0,
-        "from": "shelf",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:notice",
-        "step": null,
-        "timeline": null
-      },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           2,
@@ -740,14 +739,6 @@
         [
           1,
           "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -760,18 +751,10 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           2,
@@ -808,26 +791,18 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
+        [
+          2,
+          "Reading"
+        ],
         [
           3,
           "Offering"
-        ],
-        [
-          0,
-          "Song"
         ],
         [
           1,
@@ -840,6 +815,10 @@
         [
           5,
           "Sermon"
+        ],
+        [
+          0,
+          "Song"
         ]
       ]
     },
@@ -852,22 +831,62 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
+        ],
+        [
+          0,
+          "Song"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playing_since": null,
+        "resource": "test:notice",
+        "step": 0,
+        "timeline": null
+      },
+      "return_point": null,
+      "rows": [
+        [
+          3,
+          "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -876,18 +895,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -900,22 +907,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -924,18 +935,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -948,22 +947,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -972,18 +975,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -996,22 +987,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -1020,18 +1015,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -1044,22 +1027,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -1068,18 +1055,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -1092,22 +1067,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -1116,18 +1095,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -1140,22 +1107,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -1164,18 +1135,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -1188,22 +1147,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -1212,18 +1175,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -1236,22 +1187,26 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           3,
           "Offering"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          4,
+          "Word"
+        ],
+        [
+          5,
+          "Sermon"
         ],
         [
           0,
@@ -1260,18 +1215,6 @@
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          4,
-          "Word"
-        ],
-        [
-          5,
-          "Sermon"
         ]
       ]
     },
@@ -1284,18 +1227,10 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           4,
@@ -1310,16 +1245,16 @@
           "Offering"
         ],
         [
+          1,
+          "Welcome"
+        ],
+        [
           0,
           "Opening song"
         ],
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
         ]
       ]
     },
@@ -1332,18 +1267,10 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           4,
@@ -1358,16 +1285,16 @@
           "Offering"
         ],
         [
+          1,
+          "Welcome"
+        ],
+        [
           0,
           "Opening song"
         ],
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
         ]
       ]
     },
@@ -1375,7 +1302,7 @@
       "black": false,
       "ended": {
         "nanos_since_epoch": 7,
-        "secs_since_epoch": 1796812234
+        "secs_since_epoch": 1796812236
       },
       "place": {
         "frame": 0,
@@ -1383,18 +1310,10 @@
         "media_at": null,
         "playing_since": null,
         "resource": "test:notice",
-        "step": null,
+        "step": 0,
         "timeline": null
       },
-      "return_point": {
-        "frame": 0,
-        "from": "history",
-        "media_at": null,
-        "playing_since": null,
-        "resource": "test:reading",
-        "step": 2,
-        "timeline": null
-      },
+      "return_point": null,
       "rows": [
         [
           4,
@@ -1409,16 +1328,16 @@
           "Offering"
         ],
         [
+          1,
+          "Welcome"
+        ],
+        [
           0,
           "Opening song"
         ],
         [
           6,
           "Song"
-        ],
-        [
-          1,
-          "Welcome"
         ]
       ]
     }
@@ -1430,22 +1349,6 @@
     "next_note": 1,
     "next_span": 1,
     "schema_version": 2,
-    "spans": [
-      {
-        "flow": {
-          "repeat": {
-            "times": 2
-          }
-        },
-        "id": 0,
-        "over": {
-          "steps": {
-            "first": 0,
-            "last": 1
-          }
-        }
-      }
-    ],
     "starts": "10:30",
     "steps": [
       {
@@ -1470,6 +1373,13 @@
         },
         "id": 3,
         "label": "Offering"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 1,
+        "label": "Welcome"
       },
       {
         "action": {
@@ -1510,13 +1420,6 @@
         },
         "id": 6,
         "label": "Song"
-      },
-      {
-        "action": {
-          "type": "note"
-        },
-        "id": 1,
-        "label": "Welcome"
       }
     ],
     "target": 5400,

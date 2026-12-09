@@ -511,11 +511,11 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         frame(1),
         EventKind::Reached { step: note },
         took("aside", None, Origin::Search, 2),
-        EventKind::Moved {
-            to: Position::Media(Duration::from_millis(1500)),
-        },
         EventKind::Timeline {
             duration: Some(Duration::from_millis(90_500)),
+        },
+        EventKind::Moved {
+            to: Position::Media(Duration::from_millis(1500)),
         },
         EventKind::Played,
         EventKind::Finished,
@@ -526,7 +526,11 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         EventKind::Cleared,
         EventKind::BackToPlan,
         took("reading", Some(reading), Origin::History, 0),
+        // Cleared on the plan, the place stays to come back to.
+        EventKind::Cleared,
         took("notice", None, Origin::Shelf, 0),
+        // Reaching a step ends the detour.
+        EventKind::Reached { step: song },
         EventKind::Edited {
             command: PlanCommand::MoveSteps {
                 ids: vec![reading],
@@ -1023,7 +1027,8 @@ fn golden() -> Show {
         },
         PlanCommand::MoveSteps {
             ids: vec![song],
-            to: place(2),
+            // Out of the loop, past its end: carried whole, refused.
+            to: place(99),
             how: Carry::Stripped,
         },
         PlanCommand::RemoveSteps { ids: vec![reading] },
