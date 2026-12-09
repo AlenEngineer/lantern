@@ -448,6 +448,29 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_texts_new_words_are_what_the_preview_shows() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        planned(&mut app);
+        popover(&mut app, PopoverMsg::OpenText(TextGoes::NewAfter(None)));
+        let Some(Popover::Text(draft)) = &mut app.popover else {
+            panic!("the text box opens");
+        };
+        draft.content = text_editor::Content::with_text("Hola");
+        press(&mut app, Key::Named(Named::Enter), Modifiers::CTRL);
+        let id = app.selected.expect("the new text is selected");
+
+        popover(&mut app, PopoverMsg::OpenText(TextGoes::Replace(id)));
+        let Some(Popover::Text(draft)) = &mut app.popover else {
+            panic!("its words open again");
+        };
+        draft.content = text_editor::Content::with_text("Adiós");
+        press(&mut app, Key::Named(Named::Enter), Modifiers::CTRL);
+        let preview = app.engine.0.stage().preview.expect("lined up");
+        assert_eq!(preview.resource.location.as_text(), Some("Adiós"));
+    }
+
+    #[test]
     fn a_text_written_on_several_lines_is_a_step_of_its_slides() {
         let home = tempfile::tempdir().unwrap();
         let mut app = app(home.path());

@@ -385,8 +385,9 @@ impl Engine {
     /// step that blanks the stage is off as long as anything is on. A
     /// live slot or a note has nothing of its own on stage, so it's never
     /// off. Under a sound, what counts is the picture it plays over,
-    /// unless the sound is the step's own: a planned sound over the
-    /// picture an earlier step left is on the plan.
+    /// unless the sound is the step's own: a planned sound is on the plan
+    /// over whatever picture it found on, an earlier step's or one shown
+    /// on the fly.
     pub fn off_plan(&self) -> Option<Step> {
         let session = lock(&self.session);
         let step = session.current()?;

@@ -654,6 +654,27 @@ fn a_step_removed_while_planning_takes_its_preview_with_it() {
 }
 
 #[test]
+fn a_step_lined_up_over_a_library_pick_lets_the_pick_go() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let photo = app
+        .engine
+        .0
+        .add_resource(None, &still(home.path(), "Photo"));
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(photo)));
+    // Portrait picked in the library, as a click on its row does.
+    let portrait = still(home.path(), "Portrait");
+    app.shelf.pick = Some(portrait.id.clone());
+    app.engine.0.preview(Arc::new(portrait));
+
+    key(&mut app, Op::Duplicate);
+    assert_eq!(previewed(&app).as_deref(), Some("Photo"), "the copy");
+    assert_eq!(app.shelf.pick, None, "the library pick is let go");
+    key(&mut app, Op::Undo);
+    assert_eq!(previewed(&app), None, "no Add for the copy undone");
+}
+
+#[test]
 fn a_step_removed_in_a_run_gives_up_next_back() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
