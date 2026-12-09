@@ -34,6 +34,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -71,6 +79,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -108,6 +124,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -153,6 +177,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -204,6 +236,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -255,6 +295,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -306,6 +354,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -357,6 +413,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -408,6 +472,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -459,6 +531,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -510,6 +590,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -561,6 +649,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -606,6 +702,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -643,6 +747,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -680,6 +792,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -717,6 +837,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -762,6 +890,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -799,6 +935,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -839,6 +983,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -882,6 +1034,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -933,6 +1093,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -984,6 +1152,14 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -1027,11 +1203,70 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
     {
-      "black": false,
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 60
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 3
+        },
+        "playback": "playing",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
       "ended": null,
       "place": {
         "duration": {
@@ -1070,11 +1305,19 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
     {
-      "black": false,
+      "black": true,
       "ended": null,
       "place": {
         "duration": {
@@ -1113,11 +1356,19 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
     {
-      "black": false,
+      "black": true,
       "ended": null,
       "place": {
         "duration": {
@@ -1156,6 +1407,62 @@
         [
           4,
           "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
         ]
       ]
     },
@@ -1196,650 +1503,14 @@
         [
           4,
           "Amen"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "plan": {
-        "next_id": 5,
-        "next_note": 2,
-        "next_span": 2,
-        "notes": [
-          {
-            "id": 0,
-            "on": [
-              {
-                "step": 1
-              }
-            ],
-            "text": "Greet visitors"
-          },
-          {
-            "id": 1,
-            "on": [
-              {
-                "step": 0
-              }
-            ],
-            "text": "Move the blue car"
-          }
-        ],
-        "schema_version": 2,
-        "spans": [
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 0,
-            "over": {
-              "steps": {
-                "first": 0,
-                "last": 1
-              }
-            }
-          },
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 1,
-            "over": {
-              "steps": {
-                "first": 3,
-                "last": 4
-              }
-            }
-          }
-        ],
-        "steps": [
-          {
-            "action": {
-              "resource": {
-                "id": "test:reading",
-                "kind": "image",
-                "location": {
-                  "url": "reading"
-                },
-                "title": "reading"
-              },
-              "type": "show"
-            },
-            "id": 2,
-            "label": "Reading"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 0,
-            "label": "Song"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 3,
-            "label": "Prayer"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          }
-        ],
-        "title": "Sunday"
-      },
-      "return_point": null,
-      "rows": [
-        [
-          2,
-          "Reading"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "plan": {
-        "next_id": 5,
-        "next_note": 2,
-        "next_span": 2,
-        "notes": [
-          {
-            "id": 0,
-            "on": [
-              {
-                "step": 1
-              }
-            ],
-            "text": "Greet visitors"
-          },
-          {
-            "id": 1,
-            "on": [
-              {
-                "step": 0
-              }
-            ],
-            "text": "Move the blue car"
-          }
-        ],
-        "schema_version": 2,
-        "spans": [
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 0,
-            "over": {
-              "steps": {
-                "first": 0,
-                "last": 1
-              }
-            }
-          },
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 1,
-            "over": {
-              "steps": {
-                "first": 3,
-                "last": 4
-              }
-            }
-          }
-        ],
-        "steps": [
-          {
-            "action": {
-              "resource": {
-                "id": "test:reading",
-                "kind": "image",
-                "location": {
-                  "url": "reading"
-                },
-                "title": "reading"
-              },
-              "type": "show"
-            },
-            "id": 2,
-            "label": "Reading"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 0,
-            "label": "Song"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 3,
-            "label": "Prayer"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          }
-        ],
-        "target": 5400,
-        "title": "Sunday"
-      },
-      "return_point": null,
-      "rows": [
-        [
-          2,
-          "Reading"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "plan": {
-        "next_id": 6,
-        "next_note": 2,
-        "next_span": 2,
-        "notes": [
-          {
-            "id": 0,
-            "on": [
-              {
-                "step": 1
-              }
-            ],
-            "text": "Greet visitors"
-          },
-          {
-            "id": 1,
-            "on": [
-              {
-                "step": 0
-              }
-            ],
-            "text": "Move the blue car"
-          }
-        ],
-        "schema_version": 2,
-        "spans": [
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 0,
-            "over": {
-              "steps": {
-                "first": 0,
-                "last": 1
-              }
-            }
-          },
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 1,
-            "over": {
-              "steps": {
-                "first": 3,
-                "last": 4
-              }
-            }
-          }
-        ],
-        "steps": [
-          {
-            "action": {
-              "resource": {
-                "id": "test:reading",
-                "kind": "image",
-                "location": {
-                  "url": "reading"
-                },
-                "title": "reading"
-              },
-              "type": "show"
-            },
-            "id": 2,
-            "label": "Reading"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 0,
-            "label": "Song"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 3,
-            "label": "Prayer"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          }
-        ],
-        "target": 5400,
-        "title": "Sunday"
-      },
-      "return_point": null,
-      "rows": [
-        [
-          2,
-          "Reading"
         ],
         [
           5,
-          "Offering"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "plan": {
-        "next_id": 8,
-        "next_note": 2,
-        "next_span": 2,
-        "notes": [
-          {
-            "id": 0,
-            "on": [
-              {
-                "step": 1
-              }
-            ],
-            "text": "Greet visitors"
-          },
-          {
-            "id": 1,
-            "on": [
-              {
-                "step": 0
-              }
-            ],
-            "text": "Move the blue car"
-          }
-        ],
-        "schema_version": 2,
-        "spans": [
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 0,
-            "over": {
-              "steps": {
-                "first": 0,
-                "last": 1
-              }
-            }
-          },
-          {
-            "flow": {
-              "repeat": {
-                "times": 2
-              }
-            },
-            "id": 1,
-            "over": {
-              "steps": {
-                "first": 3,
-                "last": 4
-              }
-            }
-          }
-        ],
-        "steps": [
-          {
-            "action": {
-              "resource": {
-                "id": "test:reading",
-                "kind": "image",
-                "location": {
-                  "url": "reading"
-                },
-                "title": "reading"
-              },
-              "type": "show"
-            },
-            "id": 2,
-            "label": "Reading"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 0,
-            "label": "Song"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 3,
-            "label": "Prayer"
-          },
-          {
-            "action": {
-              "last": 7,
-              "type": "section"
-            },
-            "id": 6,
-            "label": "Word"
-          },
-          {
-            "action": {
-              "type": "blank"
-            },
-            "id": 7,
-            "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          }
-        ],
-        "target": 5400,
-        "title": "Sunday"
-      },
-      "return_point": null,
-      "rows": [
-        [
-          2,
-          "Reading"
-        ],
-        [
-          5,
-          "Offering"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          3,
-          "Prayer"
+          "Hymn"
         ],
         [
           6,
-          "Word"
-        ],
-        [
-          7,
-          "Sermon"
-        ],
-        [
-          4,
-          "Amen"
+          "Chorus"
         ]
       ]
     },
@@ -1847,6 +1518,19 @@
       "black": false,
       "ended": null,
       "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 0
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
         "duration": null,
         "frame": 0,
         "from": "plan",
@@ -1858,10 +1542,620 @@
         "resource": "test:video",
         "step": 2
       },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 1
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 1
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 500000000,
+          "secs": 0
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 0
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 500000000,
+          "secs": 0
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 0
+        },
+        "playback": "playing",
+        "resource": "test:audio",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
       "plan": {
-        "next_id": 8,
+        "next_id": 7,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -1897,30 +2191,29 @@
                 "last": 4
               }
             }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
           }
         ],
         "steps": [
           {
             "action": {
-              "resource": {
-                "id": "test:reading",
-                "kind": "image",
-                "location": {
-                  "url": "reading"
-                },
-                "title": "reading"
-              },
-              "type": "show"
-            },
-            "id": 2,
-            "label": "Reading"
-          },
-          {
-            "action": {
               "type": "note"
             },
-            "id": 5,
-            "label": "Offering"
+            "id": 1,
+            "label": "Welcome"
           },
           {
             "action": {
@@ -1936,137 +2229,6 @@
             },
             "id": 0,
             "label": "Song"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 3,
-            "label": "Prayer"
-          },
-          {
-            "action": {
-              "last": 7,
-              "type": "section"
-            },
-            "id": 6,
-            "label": "Word"
-          },
-          {
-            "action": {
-              "type": "blank"
-            },
-            "id": 7,
-            "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
-          }
-        ],
-        "target": 5400,
-        "title": "Sunday"
-      },
-      "return_point": null,
-      "rows": [
-        [
-          2,
-          "Reading"
-        ],
-        [
-          5,
-          "Offering"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          6,
-          "Word"
-        ],
-        [
-          7,
-          "Sermon"
-        ],
-        [
-          4,
-          "Amen"
-        ],
-        [
-          1,
-          "Welcome"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "plan": {
-        "next_id": 8,
-        "next_note": 2,
-        "next_span": 2,
-        "notes": [
-          {
-            "id": 0,
-            "on": [
-              {
-                "step": 1
-              }
-            ],
-            "text": "Greet visitors"
-          },
-          {
-            "id": 1,
-            "on": [
-              {
-                "step": 0
-              }
-            ],
-            "text": "Move the blue car"
-          }
-        ],
-        "schema_version": 2,
-        "steps": [
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 3,
-            "label": "Prayer"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
           },
           {
             "action": {
@@ -2087,52 +2249,55 @@
             "action": {
               "type": "note"
             },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 0,
-            "label": "Song"
-          },
-          {
-            "action": {
-              "last": 7,
-              "type": "section"
-            },
-            "id": 6,
-            "label": "Word"
-          },
-          {
-            "action": {
-              "type": "blank"
-            },
-            "id": 7,
-            "label": "Sermon"
+            "id": 3,
+            "label": "Prayer"
           },
           {
             "action": {
               "type": "note"
             },
-            "id": 1,
-            "label": "Welcome"
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
           }
         ],
-        "target": 5400,
         "title": "Sunday"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
         [
           3,
           "Prayer"
@@ -2142,28 +2307,12 @@
           "Amen"
         ],
         [
-          2,
-          "Reading"
-        ],
-        [
           5,
-          "Offering"
-        ],
-        [
-          0,
-          "Song"
+          "Hymn"
         ],
         [
           6,
-          "Word"
-        ],
-        [
-          7,
-          "Sermon"
-        ],
-        [
-          1,
-          "Welcome"
+          "Chorus"
         ]
       ]
     },
@@ -2172,20 +2321,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 8,
+        "next_id": 7,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -2207,13 +2353,43 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 1,
+            "over": {
+              "steps": {
+                "first": 3,
+                "last": 4
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
               "type": "note"
             },
-            "id": 3,
-            "label": "Prayer"
+            "id": 1,
+            "label": "Welcome"
           },
           {
             "action": {
@@ -2229,13 +2405,6 @@
             },
             "id": 0,
             "label": "Song"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
           },
           {
             "action": {
@@ -2256,133 +2425,8 @@
             "action": {
               "type": "note"
             },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
-              "type": "section"
-            },
-            "id": 6,
-            "label": "Word"
-          },
-          {
-            "action": {
-              "type": "blank"
-            },
-            "id": 7,
-            "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
-          }
-        ],
-        "target": 5400,
-        "title": "Sunday"
-      },
-      "return_point": null,
-      "rows": [
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          4,
-          "Amen"
-        ],
-        [
-          2,
-          "Reading"
-        ],
-        [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
-        ],
-        [
-          7,
-          "Sermon"
-        ],
-        [
-          1,
-          "Welcome"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
-      "place": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "plan": {
-        "next_id": 8,
-        "next_note": 2,
-        "next_span": 2,
-        "notes": [
-          {
-            "id": 0,
-            "on": [
-              {
-                "step": 1
-              }
-            ],
-            "text": "Greet visitors"
-          },
-          {
-            "id": 1,
-            "on": [
-              {
-                "step": 0
-              }
-            ],
-            "text": "Move the blue car"
-          }
-        ],
-        "schema_version": 2,
-        "steps": [
-          {
-            "action": {
-              "type": "note"
-            },
             "id": 3,
             "label": "Prayer"
-          },
-          {
-            "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
-            },
-            "id": 0,
-            "label": "Song"
           },
           {
             "action": {
@@ -2396,43 +2440,44 @@
               "type": "note"
             },
             "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
-              "type": "section"
-            },
-            "id": 6,
-            "label": "Word"
-          },
-          {
-            "action": {
-              "type": "blank"
-            },
-            "id": 7,
-            "label": "Sermon"
+            "label": "Hymn"
           },
           {
             "action": {
               "type": "note"
             },
-            "id": 1,
-            "label": "Welcome"
+            "id": 6,
+            "label": "Chorus"
           }
         ],
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
-          3,
-          "Prayer"
+          1,
+          "Welcome"
         ],
         [
           0,
           "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
         ],
         [
           4,
@@ -2440,19 +2485,11 @@
         ],
         [
           5,
-          "Offering"
+          "Hymn"
         ],
         [
           6,
-          "Word"
-        ],
-        [
-          7,
-          "Sermon"
-        ],
-        [
-          1,
-          "Welcome"
+          "Chorus"
         ]
       ]
     },
@@ -2461,20 +2498,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 10,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -2496,43 +2530,109 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 1,
+            "over": {
+              "steps": {
+                "first": 3,
+                "last": 4
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
               "type": "note"
             },
-            "id": 3,
-            "label": "Prayer"
+            "id": 1,
+            "label": "Welcome"
           },
           {
             "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
+              "type": "note"
             },
-            "id": 0,
-            "label": "Song"
+            "id": 7,
+            "label": "Offering"
           },
           {
             "action": {
-              "resource": {
-                "id": "test:song",
-                "kind": "image",
-                "location": {
-                  "url": "song"
-                },
-                "title": "song"
-              },
-              "type": "show"
+              "type": "live"
             },
             "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
             "label": "Song"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:reading",
+                "kind": "image",
+                "location": {
+                  "url": "reading"
+                },
+                "title": "reading"
+              },
+              "type": "show"
+            },
+            "id": 2,
+            "label": "Reading"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
           },
           {
             "action": {
@@ -2546,47 +2646,56 @@
               "type": "note"
             },
             "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
-              "type": "section"
-            },
-            "id": 6,
-            "label": "Word"
-          },
-          {
-            "action": {
-              "type": "blank"
-            },
-            "id": 7,
-            "label": "Sermon"
+            "label": "Hymn"
           },
           {
             "action": {
               "type": "note"
             },
-            "id": 1,
-            "label": "Welcome"
+            "id": 6,
+            "label": "Chorus"
           }
         ],
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
-          3,
-          "Prayer"
+          1,
+          "Welcome"
         ],
         [
-          0,
-          "Song"
+          7,
+          "Offering"
         ],
         [
           8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
           "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
         ],
         [
           4,
@@ -2594,19 +2703,11 @@
         ],
         [
           5,
-          "Offering"
+          "Hymn"
         ],
         [
           6,
-          "Word"
-        ],
-        [
-          7,
-          "Sermon"
-        ],
-        [
-          1,
-          "Welcome"
+          "Chorus"
         ]
       ]
     },
@@ -2615,20 +2716,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 12,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -2650,6 +2748,263 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 1,
+            "over": {
+              "steps": {
+                "first": 3,
+                "last": 4
+              }
+            }
+          },
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:reading",
+                "kind": "image",
+                "location": {
+                  "url": "reading"
+                },
+                "title": "reading"
+              },
+              "type": "show"
+            },
+            "id": 2,
+            "label": "Reading"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 12,
+        "next_note": 2,
+        "next_span": 3,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
@@ -2657,6 +3012,1179 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:reading",
+                "kind": "image",
+                "location": {
+                  "url": "reading"
+                },
+                "title": "reading"
+              },
+              "type": "show"
+            },
+            "id": 2,
+            "label": "Reading"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 12,
+        "next_note": 2,
+        "next_span": 3,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:reading",
+                "kind": "image",
+                "location": {
+                  "url": "reading"
+                },
+                "title": "reading"
+              },
+              "type": "show"
+            },
+            "id": 2,
+            "label": "Reading"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 12,
+        "next_note": 2,
+        "next_span": 3,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:reading",
+                "kind": "image",
+                "location": {
+                  "url": "reading"
+                },
+                "title": "reading"
+              },
+              "type": "show"
+            },
+            "id": 2,
+            "label": "Reading"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 12,
+        "next_note": 2,
+        "next_span": 3,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 13,
+        "next_note": 2,
+        "next_span": 3,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 12,
+            "label": "Song"
+          },
+          {
+            "action": {
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "id": 11,
+            "label": "Sermon"
+          }
+        ],
+        "target": 5400,
+        "title": "Sunday"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 13,
+        "next_note": 2,
+        "next_span": 3,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet visitors"
+          },
+          {
+            "id": 1,
+            "on": [
+              {
+                "step": 0
+              }
+            ],
+            "text": "Move the blue car"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
+        "steps": [
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -2685,82 +4213,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -2769,20 +4300,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -2804,6 +4332,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
@@ -2811,6 +4355,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -2849,82 +4450,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -2933,20 +4537,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -2968,6 +4569,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
@@ -2975,6 +4592,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -3003,82 +4677,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -3087,20 +4764,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -3122,6 +4796,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
@@ -3129,6 +4819,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -3167,82 +4914,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -3251,20 +5001,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -3286,6 +5033,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
@@ -3293,6 +5056,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -3331,82 +5151,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -3415,20 +5238,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -3450,6 +5270,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "10:30",
         "steps": [
           {
@@ -3461,6 +5297,63 @@
           },
           {
             "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
               "resource": {
                 "id": "test:song",
                 "kind": "image",
@@ -3496,82 +5389,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -3580,20 +5476,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -3615,6 +5508,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "steps": [
           {
             "action": {
@@ -3625,6 +5534,63 @@
           },
           {
             "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
               "resource": {
                 "id": "test:song",
                 "kind": "image",
@@ -3660,82 +5626,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -3744,20 +5713,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -3779,6 +5745,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
@@ -3790,6 +5772,63 @@
           },
           {
             "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
               "resource": {
                 "id": "test:song",
                 "kind": "image",
@@ -3825,82 +5864,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -3909,20 +5951,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -3944,6 +5983,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
@@ -3952,6 +6007,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -3990,82 +6102,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 6000,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -4074,20 +6189,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -4109,6 +6221,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
@@ -4117,6 +6245,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -4155,81 +6340,84 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -4238,20 +6426,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -4273,6 +6458,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
@@ -4281,6 +6482,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -4319,82 +6577,85 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 4800,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -4403,20 +6664,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -4438,6 +6696,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
@@ -4446,6 +6720,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -4484,83 +6815,86 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 4800,
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -4569,20 +6903,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -4604,6 +6935,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
@@ -4612,6 +6959,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -4650,83 +7054,86 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 4800,
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -4735,20 +7142,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -4761,6 +7165,22 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
@@ -4769,6 +7189,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -4807,83 +7284,86 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
           },
           {
             "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 4800,
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
           3,
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
-          "Offering"
-        ],
-        [
-          6,
-          "Word"
+          1,
+          "Welcome"
         ],
         [
           7,
-          "Sermon"
+          "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ],
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
         ]
       ]
     },
@@ -4892,20 +7372,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -4918,21 +7395,37 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
             "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
             "action": {
               "type": "blank"
             },
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
           },
           {
@@ -4941,6 +7434,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -4979,43 +7529,30 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 4,
-            "label": "Amen"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 5,
-            "label": "Offering"
-          },
-          {
-            "action": {
-              "type": "note"
-            },
-            "id": 1,
-            "label": "Welcome"
           }
         ],
         "target": 4800,
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
-          6,
+          10,
           "Word"
         ],
         [
-          7,
+          11,
           "Sermon"
         ],
         [
@@ -5023,24 +7560,40 @@
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
+          1,
+          "Welcome"
+        ],
+        [
+          7,
           "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
         ]
       ]
     },
@@ -5049,20 +7602,17 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": {
-        "next_id": 9,
+        "next_id": 13,
         "next_note": 2,
-        "next_span": 2,
+        "next_span": 3,
         "notes": [
           {
             "id": 0,
@@ -5075,14 +7625,30 @@
           }
         ],
         "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
         "starts": "11:00",
         "steps": [
           {
             "action": {
-              "last": 7,
+              "last": 11,
               "type": "section"
             },
-            "id": 6,
+            "id": 10,
             "label": "Word"
           },
           {
@@ -5090,7 +7656,7 @@
               "type": "blank"
             },
             "estimate": 1800,
-            "id": 7,
+            "id": 11,
             "label": "Sermon"
           },
           {
@@ -5099,6 +7665,63 @@
             },
             "id": 3,
             "label": "Prayer"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 4,
+            "label": "Amen"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
+            "label": "Offering"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
           },
           {
             "action": {
@@ -5137,8 +7760,143 @@
               },
               "type": "show"
             },
-            "id": 8,
+            "id": 12,
             "label": "Song"
+          }
+        ],
+        "target": 4800,
+        "template": true,
+        "title": "Sunday, again"
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          10,
+          "Word"
+        ],
+        [
+          11,
+          "Sermon"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          7,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
+      },
+      "plan": {
+        "next_id": 13,
+        "next_note": 2,
+        "next_span": 3,
+        "notes": [
+          {
+            "id": 0,
+            "on": [
+              {
+                "step": 1
+              }
+            ],
+            "text": "Greet everyone"
+          }
+        ],
+        "schema_version": 2,
+        "spans": [
+          {
+            "flow": {
+              "repeat": {
+                "times": 2
+              }
+            },
+            "id": 2,
+            "over": {
+              "steps": {
+                "first": 5,
+                "last": 6
+              }
+            }
+          }
+        ],
+        "starts": "11:00",
+        "steps": [
+          {
+            "action": {
+              "budget": 2400,
+              "last": 11,
+              "type": "section"
+            },
+            "id": 10,
+            "label": "Word"
+          },
+          {
+            "action": {
+              "type": "blank"
+            },
+            "estimate": 1800,
+            "id": 11,
+            "label": "Sermon"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 3,
+            "label": "Prayer"
           },
           {
             "action": {
@@ -5151,29 +7909,113 @@
             "action": {
               "type": "note"
             },
-            "id": 5,
+            "id": 1,
+            "label": "Welcome"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 7,
             "label": "Offering"
           },
           {
             "action": {
               "type": "note"
             },
-            "id": 1,
-            "label": "Welcome"
+            "id": 5,
+            "label": "Hymn"
+          },
+          {
+            "action": {
+              "type": "note"
+            },
+            "id": 6,
+            "label": "Chorus"
+          },
+          {
+            "action": {
+              "type": "live"
+            },
+            "id": 8,
+            "label": "Notices"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:anthem",
+                "kind": "image",
+                "location": {
+                  "url": "anthem"
+                },
+                "title": "anthem"
+              },
+              "type": "show"
+            },
+            "id": 9,
+            "label": "Anthem"
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 0,
+            "label": "Opening song",
+            "sound": {
+              "resource": {
+                "id": "test:chime",
+                "kind": "image",
+                "location": {
+                  "url": "chime"
+                },
+                "title": "chime"
+              }
+            }
+          },
+          {
+            "action": {
+              "resource": {
+                "id": "test:song",
+                "kind": "image",
+                "location": {
+                  "url": "song"
+                },
+                "title": "song"
+              },
+              "type": "show"
+            },
+            "id": 12,
+            "label": "Song"
           }
         ],
         "target": 4800,
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
-          6,
+          10,
           "Word"
         ],
         [
-          7,
+          11,
           "Sermon"
         ],
         [
@@ -5181,24 +8023,40 @@
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
+          1,
+          "Welcome"
+        ],
+        [
+          7,
           "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
         ]
       ]
     },
@@ -5206,29 +8064,34 @@
       "black": false,
       "ended": {
         "nanos_since_epoch": 7,
-        "secs_since_epoch": 1796812253
+        "secs_since_epoch": 1796812267
       },
       "place": {
         "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
+        "frame": 1,
+        "from": "shelf",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:text",
+        "step": null
       },
       "plan": null,
-      "return_point": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
       "rows": [
         [
-          6,
+          10,
           "Word"
         ],
         [
-          7,
+          11,
           "Sermon"
         ],
         [
@@ -5236,24 +8099,40 @@
           "Prayer"
         ],
         [
-          0,
-          "Opening song"
-        ],
-        [
-          8,
-          "Song"
-        ],
-        [
           4,
           "Amen"
         ],
         [
-          5,
+          1,
+          "Welcome"
+        ],
+        [
+          7,
           "Offering"
         ],
         [
-          1,
-          "Welcome"
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          8,
+          "Notices"
+        ],
+        [
+          9,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          12,
+          "Song"
         ]
       ]
     }
@@ -5261,9 +8140,9 @@
   "id": "20261209-103000-000",
   "path": "sunday.json",
   "plan": {
-    "next_id": 9,
+    "next_id": 13,
     "next_note": 2,
-    "next_span": 2,
+    "next_span": 3,
     "notes": [
       {
         "id": 0,
@@ -5276,14 +8155,31 @@
       }
     ],
     "schema_version": 2,
+    "spans": [
+      {
+        "flow": {
+          "repeat": {
+            "times": 2
+          }
+        },
+        "id": 2,
+        "over": {
+          "steps": {
+            "first": 5,
+            "last": 6
+          }
+        }
+      }
+    ],
     "starts": "11:00",
     "steps": [
       {
         "action": {
-          "last": 7,
+          "budget": 2400,
+          "last": 11,
           "type": "section"
         },
-        "id": 6,
+        "id": 10,
         "label": "Word"
       },
       {
@@ -5291,7 +8187,7 @@
           "type": "blank"
         },
         "estimate": 1800,
-        "id": 7,
+        "id": 11,
         "label": "Sermon"
       },
       {
@@ -5300,6 +8196,63 @@
         },
         "id": 3,
         "label": "Prayer"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 4,
+        "label": "Amen"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 1,
+        "label": "Welcome"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 7,
+        "label": "Offering"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 5,
+        "label": "Hymn"
+      },
+      {
+        "action": {
+          "type": "note"
+        },
+        "id": 6,
+        "label": "Chorus"
+      },
+      {
+        "action": {
+          "type": "live"
+        },
+        "id": 8,
+        "label": "Notices"
+      },
+      {
+        "action": {
+          "resource": {
+            "id": "test:anthem",
+            "kind": "image",
+            "location": {
+              "url": "anthem"
+            },
+            "title": "anthem"
+          },
+          "type": "show"
+        },
+        "id": 9,
+        "label": "Anthem"
       },
       {
         "action": {
@@ -5338,29 +8291,8 @@
           },
           "type": "show"
         },
-        "id": 8,
+        "id": 12,
         "label": "Song"
-      },
-      {
-        "action": {
-          "type": "note"
-        },
-        "id": 4,
-        "label": "Amen"
-      },
-      {
-        "action": {
-          "type": "note"
-        },
-        "id": 5,
-        "label": "Offering"
-      },
-      {
-        "action": {
-          "type": "note"
-        },
-        "id": 1,
-        "label": "Welcome"
       }
     ],
     "target": 4800,

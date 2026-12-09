@@ -153,6 +153,9 @@ fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
     let format = format
         .as_u64()
         .ok_or_else(|| not("its format is not a number".to_owned()))?;
+    if format == 0 {
+        return Err(not("its format is 0, which no show has".to_owned()));
+    }
     if format > u64::from(SHOW_FORMAT_VERSION) {
         return Err(ShowError::Newer { found: format });
     }

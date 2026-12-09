@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use lantern_resource::{Kind, Location, Resource, ResourceId, SourceId};
 
 use super::*;
-use crate::{Action, Place, Step};
+use crate::{Action, Carry, Place, Step};
 use lantern_showman::Playback;
 
 /// 2026-12-09 10:30:00 UTC.
@@ -14,18 +14,23 @@ fn at(secs: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(START + secs)
 }
 
+/// A resource called `title`: a video, a sound or inline text when its
+/// title starts so, else a picture.
 fn resource(title: &str) -> Resource {
     let source = SourceId::new("test").unwrap();
-    let kind = match title.starts_with("video") {
-        true => Kind::Video,
-        false => Kind::Image,
+    let (kind, location) = if title.starts_with("video") {
+        (Kind::Video, Location::Url(title.into()))
+    } else if title.starts_with("audio") {
+        (Kind::Audio, Location::Url(title.into()))
+    } else if title.starts_with("text") {
+        (
+            Kind::Text,
+            Location::Inline("Verse one\n\nVerse two".into()),
+        )
+    } else {
+        (Kind::Image, Location::Url(title.into()))
     };
-    Resource::new(
-        ResourceId::new(&source, title),
-        title,
-        kind,
-        Location::Url(title.into()),
-    )
+    Resource::new(ResourceId::new(&source, title), title, kind, location)
 }
 
 /// A plan of a song, a note and a reading, and their ids.
@@ -540,7 +545,10 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         // keeps the same place to come back to.
         took("aside", None, Origin::Search, 0),
         took("kept", None, Origin::Shelf, 0),
+        // Back, it plays on from where it was held; the event after reads
+        // its clock.
         EventKind::BackToPlan,
+        EventKind::Black { on: true },
         EventKind::Finished,
         // Ended, a pause changes nothing and a seek pauses it there.
         EventKind::Paused,
@@ -548,14 +556,42 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
             to: Position::Media(Duration::from_secs(10)),
         },
         EventKind::Timeline { duration: None },
+        EventKind::Black { on: false },
+        // A sound plays too, and stops at its length.
+        took("audio", None, Origin::Search, 0),
+        EventKind::Timeline {
+            duration: Some(Duration::from_millis(1500)),
+        },
+        EventKind::Black { on: true },
+        // A seek past the length stops at it; a shorter length pulls the
+        // playhead back to its end.
+        EventKind::Moved {
+            to: Position::Media(Duration::from_secs(99)),
+        },
+        EventKind::Timeline {
+            duration: Some(Duration::from_millis(500)),
+        },
+        EventKind::Black { on: false },
+        // Taking a step of the plan in a detour ends it.
+        took("song", Some(song), Origin::Plan, 0),
+        // Inline text is slides: it never plays, whatever is reported.
+        took("text", None, Origin::Shelf, 0),
+        EventKind::Timeline {
+            duration: Some(Duration::from_secs(60)),
+        },
+        EventKind::Played,
+        frame(1),
+        // Out of the loop over the song and the note: carried whole it
+        // would be refused; cut loose, the loop is left with one step and
+        // goes.
         EventKind::Edited {
             command: PlanCommand::MoveSteps {
-                ids: vec![reading],
+                ids: vec![note],
                 to: Place {
                     index: 0,
                     section: None,
                 },
-                how: crate::Carry::CutLoose,
+                how: Carry::CutLoose,
             },
         },
         EventKind::Edited {
@@ -801,6 +837,11 @@ fn a_file_without_a_whole_header_is_not_a_show() {
             String::from_utf8_lossy(bytes)
         );
     }
+    let none = b"{\"lantern_show\":0,\"id\":\"20261209-103000-000\",\"started\":{\"secs_since_epoch\":1,\"nanos_since_epoch\":0}}\n";
+    assert!(
+        matches!(Show::from_jsonl(none), Err(ShowError::NotAShow(_))),
+        "no show has format 0"
+    );
     let newer = b"{\"lantern_show\":2,\"id\":\"x\"}\n";
     assert!(matches!(
         Show::from_jsonl(newer),
@@ -1011,7 +1052,7 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 /// writes it: `v1.jsonl` beside this file holds it.
 fn golden() -> Show {
     use crate::timing::TimeOfDay;
-    use crate::{Carry, NoteOn, StepSound};
+    use crate::{NoteOn, StepSound};
 
     let (mut plan, [song, note, reading]) = plan();
     let welcome = plan
@@ -1021,11 +1062,15 @@ fn golden() -> Show {
         .add_note(&[NoteOn::Step(song)], "Move the blue car")
         .unwrap();
     // Loops for the edits to cross and to carry, so how they carry steps
-    // matters: one over the song and the note, one over two prayers.
+    // matters: one over the song and the note, one over two prayers, one
+    // over a hymn and its chorus.
     plan.loop_over(song, note).unwrap();
     let first = plan.insert(3, "Prayer", Action::Note);
     let second = plan.insert(4, "Amen", Action::Note);
     plan.loop_over(first, second).unwrap();
+    let hymn = plan.insert(5, "Hymn", Action::Note);
+    let chorus = plan.insert(6, "Chorus", Action::Note);
+    plan.loop_over(hymn, chorus).unwrap();
     let mut show = Show::new(at(0), Some(PlanRef::new(Some("sunday.json".into()), plan))).unwrap();
     let place = |index| Place {
         index,
@@ -1041,33 +1086,48 @@ fn golden() -> Show {
     }
     let edits = [
         PlanCommand::InsertSteps {
-            steps: vec![Step::new("Offering", Action::Note)],
+            steps: vec![
+                Step::new("Offering", Action::Note),
+                Step::new(
+                    "Notices",
+                    Action::Live {
+                        hint: None,
+                        shown: Vec::new(),
+                    },
+                ),
+                Step::new(
+                    "Anthem",
+                    Action::Show {
+                        resource: resource("anthem"),
+                    },
+                ),
+            ],
             at: place(1),
         },
+        // At the end, past every loop.
         PlanCommand::CreateSectionWithSteps {
             name: "Word".into(),
             steps: vec![Step::new("Sermon", Action::Blank)],
-            at: place(5),
+            at: place(10),
         },
-        // Out of the song's loop, past the end: carried whole it would
-        // be refused; cut loose, the loop is left with one step and goes.
-        PlanCommand::MoveSteps {
-            ids: vec![note],
-            to: place(99),
-            how: Carry::CutLoose,
-        },
-        // The prayers, with the loop wholly among them: stripped, the loop
-        // is taken away; whole or cut loose, it would go with them.
+        // The prayers, with their loop wholly among them: stripped, the
+        // loop is taken away; whole or cut loose, it would go with them.
         PlanCommand::MoveSteps {
             ids: vec![first, second],
             to: place(0),
             how: Carry::Stripped,
         },
-        // Crossing nothing.
+        // The hymn and its chorus, whole and then cut loose: their loop
+        // goes with them both times.
         PlanCommand::MoveSteps {
-            ids: vec![song],
-            to: place(1),
+            ids: vec![hymn, chorus],
+            to: place(0),
             how: Carry::Whole,
+        },
+        PlanCommand::MoveSteps {
+            ids: vec![hymn, chorus],
+            to: place(4),
+            how: Carry::CutLoose,
         },
         PlanCommand::RemoveSteps { ids: vec![reading] },
         PlanCommand::DuplicateSteps { ids: vec![song] },
@@ -1128,6 +1188,11 @@ fn golden() -> Show {
         .unwrap()
         .clone();
     sermon.estimate = Some(Duration::from_secs(1800));
+    let mut heading = copy.get(section).unwrap().clone();
+    let Action::Section { budget, .. } = &mut heading.action else {
+        unreachable!("the heading is a section's")
+    };
+    *budget = Some(Duration::from_secs(2400));
     record(
         &mut show,
         EventKind::Edited {
@@ -1137,14 +1202,16 @@ fn golden() -> Show {
             },
         },
     );
-    record(
-        &mut show,
-        EventKind::Edited {
-            command: PlanCommand::ReplaceStep {
-                step: Box::new(sermon),
+    for step in [sermon, heading] {
+        record(
+            &mut show,
+            EventKind::Edited {
+                command: PlanCommand::ReplaceStep {
+                    step: Box::new(step),
+                },
             },
-        },
-    );
+        );
+    }
     record(&mut show, EventKind::Ended);
     show
 }
@@ -1162,7 +1229,13 @@ fn folded(show: &Show) -> serde_json::Value {
             "resource": spot.resource.as_ref().map(|resource| &resource.id),
             "from": spot.from,
             "frame": spot.frame,
-            "playback": spot.playback(),
+            // Named here, so a rename in showman's own format doesn't
+            // change the fixture, and a new state doesn't build.
+            "playback": spot.playback().map(|playback| match playback {
+                Playback::Paused => "paused",
+                Playback::Playing => "playing",
+                Playback::Ended => "ended",
+            }),
             "duration": spot.duration(),
             "media_at": spot.media_at(at),
         })
@@ -1223,7 +1296,7 @@ fn variants<T: serde::de::DeserializeOwned + std::fmt::Debug>(
 }
 
 /// Every name the format writes for a kind: of events, edits, origins,
-/// carries and positions.
+/// carries, positions, and the actions of steps in edits.
 fn every_name() -> std::collections::BTreeSet<String> {
     use serde_json::json;
     let tagged = json!({ "type": "\u{1}" });
@@ -1235,11 +1308,13 @@ fn every_name() -> std::collections::BTreeSet<String> {
     every.extend(variants::<Origin>("origin ", json!("\u{1}")));
     every.extend(variants::<crate::Carry>("carry ", json!("\u{1}")));
     every.extend(variants::<Position>("position ", json!({ "\u{1}": 0 })));
+    every.extend(variants::<Action>("action ", json!({ "type": "\u{1}" })));
     every
 }
 
 /// The names `event` is written with: its kind (an edit's by its
-/// command), and the origin, carry or position it names.
+/// command), the origin, carry or position it names, and the actions of
+/// the steps an edit holds.
 fn names_in(event: &ShowEvent) -> Vec<String> {
     let line = serde_json::to_value(event).unwrap();
     let kind = line.get("command").unwrap_or(&line);
@@ -1252,6 +1327,13 @@ fn names_in(event: &ShowEvent) -> Vec<String> {
     }
     if let Some(to) = line["to"].as_object() {
         names.extend(to.keys().map(|key| format!("position {key}")));
+    }
+    if let Some(command) = line.get("command") {
+        let steps = command["steps"].as_array().into_iter().flatten();
+        for step in steps.chain(command.get("step")) {
+            let action = step["action"]["type"].as_str().unwrap();
+            names.push(format!("action {action}"));
+        }
     }
     names
 }
@@ -1315,13 +1397,32 @@ fn a_format_1_log_reads_as_it_did() {
     let copies = plans(&mut folded);
     assert_eq!(copies, plans(&mut expected));
     assert_eq!(folded, expected);
-    // Each edit changes the copy, so none is pinned only by its own line.
+    // Each edit changes the copy, so none is pinned only by its own line;
+    // and each move would have done something else carried another way,
+    // so how it carries is pinned too.
     let mut before = &read.plan_ref().unwrap().plan;
     for (event, copy) in read.events().iter().zip(&copies) {
-        if let Some(copy) = copy {
-            assert_ne!(copy, before, "{:?} changes nothing", event.kind);
-            before = copy;
+        let Some(copy) = copy else { continue };
+        assert_ne!(copy, before, "{:?} changes nothing", event.kind);
+        if let EventKind::Edited {
+            command: PlanCommand::MoveSteps { ids, to, how },
+        } = &event.kind
+        {
+            let otherwise = [Carry::Whole, Carry::CutLoose, Carry::Stripped]
+                .into_iter()
+                .filter(|other| other != how)
+                .any(|other| {
+                    let mut plan = before.clone();
+                    let moved = plan.apply_command(PlanCommand::MoveSteps {
+                        ids: ids.clone(),
+                        to: *to,
+                        how: other,
+                    });
+                    moved.is_err() || plan != *copy
+                });
+            assert!(otherwise, "{:?} carries as any carry would", event.kind);
         }
+        before = copy;
     }
     // It holds every kind there is, of events, edits, origins, carries
     // and positions.
