@@ -287,10 +287,17 @@ pub(crate) struct Left {
     pub(crate) more: bool,
 }
 
-/// What a step shows, as [`App`] looks at it to see that it changed: the
-/// resource's id and its content, since a text keeps its id when its
-/// words change.
-pub(crate) type Shows = (ResourceId, lantern_engine::Location);
+/// What a step shows, compared as [`lantern_engine::Resource::shows_same`]
+/// compares: by what is shown, not by every field, and not by the id
+/// alone, since a text keeps its id when its words change.
+#[derive(Debug, Clone)]
+pub(crate) struct Shows(pub(crate) lantern_engine::Resource);
+
+impl PartialEq for Shows {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.shows_same(&other.0)
+    }
+}
 
 struct App {
     engine: Shared<Engine>,
@@ -439,7 +446,7 @@ impl App {
                 ));
             }
         }));
-        let usage = usage::Usage::read(&store.data());
+        let usage = usage::Usage::open(&store.data());
         // The look where a plan says nothing of its own.
         engine.0.set_default_look(config.stage.clone());
         let plans = Plans::start(store, &engine.0);

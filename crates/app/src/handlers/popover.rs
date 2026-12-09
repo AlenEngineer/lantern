@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use iced::Task;
 use iced::widget::{operation, text_editor};
-use lantern_engine::{Action, PlanCommand, Resource, Source, StepId};
+use lantern_engine::{Action, PlanCommand, Resource, StepId};
 
 use crate::dashboard::SEARCH_BOX;
 use crate::handlers::PlanEditMsg;
@@ -194,16 +194,19 @@ impl App {
         let Some(Popover::Text(draft)) = &self.popover else {
             return Task::none();
         };
-        let draft_text = draft.content.text();
-        let Some(made) = library::text_source().written(&draft_text) else {
+        let written = draft.content.text();
+        if lantern_source_text::written_body(&written).is_none() {
             return Task::none();
-        };
+        }
         let goes = draft.goes;
         if !self.text_target(goes) {
             return self.close_popover();
         }
         match goes {
             TextGoes::NewAfter(after) => {
+                let Some(made) = library::text_source().written(&written) else {
+                    return Task::none();
+                };
                 // Where Ctrl+Enter adds a result: after the step, or with
                 // none where a new step goes.
                 let after = after.filter(|id| self.engine.0.plan().get(*id).is_some());
@@ -218,18 +221,8 @@ impl App {
                 let Action::Show { resource: was } = &step.action else {
                     return self.close_popover();
                 };
-                // The operator's own text with its words changed is the
-                // same text: it keeps its id, and with it its usage. A
-                // verse or a song's words changed are the operator's text
-                // now, new.
-                let source = library::text_source();
-                let made = if was.id.belongs_to(source.id()) {
-                    match source.rewritten(was.id.clone(), &draft_text) {
-                        Some(made) => made,
-                        None => return Task::none(),
-                    }
-                } else {
-                    made
+                let Some(made) = library::text_source().edited(was, &written) else {
+                    return Task::none();
                 };
                 // A step named after its words is named after the new
                 // ones; a name the operator gave stays.

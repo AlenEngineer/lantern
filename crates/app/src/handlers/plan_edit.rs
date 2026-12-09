@@ -157,7 +157,7 @@ impl App {
                 let on_stage = self
                     .stage
                     .picture()
-                    .is_some_and(|scene| scene.resource.id == resource.id)
+                    .is_some_and(|scene| scene.resource.shows_same(resource))
                     && self.engine.0.current_step().is_some_and(|at| at.id == id);
                 match self.service.mode {
                     // The step is on the projector: its slide goes on.

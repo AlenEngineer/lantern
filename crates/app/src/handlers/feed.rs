@@ -223,16 +223,14 @@ impl App {
             return;
         }
         self.seen_at = revision;
-        // What each shows, and its content: a text keeps its id when its
-        // words change, and its step flashes all the same.
+        // What each shows: a text whose words change keeps its id, and
+        // its step flashes all the same.
         let steps: HashMap<StepId, Option<Shows>> = self.engine.0.edit_plan(|plan| {
             plan.steps()
                 .iter()
                 .map(|step| {
                     let shows = match &step.action {
-                        Action::Show { resource } => {
-                            Some((resource.id.clone(), resource.location.clone()))
-                        }
+                        Action::Show { resource } => Some(Shows(resource.clone())),
                         _ => None,
                     };
                     (step.id, shows)
@@ -328,7 +326,7 @@ impl App {
             Action::Show { resource } => self
                 .stage
                 .picture()
-                .filter(|scene| scene.resource.id == resource.id)
+                .filter(|scene| scene.resource.shows_same(resource))
                 .map_or(0, lantern_engine::Scene::frame),
             _ => 0,
         };
@@ -423,7 +421,7 @@ impl App {
                 && matches!(
                     (&step.action, &self.stage.program),
                     (lantern_engine::Action::Show { resource }, Some(scene))
-                        if resource.id == scene.resource.id
+                        if resource.shows_same(&scene.resource)
                 )
         });
         if self.service.mode != mode::Mode::Plan

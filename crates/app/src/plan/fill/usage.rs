@@ -44,84 +44,113 @@ fn line(id: &str, day: NaiveDate) -> String {
     serde_json::to_string(&line).unwrap_or_default() + "\n"
 }
 
-/// What `text` says was used when, and whether it was written the old
-/// way (or has lines that don't read), so it is worth writing again.
-fn read(text: &str) -> (HashMap<String, Vec<NaiveDate>>, bool) {
-    let mut days: HashMap<String, Vec<NaiveDate>> = HashMap::new();
-    let mut add = |id: String, day: NaiveDate| {
-        let of = days.entry(id).or_default();
-        if !of.contains(&day) {
-            of.push(day);
-        }
-    };
-    let mut old = false;
-    // The lines before this one of an old record whose id ran over
-    // several lines: only its last line ends in a tab and the day.
-    let mut before: Vec<&str> = Vec::new();
+/// Each record in `text`: what was used, and on which day. And whether
+/// any line is not a record written the new way (one written the old
+/// way, or a line that doesn't read), so the file is worth writing again.
+fn read(text: &str) -> (Vec<(String, NaiveDate)>, bool) {
+    let mut records = Vec::new();
+    let mut stale = false;
+    // A run of lines that aren't records of the new way, read the old way
+    // once it ends.
+    let mut tabbed: Vec<&str> = Vec::new();
     for text in text.lines() {
-        if let Ok(line) = serde_json::from_str::<Line>(text) {
-            // What was waiting for its end never got one.
-            old |= !before.is_empty();
-            before.clear();
-            if let Ok(day) = line.day.parse() {
-                add(line.id, day);
-            } else {
-                old = true;
-            }
+        let Ok(line) = serde_json::from_str::<Line>(text) else {
+            stale = true;
+            tabbed.push(text);
             continue;
+        };
+        records.extend(read_tabbed(&tabbed));
+        tabbed.clear();
+        match line.day.parse() {
+            Ok(day) => records.push((line.id, day)),
+            Err(_) => stale = true,
         }
-        old = true;
-        let Some((last, day)) = text
+    }
+    records.extend(read_tabbed(&tabbed));
+    (records, stale)
+}
+
+/// The records in `lines`, written the old way: an id, a tab and the day.
+/// A text's id was its words then, so one record could run over several
+/// lines, only its last ending in a tab and the day. A line that is no
+/// record is left out.
+fn read_tabbed(lines: &[&str]) -> Vec<(String, NaiveDate)> {
+    let mut records = Vec::new();
+    // The lines so far of a record that runs over several.
+    let mut before: Vec<&str> = Vec::new();
+    for line in lines {
+        let Some((last, day)) = line
             .rsplit_once('\t')
             .and_then(|(id, day)| Some((id, day.parse::<NaiveDate>().ok()?)))
         else {
-            before.push(text);
+            before.push(line);
             continue;
         };
-        before.push(last);
-        let whole = before.join("\n");
+        let whole = before.iter().chain([&last]).copied().collect::<Vec<_>>();
+        let whole = ResourceId::try_from(whole.join("\n")).ok();
+        let alone = ResourceId::try_from(last.to_string()).ok();
         before.clear();
-        // The lines before are this id's own when, together, they make
-        // one; else they are left out, and this line is a record alone.
-        let id = [whole, last.to_string()]
-            .into_iter()
-            .find(|id| ResourceId::try_from(id.clone()).is_ok());
-        if let Some(id) = id {
-            add(id, day);
-        }
+        // The lines before are this record's when, with it, they make an
+        // id, and this line alone doesn't name something of another
+        // source: then they are the cut-off end of some other record. (A
+        // line of words like "hymn: verse 2" names nothing: no key starts
+        // with a space.)
+        let names = |id: &ResourceId| !id.key().starts_with(char::is_whitespace);
+        let id = match (whole, alone) {
+            (Some(whole), Some(alone)) if alone.source() != whole.source() && names(&alone) => {
+                alone
+            }
+            (Some(whole), _) => whole,
+            (None, Some(alone)) => alone,
+            (None, None) => continue,
+        };
+        records.push((id.into(), day));
     }
-    old |= !before.is_empty();
-    for of in days.values_mut() {
-        of.sort_unstable();
-    }
-    (days, old)
-}
-
-/// Writes `days` to `file` whole, the new way: to a file beside it
-/// first, so a stop halfway loses nothing.
-fn rewrite(file: &Path, days: &HashMap<String, Vec<NaiveDate>>) -> std::io::Result<()> {
-    let mut ids: Vec<&String> = days.keys().collect();
-    ids.sort_unstable();
-    let text: String = ids
-        .into_iter()
-        .flat_map(|id| days[id].iter().map(move |day| line(id, *day)))
-        .collect();
-    let new = file.with_extension("new");
-    std::fs::write(&new, text)?;
-    std::fs::rename(&new, file)
+    records
 }
 
 impl Usage {
-    pub fn read(data: &Path) -> Usage {
+    /// What is kept in the data folder `data`. A file written the old way,
+    /// or with lines that don't read, is written again the new way
+    /// ([`Usage::migrate`]).
+    pub fn open(data: &Path) -> Usage {
         let file = data.join("usage");
         // Bytes that aren't text are lines that don't read, not a reason
         // to lose the rest.
         let bytes = std::fs::read(&file).unwrap_or_default();
-        let (days, old) = read(&String::from_utf8_lossy(&bytes));
-        if old && let Err(error) = rewrite(&file, &days) {
+        let (records, stale) = read(&String::from_utf8_lossy(&bytes));
+        let mut days: HashMap<String, Vec<NaiveDate>> = HashMap::new();
+        for (id, day) in records {
+            let of = days.entry(id).or_default();
+            if !of.contains(&day) {
+                of.push(day);
+            }
+        }
+        for of in days.values_mut() {
+            of.sort_unstable();
+        }
+        let usage = Usage { file, days };
+        if stale && let Err(error) = usage.migrate() {
             crate::log(format!("usage: not written again: {error}"));
         }
-        Usage { file, days }
+        usage
+    }
+
+    /// Writes the file again, whole and the new way: to a file beside it
+    /// first, so a stop halfway loses nothing, then in its place. A link
+    /// to it stays a link, and the file keeps its permissions.
+    fn migrate(&self) -> std::io::Result<()> {
+        let file = std::fs::canonicalize(&self.file)?;
+        let mut ids: Vec<&String> = self.days.keys().collect();
+        ids.sort_unstable();
+        let text: String = ids
+            .into_iter()
+            .flat_map(|id| self.days[id].iter().map(move |day| line(id, *day)))
+            .collect();
+        let new = file.with_extension("new");
+        std::fs::write(&new, text)?;
+        std::fs::set_permissions(&new, std::fs::metadata(&file)?.permissions())?;
+        std::fs::rename(&new, &file)
     }
 
     /// `id` was on the projector on `day`. Once a day is enough.
@@ -172,7 +201,7 @@ mod tests {
         let hymn = ResourceId::new(&source, "Himno 99");
         let other = ResourceId::new(&source, "Himno 12");
         let day = |text: &str| text.parse::<NaiveDate>().unwrap();
-        let mut usage = Usage::read(dir.path());
+        let mut usage = Usage::open(dir.path());
         assert_eq!(usage.times(&hymn), 0);
         assert_eq!(usage.weeks_since(&hymn, day("2026-11-21")), None);
         usage.note(&hymn, day("2026-11-07"));
@@ -183,7 +212,7 @@ mod tests {
         assert_eq!(usage.weeks_since(&hymn, day("2026-11-21")), Some(2));
         assert_eq!(usage.weeks_since(&other, day("2026-11-21")), Some(1));
         // Read again: the same.
-        let again = Usage::read(dir.path());
+        let again = Usage::open(dir.path());
         assert_eq!(again.times(&hymn), 2);
         assert_eq!(again.weeks_since(&hymn, day("2026-11-21")), Some(2));
         assert_eq!(again.times(&other), 1);
@@ -207,11 +236,11 @@ mod odd_ids {
         let hymn = ResourceId::new(&text, "Amazing grace\nhow sweet\n\nthe sound");
         let tabbed = ResourceId::new(&text, "one\ttwo\t2026-01-01");
         let plain = ResourceId::new(&text, "Bienvenidos");
-        let mut usage = Usage::read(dir.path());
+        let mut usage = Usage::open(dir.path());
         usage.note(&hymn, day("2026-11-07"));
         usage.note(&tabbed, day("2026-11-14"));
         usage.note(&plain, day("2026-11-21"));
-        let again = Usage::read(dir.path());
+        let again = Usage::open(dir.path());
         assert_eq!(again.times(&hymn), 1);
         assert_eq!(again.times(&tabbed), 1);
         assert_eq!(again.times(&plain), 1);
@@ -244,7 +273,7 @@ mod odd_ids {
         let peace = ResourceId::new(&text, "Go in peace\n\nSee you next Sunday");
         let psalm = ResourceId::try_from("bible-rvg:Ps.23.1".to_string()).unwrap();
         let welcome = ResourceId::try_from("local:/media/Welcome Loop.mp4".to_string()).unwrap();
-        for usage in [Usage::read(dir.path()), Usage::read(dir.path())] {
+        for usage in [Usage::open(dir.path()), Usage::open(dir.path())] {
             assert_eq!(usage.times(&grace), 1);
             assert_eq!(usage.times(&peace), 1);
             assert_eq!(usage.times(&psalm), 2);
@@ -256,9 +285,9 @@ mod odd_ids {
         assert_eq!(now.lines().count(), 5);
         assert!(now.lines().all(|line| line.starts_with("{\"id\":")));
         // And kept to, adding to it.
-        let mut usage = Usage::read(dir.path());
+        let mut usage = Usage::open(dir.path());
         usage.note(&grace, day("2026-12-16"));
-        assert_eq!(Usage::read(dir.path()).times(&grace), 2);
+        assert_eq!(Usage::open(dir.path()).times(&grace), 2);
     }
 
     #[test]
@@ -273,12 +302,12 @@ mod odd_ids {
                     {\"id\":\"local:e\",\"day\":\"2026-12-09\"}\n\
                     {\"id\":\"local:f\",\"day\":";
         std::fs::write(dir.path().join("usage"), text).unwrap();
-        let usage = Usage::read(dir.path());
+        let usage = Usage::open(dir.path());
         let id = |key: &str| ResourceId::try_from(format!("local:{key}")).unwrap();
         assert_eq!(usage.times(&id("a")), 1);
         assert_eq!(usage.times(&id("e")), 1);
         assert_eq!(usage.days.len(), 2, "{:?}", usage.days.keys());
-        let again = Usage::read(dir.path());
+        let again = Usage::open(dir.path());
         assert_eq!(again.days, usage.days);
     }
 
@@ -289,9 +318,50 @@ mod odd_ids {
         bytes.extend_from_slice(b"{\"id\":\"local:a\",\"day\":\"2026-12-02\"}\n");
         std::fs::write(dir.path().join("usage"), bytes).unwrap();
         let a = ResourceId::try_from("local:a".to_string()).unwrap();
-        let mut usage = Usage::read(dir.path());
+        let mut usage = Usage::open(dir.path());
         assert_eq!(usage.times(&a), 1);
         usage.note(&a, day("2026-12-09"));
-        assert_eq!(Usage::read(dir.path()).times(&a), 2);
+        assert_eq!(Usage::open(dir.path()).times(&a), 2);
+    }
+
+    #[test]
+    fn a_cut_off_text_record_does_not_take_the_next_files_use() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("usage"),
+            "text:Partial hymn\nfirst line\nlocal:/m/b.mp4\t2026-12-09\n\
+             text:Whole\nhymn: verse 2\t2026-12-09\n",
+        )
+        .unwrap();
+        let usage = Usage::open(dir.path());
+        let b = ResourceId::try_from("local:/m/b.mp4".to_string()).unwrap();
+        assert_eq!(usage.times(&b), 1);
+        // A text whose own line looks like an id of its own source is kept
+        // whole.
+        let whole = ResourceId::try_from("text:Whole\nhymn: verse 2".to_string()).unwrap();
+        assert_eq!(usage.times(&whole), 1);
+        assert_eq!(usage.days.len(), 2, "{:?}", usage.days.keys());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn written_again_through_a_link_and_with_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join("kept");
+        std::fs::create_dir(&kept).unwrap();
+        let real = kept.join("usage");
+        std::fs::write(&real, "local:a\t2026-12-02\n").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        std::os::unix::fs::symlink(&real, data.join("usage")).unwrap();
+        let a = ResourceId::try_from("local:a".to_string()).unwrap();
+        assert_eq!(Usage::open(&data).times(&a), 1);
+        assert!(data.join("usage").symlink_metadata().unwrap().is_symlink());
+        let now = std::fs::read_to_string(&real).unwrap();
+        assert!(now.starts_with("{\"id\":\"local:a\""), "{now}");
+        let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 }

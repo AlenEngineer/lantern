@@ -282,7 +282,8 @@ impl App {
     /// slide. Enter is a new line; Ctrl+Enter is done.
     fn text_card<'a>(&self, draft: &'a TextDraft) -> Element<'a, Message> {
         let p = self.palette;
-        let made = crate::library::text_source().written(&draft.content.text());
+        // What it would make, shaped but not yet a text of its own.
+        let body = lantern_source_text::written_body(&draft.content.text());
         let (title, done) = match draft.goes {
             TextGoes::NewAfter(_) => ("TEXT SLIDE", "Add to plan"),
             TextGoes::Replace(_) => ("EDIT TEXT", "Save"),
@@ -327,10 +328,7 @@ impl App {
                     selection: field.selection,
                 }
             });
-        let slides = made
-            .as_ref()
-            .and_then(|made| made.location.as_text())
-            .map_or(0, |body| body.split("\n\n").count());
+        let slides = body.as_ref().map_or(0, |body| body.split("\n\n").count());
         let said = match slides {
             0 => "Ctrl+Enter adds it · Esc closes".to_string(),
             1 => "1 slide · Ctrl+Enter adds it · Esc closes".to_string(),
@@ -341,7 +339,7 @@ impl App {
             button(text(done).size(META).font(BOLD))
                 .padding([3, 10])
                 .on_press_maybe(
-                    made.is_some()
+                    body.is_some()
                         .then_some(Message::Popover(PopoverMsg::Commit))
                 )
                 .style(look::pill(p, Tone::Selected)),

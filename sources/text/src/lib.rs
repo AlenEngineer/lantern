@@ -8,7 +8,7 @@
 //! thing (its usage, anything else kept by its id), and an id is short and
 //! on one line. Text written in a box ([`TextSource::written`]) is given
 //! a new id each time, made of when it was written; its words changed in
-//! place keep it ([`TextSource::rewritten`]). Text typed after the bang,
+//! place keep it ([`TextSource::edited`]). Text typed after the bang,
 //! or sent from a phone to show at once ([`TextSource::passing`]), is
 //! named by a hash of its words: the same words typed again are the same
 //! thing, so a search typed one letter at a time, or asked again, gives
@@ -33,21 +33,12 @@ impl TextSource {
         Self { id }
     }
 
-    /// The text written in a box of several lines, as something to show:
-    /// each line trimmed, a blank line before a new slide. A bar is only
-    /// a bar here. `None` when nothing is written.
+    /// The text written in a box of several lines, as something to show,
+    /// shaped as [`written_body`] shapes it: a new text, with an id of its
+    /// own. `None` when nothing is written.
     pub fn written(&self, text: &str) -> Option<Resource> {
-        let lines: Vec<&str> = text.lines().map(str::trim).collect();
-        let slides: Vec<String> = lines
-            .split(|line| line.is_empty())
-            .filter(|slide| !slide.is_empty())
-            .map(|slide| slide.join("\n"))
-            .collect();
-        let body = slides.join("\n\n");
-        if body.is_empty() {
-            return None;
-        }
-        self.resource(ResourceId::new(&self.id, &written_key()), body)
+        let body = written_body(text)?;
+        Some(self.resource(ResourceId::new(&self.id, &written_key()), body))
     }
 
     /// [`written`](Self::written), for text shown now and not kept to be
@@ -55,26 +46,30 @@ impl TextSource {
     /// typed after the bang is, so the same words sent again are the same
     /// thing.
     pub fn passing(&self, text: &str) -> Option<Resource> {
-        let mut made = self.written(text)?;
-        if let Some(body) = made.location.as_text() {
-            made.id = ResourceId::new(&self.id, &typed_key(body));
-        }
-        Some(made)
+        let body = written_body(text)?;
+        Some(self.resource(ResourceId::new(&self.id, &typed_key(&body)), body))
     }
 
-    /// [`written`](Self::written), as the new words of the text `id`: the
-    /// same thing, so it keeps its id.
-    pub fn rewritten(&self, id: ResourceId, text: &str) -> Option<Resource> {
-        let mut made = self.written(text)?;
-        made.id = id;
-        Some(made)
+    /// `was`, a text step's text, with its words changed to `text`. The
+    /// operator's own text is the same text with new words: it keeps its
+    /// id, and with it its usage (an id that was a text's words, from a
+    /// plan saved before, too). Text named by its words, typed after the
+    /// bang, and a verse's or a song's words are the operator's text now:
+    /// a new one.
+    pub fn edited(&self, was: &Resource, text: &str) -> Option<Resource> {
+        let body = written_body(text)?;
+        let own = was.id.belongs_to(&self.id) && !is_typed_key(was.id.key());
+        let id = if own {
+            was.id.clone()
+        } else {
+            ResourceId::new(&self.id, &written_key())
+        };
+        Some(self.resource(id, body))
     }
 
-    /// `body` as something to show, its slides set apart by a blank line.
-    fn resource(&self, id: ResourceId, body: String) -> Option<Resource> {
-        if body.is_empty() {
-            return None;
-        }
+    /// `body`, not empty, as something to show, its slides set apart by a
+    /// blank line.
+    fn resource(&self, id: ResourceId, body: String) -> Resource {
         // Name the resource by its first slide on one line so multi-slide
         // titles stay distinct from subsequent slides.
         let first = body.split("\n\n").next().unwrap_or_default();
@@ -84,8 +79,22 @@ impl TextSource {
             1 => "your text".to_string(),
             n => format!("your text · {n} slides"),
         };
-        Some(Resource::new(id, title, Kind::Text, Location::Inline(body)).with_subtitle(about))
+        Resource::new(id, title, Kind::Text, Location::Inline(body)).with_subtitle(about)
     }
+}
+
+/// What text written in a box of several lines shows: each line trimmed,
+/// a blank line before a new slide. A bar is only a bar here. `None` when
+/// nothing is written.
+pub fn written_body(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let slides: Vec<String> = lines
+        .split(|line| line.is_empty())
+        .filter(|slide| !slide.is_empty())
+        .map(|slide| slide.join("\n"))
+        .collect();
+    let body = slides.join("\n\n");
+    (!body.is_empty()).then_some(body)
 }
 
 /// The key of a text written now: when, and how many were written before
@@ -106,6 +115,12 @@ fn typed_key(body: &str) -> String {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     });
     format!("t{hash:016x}")
+}
+
+/// Whether `key` is one [`typed_key`] made.
+fn is_typed_key(key: &str) -> bool {
+    key.strip_prefix('t')
+        .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// What `typed` shows: its lines and slides, trimmed. Slides are set
@@ -148,8 +163,11 @@ impl Source for TextSource {
             return Ok(Vec::new());
         }
         let body = body(&query.text);
+        if body.is_empty() {
+            return Ok(Vec::new());
+        }
         let id = ResourceId::new(&self.id, &typed_key(&body));
-        Ok(self.resource(id, body).into_iter().collect())
+        Ok(vec![self.resource(id, body)])
     }
 }
 
@@ -232,7 +250,7 @@ mod tests {
         assert_ne!(source.written(words).unwrap().id, written.id);
         // A typo fixed is the same text, with the new words.
         let fixed = source
-            .rewritten(written.id.clone(), "Amazing grace\nhow sweet the sound")
+            .edited(&written, "Amazing grace\nhow sweet the sound")
             .unwrap();
         assert_eq!(fixed.id, written.id);
         assert_eq!(
@@ -240,10 +258,34 @@ mod tests {
             Some("Amazing grace\nhow sweet the sound")
         );
         assert_eq!(fixed.title, "Amazing grace how sweet the sound");
-        assert!(source.rewritten(written.id, " \n ").is_none());
+        assert!(source.edited(&written, " \n ").is_none());
         // An id that was a text's words, from a plan saved before, is kept.
-        let old = ResourceId::new(source.id(), "Hola\n\nAdiós");
-        assert_eq!(source.rewritten(old.clone(), "Hola").unwrap().id, old);
+        let mut old = written.clone();
+        old.id = ResourceId::new(source.id(), "Hola\n\nAdiós");
+        assert_eq!(source.edited(&old, "Hola").unwrap().id, old.id);
+    }
+
+    #[test]
+    fn words_named_by_their_hash_or_from_elsewhere_edited_are_a_new_text() {
+        let source = TextSource::new(SourceId::new("text").unwrap());
+        // Typed after the bang: named by "Hola", it can't keep that name
+        // with other words.
+        let query = Query::new("Hola").with_source(source.id().clone());
+        let typed = source.search(&query).unwrap().remove(0);
+        let edited = source.edited(&typed, "Hola a todos").unwrap();
+        assert_ne!(edited.id, typed.id);
+        assert!(edited.id.belongs_to(source.id()));
+        assert_eq!(source.search(&query).unwrap()[0].id, typed.id);
+        // A verse's words changed are not that verse any more.
+        let verse = Resource::new(
+            ResourceId::new(&SourceId::new("bible-rvr").unwrap(), "John.3.16"),
+            "Juan 3:16",
+            Kind::Text,
+            Location::Inline("Porque de tal manera".into()),
+        );
+        let edited = source.edited(&verse, "Porque de tal manera amó").unwrap();
+        assert!(edited.id.belongs_to(source.id()));
+        assert_eq!(edited.location.as_text(), Some("Porque de tal manera amó"));
     }
 
     #[test]
