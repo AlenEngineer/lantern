@@ -645,9 +645,11 @@ fn assert_same(a: &Show, b: &Show) {
     assert_eq!(a.ended(), b.ended());
 }
 
-/// When the `n`th event of a test happens: a little after `n` seconds.
+/// When the `n`th event of a test happens: a little after `n` seconds, in
+/// microseconds, which every platform's clock holds (Windows' counts in
+/// 100 ns ticks).
 fn nth(n: usize) -> SystemTime {
-    at(n as u64) + Duration::from_nanos(7)
+    at(n as u64) + Duration::from_micros(7)
 }
 
 #[test]
@@ -1498,12 +1500,14 @@ fn a_format_1_log_reads_as_it_did() {
     let copies = plans(&mut folded);
     assert_eq!(copies, plans(&mut expected));
     assert_eq!(folded, expected);
-    // Each edit changes the copy, so none is pinned only by its own line;
-    // and each move would have done something else carried another way,
-    // so how it carries is pinned too. A stripped move must differ from
-    // the same move cut loose, which is accepted wherever it is: a whole
-    // move refused says nothing of what stripping does.
+    // Each edit changes the copy, so none is pinned only by its own line.
+    // And how a move carries is pinned against each other carry: across
+    // the log, each carry does something another would not (refused, or a
+    // different copy), save whole against cut loose, which carry alike
+    // wherever whole is accepted.
+    let carries = [Carry::Whole, Carry::CutLoose, Carry::Stripped];
     let mut before = &read.plan_ref().unwrap().plan;
+    let mut differs = std::collections::BTreeSet::new();
     for (event, copy) in read.events().iter().zip(&copies) {
         let Some(copy) = copy else { continue };
         assert_ne!(copy, before, "{:?} changes nothing", event.kind);
@@ -1511,26 +1515,38 @@ fn a_format_1_log_reads_as_it_did() {
             command: PlanCommand::MoveSteps { ids, to, how },
         } = &event.kind
         {
-            let carried = |other| {
+            for other in carries {
                 let mut plan = before.clone();
                 let moved = plan.apply_command(PlanCommand::MoveSteps {
                     ids: ids.clone(),
                     to: *to,
                     how: other,
                 });
-                moved.is_ok().then_some(plan)
-            };
-            let otherwise = match how {
-                Carry::Stripped => carried(Carry::CutLoose).is_some_and(|plan| plan != *copy),
-                _ => [Carry::Whole, Carry::CutLoose, Carry::Stripped]
-                    .into_iter()
-                    .filter(|other| other != how)
-                    .any(|other| carried(other).is_none_or(|plan| plan != *copy)),
-            };
-            assert!(otherwise, "{:?} carries as any carry would", event.kind);
+                if moved.is_err() || plan != *copy {
+                    differs.insert(format!("{how:?} not {other:?}"));
+                }
+            }
         }
         before = copy;
     }
+    let every: std::collections::BTreeSet<String> = carries
+        .iter()
+        .flat_map(|how| {
+            carries
+                .iter()
+                .map(move |other| format!("{how:?} not {other:?}"))
+        })
+        .filter(|pair| {
+            ![
+                "Whole not Whole",
+                "CutLoose not CutLoose",
+                "Stripped not Stripped",
+                "Whole not CutLoose",
+            ]
+            .contains(&pair.as_str())
+        })
+        .collect();
+    assert_eq!(differs, every);
     // It holds every kind there is, of events, edits, origins, carries,
     // positions, actions, and resources' kinds and locations.
     let held: std::collections::BTreeSet<String> =

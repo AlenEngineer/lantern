@@ -500,7 +500,9 @@ These are short ADRs. Add new ones at the end.
     `SHOW_FORMAT_VERSION`. That includes the steps and resources they hold:
     those are written as the plan's file and the resource crate write them,
     with no version of their own. A format 1 log with every kind of event
-    and edit (`show/v1.jsonl`) must go on reading as it did.
+    and edit (`show/v1.jsonl`) must go on reading as it did. Times are kept
+    as finely as the platform's clock holds: Windows drops digits under
+    100 ns, which no fold notices.
 
 ## Writing a new source
 
