@@ -32,10 +32,11 @@ pub(crate) struct WindowState {
     /// `None` until its window is open, or once telling it failed.
     pub(crate) blur_told: Option<bool>,
     /// The stage window, while it is open: with a service or in Live, or
-    /// opened by hand.
+    /// opened by hand, and after either until it is closed by hand.
     pub(crate) stage: Option<window::Id>,
-    /// The operator opened or closed the stage by hand: it stays so until
-    /// the mode changes, whatever the mode would have it be.
+    /// The operator opened or closed the stage by hand, or it was open as
+    /// the mode changed: it stays so until the mode or the screens change,
+    /// whatever the mode would have it be.
     pub(crate) stage_wish: Option<bool>,
     /// The mode the stage window was last matched to.
     pub(crate) stage_mode: Mode,

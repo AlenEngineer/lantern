@@ -83,13 +83,14 @@ pub struct Config {
     /// The port the remote listens on, when not [`REMOTE_PORT`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_port: Option<u16>,
-    /// A command to run as a service starts, such as the one that turns
-    /// on do-not-disturb. Lantern already asks the desktop to hold
+    /// A command to run as notifications start to be held (a service
+    /// starts or the stage window opens), such as the one that turns on
+    /// do-not-disturb. Lantern already asks the desktop to hold
     /// notifications; this is for a desktop that can't be asked that way.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_service_start: Option<String>,
-    /// The command to run as the service ends, or as Lantern closes with
-    /// one running.
+    /// The command to run as notifications are let go (no service runs and
+    /// the stage window is closed), or as Lantern closes holding them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_service_end: Option<String>,
     #[serde(default)]
