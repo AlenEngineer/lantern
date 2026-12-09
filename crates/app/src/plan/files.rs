@@ -510,8 +510,8 @@ fn named_like(path: &Path, slug: &str) -> bool {
                 },
                 None => return false,
             };
-            // Read back exactly as written: never `-02` or `-+2`.
-            stem == numbered(slug, n)
+            // Read back exactly as written: never `-0`, `-02` or `-+2`.
+            n >= 1 && stem == numbered(slug, n)
         })
 }
 
@@ -1553,6 +1553,7 @@ mod tests {
         assert!(!named_like(Path::new("untitled-02.json"), "untitled"));
         assert!(!named_like(Path::new("untitled-+2.json"), "untitled"));
         assert!(!named_like(Path::new("untitled-1.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-0.json"), "untitled"));
 
         // Titled like a numbered default by the operator, a file named
         // after that title is its own while the title stays.
