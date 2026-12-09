@@ -893,6 +893,70 @@ mod tests {
         assert!(stage.play());
     }
 
+    /// `Timed`'s own rules, which a show's log is folded by, agree with
+    /// the stage's operations step by step.
+    #[test]
+    fn a_timeline_follows_the_stage_by_its_own_rules() {
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Play,
+            Pause,
+            Seek(u64),
+            End,
+        }
+        let ops = [
+            Op::Pause,
+            Op::Seek(5),
+            Op::Play,
+            Op::Play,
+            Op::End,
+            Op::Pause,
+            Op::Play,
+            Op::End,
+            Op::Seek(60),
+            Op::Play,
+            Op::Pause,
+            Op::Pause,
+            Op::End,
+            Op::Seek(3),
+            Op::End,
+            Op::Play,
+        ];
+        for duration in [None, Some(secs(30))] {
+            let mut stage = Showman::new();
+            stage.show(video());
+            let id = program_id(&stage);
+            // It goes on playing.
+            let mut own = Timed::guessed(&video()).unwrap();
+            own.play();
+            assert_eq!(own, timed(&stage));
+            stage.report(id, MediaReport::Timeline { duration });
+            own.duration = duration;
+            for op in ops {
+                match op {
+                    Op::Play => {
+                        stage.play();
+                        own.play();
+                    }
+                    Op::Pause => {
+                        stage.pause();
+                        own.pause();
+                    }
+                    Op::Seek(at) => {
+                        stage.seek(secs(at));
+                        own.seek(duration.map_or(secs(at), |end| secs(at).min(end)));
+                    }
+                    Op::End => {
+                        stage.report(id, MediaReport::Ended);
+                        own.end();
+                    }
+                }
+                assert_eq!(own, timed(&stage), "{op:?} with duration {duration:?}");
+            }
+        }
+        assert_eq!(Timed::guessed(&document()), None);
+    }
+
     #[test]
     fn a_frames_report_on_a_timed_scene_is_ignored() {
         let mut stage = Showman::new();

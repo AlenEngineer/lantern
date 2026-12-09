@@ -16,10 +16,14 @@ fn at(secs: u64) -> SystemTime {
 
 fn resource(title: &str) -> Resource {
     let source = SourceId::new("test").unwrap();
+    let kind = match title.starts_with("video") {
+        true => Kind::Video,
+        false => Kind::Image,
+    };
     Resource::new(
         ResourceId::new(&source, title),
         title,
-        Kind::Image,
+        kind,
         Location::Url(title.into()),
     )
 }
@@ -47,7 +51,7 @@ fn plan() -> (Plan, [StepId; 3]) {
 
 fn show() -> (Show, [StepId; 3]) {
     let (plan, ids) = plan();
-    let show = Show::new(at(0), Some(PlanRef::new(Some("sunday.json".into()), plan)));
+    let show = Show::new(at(0), Some(PlanRef::new(Some("sunday.json".into()), plan))).unwrap();
     (show, ids)
 }
 
@@ -186,20 +190,22 @@ fn going_on_along_the_plan_ends_the_detour() {
 }
 
 #[test]
-fn a_timeline_starts_paused_and_holds_at_its_end() {
+fn a_timeline_plays_as_it_goes_on_and_holds_at_its_end() {
     let (mut show, [song, ..]) = show();
     show.record(at(10), took("video", Some(song), Origin::Plan, 0))
         .unwrap();
-    assert_eq!(show.place().playback, Playback::Paused);
-    // A seek before it plays doesn't start it.
+    assert_eq!(show.place().playback(), Some(Playback::Playing));
+    assert_eq!(show.place().media_at(at(15)), Some(Duration::from_secs(5)));
+    // Paused, a seek doesn't start it.
     let seek = |secs| EventKind::Moved {
         to: Position::Media(Duration::from_secs(secs)),
     };
-    show.record(at(10), seek(30)).unwrap();
+    show.record(at(12), EventKind::Paused).unwrap();
+    show.record(at(13), seek(30)).unwrap();
     assert_eq!(show.place().media_at(at(70)), Some(Duration::from_secs(30)));
     show.record(at(20), EventKind::Played).unwrap();
     show.record(at(50), EventKind::Finished).unwrap();
-    assert_eq!(show.place().playback, Playback::Ended);
+    assert_eq!(show.place().playback(), Some(Playback::Ended));
     assert_eq!(
         show.place().media_at(at(999)),
         Some(Duration::from_secs(60))
@@ -208,15 +214,23 @@ fn a_timeline_starts_paused_and_holds_at_its_end() {
     show.record(at(100), EventKind::Played).unwrap();
     assert_eq!(show.place().media_at(at(104)), Some(Duration::from_secs(4)));
     show.record(at(110), EventKind::Finished).unwrap();
+    // Paused at its end, it stays at its end, and plays from the start.
+    show.record(at(111), EventKind::Paused).unwrap();
+    assert_eq!(show.place().playback(), Some(Playback::Ended));
+    show.record(at(112), EventKind::Played).unwrap();
+    assert_eq!(show.place().media_at(at(114)), Some(Duration::from_secs(2)));
+    show.record(at(115), EventKind::Finished).unwrap();
     // A seek after the end leaves it paused there.
     show.record(at(120), seek(7)).unwrap();
-    assert_eq!(show.place().playback, Playback::Paused);
+    assert_eq!(show.place().playback(), Some(Playback::Paused));
     assert_eq!(show.place().media_at(at(999)), Some(Duration::from_secs(7)));
     // A still has no timeline to pause.
     show.record(at(130), took("image", Some(song), Origin::Plan, 0))
         .unwrap();
     show.record(at(131), EventKind::Paused).unwrap();
-    assert_eq!(show.place().media, None);
+    show.record(at(132), EventKind::Played).unwrap();
+    assert_eq!(show.place().timeline, None);
+    assert_eq!(show.place().media_at(at(999)), None);
 }
 
 #[test]
@@ -231,7 +245,7 @@ fn a_live_slot_filled_from_a_search_is_on_the_plan() {
             shown: vec![],
         },
     );
-    let mut show = Show::new(at(0), Some(PlanRef::new(None, plan)));
+    let mut show = Show::new(at(0), Some(PlanRef::new(None, plan))).unwrap();
     show.record(at(1), took("found", Some(slot), Origin::Search, 0))
         .unwrap();
     show.record(at(2), took("aside", None, Origin::Search, 0))
@@ -246,7 +260,7 @@ fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
     let (mut show, [song, _, _]) = show();
     show.record(at(10), took("video", Some(song), Origin::Plan, 0))
         .unwrap();
-    assert_eq!(show.place().media_at(at(20)), None);
+    assert_eq!(show.place().media_at(at(20)), Some(Duration::from_secs(10)));
     show.record(at(10), EventKind::Played).unwrap();
     assert_eq!(show.place().media_at(at(25)), Some(Duration::from_secs(15)));
     show.record(
@@ -265,7 +279,7 @@ fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
         .unwrap();
     let back = show.return_point().unwrap();
     assert_eq!(back.media_at(at(500)), Some(Duration::from_secs(110)));
-    assert_eq!(back.playback, Playback::Playing);
+    assert_eq!(back.playback(), Some(Playback::Playing));
     // Back a minute later, it plays on from 110 s.
     show.record(at(100), EventKind::BackToPlan).unwrap();
     assert_eq!(
@@ -274,7 +288,7 @@ fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
     );
 
     show.record(at(110), EventKind::Paused).unwrap();
-    assert_eq!(show.place().playback, Playback::Paused);
+    assert_eq!(show.place().playback(), Some(Playback::Paused));
     assert_eq!(
         show.place().media_at(at(999)),
         Some(Duration::from_secs(120))
@@ -283,7 +297,7 @@ fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
         .unwrap();
     show.record(at(200), EventKind::BackToPlan).unwrap();
     // Paused it stays paused where it was.
-    assert_eq!(show.place().playback, Playback::Paused);
+    assert_eq!(show.place().playback(), Some(Playback::Paused));
     assert_eq!(
         show.place().media_at(at(999)),
         Some(Duration::from_secs(120))
@@ -354,7 +368,7 @@ fn edits_change_the_service_copy_only_and_refused_ones_are_not_kept() {
     assert!(matches!(refused, Err(Refused::Edit(_))), "{refused:?}");
     assert_eq!(show.events().len(), before);
 
-    let mut bare = Show::new(at(0), None);
+    let mut bare = Show::new(at(0), None).unwrap();
     let refused = bare.record(
         at(1),
         EventKind::Edited {
@@ -508,7 +522,7 @@ fn a_show_in_memory_is_the_show_its_file_reads_back_as() {
     let (plan, [song, ..]) = plan();
     let mut plan = plan;
     plan.target = Some(Duration::from_millis(5_400_250));
-    let mut show = Show::new(at(0), Some(PlanRef::new(None, plan)));
+    let mut show = Show::new(at(0), Some(PlanRef::new(None, plan))).unwrap();
     let mut step = show.plan().unwrap().get(song).unwrap().clone();
     step.estimate = Some(Duration::from_millis(1500));
     for (n, kind) in [
@@ -536,7 +550,7 @@ fn a_show_in_memory_is_the_show_its_file_reads_back_as() {
     assert_same(&show, &read);
     assert_eq!(show.plan().unwrap().target, Some(Duration::from_secs(90)));
     assert_eq!(
-        show.place().media,
+        show.place().timeline.map(|timeline| timeline.position),
         Some(Duration::from_millis(1500)),
         "kept to the millisecond, as written"
     );
@@ -716,7 +730,7 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     assert!(store.latest_unfinished().unwrap().is_none());
 
     let (plan, _) = plan();
-    let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone())));
+    let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
     let crashed = start(0);
     store.create(crashed.clone()).unwrap();
     let mut ended = start(86_400);
@@ -774,11 +788,25 @@ fn a_file_renamed_to_another_show_is_refused() {
     assert!(matches!(store.open(&other), Err(ShowError::NotAShow(_))));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_plan_that_cant_be_written_starts_no_show() {
+    use std::os::unix::ffi::OsStrExt;
+    let (mut plan, _) = plan();
+    plan.folders
+        .push(std::ffi::OsStr::from_bytes(b"/church/\xff").into());
+    let refused = Show::new(at(0), Some(PlanRef::new(None, plan)));
+    assert!(
+        matches!(refused, Err(Refused::Unwritable(_))),
+        "{refused:?}"
+    );
+}
+
 #[test]
 fn a_show_from_before_1970_starts_in_1970() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path());
-    let show = Show::new(UNIX_EPOCH - Duration::from_secs(1), None);
+    let show = Show::new(UNIX_EPOCH - Duration::from_secs(1), None).unwrap();
     assert_eq!(show.started(), UNIX_EPOCH);
     let id = show.id().clone();
     store.create(show).unwrap();

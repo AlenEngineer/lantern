@@ -234,7 +234,9 @@ a step; moved to that frame or point; played, paused, played to the end; went
 black, cleared; back to the plan; edited the plan; ended), each with its time,
 after a header naming when it started and a snapshot of the plan it ran. What
 the run needs is a pure fold of that log: where the service is (step, frame,
-media point, playback, which starts paused as the stage's does), where "back
+media point, and playback: audio and video go on playing, as the stage plays
+them, and change by the stage's own rules, `Timed::play`, `pause`, `seek` and
+`end`), where "back
 to the plan" returns to (the last place on the plan before the current detour,
 frame and all; nothing once the plan is rejoined), when each step was first
 reached, the elapsed time, everything shown, and the service's own copy of its
@@ -487,8 +489,9 @@ These are short ADRs. Add new ones at the end.
     Now each control is an engine method, and `operate` logs whatever new
     scene ends up on program. A new method can't forget to log.
 11. **A service is a log, and its plan is a copy.** What happens during a
-    service is appended to its `Show` as it happens, and everything about the
-    run is folded from that log, never kept beside it. Edits made during the
+    service is appended to its `Show` as it happens, and the run is folded
+    from that log, never kept beside it (except, for now, loop rounds and the
+    draw seed, which `Session` still keeps). Edits made during the
     service are logged `PlanCommand`s applied to the show's copy of the plan,
     so the plan's file never changes by being run. Old logs are replayed by
     what their commands mean, so a change to how a `ShowEvent` or a

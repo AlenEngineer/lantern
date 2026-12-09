@@ -98,15 +98,16 @@ impl Show {
 
     /// The show as its file holds it: the header, then a line per event.
     pub fn to_jsonl(&self) -> Result<Vec<u8>, ShowError> {
+        let unwritable = |error: serde_json::Error| Refused::Unwritable(error.to_string());
         let mut out = line(&HeaderOut {
             lantern_show: SHOW_FORMAT_VERSION,
             id: self.id(),
             started: self.started(),
             plan: self.plan_ref(),
         })
-        .map_err(io::Error::other)?;
+        .map_err(unwritable)?;
         for event in self.events() {
-            out.extend(line(event).map_err(io::Error::other)?);
+            out.extend(line(event).map_err(unwritable)?);
         }
         Ok(out)
     }
@@ -193,9 +194,14 @@ impl Recording {
     }
 
     /// Records that `kind` happened at `at`: writes it to the end of the
-    /// file, flushes it to the disk, and then folds it into the show.
-    /// Refused as [`Show::record`] refuses; where the write fails, the
-    /// file is cut back to how it was and the show is unchanged.
+    /// file, flushes it to the disk, and then folds it into the show, as
+    /// its line reads back. Refused, with [`ShowError::Refused`], once the
+    /// show has ended, for an edit the service's copy of the plan refuses,
+    /// and for what can't be written (a time before 1970). Where the
+    /// write fails, the file is cut back to how it was and the show is
+    /// unchanged.
+    ///
+    /// Events are kept in the order recorded, whatever their times say.
     pub fn record(&mut self, at: SystemTime, kind: EventKind) -> Result<&ShowEvent, ShowError> {
         let Prepared { line, event, copy } = self.show.prepare(ShowEvent { at, kind })?;
         let written = self
@@ -217,19 +223,36 @@ impl Recording {
 /// The lock is on a file of its own beside the show's, `<id>.lock`, never
 /// on the show's file: where locks are enforced (Windows), a locked file
 /// can't be read, and a show being recorded can still be listed and read.
-/// The lock file stays when the recording ends; only its lock goes.
+/// The lock file stays when the recording ends; only its lock goes. It is
+/// opened only to read, so one that can't be written still locks.
+///
+/// A lock just let go can still be held for a moment by a program another
+/// thread is starting, until that program starts, so a held lock is tried
+/// a few more times before the show is said to be busy.
 fn lock(dir: &Path, id: &ShowId) -> Result<File, ShowError> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(dir.join(format!("{id}.lock")))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(ShowError::Busy(id.clone())),
-        Err(TryLockError::Error(error)) => Err(error.into()),
+    let path = dir.join(format!("{id}.lock"));
+    let file = match File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            drop(OpenOptions::new().append(true).create(true).open(&path)?);
+            File::open(&path)?
+        }
+        Err(error) => return Err(error.into()),
+    };
+    for _ in 0..LOCK_TRIES {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(LOCK_WAIT),
+            Err(TryLockError::Error(error)) => return Err(error.into()),
+        }
     }
+    Err(ShowError::Busy(id.clone()))
 }
+
+/// How many times a held lock is tried.
+const LOCK_TRIES: u32 = 10;
+/// How long apart.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// A show's file, as [`ShowStore::list`] finds it.
 #[derive(Debug, Clone, PartialEq, Eq)]

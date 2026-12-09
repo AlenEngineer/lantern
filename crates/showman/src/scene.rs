@@ -287,11 +287,11 @@ impl Media {
                     ..*timed
                 }))
             }
-            (Media::Timed(timed), R::Ended) => Some(Media::Timed(Timed {
-                playback: Playback::Ended,
-                position: timed.duration.unwrap_or(timed.position),
-                ..*timed
-            })),
+            (Media::Timed(timed), R::Ended) => {
+                let mut timed = *timed;
+                timed.end();
+                Some(Media::Timed(timed))
+            }
 
             (_, R::Failed { reason }) => Some(Media::Failed {
                 reason: reason.clone(),
@@ -311,12 +311,49 @@ impl Timed {
         }
     }
 
+    /// The timeline `resource` is made with, paused at the start, if the
+    /// engine's guess for it is one. [`Showman::show`] then plays it.
+    ///
+    /// [`Showman::show`]: crate::Showman::show
+    pub fn guessed(resource: &Resource) -> Option<Timed> {
+        match Media::guess(resource) {
+            Media::Timed(timed) => Some(timed),
+            Media::Frames { .. } | Media::Failed { .. } => None,
+        }
+    }
+
     /// Moves the playhead. A timeline moved off its end is no longer ended.
-    pub(crate) fn seek(&mut self, position: Duration) {
+    pub fn seek(&mut self, position: Duration) {
         self.position = position;
         if self.playback == Playback::Ended {
             self.playback = Playback::Paused;
         }
+    }
+
+    /// Plays, as [`Showman::play`] does: from the start once ended.
+    ///
+    /// [`Showman::play`]: crate::Showman::play
+    pub fn play(&mut self) {
+        if self.playback == Playback::Ended {
+            self.position = Duration::ZERO;
+        }
+        self.playback = Playback::Playing;
+    }
+
+    /// Pauses, as [`Showman::pause`] does: changes nothing once ended.
+    ///
+    /// [`Showman::pause`]: crate::Showman::pause
+    pub fn pause(&mut self) {
+        if self.playback == Playback::Playing {
+            self.playback = Playback::Paused;
+        }
+    }
+
+    /// Reaches the end, as the stage's [`MediaReport::Ended`] does: the
+    /// playhead goes to the end, where its length is known.
+    pub fn end(&mut self) {
+        self.playback = Playback::Ended;
+        self.position = self.duration.unwrap_or(self.position);
     }
 }
 

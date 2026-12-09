@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lantern_resource::Resource;
-use lantern_showman::Playback;
+use lantern_showman::{Playback, Timed};
 use serde::{Deserialize, Serialize};
 
 use crate::{Plan, PlanCommand, PlanCommandError, StepId};
@@ -200,8 +200,8 @@ pub enum Position {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventKind {
-    /// `resource` went on stage, at `frame`. Something with a timeline
-    /// goes on paused, as the stage puts it on.
+    /// `resource` went on stage, at `frame`. Audio and video go on
+    /// playing from the start, as the stage plays them.
     Took {
         /// What went on stage.
         resource: Resource,
@@ -228,9 +228,11 @@ pub enum EventKind {
         to: Position,
     },
     /// What is on stage started playing, from where it was, or from the
-    /// start if it had played to its end.
+    /// start if it had played to its end. Changes nothing for what has no
+    /// timeline.
     Played,
-    /// What is on stage stopped playing, where it was.
+    /// What is on stage stopped playing, where it was. Changes nothing
+    /// once it has played to its end.
     Paused,
     /// What is on stage played to its end, as the stage reports.
     Finished,
@@ -266,7 +268,7 @@ pub struct ShowEvent {
 
 /// Where a show is: the step it is at, and what is on stage there. Also
 /// what [`Show::return_point`] keeps.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Spot {
     /// The step of the plan it is at; `None` before the first step and on
     /// a detour off the plan.
@@ -278,30 +280,16 @@ pub struct Spot {
     pub from: Option<Origin>,
     /// The frame of what is on stage, from 0.
     pub frame: usize,
-    /// The point its timeline was at when last recorded; `None` until
-    /// one is recorded.
-    pub media: Option<Duration>,
-    /// Whether its timeline is playing, paused (as it starts), or played
-    /// to its end.
-    pub playback: Playback,
-    /// Since when its timeline has run on from `media`: `None` unless it
-    /// is playing on stage. A spot kept to come back to is held still.
+    /// The timeline of what is on stage, if it has one: audio and video,
+    /// or anything a point on a timeline was recorded for. Audio and video
+    /// go on playing, and it changes by showman's own rules
+    /// ([`Timed::play`], [`Timed::pause`], [`Timed::seek`], [`Timed::end`]),
+    /// its position as of `playing_since` while it plays.
+    pub timeline: Option<Timed>,
+    /// Since when the timeline has run on from its position: `None`
+    /// unless it is playing on stage. A spot kept to come back to is held
+    /// still.
     pub playing_since: Option<SystemTime>,
-}
-
-impl Default for Spot {
-    /// Before anything: no step, nothing on stage.
-    fn default() -> Self {
-        Spot {
-            step: None,
-            resource: None,
-            from: None,
-            frame: 0,
-            media: None,
-            playback: Playback::Paused,
-            playing_since: None,
-        }
-    }
 }
 
 impl Spot {
@@ -310,24 +298,49 @@ impl Spot {
         self.step.is_some()
     }
 
+    /// Whether its timeline is playing, paused, or played to its end;
+    /// `None` without one.
+    pub fn playback(&self) -> Option<Playback> {
+        self.timeline.map(|timeline| timeline.playback)
+    }
+
     /// Where the timeline of what is on stage is at `now`: where it was
-    /// last recorded, plus how long it has played since. `None` where
-    /// none was recorded.
+    /// last recorded, plus how long it has played since. `None` without
+    /// a timeline.
     pub fn media_at(&self, now: SystemTime) -> Option<Duration> {
         let played = self
             .playing_since
             .map(|since| now.duration_since(since).unwrap_or_default())
             .unwrap_or_default();
-        self.media.map(|at| at + played)
+        self.timeline.map(|timeline| timeline.position + played)
     }
 
     /// The spot as it is at `at`, held still: its timeline stops there.
     fn held(&self, at: SystemTime) -> Spot {
-        Spot {
-            media: self.media_at(at),
-            playing_since: None,
-            ..self.clone()
+        let mut held = self.clone();
+        held.run_to(at);
+        held.playing_since = None;
+        held
+    }
+
+    /// Brings the timeline's position up to `at`, then changes it by
+    /// `change`; its clock runs from `at` while it plays.
+    fn change_timeline(&mut self, at: SystemTime, change: impl FnOnce(&mut Timed)) {
+        self.run_to(at);
+        if let Some(timeline) = &mut self.timeline {
+            change(timeline);
         }
+        self.playing_since = (self.playback() == Some(Playback::Playing)).then_some(at);
+    }
+
+    /// Brings the timeline's position up to `at`.
+    fn run_to(&mut self, at: SystemTime) {
+        if let Some(now) = self.media_at(at)
+            && let Some(timeline) = &mut self.timeline
+        {
+            timeline.position = now;
+        }
+        self.playing_since = self.playing_since.map(|_| at);
     }
 }
 
@@ -390,10 +403,11 @@ struct Prepared {
 /// [`EventKind::Edited`] command applied in order. Edits made during the
 /// service change it only: the plan's file is never written from here.
 ///
-/// A show kept as a file is recorded through its [`Recording`], which
-/// writes each event before the show takes it. An event is kept as its
-/// line in the file reads back, so the show in memory and the one read
-/// from its file are the same.
+/// Events are added only through a [`Recording`], which writes each one
+/// to the show's file before the show takes it, and keeps it as its line
+/// reads back, so the show in memory and the one read from its file are
+/// the same. Events are kept in the order recorded, whatever their times
+/// say, so a clock set back mid-service changes no order.
 #[derive(Debug, Clone)]
 pub struct Show {
     id: ShowId,
@@ -413,14 +427,22 @@ pub struct Show {
 impl Show {
     /// A show that started at `started`, running `plan` if there is one.
     /// A start before 1970 is taken as 1970 itself, and the plan is kept
-    /// as its file would read back.
-    pub fn new(started: SystemTime, plan: Option<PlanRef>) -> Show {
+    /// as its file reads back. Refused where the plan can't be written or
+    /// read back, as a path that isn't Unicode can't.
+    pub fn new(started: SystemTime, plan: Option<PlanRef>) -> Result<Show, Refused> {
         let started = within_ids(started);
-        let plan = plan.map(|PlanRef { path, plan }| PlanRef {
-            path,
-            plan: Plan::from_json(&plan.to_json()).unwrap_or(plan),
-        });
-        Show::with_id(ShowId::from_time(started), started, plan)
+        let plan = match plan {
+            Some(PlanRef { path, plan }) => {
+                let unwritable = |error: &dyn fmt::Display| Refused::Unwritable(error.to_string());
+                let json = serde_json::to_string(&plan).map_err(|e| unwritable(&e))?;
+                let plan = Plan::from_json(&json).map_err(|e| unwritable(&e))?;
+                let plan_ref = PlanRef { path, plan };
+                file::line(&plan_ref).map_err(|e| unwritable(&e))?;
+                Some(plan_ref)
+            }
+            None => None,
+        };
+        Ok(Show::with_id(ShowId::from_time(started), started, plan))
     }
 
     fn with_id(id: ShowId, started: SystemTime, plan: Option<PlanRef>) -> Show {
@@ -458,14 +480,15 @@ impl Show {
         &self.events
     }
 
-    /// Records that `kind` happened at `at`, in memory only: a show kept
-    /// as a file is recorded through its [`Recording`]. Refused once the
-    /// show has ended, for an edit the service's copy of the plan refuses,
-    /// and for what can't be written.
-    ///
-    /// Events are kept in the order recorded, whatever their times say,
-    /// so a clock set back mid-service changes no order.
-    pub fn record(&mut self, at: SystemTime, kind: EventKind) -> Result<&ShowEvent, Refused> {
+    /// Records that `kind` happened at `at`, in memory only, as
+    /// [`Recording::record`] does with the file: for tests here, so that
+    /// no show outside a recording can drift from its file.
+    #[cfg(test)]
+    pub(crate) fn record(
+        &mut self,
+        at: SystemTime,
+        kind: EventKind,
+    ) -> Result<&ShowEvent, Refused> {
         let Prepared { event, copy, .. } = self.prepare(ShowEvent { at, kind })?;
         Ok(self.commit(event, copy))
     }
@@ -522,8 +545,13 @@ impl Show {
                     resource: Some(resource.clone()),
                     from: Some(*from),
                     frame: *frame,
-                    ..Spot::default()
+                    timeline: None,
+                    playing_since: None,
                 };
+                if let Some(timeline) = Timed::guessed(resource) {
+                    here.timeline = Some(timeline);
+                    here.change_timeline(at, Timed::play);
+                }
                 if let Some(step) = step {
                     self.back = None;
                     reach(&mut self.reached, *step, at);
@@ -540,28 +568,18 @@ impl Show {
             EventKind::Moved {
                 to: Position::Media(point),
             } => {
-                here.media = Some(*point);
-                if here.playback == Playback::Ended {
-                    here.playback = Playback::Paused;
-                }
-                here.playing_since = (here.playback == Playback::Playing).then_some(at);
+                // A point recorded for something the guess gave no
+                // timeline, as a stage that finds one reports.
+                here.timeline.get_or_insert(Timed {
+                    playback: Playback::Paused,
+                    position: *point,
+                    duration: None,
+                });
+                here.change_timeline(at, |timeline| timeline.seek(*point));
             }
-            EventKind::Played => {
-                here.media = match here.playback {
-                    Playback::Ended => Some(Duration::ZERO),
-                    _ => Some(here.media_at(at).unwrap_or_default()),
-                };
-                here.playback = Playback::Playing;
-                here.playing_since = Some(at);
-            }
-            EventKind::Paused | EventKind::Finished => {
-                here.media = here.media_at(at);
-                here.playback = match event.kind {
-                    EventKind::Finished => Playback::Ended,
-                    _ => Playback::Paused,
-                };
-                here.playing_since = None;
-            }
+            EventKind::Played => here.change_timeline(at, Timed::play),
+            EventKind::Paused => here.change_timeline(at, Timed::pause),
+            EventKind::Finished => here.change_timeline(at, Timed::end),
             EventKind::Black { on } => self.black = *on,
             EventKind::Cleared => {
                 *here = Spot {
@@ -572,7 +590,7 @@ impl Show {
             EventKind::BackToPlan => {
                 if let Some(back) = self.back.take() {
                     *here = back;
-                    if here.playback == Playback::Playing {
+                    if here.playback() == Some(Playback::Playing) {
                         here.playing_since = Some(at);
                     }
                 }
