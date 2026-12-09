@@ -228,6 +228,35 @@ The two working modes meet here:
 - **Detours.** Show anything at any time with `show_now`. The cursor
   doesn't move, and `resume` puts the current step back on stage.
 
+A **`Show`** is a service as it was performed: an append-only log of
+`ShowEvent`s (took this from the plan, a search, the shelf or history; moved
+to that frame or point; played, paused, went black, cleared; back to the
+plan; edited the plan; ended), each with its time, after a header naming when
+it started and a snapshot of the plan it ran. Everything about the run is a
+pure fold of that log: where the service is (step, frame, media point,
+paused), where "back to the plan" returns to (the last place on the plan
+before the latest detour, frame and all), when each step was first reached,
+the elapsed time, everything shown, and the service's own copy of its plan,
+which is the snapshot with every `Edited` command applied in order. The three
+are kept apart:
+
+- **`Plan`**: what was prepared. Its file changes only when the plan is
+  edited as a plan, never by running it.
+- **`Show`**: what happened while it ran. Mid-service edits go into the show's
+  copy, not the plan's file, and nothing the run did is written into the plan.
+- **`Session`**: today's runner, which still mixes the two (cursor, `log`,
+  `entered`, and a live slot's `shown` written into the plan). The engine and
+  app move onto `Show` in later changes, and `Session` keeps only editing.
+
+A `ShowStore` keeps each show as `<folder>/<id>.jsonl` (the app's folder is
+`<data>/lantern/shows/`): the header line, then one line per event, each
+written and flushed to disk as it happens by a `ShowWriter`. The id is the
+start time in UTC, so names sort by time. Reading passes over a cut-off or
+garbled line and reports it, so a crash mid-write loses at most the event
+being written; `latest_unfinished` finds the newest show without an `Ended`
+to recover after a crash, and `resume` cuts a torn last line away before
+writing on.
+
 Two things the app shows are worked out here, with no screen in them:
 **`fill`** chooses, from lengths alone, the things that come to the time
 or the number asked for a section, and a **`Rehearsal`** walks a plan or

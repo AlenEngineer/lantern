@@ -313,7 +313,7 @@ impl Misfit {
 }
 
 /// Where carried steps land: see [`Plan::carry`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Place {
     /// Where among the rows that stay, as [`Plan::move_steps`] takes it:
     /// they go in before the row at this index once they are taken out
@@ -328,7 +328,8 @@ pub struct Place {
 
 /// What a carry does to the loops, drawn orders and joins it meets:
 /// which key is held while carrying. See [`Plan::carry`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Carry {
     /// No key: the steps go only where no span is crossed.
     #[default]
