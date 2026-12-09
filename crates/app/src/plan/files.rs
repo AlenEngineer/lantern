@@ -545,11 +545,12 @@ impl Plans {
         match self.due {
             None => self.due = Some(now + SAVE_AFTER),
             Some(due) if now >= due => {
-                let said = matches!(self.notice, Some(Notice::Done(_)));
-                // What was opened or saved is past: the plan has moved on.
-                if self.write_out(engine) && said {
+                // What was opened or saved is past: the plan has moved
+                // on. Cleared first, so what the write says stays.
+                if matches!(self.notice, Some(Notice::Done(_))) {
                     self.notice = None;
                 }
+                self.write_out(engine);
             }
             Some(_) => {}
         }
@@ -734,12 +735,16 @@ impl Plans {
     /// it. False when there's none to bring back. A plan begun since and
     /// undone back to nothing goes with the file it was saved to.
     pub fn undelete(&mut self, engine: &Engine) -> bool {
+        // Only over a plan with nothing in it: never one being made.
+        if !engine.plan_is_empty() {
+            return false;
+        }
         let Some((path, plan)) = self.deleted.take() else {
             return false;
         };
         // Any file the open plan has was made since the delete: another
         // plan opened would have put the deleted one past bringing back.
-        if let Some(begun) = self.file.take_if(|_| engine.plan_is_empty()) {
+        if let Some(begun) = self.file.take() {
             let _ = std::fs::remove_file(begun);
         }
         // Its name may have been taken since.

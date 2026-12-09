@@ -43,6 +43,8 @@ impl App {
                     .is_some_and(|asked| asked.elapsed() < SURE_QUIT);
                 // Saved here only to know whether to ask; once sure,
                 // `leave` saves what it can on the way out.
+                // A name still being typed is kept, as Enter would.
+                self.plan_files.plans.submit_name(&self.engine.0);
                 let unsaved = !sure && !self.plan_files.plans.flush(&self.engine.0);
                 if unsaved {
                     self.windows.quitting = Some(Instant::now());
