@@ -49,7 +49,8 @@ impl App {
     pub(crate) fn stage_view(&self) -> Element<'_, Message> {
         // What may be cut to next is on the graphics card already, so it
         // shows the frame it's cut to.
-        stack![self.stage_shown(), resident(self.media.resident())].into()
+        let (now, ahead) = self.media.resident();
+        stack![self.stage_shown(), resident(now, ahead)].into()
     }
 
     /// The stage as the audience sees it.

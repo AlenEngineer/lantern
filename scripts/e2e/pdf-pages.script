@@ -35,4 +35,10 @@ shot 4-out-of-pdf
 prev
 wait 1000
 shot 5-back-in
+# A text slide, then the PDF shown again: its page shows at once.
+text "Words between"
+wait 1000
+show fixtures/pages.pdf
+wait 1000
+shot 6-shown-again
 quit

@@ -86,8 +86,9 @@ impl Content {
 const KEEP_BUDGET: usize = 512 * 1024 * 1024;
 
 /// What of [`KEEP_BUDGET`] the plan's pictures leave for the pages
-/// readied ahead: a handful of pages, each about 10 MB at 1920 pixels.
-const PAGES_ROOM: usize = 64 * 1024 * 1024;
+/// readied ahead and those shown lately: nine or so pages, each about
+/// 10 MB at 1920 pixels.
+const PAGES_ROOM: usize = 96 * 1024 * 1024;
 
 /// About what a page takes decoded: 1920 by 1358 pixels, four bytes each.
 const PAGE_BYTES: usize = 1920 * 1358 * 4;
@@ -2044,21 +2045,13 @@ impl Stage {
                         at: page.clone(),
                         after: pages.get(at + 1).cloned(),
                         before: at.checked_sub(1).and_then(|n| pages.get(n)).cloned(),
+                        alone: scene.layout.is_one(),
                     },
                     None => Shown::Nothing,
                 }
             }
-            Some(_) => Shown::Nothing,
-            None => {
-                let still = Loader::for_resource(&scene.resource)
-                    .is_ok_and(|loader| loader.is_some_and(|loader| loader.is_still()));
-                match &self.program {
-                    Program::Loading { scene: loading, .. } if *loading == scene.id && still => {
-                        Shown::Loading(scene.id)
-                    }
-                    _ => Shown::Nothing,
-                }
-            }
+            // A player, or what is still loading: nothing held up for it.
+            Some(_) | None => Shown::Nothing,
         }
     }
 
@@ -2121,9 +2114,9 @@ impl Stage {
     }
 
     /// The pictures the stage window keeps on its graphics card, so they
-    /// show the frame they are cut to: what it shows, the pages readied
-    /// around it, and the pictures that may go on next.
-    pub fn resident(&self) -> Vec<Handle> {
+    /// show the frame they are cut to: what it shows now, and, ahead, the
+    /// pages readied around it and the pictures that may go on next.
+    pub fn resident(&self) -> (Option<Handle>, Vec<Handle>) {
         let next = self
             .upcoming
             .iter()
@@ -2131,7 +2124,8 @@ impl Stage {
                 Some(Content::Image(picture)) => Some(picture.clone()),
                 _ => None,
             });
-        self.pages.resident().cloned().chain(next).collect()
+        let ahead = self.pages.ahead().cloned().chain(next).collect();
+        (self.pages.shown().cloned(), ahead)
     }
 
     pub fn keep(
@@ -2685,7 +2679,7 @@ mod tests {
         let (first, pixels) = decoded(&files[0]);
         let _decode = stage.page_ready(first, &engine.stage());
         assert!(
-            stage.resident().contains(&pixels),
+            stage.resident().1.contains(&pixels),
             "and put on the stage's graphics card before it is cut to"
         );
 
@@ -2730,13 +2724,13 @@ mod tests {
         let (second, two) = decoded(&files[1]);
         let _decode = stage.page_ready(second, &engine.stage());
         assert_eq!(face(&mut stage, &engine), Some(two.clone()));
-        // The pages either side stay decoded; the rest are let go.
+        // The pages either side stay decoded, and those shown lately.
         let (third, _) = decoded(&files[2]);
         let _decode = stage.page_ready(third, &engine.stage());
         assert_eq!(engine.next(), lantern_engine::Moved::Frame(2));
         let _decode = stage.frame_changed(&engine.stage());
         assert!(stage.pages.has(&files[1]) && stage.pages.has(&files[2]));
-        assert!(!stage.pages.has(&files[0]));
+        assert!(stage.pages.has(&files[0]), "shown lately");
 
         // A page that can't be decoded is drawn from its file, as before.
         assert_eq!(engine.prev(), lantern_engine::Moved::Frame(1));
@@ -2748,6 +2742,53 @@ mod tests {
             face(&mut stage, &engine),
             Some(Handle::from_path(&files[0]))
         );
+    }
+
+    #[test]
+    fn a_pdf_still_loading_holds_nothing_up() {
+        let (engine, mut stage, picture, _) = picture_then_pdf();
+        assert_eq!(face(&mut stage, &engine), Some(picture));
+        // Its pages not made yet: the stage doesn't pretend it is on.
+        stage.ready.clear();
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        assert_eq!(face(&mut stage, &engine), None);
+    }
+
+    #[test]
+    fn a_page_shown_lately_shows_at_once_after_a_text_slide() {
+        let (engine, mut stage, _, files) = picture_then_pdf();
+        let pdf = engine.up_next().and_then(|step| match step.action {
+            lantern_engine::Action::Show { resource } => Some(resource),
+            _ => None,
+        });
+        let pdf = pdf.expect("the PDF is next");
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let (first, one) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+
+        // A text slide, with nothing to hold: the page stays decoded.
+        let source = SourceId::new("test").unwrap();
+        let words = Resource::new(
+            ResourceId::new(&source, "words"),
+            "Words",
+            Kind::Text,
+            Location::Inline("Words".into()),
+        );
+        engine.show_now(Arc::new(words));
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        assert_eq!(face(&mut stage, &engine), None);
+
+        // The PDF again: its page shows the moment its pages are loaded.
+        engine.show_now(Arc::new(pdf.clone()));
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let pages = files.iter().map(Handle::from_path).collect();
+        let state = engine.stage();
+        let _ = stage.loaded(&finished(&pdf, Ok(Content::Pages(pages))), &state, &engine);
+        assert_eq!(face(&mut stage, &engine), Some(one));
     }
 
     #[test]
