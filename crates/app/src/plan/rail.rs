@@ -465,9 +465,9 @@ impl App {
                         goes,
                         glyph(Icon::Joined, goes),
                         if goes {
-                            "Goes straight on. Press to make it wait"
+                            "Goes straight on to the next step. Press to make it wait here"
                         } else {
-                            "Go straight on to the next"
+                            "Waits here until you advance. Press to make it go straight on to the next step"
                         },
                         joins.then_some(Message::Rail(Act::SetJoined(FlowOf::Step(id), !goes))),
                     )
@@ -508,7 +508,7 @@ impl App {
                         PETAL,
                         goes,
                         glyph(Icon::Joined, goes),
-                        "Goes straight on",
+                        "Goes straight on to the next step",
                         Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), true))),
                     )
                     .named("Goes on"),
@@ -520,7 +520,7 @@ impl App {
                         PETAL,
                         !goes,
                         glyph(Icon::Pause, !goes),
-                        "Waits here",
+                        "Waits here until you advance",
                         Some(Message::Rail(Act::SetJoined(FlowOf::Step(id), false))),
                     )
                     .named("Waits"),

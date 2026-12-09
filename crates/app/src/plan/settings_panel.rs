@@ -9,7 +9,8 @@
 
 use std::path::Path;
 
-use iced::widget::{Space, button, column, container, row, text, text_input};
+use iced::widget::text::Wrapping;
+use iced::widget::{Space, button, column, container, row, text, text_input, tooltip};
 use iced::{Alignment, Element, Fill};
 
 use crate::handlers::SidePanelMsg;
@@ -315,11 +316,16 @@ impl App {
                 .align_y(Alignment::Center),
             );
         }
-        media = media.push(
+        media = media.push(lantern_ui::hinted(
+            p,
             button(
                 row![
                     text("+").size(META).color(p.on_surface_variant),
                     look::icon(Icon::Folder, 14.0, p.on_surface_variant),
+                    text("Add folder")
+                        .size(META)
+                        .color(p.on_surface_variant)
+                        .wrapping(Wrapping::None),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -327,7 +333,9 @@ impl App {
             .padding([3, 9])
             .on_press(edit(PlanEdit::AddFolder))
             .style(look::row(p, Tone::Plain)),
-        );
+            "Add a media folder for this plan",
+            tooltip::Position::Top,
+        ));
         // The Bibles there are: the ones it searches are lit. None lit,
         // it searches them all.
         let bibles: Vec<String> = self
@@ -398,12 +406,19 @@ impl App {
             );
         }
 
+        // Each as wide as its words, on one line: three to a row in a
+        // narrow panel, "Make a copy" broke in two and its pill was a
+        // tall oval. What the row has no room for goes under it.
         let act = |words: &'static str, tone: Tone, message: Option<Message>| {
-            button(container(text(words).size(META).font(look::MEDIUM)).center_x(Fill))
-                .width(Fill)
-                .padding([8, 10])
-                .on_press_maybe(message)
-                .style(look::pill(p, tone))
+            button(
+                text(words)
+                    .size(META)
+                    .font(look::MEDIUM)
+                    .wrapping(Wrapping::None),
+            )
+            .padding([8, 14])
+            .on_press_maybe(message)
+            .style(look::pill(p, tone))
         };
         let foot = row![
             act(
@@ -430,7 +445,8 @@ impl App {
                 Some(Message::PlanFiles(PlanFilesMsg::Delete))
             ),
         ]
-        .spacing(8);
+        .spacing(8)
+        .wrap();
 
         Some(
             column![
