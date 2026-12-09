@@ -1437,24 +1437,11 @@ impl Pull {
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-
     use iced::advanced::text::{self, Paragraph as _};
     use lantern_engine::Action;
 
     use super::*;
     use crate::plan::edit::NewStep;
-
-    /// Inter, as the app loads it when it starts: a name is measured in
-    /// the font it is drawn in.
-    fn fonts() {
-        let mut system = iced::advanced::graphics::text::font_system()
-            .write()
-            .expect("the font system");
-        for font in look::FONTS {
-            system.load_font(Cow::Borrowed(font));
-        }
-    }
 
     /// How many lines a name's words take in `room`, were they let break
     /// as they were before a name was as wide as its words.
@@ -1479,7 +1466,7 @@ mod tests {
     /// with its colours fanned out or not: the names of its buttons,
     /// where the buttons go, and where their names do.
     fn ring_of(new: NewStep, colors: bool) -> (Vec<Option<&'static str>>, Vec<Spot>, Laid) {
-        fonts();
+        look::load_fonts();
         let home = tempfile::tempdir().unwrap();
         let mut app = crate::handlers::tests::app(home.path());
         let _ = app.update(Message::PlanEdit(PlanEditMsg::AddStep(new)));

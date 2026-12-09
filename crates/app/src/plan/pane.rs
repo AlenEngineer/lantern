@@ -5763,6 +5763,7 @@ mod tests {
 
     /// `element` laid out as on a window `wide`, with no window.
     fn drawn(mut element: Element<'_, Message>, wide: f32) -> Drawn {
+        crate::ui::look::load_fonts();
         use iced::advanced::renderer::Headless;
         use iced::advanced::widget::operation::Focusable;
         use iced::advanced::widget::{Id, Operation, Tree};
