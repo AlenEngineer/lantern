@@ -316,11 +316,12 @@ impl Store {
         }
     }
 
-    /// Makes the saved plan at `path` a template, or not.
-    pub fn set_template(&self, path: &Path, template: bool) -> io::Result<()> {
+    /// Makes the saved plan at `path` a template, or not. Never the open
+    /// plan's file: [`Plans::set_template`] sees to that.
+    fn set_template(&self, path: &Path, template: bool) -> io::Result<()> {
         let mut plan = Plan::load(path).map_err(io::Error::other)?;
         plan.template = template;
-        self.write(path, &plan)
+        self.write(path, &plan).map(|_| ())
     }
 
     /// A file for a new plan with this title that no other plan uses:
@@ -336,13 +337,43 @@ impl Store {
             .expect("some numbered name is free")
     }
 
+    /// The name the plan's file at `path`, just written, goes by for a
+    /// plan titled `title`: its own, or, while it is still named after
+    /// the default title and the plan has another, a free one after the
+    /// title. A file named any other way keeps its name, and so does one
+    /// that can't be renamed: the plan is saved all the same, and the
+    /// next write tries again.
+    fn name_for(&self, path: PathBuf, title: &str) -> PathBuf {
+        if path.parent() != Some(self.dir.as_path())
+            || !named_like(&path, &slug(&Plan::default().title))
+            || named_like(&path, &slug(title))
+        {
+            return path;
+        }
+        let to = self.free_path(title);
+        match std::fs::rename(&path, &to) {
+            Ok(()) => to,
+            Err(err) => {
+                crate::log(format!(
+                    "plans: couldn't rename {} after its plan: {err}",
+                    path.display()
+                ));
+                path
+            }
+        }
+    }
+
     /// Writes beside the file and renames over it, so a crash mid-write
-    /// never leaves half a plan.
-    pub(crate) fn write(&self, path: &Path, plan: &Plan) -> io::Result<()> {
+    /// never leaves half a plan. Returns the file as written, taken
+    /// before the rename (which keeps it), so nothing written after it is
+    /// taken for Lantern's.
+    fn write(&self, path: &Path, plan: &Plan) -> io::Result<Option<Stamp>> {
         std::fs::create_dir_all(&self.dir)?;
         let partial = path.with_extension("json.partial");
         std::fs::write(&partial, plan.to_json())?;
-        std::fs::rename(&partial, path)
+        let stamp = Stamp::of(&partial).ok();
+        std::fs::rename(&partial, path)?;
+        Ok(stamp)
     }
 
     /// Makes the folder plans are saved in unwritable, on any system and
@@ -464,13 +495,12 @@ impl PlanFile {
     }
 }
 
-/// Whether a plan's file is still named after the default title, as a
-/// plan saved before it had a name is: `untitled.json`, `untitled-2.json`.
-fn named_by_default(path: &Path) -> bool {
-    let default = slug(&Plan::default().title);
+/// Whether the file at `path` has a name [`Store::free_path`] gives a
+/// title with this slug: `slug.json`, `slug-2.json`, `slug-3.json`...
+fn named_like(path: &Path, slug: &str) -> bool {
     path.file_stem()
         .and_then(|stem| stem.to_str())
-        .is_some_and(|stem| match stem.strip_prefix(default.as_str()) {
+        .is_some_and(|stem| match stem.strip_prefix(slug) {
             Some("") => true,
             Some(rest) => rest
                 .strip_prefix('-')
@@ -680,12 +710,15 @@ impl Plans {
             Some(why) => Err(io::Error::other(why)),
             None => self.store.write(&path, &plan),
         };
-        if let Err(err) = written {
-            self.notice = Some(Notice::couldnt("save", &path, err));
-            self.failed_at = Some(revision);
-            return false;
-        }
-        let path = self.named_after(path, &plan.title);
+        let seen = match written {
+            Ok(seen) => seen,
+            Err(err) => {
+                self.notice = Some(Notice::couldnt("save", &path, err));
+                self.failed_at = Some(revision);
+                return false;
+            }
+        };
+        let path = self.store.name_for(path, &plan.title);
         // A new file is the one the next start reopens.
         let forgotten = match was.as_ref() == Some(&path) {
             true => None,
@@ -698,28 +731,9 @@ impl Plans {
             self.notice = None;
         }
         self.failed_at = None;
-        self.file = Some(PlanFile::at(path));
+        self.file = Some(PlanFile { path, seen });
         engine.mark_plan_saved_at(revision);
         true
-    }
-
-    /// The file at `path`, just written, given the plan's title for a
-    /// name while it has only the default title's and the plan has
-    /// another. Where it can't be renamed it keeps its name, the plan
-    /// saved all the same, and the next write tries again.
-    fn named_after(&self, path: PathBuf, title: &str) -> PathBuf {
-        let default = slug(&Plan::default().title);
-        if path.parent() != Some(self.store.dir.as_path())
-            || !named_by_default(&path)
-            || slug(title) == default
-        {
-            return path;
-        }
-        let to = self.store.free_path(title);
-        match std::fs::rename(&path, &to) {
-            Ok(()) => to,
-            Err(_) => path,
-        }
     }
 
     /// Makes the saved plan at `path` a template, or a plan again. The
@@ -869,7 +883,7 @@ impl Plans {
         } else {
             path
         };
-        if let Err(err) = self.store.write(&path, &plan) {
+        if let Err(err) = self.store.write(&path, &plan).map(|_| ()) {
             self.notice = Some(Notice::couldnt("bring back", &path, err));
             self.deleted = Some((path, plan));
             return false;
@@ -1516,9 +1530,20 @@ mod tests {
         rename(&mut plans, &engine, "Beta");
         assert!(plans.flush(&engine));
         assert_eq!(plans.file(), Some(alpha.as_path()), "alpha.json stays");
-        assert!(named_by_default(Path::new("untitled-12.json")));
-        assert!(!named_by_default(Path::new("untitled-copy.json")));
-        assert!(!named_by_default(Path::new("untitledness.json")));
+        assert!(named_like(Path::new("untitled-12.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-copy.json"), "untitled"));
+        assert!(!named_like(Path::new("untitledness.json"), "untitled"));
+
+        // Titled like a numbered default by the operator, a file named
+        // after that title is its own: never renamed.
+        assert!(plans.switch(&engine, Switch::New));
+        rename(&mut plans, &engine, "Untitled 2");
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        assert_eq!(file_name(plans.file().unwrap()), "untitled-2.json");
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        assert_eq!(file_name(plans.file().unwrap()), "untitled-2.json", "kept");
     }
 
     #[test]
