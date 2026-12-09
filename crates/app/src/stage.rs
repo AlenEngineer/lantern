@@ -38,6 +38,7 @@ use crate::config::YoutubeMode;
 use crate::media::web_player::{Command as WebCommand, Event as WebEvent, WebPlayer};
 use crate::media::youtube::{Downloads, NotReady, Stream, YoutubeVideo};
 use crate::output::fading::{Fades, Levels, loudness};
+use crate::output::pages::{PageReady, Pages, Shown};
 
 /// What the stage has loaded for one resource.
 pub enum Content {
@@ -79,7 +80,7 @@ impl Content {
 }
 
 /// The memory a picture's pixels take: none for one still in its file.
-fn bytes(handle: &Handle) -> usize {
+pub(crate) fn bytes(handle: &Handle) -> usize {
     match handle {
         Handle::Rgba { pixels, .. } => pixels.len(),
         Handle::Bytes(_, bytes) => bytes.len(),
@@ -95,6 +96,9 @@ const KEEP_BUDGET: usize = 512 * 1024 * 1024;
 /// What of [`KEEP_BUDGET`] the plan's pictures leave for the pages
 /// readied ahead: a handful of pages, each about 10 MB at 1920 pixels.
 const PAGES_ROOM: usize = 64 * 1024 * 1024;
+
+/// About what a page takes decoded: 1920 by 1358 pixels, four bytes each.
+const PAGE_BYTES: usize = 1920 * 1358 * 4;
 
 /// How many of them load at a time.
 const KEEP_AT_ONCE: usize = 2;
@@ -807,37 +811,6 @@ fn spawn(
     })
 }
 
-/// A page of a PDF or a deck decoded on a worker thread, to show it the
-/// moment it is turned to ([`Stage::ready_pages`]).
-#[derive(Debug, Clone)]
-pub struct PageReady {
-    file: PathBuf,
-    pixels: Result<Handle, String>,
-}
-
-/// Decodes the page in `file` on a worker thread.
-fn decode_page(file: PathBuf) -> iced::Task<PageReady> {
-    iced::Task::future(async move {
-        let (done, pixels) = iced::futures::channel::oneshot::channel();
-        let path = file.clone();
-        std::thread::spawn(move || {
-            let _ = done.send(decode_image(&path));
-        });
-        let pixels = pixels
-            .await
-            .unwrap_or_else(|_| Err("the decoder crashed".into()));
-        PageReady { file, pixels }
-    })
-}
-
-/// The file a page is drawn from, while it isn't decoded.
-fn page_file(page: &Handle) -> Option<&Path> {
-    match page {
-        Handle::Path(_, path) => Some(path),
-        Handle::Rgba { .. } | Handle::Bytes(..) => None,
-    }
-}
-
 /// The program slot as the renderer sees it.
 enum Program {
     /// Nothing to load: an empty stage, inline text, or something the stage can't show.
@@ -987,18 +960,10 @@ pub struct Stage {
     /// forty pictures mustn't decode them all at once.
     to_keep: VecDeque<(ResourceId, Loader)>,
     keep_loading: HashSet<ResourceId>,
-    /// Pages decoded ahead, by file: the one on stage, the ones either
-    /// side of it, and the first of a paged file that may go on next.
-    /// iced decodes a page it is given as a file on a thread of its own,
-    /// and draws nothing until it has: half a second of black on the
-    /// projector at every page turn.
-    pixels: HashMap<PathBuf, Handle>,
-    /// Those being decoded now.
-    decoding: HashSet<PathBuf>,
-    /// The still the stage shows: the picture or page on program, or,
-    /// while the page turned to is still being decoded, the one that was
-    /// on, so the stage never shows black in between.
-    face: Option<Handle>,
+    /// The pages decoded ahead (the one on stage, the ones either side of
+    /// it, the first of a paged file that may go on next), and the still
+    /// the stage shows.
+    pages: Pages,
     /// The YouTube videos the open plan shows (its steps and its standby
     /// shelf), by id: these are downloaded. Any other is streamed, when
     /// `stream_others` says so.
@@ -1059,9 +1024,7 @@ impl Stage {
             web_position: None,
             to_keep: VecDeque::new(),
             keep_loading: HashSet::new(),
-            pixels: HashMap::new(),
-            decoding: HashSet::new(),
-            face: None,
+            pages: Pages::default(),
             lengths: HashMap::new(),
             wanted: Arc::default(),
             dwelling: HashMap::new(),
@@ -1663,6 +1626,7 @@ impl Stage {
         let task = self.show(stage, engine);
         self.ready.retain(|id, _| self.upcoming.contains(id));
         self.sync_wanted();
+        self.sync_face(stage);
         task
     }
 
@@ -1739,6 +1703,18 @@ impl Stage {
         stage: &StageState,
         engine: &Engine,
     ) -> iced::Task<Arc<Loaded>> {
+        let task = self.take_loaded(loaded, stage, engine);
+        // What landed may be what the stage shows.
+        self.sync_face(stage);
+        task
+    }
+
+    fn take_loaded(
+        &mut self,
+        loaded: &Loaded,
+        stage: &StageState,
+        engine: &Engine,
+    ) -> iced::Task<Arc<Loaded>> {
         if self.bed_loaded(loaded, stage, engine) {
             return iced::Task::none();
         }
@@ -1787,10 +1763,9 @@ impl Stage {
         // One of the plan's pictures: a copy stays for the next time,
         // leaving room for the pages readied ahead.
         if self.keeping.contains(&loaded.resource) {
-            let held = self.held();
             match result.as_ref().ok().and_then(Content::still) {
-                Some(copy) if held + copy.bytes() + PAGES_ROOM <= KEEP_BUDGET => {
-                    let held = (held + copy.bytes()) / (1024 * 1024);
+                Some(copy) if self.room_for(copy.bytes(), PAGES_ROOM) => {
+                    let held = (self.held() + copy.bytes()) / (1024 * 1024);
                     self.kept.insert(loaded.resource.clone(), copy);
                     crate::log(format!(
                         "stage: keeping {} of the plan's pictures loaded ({held} MB)",
@@ -2066,144 +2041,117 @@ impl Stage {
     /// readied.
     fn held(&self) -> usize {
         let kept: usize = self.kept.values().map(Content::bytes).sum();
-        kept + self.pixels.values().map(bytes).sum::<usize>()
+        kept + self.pages.bytes()
     }
 
-    /// The pages to have decoded, the one on stage first (`true`), then
-    /// the ones either side of it, then the first page of a paged file
-    /// that may go on next (the preview, the plan's next step).
-    fn pages_wanted(&self, stage: &StageState) -> Vec<(PathBuf, bool)> {
-        let mut wanted: Vec<(PathBuf, bool)> = Vec::new();
-        let mut want = |page: Option<&Handle>, now: bool| {
-            if let Some(file) = page.and_then(page_file)
-                && !wanted.iter().any(|(had, _)| had == file)
-            {
-                wanted.push((file.to_path_buf(), now));
-            }
+    /// Whether `bytes` more of decoded pictures fit in [`KEEP_BUDGET`],
+    /// leaving `reserve` of it free.
+    fn room_for(&self, bytes: usize, reserve: usize) -> bool {
+        self.held() + bytes + reserve <= KEEP_BUDGET
+    }
+
+    /// What the stage has on, as far as readying pages goes.
+    fn shown(&self, stage: &StageState) -> Shown {
+        let Some(scene) = stage.picture() else {
+            return Shown::Nothing;
         };
-        if let Some(scene) = stage.picture()
-            && let Some(Content::Pages(pages)) = self.content(scene.id)
-        {
-            let at = scene.frame().min(pages.len().saturating_sub(1));
-            want(pages.get(at), true);
-            want(pages.get(at + 1), false);
-            want(
-                at.checked_sub(1).and_then(|before| pages.get(before)),
-                false,
-            );
-        }
-        let mut upcoming: Vec<&ResourceId> = self.upcoming.iter().collect();
-        upcoming.sort_by_key(|id| String::from((*id).clone()));
-        for id in upcoming {
-            if let Some(Content::Pages(pages)) = self.preloaded(id) {
-                want(pages.first(), false);
-            }
-        }
-        wanted
-    }
-
-    /// What the stage shows of the still on it now: the picture, or the
-    /// page it's at once decoded. `held` is what it showed until now,
-    /// shown on while the page turned to, or the picture or paged file
-    /// going on, is still being readied.
-    fn face_now(&self, stage: &StageState, held: Option<Handle>) -> Option<Handle> {
-        let scene = stage.picture()?;
         match self.content(scene.id) {
-            Some(Content::Image(handle)) => Some(handle.clone()),
+            Some(Content::Image(picture)) => Shown::Picture(scene.id, picture.clone()),
             Some(Content::Pages(pages)) => {
                 let at = scene.frame().min(pages.len().saturating_sub(1));
-                let page = pages.get(at)?;
-                match page_file(page) {
-                    Some(file) => self.pixels.get(file).cloned().or(held),
-                    None => Some(page.clone()),
+                match pages.get(at) {
+                    Some(page) => Shown::Page {
+                        scene: scene.id,
+                        at: page.clone(),
+                        after: pages.get(at + 1).cloned(),
+                        before: at.checked_sub(1).and_then(|n| pages.get(n)).cloned(),
+                    },
+                    None => Shown::Nothing,
                 }
             }
-            Some(_) => None,
+            Some(_) => Shown::Nothing,
             None => {
                 let still = Loader::for_resource(&scene.resource)
                     .is_ok_and(|loader| loader.is_some_and(|loader| loader.is_still()));
                 match &self.program {
                     Program::Loading { scene: loading, .. } if *loading == scene.id && still => {
-                        held
+                        Shown::Loading(scene.id)
                     }
-                    _ => None,
+                    _ => Shown::Nothing,
                 }
             }
         }
     }
 
-    /// Readies the pages the stage may show next, so a page turn, or a
-    /// paged file going on, cuts to it as a picture does: decodes the page
-    /// on stage and those either side of it, and the first page of a paged
-    /// file that may go on next, on worker threads. Lets go of the pages
-    /// no longer wanted. Called whenever the program, its page or what
-    /// comes next may have changed.
-    ///
-    /// The page on stage is always decoded; those ahead, while the
-    /// decoded pictures stay within [`KEEP_BUDGET`].
-    pub fn ready_pages(&mut self, stage: &StageState) -> iced::Task<PageReady> {
-        let wanted = self.pages_wanted(stage);
-        self.pixels
-            .retain(|file, _| wanted.iter().any(|(want, _)| want == file));
-        let held = self.face.take();
-        self.face = self.face_now(stage, held);
-        let mut tasks = Vec::new();
-        for (file, now) in wanted {
-            if self.pixels.contains_key(&file) || self.decoding.contains(&file) {
-                continue;
-            }
-            if !now && self.held() >= KEEP_BUDGET {
-                continue;
-            }
-            self.decoding.insert(file.clone());
-            tasks.push(decode_page(file));
-        }
-        iced::Task::batch(tasks)
+    /// The first page of each paged file that may go on next (the
+    /// preview, the plan's next step), once loaded.
+    fn next_pages(&self) -> Vec<Handle> {
+        let mut upcoming: Vec<&ResourceId> = self.upcoming.iter().collect();
+        upcoming.sort_by_key(|id| String::from((*id).clone()));
+        upcoming
+            .into_iter()
+            .filter_map(|id| match self.preloaded(id) {
+                Some(Content::Pages(pages)) => pages.first().cloned(),
+                _ => None,
+            })
+            .collect()
     }
 
-    /// A page was decoded: it is kept if it is still wanted, and shown if
-    /// the stage is at it. Then readies what comes after it.
-    pub fn page_ready(&mut self, page: PageReady, stage: &StageState) -> iced::Task<PageReady> {
-        self.decoding.remove(&page.file);
-        let pixels = page.pixels.unwrap_or_else(|err| {
-            // Drawn from its file, as before: iced says why it can't.
-            crate::log(format!("stage: can't decode a page: {err}"));
-            Handle::from_path(&page.file)
-        });
-        if self
-            .pages_wanted(stage)
-            .iter()
-            .any(|(file, _)| *file == page.file)
-        {
-            self.pixels.insert(page.file, pixels);
-        }
+    /// Follows what the stage shows of its still. Every method that
+    /// changes what is on calls it.
+    fn sync_face(&mut self, stage: &StageState) {
+        let shown = self.shown(stage);
+        self.pages.sync(&shown);
+    }
+
+    /// Readies the pages the stage may show next, so a page turn, or a
+    /// paged file going on, cuts to it as a picture does: the page on
+    /// stage and those either side of it, and the first page of a paged
+    /// file that may go on next, decoded on worker threads. Those ahead
+    /// only within [`KEEP_BUDGET`]. Called when what is on or what comes
+    /// next may have changed.
+    pub fn ready_pages(&mut self, stage: &StageState) -> iced::Task<PageReady> {
+        let shown = self.shown(stage);
+        let next = self.next_pages();
+        let room = self.room_for(PAGE_BYTES, 0);
+        self.pages.ready(&shown, &next, room)
+    }
+
+    /// The page on stage was turned: it shows once decoded, and the ones
+    /// either side of it are readied.
+    pub fn frame_changed(&mut self, stage: &StageState) -> iced::Task<PageReady> {
+        self.sync_fades(stage);
         self.ready_pages(stage)
     }
 
-    /// The still the stage shows now: the picture or page on program, or
-    /// the one before it while the page turned to is still being readied.
-    pub fn face(&self) -> Option<&Handle> {
-        self.face.as_ref()
+    /// A page was decoded: kept if still wanted, and shown if the stage is
+    /// at it. Then readies what comes after it.
+    pub fn page_ready(&mut self, page: PageReady, stage: &StageState) -> iced::Task<PageReady> {
+        let shown = self.shown(stage);
+        let next = self.next_pages();
+        self.pages.decoded(page, &shown, &next);
+        self.ready_pages(stage)
     }
 
-    /// The decoded pictures the stage window keeps on its graphics card,
-    /// so they show the frame they are cut to: what it shows, the pages
-    /// readied around it, and the pictures that may go on next.
+    /// What the stage shows of `scene`, a picture or a paged file: its
+    /// picture, the page it's at, or, while that is being readied, what
+    /// was on before, never black in between.
+    pub fn face(&self, scene: SceneId) -> Option<&Handle> {
+        self.pages.face(scene)
+    }
+
+    /// The pictures the stage window keeps on its graphics card, so they
+    /// show the frame they are cut to: what it shows, the pages readied
+    /// around it, and the pictures that may go on next.
     pub fn resident(&self) -> Vec<Handle> {
         let next = self
             .upcoming
             .iter()
             .filter_map(|id| match self.preloaded(id) {
-                Some(Content::Image(handle)) => Some(handle.clone()),
+                Some(Content::Image(picture)) => Some(picture.clone()),
                 _ => None,
             });
-        self.face
-            .iter()
-            .cloned()
-            .chain(self.pixels.values().cloned())
-            .chain(next)
-            .filter(|handle| matches!(handle, Handle::Rgba { .. }))
-            .collect()
+        self.pages.resident().cloned().chain(next).collect()
     }
 
     pub fn keep(
@@ -2286,7 +2234,7 @@ impl Stage {
     }
 }
 
-fn decode_image(path: &Path) -> Result<Handle, String> {
+pub(crate) fn decode_image(path: &Path) -> Result<Handle, String> {
     let image = image::ImageReader::open(path)
         .and_then(|reader| reader.with_guessed_format())
         .map_err(|err| format!("{}: {err}", path.display()))?
@@ -2737,23 +2685,24 @@ mod tests {
         (engine, stage, shown, files)
     }
 
+    /// What the stage shows of the picture on it.
+    fn face<'a>(stage: &'a Stage, engine: &Engine) -> Option<&'a Handle> {
+        stage.face(engine.stage().picture()?.id)
+    }
+
     /// `file` decoded, as a worker would send it, and its pixels.
     fn decoded(file: &Path) -> (PageReady, Handle) {
         let pixels = Handle::from_rgba(1, 1, vec![255; 4]);
-        let page = PageReady {
-            file: file.to_path_buf(),
-            pixels: Ok(pixels.clone()),
-        };
-        (page, pixels)
+        (PageReady::of(file, Ok(pixels.clone())), pixels)
     }
 
     #[test]
     fn a_pdf_up_next_has_its_first_page_decoded_and_cuts_to_it_at_once() {
         let (engine, mut stage, picture, files) = picture_then_pdf();
         let _decode = stage.ready_pages(&engine.stage());
-        assert_eq!(stage.face(), Some(&picture), "the picture is on");
+        assert_eq!(face(&stage, &engine), Some(&picture), "the picture is on");
         assert!(
-            stage.decoding.contains(&files[0]),
+            stage.pages.decoding(&files[0]),
             "the next step's first page is decoded ahead"
         );
         let (first, pixels) = decoded(&files[0]);
@@ -2766,9 +2715,13 @@ mod tests {
         engine.next();
         let _load = stage.program_changed(&engine.stage(), &engine);
         let _decode = stage.ready_pages(&engine.stage());
-        assert_eq!(stage.face(), Some(&pixels), "the page shows as it goes on");
+        assert_eq!(
+            face(&stage, &engine),
+            Some(&pixels),
+            "the page shows as it goes on"
+        );
         assert!(
-            stage.decoding.contains(&files[1]),
+            stage.pages.decoding(&files[1]),
             "and the page after it is decoded ahead"
         );
     }
@@ -2779,38 +2732,38 @@ mod tests {
         // Into the PDF before its first page is decoded: the picture stays.
         engine.next();
         let _load = stage.program_changed(&engine.stage(), &engine);
-        let _decode = stage.ready_pages(&engine.stage());
-        assert_eq!(stage.face(), Some(&picture), "never black in between");
+        assert_eq!(
+            face(&stage, &engine),
+            Some(&picture),
+            "never black in between"
+        );
         let (first, one) = decoded(&files[0]);
         let _decode = stage.page_ready(first, &engine.stage());
-        assert_eq!(stage.face(), Some(&one));
+        assert_eq!(face(&stage, &engine), Some(&one));
 
         // A page turned to before it's decoded: the page before stays.
         assert_eq!(engine.next(), lantern_engine::Moved::Frame(1));
-        let _decode = stage.ready_pages(&engine.stage());
-        assert_eq!(stage.face(), Some(&one), "never black in between");
-        assert!(stage.decoding.contains(&files[1]) && stage.decoding.contains(&files[2]));
+        let _decode = stage.frame_changed(&engine.stage());
+        assert_eq!(face(&stage, &engine), Some(&one), "never black in between");
+        assert!(stage.pages.decoding(&files[1]) && stage.pages.decoding(&files[2]));
         let (second, two) = decoded(&files[1]);
         let _decode = stage.page_ready(second, &engine.stage());
-        assert_eq!(stage.face(), Some(&two));
+        assert_eq!(face(&stage, &engine), Some(&two));
         // The pages either side stay decoded; the rest are let go.
         let (third, _) = decoded(&files[2]);
         let _decode = stage.page_ready(third, &engine.stage());
         assert_eq!(engine.next(), lantern_engine::Moved::Frame(2));
-        let _decode = stage.ready_pages(&engine.stage());
-        assert!(stage.pixels.contains_key(&files[1]) && stage.pixels.contains_key(&files[2]));
-        assert!(!stage.pixels.contains_key(&files[0]));
+        let _decode = stage.frame_changed(&engine.stage());
+        assert!(stage.pages.has(&files[1]) && stage.pages.has(&files[2]));
+        assert!(!stage.pages.has(&files[0]));
 
         // A page that can't be decoded is drawn from its file, as before.
         assert_eq!(engine.prev(), lantern_engine::Moved::Frame(1));
         assert_eq!(engine.prev(), lantern_engine::Moved::Frame(0));
-        let _decode = stage.ready_pages(&engine.stage());
-        let broken = PageReady {
-            file: files[0].clone(),
-            pixels: Err("not a PNG".into()),
-        };
+        let _decode = stage.frame_changed(&engine.stage());
+        let broken = PageReady::of(&files[0], Err("not a PNG".into()));
         let _decode = stage.page_ready(broken, &engine.stage());
-        assert_eq!(stage.face(), Some(&Handle::from_path(&files[0])));
+        assert_eq!(face(&stage, &engine), Some(&Handle::from_path(&files[0])));
     }
 
     #[test]
@@ -2824,11 +2777,8 @@ mod tests {
             Content::Image(Handle::from_rgba(1, 1, vec![0; KEEP_BUDGET])),
         );
         let _decode = stage.ready_pages(&engine.stage());
-        assert!(
-            stage.decoding.contains(&files[0]),
-            "the page on stage, always"
-        );
-        assert!(!stage.decoding.contains(&files[1]), "none ahead");
+        assert!(stage.pages.decoding(&files[0]), "the page on stage, always");
+        assert!(!stage.pages.decoding(&files[1]), "none ahead");
     }
 
     #[test]

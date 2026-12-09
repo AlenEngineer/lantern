@@ -1,9 +1,12 @@
 //! Pictures put on the stage window's graphics card before they are cut
 //! to. iced uploads a picture bigger than 2 MB on a thread of its own the
-//! first time it is drawn, and draws nothing there until it has: a frame
-//! or two of black on the projector at the cut. A [`Resident`] uploads its
-//! pictures while the view is laid out, before the frame is drawn, and
-//! keeps them on the card while it stays in the view.
+//! first time it is drawn, and draws nothing there until it has
+//! (`MAX_SYNC_SIZE` in `iced_wgpu` 0.14's `image/cache.rs`): a frame or two
+//! of black on the projector at the cut, seen going from a PDF to a photo.
+//! A [`Resident`] uploads its pictures while the view is laid out, before
+//! the frame is drawn, and keeps them on the card while it stays in the
+//! view. Each window has its own card cache, so iced's own
+//! `image::allocate`, which goes to the first window, can't do this.
 
 use iced::advanced::image::{self as advanced, Allocation};
 use iced::advanced::layout::{self, Layout};

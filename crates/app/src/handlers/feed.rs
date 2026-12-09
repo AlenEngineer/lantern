@@ -18,8 +18,9 @@ use lantern_engine::{
 use crate::dashboard::SEARCH_BOX;
 use crate::keys::Op;
 use crate::media::{deck, yt_titles};
+use crate::output::pages::PageReady;
 use crate::plan::files;
-use crate::stage::{Loaded, PageReady};
+use crate::stage::Loaded;
 use crate::stage_view::frame_count;
 use crate::{App, Message, Shared, log, mode, stage};
 
@@ -175,8 +176,10 @@ impl App {
             // A page turned: it shows once decoded, and the ones either
             // side of it are readied.
             StageEvent::Frame { .. } => {
-                self.media.sync_fades(&self.stage);
-                return self.ready_pages();
+                return self
+                    .media
+                    .frame_changed(&self.stage)
+                    .map(|page| Message::Feed(FeedMsg::Page(page)));
             }
             StageEvent::Blackout { .. } => self.media.sync_web(&self.stage),
             // The look is followed after every message (`sync_look`), and
