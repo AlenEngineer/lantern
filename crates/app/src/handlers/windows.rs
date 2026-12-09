@@ -199,6 +199,8 @@ impl App {
     /// and the log says so.
     pub(crate) fn leave(&mut self) -> Task<Message> {
         self.windows.leaving = true;
+        // A name still being typed is kept, as Enter would.
+        self.plan_files.plans.submit_name(&self.engine.0);
         if !self.plan_files.plans.flush(&self.engine.0) {
             log("plans: the plan's last changes couldn't be saved on closing");
         }

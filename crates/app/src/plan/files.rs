@@ -449,7 +449,7 @@ pub struct Plans {
     pub mode: Mode,
     pub notice: Option<Notice>,
     /// The plan just deleted and the file it had, until another plan is
-    /// opened or saved: what Ctrl+Z brings back.
+    /// opened: what Ctrl+Z brings back.
     deleted: Option<(PathBuf, Plan)>,
     /// When the plan's changes are written, a moment after the first.
     due: Option<Instant>,
@@ -618,7 +618,6 @@ impl Plans {
         self.failed_at = None;
         self.file = Some(path);
         engine.mark_plan_saved_at(revision);
-        self.deleted = None;
         true
     }
 
@@ -718,7 +717,7 @@ impl Plans {
         let file = self.file.clone();
         self.load(engine, Switch::New, false);
         self.browse();
-        // Kept until another plan is opened or saved; an imported plan's
+        // Kept until another plan is opened; an imported plan's
         // media stays until the next start, in case it comes back.
         self.deleted = file.map(|path| (path, gone));
         self.notice = Some(Notice::Done(match &self.deleted {
@@ -732,11 +731,17 @@ impl Plans {
     }
 
     /// Brings back the plan just deleted, to the file it had, and opens
-    /// it. False when there's none to bring back.
+    /// it. False when there's none to bring back. A plan begun since and
+    /// undone back to nothing goes with the file it was saved to.
     pub fn undelete(&mut self, engine: &Engine) -> bool {
         let Some((path, plan)) = self.deleted.take() else {
             return false;
         };
+        // Any file the open plan has was made since the delete: another
+        // plan opened would have put the deleted one past bringing back.
+        if let Some(begun) = self.file.take_if(|_| engine.plan_is_empty()) {
+            let _ = std::fs::remove_file(begun);
+        }
         // Its name may have been taken since.
         let path = if path.exists() {
             self.store.free_path(&plan.title)
@@ -830,10 +835,10 @@ impl Plans {
             Switch::FromTemplate(path) => match Plan::load(&path) {
                 Ok(template) => {
                     let plan = template.from_template(format!("{} {}", template.title, today()));
+                    // Saved nowhere yet, and nothing to save until it is
+                    // edited: then it gets its own file, as any change
+                    // does. One opened and left untouched leaves nothing.
                     engine.load_plan(plan);
-                    // Saved nowhere yet: it gets its own file a moment
-                    // later, as any change does.
-                    engine.forget_plan_saved();
                     self.file = None;
                     self.due = None;
                     self.failed_at = None;
@@ -1048,8 +1053,15 @@ mod tests {
         assert!(!plan.template);
         assert_eq!(plan.len(), 2, "the section and the step");
         assert!(
+            !plans.is_dirty(&engine),
+            "untouched, it has nothing to write"
+        );
+        assert!(plans.switch(&engine, Switch::FromTemplate(path.clone())));
+        assert_eq!(store.list().unwrap().len(), 1, "nor did it leave a copy");
+        add_step(&engine);
+        assert!(
             plans.is_dirty(&engine),
-            "not written yet: it will be, to a file of its own"
+            "edited, it is written to a file of its own"
         );
         assert_eq!(
             plans.file, None,
@@ -1196,6 +1208,30 @@ mod tests {
             "and it is the plan the next start reopens"
         );
         assert_eq!(plans.notice, None, "saving as it goes says nothing");
+    }
+
+    #[test]
+    fn a_deleted_plan_comes_back_after_the_new_one_is_undone() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        rename(&mut plans, &engine, "Alpha");
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        assert!(plans.delete(&engine));
+        // Begun on the blank plan, saved as it goes, then undone.
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        assert!(engine.undo().is_some());
+        assert!(plans.flush(&engine));
+        assert!(plans.undelete(&engine), "the delete is still Ctrl+Z's");
+        assert_eq!(engine.plan().title, "Alpha");
+        let titles: Vec<String> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.summary.unwrap().title)
+            .collect();
+        assert_eq!(titles, ["Alpha"], "the plan undone to nothing left no file");
     }
 
     #[test]

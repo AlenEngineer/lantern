@@ -482,8 +482,10 @@ The plan pane holds the rundown you build with Ctrl+Enter. Click its name to
 rename it. The plan saves itself a moment after each change, before
 another plan takes its place, and when Lantern closes, to
 `~/.local/share/lantern/plans/<name>.json` (or under `$XDG_DATA_HOME`). A
-new plan gets its file once it has a name or a step, and never replaces
-another one with the same name (`sunday-service-2.json`). Undo (Ctrl+Z)
+new plan gets its file once it has a name or a step, one started from a
+template once you change it, and never replaces another one with the
+same name (`sunday-service-2.json`). A name you're still typing is kept
+when Lantern closes. Undo (Ctrl+Z)
 takes back an edit whether or not it was saved. Ctrl+S saves at once and
 says so. **Open** (Ctrl+O) lists the saved plans, newest first. **New**
 (Ctrl+N) starts an empty one. If a change can't be written (a full disk,
