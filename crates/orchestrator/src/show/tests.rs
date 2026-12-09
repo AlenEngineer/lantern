@@ -1,11 +1,15 @@
 use std::io::Write;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lantern_resource::{Kind, Location, Resource, ResourceId, SourceId};
+use lantern_resource::{FolderPath, Kind, Location, Query, Resource, ResourceId, SourceId};
 
 use super::*;
-use crate::{Action, Carry, Place, Step};
-use lantern_showman::Playback;
+use crate::timing::TimeOfDay;
+use crate::{
+    Action, Carry, Ending, Fade, Flow, Layout, Meets, NoteOn, Picture, Place, Repeat, Step,
+    StepSound,
+};
+use lantern_showman::{FadeTime, LookChange, Playback, Rgb};
 
 /// 2026-12-09 10:30:00 UTC.
 const START: u64 = 1_796_812_200;
@@ -1081,15 +1085,22 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 }
 
 /// A show with every kind of event and every kind of edit, as format 1
-/// writes it, and edits that meet each rule a command keeps to: loops,
-/// drawn orders, joins and a span attached to a section, carried across
-/// and about inside; sections landed in, emptied, removed and copied;
-/// notes on what goes. `v1.jsonl` beside this file holds it.
+/// writes it: `v1.jsonl` beside this file holds it. Its edits meet the
+/// rules the plan keeps to as commands change it:
+/// - loops carried whole, cut loose, stripped, about inside and back
+///   beside their other steps; a drawn order grown, cut loose from,
+///   carried and copied; joins cut loose from, carried back beside
+///   their other end, copied and left with one step; a loop attached to
+///   a section, its steps all carried out;
+/// - sections landed in at their end, in their middle and when empty,
+///   their last row moved out and removed, their heading removed with
+///   a section before them that runs on and one that ends at its last
+///   row; a section moved into another, copied there, and an empty one
+///   put in and removed there;
+/// - notes on a step and on a loop that go.
+///
+/// Its steps hold every kind a step does, and one has every field set.
 fn golden() -> Show {
-    use crate::timing::TimeOfDay;
-    use crate::{Ending, Fade, Flow, Layout, Meets, NoteOn, Picture, Repeat, StepSound};
-    use lantern_showman::{FadeTime, LookChange, Rgb};
-
     let (mut plan, [song, note, reading]) = plan();
     let welcome = plan
         .add_note(&[NoteOn::Step(note)], "Greet visitors")
@@ -1111,7 +1122,7 @@ fn golden() -> Show {
     // run on to the next, and one that ends at its last row, with the
     // plan going on after it and a loop attached to it.
     let music = plan.section("Music", None);
-    plan.push("Gathering", Action::Note);
+    let gathering = plan.push("Gathering", Action::Note);
     let praise = plan.push("Praise", Action::Note);
     let readings = plan.section("Readings", None);
     let lesson = plan.push("First lesson", Action::Note);
@@ -1136,17 +1147,21 @@ fn golden() -> Show {
     // in, a drawn order, and a step to move beside them. A join crosses
     // the heading between the music and the readings.
     let lords = plan.push("Lord's Prayer", Action::Note);
-    plan.push("Gloria", Action::Note);
+    let gloria = plan.push("Gloria", Action::Note);
     let doxology = plan.push("Doxology", Action::Note);
     let prayers = plan.loop_over(lords, doxology).unwrap();
     let kyrie = plan.push("Kyrie", Action::Note);
-    plan.push("Sanctus", Action::Note);
+    let sanctus = plan.push("Sanctus", Action::Note);
     let agnus = plan.push("Agnus Dei", Action::Note);
     plan.shuffle_over(kyrie, agnus).unwrap();
     let blessing = plan.push("Blessing", Action::Note);
     plan.join_over(praise, lesson).unwrap();
+    // And two steps joined, at the plan's end.
+    let recessional = plan.push("Recessional", Action::Note);
+    let postlude = plan.push("Postlude", Action::Note);
+    plan.join_over(recessional, postlude).unwrap();
     // Notes on a step that goes: one on it alone goes too, and one on it
-    // and a loop stays on the loop.
+    // and a loop stays on the loop, until the loop goes.
     plan.add_note(&[NoteOn::Step(reading)], "Lectern light")
         .unwrap();
     plan.add_note(
@@ -1159,28 +1174,6 @@ fn golden() -> Show {
         index,
         section: None,
     };
-    // The id of the first row labelled `label` in the copy.
-    let id = |show: &Show, label: &str| {
-        show.plan()
-            .unwrap()
-            .steps()
-            .iter()
-            .find(|step| step.label == label)
-            .unwrap_or_else(|| panic!("no {label}"))
-            .id
-    };
-    // Where `ids` go in just after the row `row`, among the rows that
-    // stay.
-    let after = |show: &Show, ids: &[StepId], row: StepId| {
-        let plan = show.plan().unwrap();
-        let at = plan.position(row).unwrap() + 1;
-        at - plan.steps()[..at]
-            .iter()
-            .filter(|step| ids.contains(&step.id))
-            .count()
-    };
-    // The plan's end, among the rows that stay.
-    let end = |show: &Show, ids: &[StepId]| show.plan().unwrap().len() - ids.len();
     let n = std::cell::Cell::new(0);
     // The next event, `early` before its turn.
     let record_at = |show: &mut Show, kind: EventKind, early: Duration| {
@@ -1229,7 +1222,7 @@ fn golden() -> Show {
     record(&mut show, EventKind::BackToPlan);
     record(&mut show, EventKind::BackToPlan);
     let edit = |show: &mut Show, command: PlanCommand| record(show, EventKind::Edited { command });
-    // At the end, past every loop, once the three below are in.
+    // At the plan's end, once the first edit's three steps are in.
     let word = place(end(&show, &[]) + 3);
     let edits = [
         PlanCommand::InsertSteps {
@@ -1238,8 +1231,14 @@ fn golden() -> Show {
                 Step::new(
                     "Notices",
                     Action::Live {
-                        hint: None,
-                        shown: Vec::new(),
+                        hint: Some(
+                            Query::new("notices")
+                                .with_kind(Kind::Video)
+                                .with_source(SourceId::new("test").unwrap())
+                                .with_folder(FolderPath::new("Media").child("Notices"))
+                                .with_limit(5),
+                        ),
+                        shown: vec![resource("found")],
                     },
                 ),
                 Step::new(
@@ -1325,9 +1324,9 @@ fn golden() -> Show {
     for command in edits {
         edit(&mut show, command);
     }
-    let section = id(&show, "Word");
+    let section = first_named(&show, "Word");
     let copy = show.plan().unwrap();
-    let mut sermon = copy.get(id(&show, "Sermon")).unwrap().clone();
+    let mut sermon = copy.get(first_named(&show, "Sermon")).unwrap().clone();
     sermon.estimate = Some(Duration::from_secs(1800));
     let mut heading = copy.get(section).unwrap().clone();
     let Action::Section {
@@ -1362,13 +1361,12 @@ fn golden() -> Show {
     // beside the loop's others: the loop stays as it was, crossed by
     // nothing.
     let ids = vec![doxology, blessing];
-    let gloria = id(&show, "Gloria");
     let to = place(after(&show, &ids, gloria));
     edit(
         &mut show,
         PlanCommand::MoveSteps {
-            to,
             ids,
+            to,
             how: Carry::Whole,
         },
     );
@@ -1383,73 +1381,12 @@ fn golden() -> Show {
         },
     );
     // Steps with each kind a step holds, into the psalms at their end,
-    // which they grow to take in. The first has every field set.
-    let fade = |fade_in, fade_out| Fade {
-        fade_in: FadeTime::from_secs(fade_in),
-        fade_out: FadeTime::from_secs(fade_out),
-    };
-    let flow = |repeat, ends| Flow {
-        repeat,
-        ends,
-        ..Flow::default()
-    };
-    let mut every = Step::new(
-        "Psalm 150",
-        Action::Show {
-            resource: resource("text psalm"),
-        },
-    );
-    every.estimate = Some(Duration::from_secs(240));
-    every.flow = flow(
-        Repeat::Until(TimeOfDay::parse("10:45").unwrap()),
-        Ending::Step,
-    );
-    every.sound = Some(StepSound {
-        from: 2,
-        until: Some(blessing),
-        meets: Meets::Under,
-        ..StepSound::new(resource("audio organ"))
-    });
-    every.picture = Picture::File(resource("file dawn"));
-    every.layout = Layout::Beside(resource("file verse"));
-    every.silent = true;
-    every.fade = fade(2, 3);
-    every.sound_fade = Some(fade(1, 4));
-    every.look = Some(LookChange {
-        background: Some(Rgb([0, 0, 64])),
-        image: Some("/media/dawn.png".into()),
-        no_image: true,
-        text: Some(Rgb([255, 255, 240])),
-        font: Some("Gentium".into()),
-        max_size: Some(96),
-        min_size: Some(24),
-        dim: Some(40),
-        reference: Some(false),
-    });
-    every.filled = true;
-    let mut response = Step::new("Response", Action::Note);
-    response.flow = flow(Repeat::Times(3), Ending::Round);
-    response.sound = Some(StepSound {
-        until: Some(blessing),
-        meets: Meets::Cut,
-        ..StepSound::new(resource("audio bell"))
-    });
-    response.picture = Picture::Keep;
-    response.layout = Layout::LowerThird(resource("file banner"));
-    let mut silence = Step::new("Silence", Action::Blank);
-    silence.flow = flow(Repeat::Forever, Ending::Round);
-    silence.picture = Picture::Black;
-    let mut antiphon = Step::new("Antiphon", Action::Note);
-    antiphon.flow = flow(
-        Repeat::Until(TimeOfDay::parse("11:00").unwrap()),
-        Ending::Sharp,
-    );
-    let hundred = id(&show, "Psalm 100");
-    let index = after(&show, &[], hundred);
+    // which they grow to take in.
+    let index = after(&show, &[], first_named(&show, "Psalm 100"));
     edit(
         &mut show,
         PlanCommand::InsertSteps {
-            steps: vec![every, response, silence, antiphon],
+            steps: steps_of_every_kind(blessing).into(),
             at: Place {
                 index,
                 section: Some(psalms),
@@ -1457,7 +1394,6 @@ fn golden() -> Show {
         },
     );
     // Into the readings, between their steps.
-    let gathering = id(&show, "Gathering");
     let index = after(&show, &[gathering], lesson);
     edit(
         &mut show,
@@ -1482,7 +1418,7 @@ fn golden() -> Show {
     );
     // The psalms' last row, out of them into the music, at its start:
     // the psalms end at the row before it.
-    let antiphon = id(&show, "Antiphon");
+    let antiphon = first_named(&show, "Antiphon");
     let index = after(&show, &[antiphon], music);
     edit(
         &mut show,
@@ -1496,7 +1432,7 @@ fn golden() -> Show {
         },
     );
     // And their new last row, removed: they end at the row before it.
-    let silence = id(&show, "Silence");
+    let silence = first_named(&show, "Silence");
     edit(&mut show, PlanCommand::RemoveSteps { ids: vec![silence] });
     // The readings' heading: their own steps stay, in the music, which
     // ran on to it.
@@ -1506,10 +1442,10 @@ fn golden() -> Show {
             ids: vec![readings],
         },
     );
-    // The psalms, with all they hold and their loop; then their last
-    // step, which they grow to take in.
+    // The psalms, with all they hold and their loop; then the original's
+    // last step, which they grow to take in.
     edit(&mut show, PlanCommand::DuplicateSteps { ids: vec![psalms] });
-    let response = id(&show, "Response");
+    let response = first_named(&show, "Response");
     edit(
         &mut show,
         PlanCommand::DuplicateSteps {
@@ -1518,35 +1454,31 @@ fn golden() -> Show {
     );
     // Every step of the copy, out of it and stripped: its loop is
     // attached to it, not among them, so it stays.
-    let copy = show.plan().unwrap();
-    let heading = copy
-        .steps()
-        .iter()
-        .rfind(|step| step.label == "Psalms")
+    let copy = last_named(&show, "Psalms");
+    let ids: Vec<StepId> = show
+        .plan()
         .unwrap()
-        .id;
-    let ids: Vec<StepId> = copy
-        .carried(heading)
+        .carried(copy)
         .into_iter()
-        .filter(|id| *id != heading)
+        .filter(|id| *id != copy)
         .collect();
     let to = place(end(&show, &ids));
     edit(
         &mut show,
         PlanCommand::MoveSteps {
-            to,
             ids,
+            to,
             how: Carry::Stripped,
         },
     );
     // Into the drawn order, which takes it in; then its last step, cut
     // loose, leaving three.
-    let at = place(after(&show, &[], kyrie));
+    let to = place(after(&show, &[], kyrie));
     edit(
         &mut show,
         PlanCommand::InsertSteps {
             steps: vec![Step::new("Benedictus", Action::Note)],
-            at,
+            at: to,
         },
     );
     let to = place(end(&show, &[agnus]));
@@ -1558,8 +1490,222 @@ fn golden() -> Show {
             how: Carry::CutLoose,
         },
     );
+    // The drawn order, carried whole, then copied: the copies come in a
+    // drawn order of their own.
+    let drawn = vec![kyrie, first_named(&show, "Benedictus"), sanctus];
+    let to = place(end(&show, &drawn));
+    edit(
+        &mut show,
+        PlanCommand::MoveSteps {
+            ids: drawn.clone(),
+            to,
+            how: Carry::Whole,
+        },
+    );
+    edit(&mut show, PlanCommand::DuplicateSteps { ids: drawn });
+    // The join's last step and a step after it, landing back beside its
+    // first: lifted, the join was left with one step and went, and it is
+    // put back as it was.
+    let ids = vec![postlude, agnus];
+    let to = place(after(&show, &ids, recessional));
+    edit(
+        &mut show,
+        PlanCommand::MoveSteps {
+            ids,
+            to,
+            how: Carry::Whole,
+        },
+    );
+    // Copied, the copies are joined too.
+    edit(
+        &mut show,
+        PlanCommand::DuplicateSteps {
+            ids: vec![recessional, postlude],
+        },
+    );
+    // The prayers stripped of their loop, and the note on it goes.
+    let ids = vec![gloria, lords, doxology];
+    let to = place(end(&show, &ids));
+    edit(
+        &mut show,
+        PlanCommand::MoveSteps {
+            ids,
+            to,
+            how: Carry::Stripped,
+        },
+    );
+    // The join's first step removed: left with one step, it goes.
+    edit(
+        &mut show,
+        PlanCommand::RemoveSteps {
+            ids: vec![recessional],
+        },
+    );
+    // Into the emptied copy, which holds it; then the copy's heading,
+    // removed: the psalms before it end at their last row, so they
+    // don't take its step in, which stays at the plan's level.
+    let index = after(&show, &[], copy);
+    edit(
+        &mut show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Magnificat", Action::Note)],
+            at: Place {
+                index,
+                section: Some(copy),
+            },
+        },
+    );
+    edit(&mut show, PlanCommand::RemoveSteps { ids: vec![copy] });
+    // The psalms, into the Word at its end: one level in, and the Word
+    // holds them. The music, which ran on to their heading, now runs on
+    // to the plan's end.
+    let sermon = first_named(&show, "Sermon");
+    let moved = show.plan().unwrap().carried(psalms);
+    let index = after(&show, &moved, sermon);
+    edit(
+        &mut show,
+        PlanCommand::MoveSection {
+            section: psalms,
+            to: Place {
+                index,
+                section: Some(section),
+            },
+        },
+    );
+    // Copied there, as far in, and the Word grows to take the copy in.
+    edit(&mut show, PlanCommand::DuplicateSteps { ids: vec![psalms] });
+    // An empty section put in at the Word's end: what it came with of a
+    // last row and how far in it is are not kept. Then removed, the Word
+    // ending at the row before it again.
+    let offertory = Step::new(
+        "Offertory",
+        Action::Section {
+            budget: None,
+            depth: 2,
+            last: Some(blessing),
+            done_by: None,
+            color: None,
+        },
+    );
+    let plan = show.plan().unwrap();
+    let index = plan.group_end(plan.position(section).unwrap());
+    edit(
+        &mut show,
+        PlanCommand::InsertSteps {
+            steps: vec![offertory],
+            at: Place {
+                index,
+                section: Some(section),
+            },
+        },
+    );
+    let offertory = first_named(&show, "Offertory");
+    edit(
+        &mut show,
+        PlanCommand::RemoveSteps {
+            ids: vec![offertory],
+        },
+    );
     record(&mut show, EventKind::Ended);
     show
+}
+
+/// Steps with each kind a step holds, the first with every field set,
+/// for a show's edit to put in; `until` is the step a sound keeps going
+/// to.
+fn steps_of_every_kind(until: StepId) -> [Step; 4] {
+    let fade = |fade_in, fade_out| Fade {
+        fade_in: FadeTime::from_secs(fade_in),
+        fade_out: FadeTime::from_secs(fade_out),
+    };
+    let flow = |repeat, ends| Flow {
+        repeat,
+        ends,
+        ..Flow::default()
+    };
+    // Every field written out, so a new one doesn't build until it is
+    // set here.
+    let every = Step {
+        id: StepId(0),
+        label: "Psalm 150".into(),
+        action: Action::Show {
+            resource: resource("text psalm"),
+        },
+        estimate: Some(Duration::from_secs(240)),
+        flow: flow(
+            Repeat::Until(TimeOfDay::parse("10:45").unwrap()),
+            Ending::Step,
+        ),
+        sound: Some(StepSound {
+            resource: resource("audio organ"),
+            from: 2,
+            until: Some(until),
+            meets: Meets::Under,
+        }),
+        picture: Picture::File(resource("file dawn")),
+        layout: Layout::Beside(resource("file verse")),
+        silent: true,
+        fade: fade(2, 3),
+        sound_fade: Some(fade(1, 4)),
+        look: Some(LookChange {
+            background: Some(Rgb([0, 0, 64])),
+            image: Some("/media/dawn.png".into()),
+            no_image: true,
+            text: Some(Rgb([255, 255, 240])),
+            font: Some("Gentium".into()),
+            max_size: Some(96),
+            min_size: Some(24),
+            dim: Some(40),
+            reference: Some(false),
+        }),
+        filled: true,
+    };
+    let mut response = Step::new("Response", Action::Note);
+    response.flow = flow(Repeat::Times(3), Ending::Round);
+    response.sound = Some(StepSound {
+        until: Some(until),
+        meets: Meets::Cut,
+        ..StepSound::new(resource("audio bell"))
+    });
+    response.picture = Picture::Keep;
+    response.layout = Layout::LowerThird(resource("file banner"));
+    let mut silence = Step::new("Silence", Action::Blank);
+    silence.flow = flow(Repeat::Forever, Ending::Round);
+    silence.picture = Picture::Black;
+    let mut antiphon = Step::new("Antiphon", Action::Note);
+    antiphon.flow = flow(
+        Repeat::Until(TimeOfDay::parse("11:00").unwrap()),
+        Ending::Sharp,
+    );
+    [every, response, silence, antiphon]
+}
+
+/// The id of the first row labelled `label` in `show`'s copy of its plan.
+fn first_named(show: &Show, label: &str) -> StepId {
+    let steps = show.plan().unwrap().steps();
+    steps.iter().find(|step| step.label == label).unwrap().id
+}
+
+/// The id of the last row labelled `label` in `show`'s copy of its plan.
+fn last_named(show: &Show, label: &str) -> StepId {
+    let steps = show.plan().unwrap().steps();
+    steps.iter().rfind(|step| step.label == label).unwrap().id
+}
+
+/// Where the rows `ids` go in just after the row `row` of `show`'s copy,
+/// as a [`Place`] counts: among the rows that stay.
+fn after(show: &Show, ids: &[StepId], row: StepId) -> usize {
+    let plan = show.plan().unwrap();
+    let at = plan.position(row).unwrap() + 1;
+    at - plan.steps()[..at]
+        .iter()
+        .filter(|step| ids.contains(&step.id))
+        .count()
+}
+
+/// The end of `show`'s copy, among the rows that stay without `ids`.
+fn end(show: &Show, ids: &[StepId]) -> usize {
+    show.plan().unwrap().len() - ids.len()
 }
 
 /// What a show folds to, as JSON: the place, the return point, the
@@ -1647,7 +1793,6 @@ fn variants<T: serde::de::DeserializeOwned + std::fmt::Debug>(
 /// and how that ends, what its sound does under another's), and the
 /// kinds and locations of resources.
 fn every_name() -> std::collections::BTreeSet<String> {
-    use crate::{Ending, Layout, Meets, Picture, Repeat};
     use serde_json::json;
     let tagged = json!({ "type": "\u{1}" });
     let mut every: std::collections::BTreeSet<String> = variants::<EventKind>("", tagged.clone())
@@ -1694,8 +1839,8 @@ fn names_in(event: &ShowEvent) -> Vec<String> {
             names.extend(step_names(step));
         }
         if let Some(sound) = command.get("sound").filter(|sound| !sound.is_null()) {
-            let sound: crate::StepSound = serde_json::from_value(sound.clone()).unwrap();
-            names.push(name_of("meets", &sound.meets));
+            let sound: StepSound = serde_json::from_value(sound.clone()).unwrap();
+            names.push(sound_name(&sound));
         }
     }
     names.extend(resource_names(&line));
@@ -1706,15 +1851,48 @@ fn names_in(event: &ShowEvent) -> Vec<String> {
 /// usual one: where its picture comes from, its layout, how often it
 /// comes and how that ends, and what its sound does under another's.
 fn step_names(step: &serde_json::Value) -> Vec<String> {
-    let step: Step = serde_json::from_value(step.clone()).unwrap();
+    // Every field named, so a new one doesn't build until it is said
+    // whether it holds a kind.
+    let Step {
+        id: _,
+        label: _,
+        action: _,
+        estimate: _,
+        flow:
+            Flow {
+                repeat,
+                shuffle: _,
+                ends,
+                joined: _,
+            },
+        sound,
+        picture,
+        layout,
+        silent: _,
+        fade: _,
+        sound_fade: _,
+        look: _,
+        filled: _,
+    } = serde_json::from_value(step.clone()).unwrap();
     let mut names = vec![
-        name_of("picture", &step.picture),
-        name_of("layout", &step.layout),
-        name_of("repeat", &step.flow.repeat),
-        name_of("ending", &step.flow.ends),
+        name_of("picture", &picture),
+        name_of("layout", &layout),
+        name_of("repeat", &repeat),
+        name_of("ending", &ends),
     ];
-    names.extend(step.sound.map(|sound| name_of("meets", &sound.meets)));
+    names.extend(sound.as_ref().map(sound_name));
     names
+}
+
+/// The kind a sound holds: what it does under another step's sound.
+fn sound_name(sound: &StepSound) -> String {
+    let StepSound {
+        resource: _,
+        from: _,
+        until: _,
+        meets,
+    } = sound;
+    name_of("meets", meets)
 }
 
 /// `of` and the name serde writes for the variant `value` is.
