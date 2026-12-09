@@ -560,16 +560,19 @@ impl App {
         self.complete(text)
     }
 
-    /// Puts the YouTube titles that came into the open plan.
+    /// Puts the YouTube titles that came into the open plan, and keeps
+    /// them in their cache. It is no edit: not undone, and a saved plan
+    /// stays saved. Its file has them once the operator saves it.
     pub(crate) fn take_titles(&mut self) {
         let now = yt_titles::now();
         for (id, answer) in self.titles.take() {
-            if let Err(err) = &answer {
-                log(format!("titles: {err}"));
+            match &answer {
+                Ok(title) => self.titles.keep(&id, title, now),
+                Err(err) => log(format!("titles: {err}")),
             }
-            self.plan_files.plans.amend(&self.engine.0, |plan| {
-                yt_titles::apply(plan, &id, &answer, now)
-            });
+            self.engine
+                .0
+                .amend_plan(|plan| yt_titles::apply(plan, &id, &answer, now));
         }
     }
 }

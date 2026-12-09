@@ -9,18 +9,28 @@
 //! starts, so are the old ones in saved plans. One that can't be fetched
 //! when it's too old goes back to "YouTube video <id>".
 //!
+//! What is fetched is kept in a cache of its own, `youtube-titles.json`
+//! beside the plans ([`CACHE`]), never written into a saved plan behind
+//! the operator's back: a plan takes the titles as it is opened, as a
+//! change that isn't an edit ([`lantern_engine::Engine::amend_plan`]), and
+//! its file has them once the operator saves it.
+//!
 //! A step keeps the label the operator gave it. One still labelled with
 //! the video's old title takes the new one.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{Action, Plan, Resource};
 use lantern_source_youtube::FETCHED;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::media::youtube::YoutubeVideo;
+
+/// The cache of titles fetched, in the data folder.
+pub const CACHE: &str = "youtube-titles.json";
 
 /// How long a title from YouTube is kept before it is fetched again.
 pub const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -190,10 +200,103 @@ fn clock(seconds: u64) -> String {
     }
 }
 
-/// Titles being asked for on a thread of their own, and the answers.
+/// A title as the cache keeps it: what YouTube said, and when.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cached {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    /// Seconds since 1970.
+    pub fetched: u64,
+}
+
+/// The titles fetched, by video id, kept in a file of their own.
+#[derive(Debug, Default)]
+struct Cache {
+    /// Where they are kept; `None` keeps them in memory only.
+    file: Option<PathBuf>,
+    known: HashMap<String, Cached>,
+}
+
+impl Cache {
+    /// The titles kept in `file`: none where it is missing or unreadable.
+    fn read(file: &Path) -> Cache {
+        let known = std::fs::read_to_string(file)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        Cache {
+            file: Some(file.to_path_buf()),
+            known,
+        }
+    }
+
+    /// Keeps `title` for `id`, fetched at `now`, dropping those too old to
+    /// keep, and writes the file beside and over the last.
+    fn keep(&mut self, id: &str, title: &Title, now: u64) {
+        self.known.insert(
+            id.to_string(),
+            Cached {
+                title: title.title.clone(),
+                channel: title.channel.clone(),
+                fetched: now,
+            },
+        );
+        self.known.retain(|_, cached| !too_old(cached.fetched, now));
+        let Some(file) = &self.file else {
+            return;
+        };
+        let written = serde_json::to_string(&self.known)
+            .map_err(std::io::Error::other)
+            .and_then(|text| {
+                if let Some(dir) = file.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                let partial = file.with_extension("json.partial");
+                std::fs::write(&partial, text)?;
+                std::fs::rename(&partial, file)
+            });
+        if let Err(err) = written {
+            crate::log(format!("titles: can't keep {}: {err}", file.display()));
+        }
+    }
+}
+
+/// Puts the titles in `known` that are newer than `plan` has into it, as
+/// if each had just been fetched then. Returns whether anything changed.
+pub fn overlay(plan: &mut Plan, known: &HashMap<String, Cached>, now: u64) -> bool {
+    let mut newer: Vec<(String, Cached)> = Vec::new();
+    let mut seen = plan.clone();
+    seen.each_resource_mut(|resource| {
+        let Some(video) = YoutubeVideo::of(resource) else {
+            return;
+        };
+        let Some(cached) = known.get(&video.id) else {
+            return;
+        };
+        let fresher = fetched(resource).is_none_or(|at| at < cached.fetched);
+        if fresher && !too_old(cached.fetched, now) && !newer.iter().any(|(id, _)| *id == video.id)
+        {
+            newer.push((video.id, cached.clone()));
+        }
+    });
+    let mut changed = false;
+    for (id, cached) in newer {
+        let title = Ok(Title {
+            title: cached.title,
+            channel: cached.channel,
+        });
+        changed |= apply(plan, &id, &title, cached.fetched);
+    }
+    changed
+}
+
+/// Titles being asked for on a thread of their own, the answers, and the
+/// cache of those fetched ([`CACHE`]).
 #[derive(Default)]
 pub struct Titles {
     state: Mutex<State>,
+    cache: Mutex<Cache>,
 }
 
 #[derive(Default)]
@@ -206,6 +309,29 @@ struct State {
 }
 
 impl Titles {
+    /// Titles kept in the cache file `file`, read now.
+    pub fn with_cache(file: &Path) -> Titles {
+        Titles {
+            state: Mutex::default(),
+            cache: Mutex::new(Cache::read(file)),
+        }
+    }
+
+    /// Keeps a title fetched for `id` at `now` in the cache.
+    pub fn keep(&self, id: &str, title: &Title, now: u64) {
+        self.cache().keep(id, title, now);
+    }
+
+    /// Puts the cached titles newer than `plan` has into it. Returns
+    /// whether anything changed. See [`overlay`].
+    pub fn overlay(&self, plan: &mut Plan, now: u64) -> bool {
+        overlay(plan, &self.cache().known, now)
+    }
+
+    fn cache(&self) -> MutexGuard<'_, Cache> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Asks for each of `ids` not asked for yet.
     pub fn ask(self: &Arc<Self>, ids: Vec<String>) {
         let mut state = self.lock();
@@ -255,31 +381,36 @@ impl Titles {
 }
 
 /// Fetches again the titles too old to keep in every saved plan but
-/// `open`, and writes back those that changed. Blocks: for a thread of its
-/// own as Lantern starts.
-pub fn refresh_saved(store: &crate::plan::files::Store, open: Option<&std::path::Path>) {
+/// `open`, into `titles`' cache: the plans' files are left as they were
+/// saved, and take the titles as they are opened. Blocks: for a thread of
+/// its own as Lantern starts.
+pub fn refresh_saved(
+    titles: &Titles,
+    store: &crate::plan::files::Store,
+    open: Option<&std::path::Path>,
+) {
     let Ok(entries) = store.list() else {
         return;
     };
     let now = now();
+    let mut asked: HashSet<String> = HashSet::new();
     for entry in entries {
         if open == Some(entry.path.as_path()) {
             continue;
         }
-        let Ok(summary) = entry.summary else {
+        let Ok(mut summary) = entry.summary else {
             continue;
         };
-        let mut plan = summary.plan;
-        let ids = due(&plan, now, false);
-        if ids.is_empty() {
-            continue;
-        }
-        let mut changed = false;
-        for id in ids {
-            changed |= apply(&mut plan, &id, &fetch(&id), now);
-        }
-        if changed && let Err(err) = store.write(&entry.path, &plan) {
-            crate::log(format!("titles: {}: {err}", entry.path.display()));
+        // What the cache has already is not asked for again.
+        titles.overlay(&mut summary.plan, now);
+        for id in due(&summary.plan, now, false) {
+            if !asked.insert(id.clone()) {
+                continue;
+            }
+            match fetch(&id) {
+                Ok(title) => titles.keep(&id, &title, now),
+                Err(err) => crate::log(format!("titles: {err}")),
+            }
         }
     }
 }
@@ -396,6 +527,77 @@ mod tests {
             !apply(&mut plan, "abcdefghijk", &answer("New"), now),
             "nothing more to change"
         );
+    }
+
+    #[test]
+    fn cached_titles_newer_than_a_plans_go_into_it_and_older_ones_dont() {
+        let now = 100 * DAY;
+        let mut plan = Plan::default();
+        plan.push(
+            "Old",
+            Action::Show {
+                resource: from_search("abcdefghijk", "Old", now - 40 * DAY),
+            },
+        );
+        plan.push(
+            "Fresh",
+            Action::Show {
+                resource: from_search("freshfreshf", "Fresh", now - DAY),
+            },
+        );
+        let cached = |title: &str, fetched| Cached {
+            title: title.into(),
+            channel: Some("Channel".into()),
+            fetched,
+        };
+        let known: HashMap<String, Cached> = [
+            ("abcdefghijk".to_string(), cached("New", now - 2 * DAY)),
+            // Older than what the plan has: left alone.
+            ("freshfreshf".to_string(), cached("Stale", now - 3 * DAY)),
+        ]
+        .into();
+        assert!(overlay(&mut plan, &known, now));
+        assert_eq!(plan.steps()[0].label, "New");
+        assert_eq!(plan.steps()[1].label, "Fresh");
+        assert!(due(&plan, now, true).is_empty(), "nothing left to ask");
+        assert!(!overlay(&mut plan, &known, now), "nothing more to change");
+        // Too old to keep, the cache's title is not used either.
+        let mut plan = Plan::default();
+        plan.push(
+            "Old",
+            Action::Show {
+                resource: from_search("abcdefghijk", "Old", 0),
+            },
+        );
+        let known: HashMap<String, Cached> =
+            [("abcdefghijk".to_string(), cached("New", now - 31 * DAY))].into();
+        assert!(!overlay(&mut plan, &known, now));
+    }
+
+    #[test]
+    fn fetched_titles_are_kept_in_their_own_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(CACHE);
+        let now = 100 * DAY;
+        let titles = Titles::with_cache(&file);
+        titles.keep(
+            "abcdefghijk",
+            &Title {
+                title: "New".into(),
+                channel: None,
+            },
+            now,
+        );
+        let again = Titles::with_cache(&file);
+        let mut plan = Plan::default();
+        plan.push(
+            "Old",
+            Action::Show {
+                resource: from_search("abcdefghijk", "Old", 0),
+            },
+        );
+        assert!(again.overlay(&mut plan, now), "read back at the next start");
+        assert_eq!(plan.steps()[0].label, "New");
     }
 
     #[test]

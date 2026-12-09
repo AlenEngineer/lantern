@@ -31,10 +31,11 @@ use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::library::gallery;
 use crate::library::search::SearchMsg;
 use crate::own::OWN_SOURCES;
-use crate::plan::drag::DropTarget;
+use crate::plan::drag::{Carry, DragPayload, DragSource};
 use crate::plan::edit::NewStep;
 use crate::plan::pane::{Known, Thumb, kind_word};
 use crate::plan::track::{self, Key};
+use crate::popover::{PopoverMsg, TextGoes};
 use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, Tone};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::{caption, hinted, pill, scrolling, single_line};
@@ -58,9 +59,9 @@ pub(crate) struct ShelfState {
     pub(crate) folder: Option<String>,
     /// The arrows are the library's, not the plan's.
     pub(crate) in_library: bool,
-    pub(crate) carried: Option<Carried>,
-    /// The last press on the library was pulled far enough to be carried:
-    /// let go, it was no click on its row. See [`ShelfState::clicked`].
+    /// The last press on the library or a search result was pulled far
+    /// enough to be carried: let go, it was no click on its row. See
+    /// [`ShelfState::clicked`].
     pulled: bool,
     /// The file being looked at.
     pub(crate) pick: Option<ResourceId>,
@@ -109,7 +110,6 @@ impl ShelfState {
             hover: None,
             folder: None,
             in_library: false,
-            carried: None,
             pulled: false,
             pick: None,
             many: Vec::new(),
@@ -138,26 +138,29 @@ impl ShelfState {
         }
     }
 
-    /// The button went down on `held`: it may be carried into the plan,
-    /// and until it is pulled past its slop it is still a click.
-    pub(crate) fn press(&mut self, held: Option<Carried>) {
-        self.carried = held;
+    /// The button went down: what the last press was pulled into is
+    /// over. What it holds, if anything, is the app's to carry
+    /// ([`App::held_press`]); until it is pulled past its slop it is
+    /// still a click.
+    pub(crate) fn press(&mut self) {
         self.pulled = false;
     }
 
-    /// The button came up. What was carried, where it was pulled far
-    /// enough to be: then its row's click, whenever that is told, is none.
-    pub(crate) fn let_go(&mut self) -> Option<Carried> {
-        let carried = self.carried.take().filter(|carried| carried.moving);
+    /// The button came up on `held`, carried from the library or a
+    /// search. What was carried, where it was pulled far enough to be:
+    /// then its row's click, whenever that is told, is none.
+    pub(crate) fn let_go(&mut self, held: Option<Carry>) -> Option<Carry> {
+        let carried = held.filter(|held| held.moving);
         self.pulled = carried.is_some();
         carried
     }
 
-    /// Whether a click told by a row of the library is one: not when the
-    /// press was pulled into a carry, whether the button's coming up is
-    /// told before the click or after it. Asked once for each click.
-    pub(crate) fn clicked(&mut self) -> bool {
-        let carrying = self.carried.as_ref().is_some_and(|carried| carried.moving);
+    /// Whether a click told by a row of the library or a search result
+    /// is one, with `held` carried still: not when the press was pulled
+    /// into a carry, whether the button's coming up is told before the
+    /// click or after it. Asked once for each click.
+    pub(crate) fn clicked(&mut self, held: Option<&Carry>) -> bool {
+        let carrying = held.is_some_and(|held| held.moving);
         !(std::mem::take(&mut self.pulled) || carrying)
     }
 }
@@ -206,129 +209,99 @@ pub(crate) fn folder_key(folder: &FolderPath) -> String {
 }
 
 /// What of the library the pointer is over: one of its files, one of
-/// the steps it always has, or a folder of its tree.
+/// the steps it always has, or a folder of its tree; or a result of the
+/// search.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Grip {
     File(ResourceId),
     New(NewStep),
     Folder(FolderPath),
+    Result(ResourceId),
 }
 
-/// What is held: a file of the library, a step it always has, or a
-/// folder with the files under it. A new step is not a file, so it is
-/// not made to look like one; a folder goes in as a section of its own
-/// ([`crate::plan::drag::lay_folder`]).
-pub enum Held {
-    File(Arc<Resource>),
-    New(NewStep),
-    Folder {
-        folder: FolderPath,
-        /// The files under it, as its row counts them, in the tree's
-        /// order.
-        items: Vec<Resource>,
-    },
+/// The icon of what is carried in from the library or a search: a file's
+/// kind, a step's own, or a folder.
+pub fn held_icon(payload: &DragPayload) -> Icon {
+    match payload {
+        DragPayload::Resources(files) => files
+            .first()
+            .map_or(Icon::Document, |file| Icon::of(&file.kind)),
+        DragPayload::NewStep(new) => new_icon(*new),
+        DragPayload::Folder { .. } => Icon::Folder,
+        DragPayload::PlanRows(_) | DragPayload::PlanSection(_) => Icon::Document,
+    }
 }
 
-/// Something of the library held by the pointer, on its way into the plan.
-pub struct Carried {
-    pub what: Held,
-    /// The other files picked with it, carried after it in their order.
-    pub more: Vec<Arc<Resource>>,
-    /// Where it was picked up, and where the pointer is now.
-    from: Option<iced::Point>,
-    pub at: iced::Point,
-    /// It has moved far enough to be a drag and not a click.
-    pub moving: bool,
-    /// Where it would land, by where the pointer is among the plan's
-    /// rows ([`crate::plan::drag::resolve_drop`]): said by the row, so
-    /// the place opening for it, which moves that row from under the
-    /// pointer, does not take it away.
-    pub target: Option<DropTarget>,
-}
-
-/// How far the pointer moves before a press on the library is a carry.
-const SLOP: f32 = 6.0;
-
-impl Carried {
-    pub fn new(what: Held) -> Carried {
-        Carried {
-            what,
-            more: Vec::new(),
-            from: None,
-            at: iced::Point::ORIGIN,
-            moving: false,
-            target: None,
-        }
-    }
-
-    /// The file held, when it is one.
-    pub fn file(&self) -> Option<&Arc<Resource>> {
-        match &self.what {
-            Held::File(file) => Some(file),
-            Held::New(_) | Held::Folder { .. } => None,
-        }
-    }
-
-    /// What it goes by while it is held. A folder says how many files
-    /// come with it: `Sem-Consagración (7)`.
-    pub fn title(&self) -> String {
-        match &self.what {
-            Held::File(file) => file.title.clone(),
-            Held::New(new) => new.step().0.to_string(),
-            Held::Folder { folder, items } => format!("{} ({})", folder.name(), items.len()),
-        }
-    }
-
-    pub fn icon(&self) -> Icon {
-        match &self.what {
-            Held::File(file) => Icon::of(&file.kind),
-            Held::New(new) => new_icon(*new),
-            Held::Folder { .. } => Icon::Folder,
-        }
-    }
-
-    /// The steps letting it go puts in the plan, in their order. A
-    /// folder's are its section's heading, named for it, and then its
-    /// files.
-    pub fn steps(&self) -> Vec<(String, Action)> {
-        let shown = |file: &Resource| {
-            let resource = file.clone();
-            (file.title.clone(), Action::Show { resource })
+impl App {
+    /// What a press on `grip` would carry, and from where: a file, with
+    /// the others picked together with it in their order; a step the
+    /// library always has; a folder with its files, as its row counts
+    /// them, but none with no files; a result of the search that can be
+    /// shown, with the others picked together with it. None while the
+    /// search covers the plan in a run, nor where the grip is gone.
+    pub(crate) fn held_payload(&self, grip: &Grip) -> Option<(DragPayload, DragSource)> {
+        let together = |pressed: &Arc<Resource>, all: Vec<Arc<Resource>>| match all.len() > 1
+            && all.iter().any(|file| file.id == pressed.id)
+        {
+            true => all,
+            false => vec![pressed.clone()],
         };
-        match &self.what {
-            Held::File(file) => std::iter::once(file)
-                .chain(&self.more)
-                .map(|file| shown(file))
-                .collect(),
-            Held::New(new) => {
-                let (label, action) = new.step();
-                vec![(label.to_string(), action)]
+        match grip {
+            Grip::File(id) => {
+                let file = self.shelf_file(id)?;
+                let many = self
+                    .shelf
+                    .many
+                    .iter()
+                    .filter_map(|id| self.shelf_file(id))
+                    .collect();
+                let files = together(&file, many);
+                Some((DragPayload::Resources(files), DragSource::Library))
             }
-            Held::Folder { folder, items } => {
-                let (_, heading) = NewStep::Section.step();
-                std::iter::once((folder.name().to_string(), heading))
-                    .chain(items.iter().map(shown))
-                    .collect()
+            Grip::New(new) => Some((DragPayload::NewStep(*new), DragSource::Library)),
+            Grip::Folder(folder) => {
+                let items = self.shelf_folder_files(folder);
+                let folder = folder.clone();
+                (!items.is_empty())
+                    .then_some((DragPayload::Folder { folder, items }, DragSource::Library))
+            }
+            Grip::Result(id) => {
+                let search = &self.searching.search;
+                let open = self.searching.open && self.service.mode != crate::mode::Mode::Run;
+                let result = search
+                    .groups()
+                    .iter()
+                    .flat_map(|group| &group.hits)
+                    .find(|hit| &hit.id == id && crate::library::search::supported(hit))
+                    .filter(|_| open)?
+                    .clone();
+                let files = together(&result, search.together());
+                Some((DragPayload::Resources(files), DragSource::Search))
             }
         }
     }
 
-    /// How many rows letting it go puts in the plan.
-    pub fn rows(&self) -> usize {
-        match &self.what {
-            Held::File(_) => 1 + self.more.len(),
-            Held::New(_) => 1,
-            Held::Folder { items, .. } => 1 + items.len(),
-        }
+    /// The button went down over what of the library or the search the
+    /// pointer is on, or over nothing of them: what it holds may be
+    /// carried into the plan, and until then it is a click.
+    pub(crate) fn held_press(&mut self, held: Option<(DragPayload, DragSource)>) {
+        self.shelf.press();
+        let plan = self.engine.0.plan();
+        self.carry = held.map(|(payload, source)| Carry::new(payload, source, &plan));
     }
 
-    /// The pointer moved to `at`. A few pixels of travel make it a drag.
-    pub fn to(&mut self, at: iced::Point) {
-        let from = *self.from.get_or_insert(at);
-        self.at = at;
-        if from.distance(at) > SLOP {
-            self.moving = true;
-        }
+    /// The button came up on what was carried in from the library or the
+    /// search: what of it was pulled into a carry.
+    pub(crate) fn held_let_go(&mut self) -> Option<Carry> {
+        let held = self.carry.take_if(|carry| !carry.is_rows());
+        self.shelf.let_go(held)
+    }
+
+    /// Whether a click told by a row of the library or a result of the
+    /// search is one: see [`ShelfState::clicked`].
+    pub(crate) fn held_clicked(&mut self) -> bool {
+        let held = self.carry.as_ref().filter(|carry| !carry.is_rows());
+        self.shelf.clicked(held)
     }
 }
 
@@ -360,19 +333,25 @@ pub(crate) enum Does {
     /// its slop, it is carried into the plan like a file, and letting go
     /// adds nothing more.
     Add(NewStep),
+    /// A box opens to write a text slide in, which goes after the
+    /// `selected` step once written. It is not carried: there is nothing
+    /// to carry until it is written.
+    Write,
 }
 
 impl Own {
-    fn press(&self) -> Message {
+    /// What a press does, with `selected` the step selected.
+    fn press(&self, selected: Option<lantern_engine::StepId>) -> Message {
         match &self.does {
             Does::Search(bang) => Message::Search(SearchMsg::Bang(bang.clone())),
             Does::Add(new) => Message::PlanEdit(PlanEditMsg::AddStep(*new)),
+            Does::Write => Message::Popover(PopoverMsg::OpenText(TextGoes::NewAfter(selected))),
         }
     }
 
     /// Whether it puts a step into the plan, rather than opening a search.
     fn adds(&self) -> bool {
-        matches!(self.does, Does::Add(_))
+        matches!(self.does, Does::Add(_) | Does::Write)
     }
 
     /// Whether `typed`, folded, is in its name or in what answers it, or
@@ -380,7 +359,7 @@ impl Own {
     fn has(&self, typed: &str) -> bool {
         let bang = match &self.does {
             Does::Search(bang) => typed.trim_start_matches('!') == bang,
-            Does::Add(_) => false,
+            Does::Add(_) | Does::Write => false,
         };
         bang || lantern_engine::fold(self.name).contains(typed)
             || lantern_engine::fold(&self.detail).contains(typed)
@@ -434,10 +413,10 @@ fn own_sources(bangs: &[Bang]) -> Vec<Own> {
         .collect()
 }
 
-/// The steps the library always has to add: a live slot and a black
-/// screen.
-fn own_steps() -> [Own; 2] {
-    [
+/// The steps the library always has to add: a live slot, a black
+/// screen and a text slide written here.
+fn own_steps() -> [Own; 3] {
+    let steps = [
         (
             NewStep::LiveSlot,
             "Live",
@@ -455,7 +434,16 @@ fn own_steps() -> [Own; 2] {
         detail: String::new(),
         about: about.to_string(),
         does: Does::Add(new),
-    })
+    });
+    let [live, black] = steps;
+    let text = Own {
+        icon: Icon::Pencil,
+        name: "Text slide",
+        detail: String::new(),
+        about: "Write words to show, a blank line before each new slide".to_string(),
+        does: Does::Write,
+    };
+    [live, black, text]
 }
 
 /// A row of the library tree, as it is drawn.
@@ -932,15 +920,12 @@ impl App {
         (rows, left_out)
     }
 
-    /// Whether the arrows are the library's: it was gone to, and it is
-    /// in sight.
+    /// Whether the arrows are the library's: it was gone to, it is in
+    /// sight, and nothing open over the dashboard owns the keyboard.
     pub(crate) fn keys_in_library(&self) -> bool {
         self.shelf.in_library
             && self.service.mode == crate::mode::Mode::Plan
-            && self.plan_edit.editing.is_none()
-            && self.plan_edit.target_typed.is_none()
-            && self.plan_edit.starts_typed.is_none()
-            && self.rail.ring.is_none()
+            && self.input_scope() == crate::input::InputScope::Workspace
     }
 
     /// Where the keyboard is in the library: a folder, or the file that
@@ -1705,7 +1690,7 @@ impl App {
             .own_rows()
             .into_iter()
             .find(|own| own.name.eq_ignore_ascii_case(name))
-            .map(|own| own.press());
+            .map(|own| own.press(self.selected));
         own.or_else(|| {
             let (tree, _) = self.shelf_rows();
             tree.iter()
@@ -1722,12 +1707,12 @@ impl App {
         let p = self.palette;
         let can = match own.does {
             Does::Search(_) => true,
-            Does::Add(_) => self.can_edit(),
+            Does::Add(_) | Does::Write => self.can_edit(),
         };
         // A step's row can be pulled into the plan as well as pressed: its
         // click goes by the shelf, which knows whether it was pulled.
         let press = can.then(|| match own.does {
-            Does::Search(_) => own.press(),
+            Does::Search(_) | Does::Write => own.press(self.selected),
             Does::Add(new) => Message::Shelf(ShelfMsg::Add(new)),
         });
         let mut line = row![].spacing(5).align_y(Alignment::Center);
@@ -1747,6 +1732,7 @@ impl App {
         let about = match &own.does {
             Does::Search(_) => format!("Search {}", own.about),
             Does::Add(_) => format!("{}. Press it, or pull it into the plan", own.about),
+            Does::Write => own.about.clone(),
         };
         let tipped = hinted(p, pressed, about, tooltip::Position::Bottom);
         let Does::Add(new) = own.does else {
@@ -1771,11 +1757,12 @@ mod tests {
     };
 
     use super::{
-        Carried, Go, Grip, Held, Layout, Layouts, ShelfAt, ShelfRow, ShelfState, by_folder,
-        folder_key, folder_of, here, own_matching, own_sources, own_steps,
+        Go, Grip, Layout, Layouts, ShelfAt, ShelfRow, ShelfState, by_folder, folder_key, folder_of,
+        held_icon, here, own_matching, own_sources, own_steps,
     };
     use crate::Message;
     use crate::library::search::SearchMsg;
+    use crate::plan::drag::{Carry, DragPayload, DragSource};
     use crate::plan::edit::NewStep;
 
     fn file(title: &str) -> Arc<Resource> {
@@ -1790,30 +1777,32 @@ mod tests {
 
     #[test]
     fn files_let_go_are_each_shown_in_their_order() {
-        let mut carried = Carried::new(Held::File(file("Psalm 23")));
-        carried.more = vec![file("Amazing Grace")];
+        let plan = lantern_engine::Plan::new("Sunday");
+        let carried = DragPayload::Resources(vec![file("Psalm 23"), file("Amazing Grace")]);
         let steps = carried.steps();
-        let titles: Vec<_> = steps.iter().map(|(label, _)| label.as_str()).collect();
+        let titles: Vec<_> = steps.iter().map(|step| step.label.as_str()).collect();
         assert_eq!(titles, ["Psalm 23", "Amazing Grace"]);
         assert!(
-            matches!(&steps[1].1, Action::Show { resource } if resource.title == "Amazing Grace")
+            matches!(&steps[1].action, Action::Show { resource } if resource.title == "Amazing Grace")
         );
-        assert_eq!(carried.title(), "Psalm 23");
-        assert!(carried.file().is_some());
+        assert_eq!(carried.title(&plan), "Psalm 23");
+        assert_eq!(carried.rows(), 2);
+        assert_eq!(held_icon(&carried), crate::ui::look::Icon::Image);
     }
 
     #[test]
     fn a_step_the_library_always_has_lets_go_as_that_step() {
-        let carried = Carried::new(Held::New(NewStep::BlackScreen));
+        let plan = lantern_engine::Plan::new("Sunday");
+        let carried = DragPayload::NewStep(NewStep::BlackScreen);
         let steps = carried.steps();
         assert_eq!(steps.len(), 1);
-        assert_eq!(steps[0].0, "Black screen");
-        assert!(matches!(steps[0].1, Action::Blank));
-        assert_eq!(carried.title(), "Black screen");
-        assert!(carried.file().is_none(), "no file to look at");
+        assert_eq!(steps[0].label, "Black screen");
+        assert!(matches!(steps[0].action, Action::Blank));
+        assert_eq!(carried.title(&plan), "Black screen");
+        assert!(carried.sound().is_none(), "no sound to play with a step");
 
-        let live = Carried::new(Held::New(NewStep::LiveSlot));
-        assert!(matches!(live.steps()[0].1, Action::Live { .. }));
+        let live = DragPayload::NewStep(NewStep::LiveSlot);
+        assert!(matches!(live.steps()[0].action, Action::Live { .. }));
     }
 
     #[test]
@@ -1847,7 +1836,7 @@ mod tests {
             "the others are named for what they are"
         );
         assert!(
-            matches!(rows[0].press(), Message::Search(SearchMsg::Bang(b)) if b == "b"),
+            matches!(rows[0].press(None), Message::Search(SearchMsg::Bang(b)) if b == "b"),
             "it opens the search on its bang"
         );
         let without_a_bible = own_sources(&bangs[1..]);
@@ -1887,7 +1876,8 @@ mod tests {
                 "Text",
                 "Time",
                 "Live",
-                "Black screen"
+                "Black screen",
+                "Text slide"
             ],
             "nothing typed, all of them"
         );
@@ -1899,11 +1889,25 @@ mod tests {
         assert_eq!(left("kjv"), ["Bible"], "by what answers it");
         assert_eq!(left("!yt"), ["YouTube"], "by its bang");
         assert_eq!(left("black"), ["Black screen"]);
-        assert_eq!(left("t"), ["YouTube", "Text", "Time"], "a bang or a name");
+        assert_eq!(
+            left("t"),
+            ["YouTube", "Text", "Time", "Text slide"],
+            "a bang or a name"
+        );
+        assert_eq!(left("slide"), ["Text slide"]);
         // What adds a step is told from what opens a search.
         let (adds, searches): (Vec<_>, Vec<_>) = own().into_iter().partition(|own| own.adds());
         let names = |rows: &[super::Own]| rows.iter().map(|own| own.name).collect::<Vec<_>>();
-        assert_eq!(names(&adds), ["Live", "Black screen"]);
+        assert_eq!(names(&adds), ["Live", "Black screen", "Text slide"]);
+        // A text slide opens its box after the selected step; it is
+        // written there, not carried.
+        let text = own_steps().into_iter().last().unwrap();
+        assert!(matches!(
+            text.press(None),
+            Message::Popover(crate::popover::PopoverMsg::OpenText(
+                crate::popover::TextGoes::NewAfter(None)
+            ))
+        ));
         assert_eq!(
             names(&searches),
             ["Bible", "YouTube", "Web images", "Text", "Time"]
@@ -2046,26 +2050,33 @@ mod tests {
         ShelfState::new(Layouts::read(data.path()))
     }
 
-    /// A press on Black screen, pulled as far as `pulled` from where it
-    /// went down.
-    fn pressed(shelf: &mut ShelfState, pulled: f32) {
-        let mut held = Carried::new(Held::New(NewStep::BlackScreen));
+    /// `payload` pressed on, pulled as far as `pulled` from where it went
+    /// down: what the hand holds.
+    fn holding(shelf: &mut ShelfState, payload: DragPayload, pulled: f32) -> Option<Carry> {
+        let plan = lantern_engine::Plan::new("Sunday");
+        let mut held = Carry::new(payload, DragSource::Library, &plan);
         held.to(iced::Point::new(40.0, 300.0));
         held.to(iced::Point::new(40.0 + pulled, 300.0));
-        shelf.press(Some(held));
+        shelf.press();
+        Some(held)
+    }
+
+    /// A press on Black screen, pulled as far as `pulled`.
+    fn pressed(shelf: &mut ShelfState, pulled: f32) -> Option<Carry> {
+        holding(shelf, DragPayload::NewStep(NewStep::BlackScreen), pulled)
     }
 
     #[test]
     fn a_press_let_go_before_its_slop_is_a_click() {
         let mut shelf = empty_shelf();
         // The row's click is told first, then the button's coming up.
-        pressed(&mut shelf, 3.0);
-        assert!(shelf.clicked(), "a shaky click is a click");
-        assert!(shelf.let_go().is_none(), "and nothing is carried in");
+        let held = pressed(&mut shelf, 3.0);
+        assert!(shelf.clicked(held.as_ref()), "a shaky click is a click");
+        assert!(shelf.let_go(held).is_none(), "and nothing is carried in");
         // Or the other way about.
-        pressed(&mut shelf, 0.0);
-        assert!(shelf.let_go().is_none());
-        assert!(shelf.clicked());
+        let held = pressed(&mut shelf, 0.0);
+        assert!(shelf.let_go(held).is_none());
+        assert!(shelf.clicked(None));
     }
 
     #[test]
@@ -2073,30 +2084,30 @@ mod tests {
         let mut shelf = empty_shelf();
         // Let go on its own row, the row tells a click: first the click,
         // then the button's coming up.
-        pressed(&mut shelf, 20.0);
-        assert!(!shelf.clicked(), "it was pulled");
-        assert!(shelf.let_go().is_some(), "and is let go as carried");
+        let held = pressed(&mut shelf, 20.0);
+        assert!(!shelf.clicked(held.as_ref()), "it was pulled");
+        assert!(shelf.let_go(held).is_some(), "and is let go as carried");
         // Or the button's coming up first, then the click.
-        pressed(&mut shelf, 20.0);
-        assert!(shelf.let_go().is_some());
-        assert!(!shelf.clicked(), "still no click");
+        let held = pressed(&mut shelf, 20.0);
+        assert!(shelf.let_go(held).is_some());
+        assert!(!shelf.clicked(None), "still no click");
         // Each click is asked about once: the next is one again.
-        assert!(shelf.clicked());
+        assert!(shelf.clicked(None));
     }
 
     #[test]
     fn the_press_after_a_carry_is_a_click_again() {
         let mut shelf = empty_shelf();
-        pressed(&mut shelf, 20.0);
-        assert!(!shelf.clicked());
-        assert!(shelf.let_go().is_some());
+        let held = pressed(&mut shelf, 20.0);
+        assert!(!shelf.clicked(held.as_ref()));
+        assert!(shelf.let_go(held).is_some());
         // A press anywhere, on the library or off it, starts over.
-        shelf.press(None);
-        assert!(shelf.clicked());
-        pressed(&mut shelf, 20.0);
-        assert!(shelf.let_go().is_some());
-        pressed(&mut shelf, 2.0);
-        assert!(shelf.clicked());
+        shelf.press();
+        assert!(shelf.clicked(None));
+        let held = pressed(&mut shelf, 20.0);
+        assert!(shelf.let_go(held).is_some());
+        let held = pressed(&mut shelf, 2.0);
+        assert!(shelf.clicked(held.as_ref()));
     }
 
     /// A file of the library on disk, found in `folder` or, kept before
@@ -2172,21 +2183,20 @@ mod tests {
 
     #[test]
     fn a_folder_held_says_its_name_and_how_many_files_come_with_it() {
+        let plan = lantern_engine::Plan::new("Sunday");
         let folder = FolderPath::new("Música").child("Sem-Consagración");
-        let items: Vec<Resource> = (1..=7)
-            .map(|n| (*file(&format!("Himno {n}"))).clone())
-            .collect();
-        let carried = Carried::new(Held::Folder { folder, items });
-        assert_eq!(carried.title(), "Sem-Consagración (7)");
-        assert_eq!(carried.icon(), crate::ui::look::Icon::Folder);
-        assert!(carried.file().is_none(), "no one file to look at");
+        let items: Vec<Arc<Resource>> = (1..=7).map(|n| file(&format!("Himno {n}"))).collect();
+        let carried = DragPayload::Folder { folder, items };
+        assert_eq!(carried.title(&plan), "Sem-Consagración (7)");
+        assert_eq!(held_icon(&carried), crate::ui::look::Icon::Folder);
+        assert!(carried.sound().is_none(), "no one sound to play");
         assert_eq!(carried.rows(), 8, "its heading and its files");
+        // Its files, each in its order; the heading is the section the
+        // command puts them in.
         let steps = carried.steps();
-        assert_eq!(steps.len(), 8);
-        assert_eq!(steps[0].0, "Sem-Consagración");
-        assert!(matches!(steps[0].1, Action::Section { .. }));
+        assert_eq!(steps.len(), 7);
         assert!(
-            matches!(&steps[7].1, Action::Show { resource } if resource.title == "Himno 7"),
+            matches!(&steps[6].action, Action::Show { resource } if resource.title == "Himno 7"),
             "then each file, in its order"
         );
     }
@@ -2194,25 +2204,21 @@ mod tests {
     #[test]
     fn a_folder_pressed_is_a_click_until_it_is_pulled_past_its_slop() {
         let mut shelf = empty_shelf();
-        let held = |pulled: f32| {
-            let folder = FolderPath::new("Hymns");
-            let items = vec![(*file("Psalm 23")).clone()];
-            let mut held = Carried::new(Held::Folder { folder, items });
-            held.to(iced::Point::new(40.0, 300.0));
-            held.to(iced::Point::new(40.0 + pulled, 300.0));
-            held
+        let folder = || DragPayload::Folder {
+            folder: FolderPath::new("Hymns"),
+            items: vec![file("Psalm 23")],
         };
         // Let go where it went down: its row's click, and it opens.
-        shelf.press(Some(held(2.0)));
-        assert!(shelf.clicked());
+        let held = holding(&mut shelf, folder(), 2.0);
+        assert!(shelf.clicked(held.as_ref()));
         shelf.fold("Hymns".into());
-        assert!(shelf.let_go().is_none(), "nothing is carried in");
+        assert!(shelf.let_go(held).is_none(), "nothing is carried in");
         assert!(shelf.open.contains("Hymns"));
         // Pulled: carried, and no click to close it again.
-        shelf.press(Some(held(30.0)));
-        assert!(!shelf.clicked(), "it was pulled");
-        let carried = shelf.let_go().expect("it is carried");
-        assert!(matches!(carried.what, Held::Folder { .. }));
+        let held = holding(&mut shelf, folder(), 30.0);
+        assert!(!shelf.clicked(held.as_ref()), "it was pulled");
+        let carried = shelf.let_go(held).expect("it is carried");
+        assert!(matches!(carried.payload, DragPayload::Folder { .. }));
         assert!(shelf.open.contains("Hymns"), "still open");
     }
 }

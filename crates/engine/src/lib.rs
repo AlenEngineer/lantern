@@ -30,10 +30,11 @@ pub use lantern_orchestrator::timing::{
 };
 pub use lantern_orchestrator::{
     Action, BracketError, COLORS, CURRENT_SCHEMA_VERSION, Carried, Carry, CarryError, Coming,
-    DEEPEST, DepthClamped, Drawn, DroppedSpan, Ending, Fade, Flow, FlowOf, LEGACY_SCHEMA_VERSION,
-    LastCleared, Layout, LogEntry, Looped, Meets, Note, NoteId, NoteOn, Over, Picture, Place, Plan,
-    PlanCommand, PlanCommandError, PlanDelta, PlanEffect, PlanError, Rehearsal, Repeat, Session,
-    SettleReport, Span, SpanDropped, SpanError, SpanId, Step, StepId, StepSound, fill,
+    DEEPEST, DepthClamped, Drawn, DroppedSpan, Edit, Ending, Fade, Flow, FlowOf, History,
+    LEGACY_SCHEMA_VERSION, LastCleared, Layout, LogEntry, Looped, Meets, Merge, Note, NoteId,
+    NoteOn, Over, Picture, Place, Plan, PlanCommand, PlanCommandError, PlanDelta, PlanEffect,
+    PlanError, Rehearsal, Repeat, Session, SettleReport, Span, SpanDropped, SpanError, SpanId,
+    Step, StepId, StepSound, UNDO_DEPTH, fill,
 };
 pub use lantern_resource::{
     Capabilities, FolderPath, Hit, Kind, Location, Query, Resource, ResourceId, Source,
@@ -178,10 +179,105 @@ impl Engine {
         lock(&self.session).revision()
     }
 
-    /// Edits the plan in place, even while running. See [`Session::edit`].
-    /// What is on stage follows: its look, and how it is laid out.
+    /// Edits the plan in place, even while running, kept for undo as
+    /// "Edit". See [`Session::edit`]. What is on stage follows: its look,
+    /// and how it is laid out. An edit with a name of its own goes
+    /// through [`edit_plan_as`](Self::edit_plan_as) or
+    /// [`apply_command`](Self::apply_command).
     pub fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> R {
         self.revise(|session| session.edit(f))
+    }
+
+    /// Edits the plan in place, kept for undo as `edit` says. See
+    /// [`Session::edit_as`].
+    pub fn edit_plan_as<R>(&self, edit: Edit, f: impl FnOnce(&mut Plan) -> R) -> R {
+        self.revise(|session| session.edit_as(&edit, f))
+    }
+
+    /// A look at the plan, without copying it: `f` can't change it.
+    pub fn read_plan<R>(&self, f: impl FnOnce(&Plan) -> R) -> R {
+        f(lock(&self.session).plan())
+    }
+
+    /// Changes the plan without it being an edit: not kept for undo, and
+    /// a saved plan stays counted as saved. See [`Session::amend`].
+    pub fn amend_plan<R>(&self, f: impl Fn(&mut Plan) -> R) -> R {
+        self.revise(|session| session.amend(f))
+    }
+
+    /// Takes the newest edit of the plan back. Returns its name, or
+    /// `None` with nothing to undo. See [`Session::undo`].
+    pub fn undo(&self) -> Option<String> {
+        self.revise(|session| session.undo().map(Into::into))
+    }
+
+    /// Does the newest edit undone again. Returns its name, or `None`
+    /// with nothing to redo.
+    pub fn redo(&self) -> Option<String> {
+        self.revise(|session| session.redo().map(Into::into))
+    }
+
+    /// What an undo would take back, by name.
+    pub fn undo_label(&self) -> Option<String> {
+        lock(&self.session).history().undo_label().map(Into::into)
+    }
+
+    /// What a redo would do again, by name.
+    pub fn redo_label(&self) -> Option<String> {
+        lock(&self.session).history().redo_label().map(Into::into)
+    }
+
+    /// The plan before its newest edit: what an undo goes back to.
+    pub fn plan_before_edit(&self) -> Option<Plan> {
+        lock(&self.session).history().before_last().cloned()
+    }
+
+    /// A count that goes up with every edit of the plan, one undone
+    /// together with the one before it too ([`History::edits`]).
+    pub fn plan_edits(&self) -> u64 {
+        lock(&self.session).history().edits()
+    }
+
+    /// Ends a run of edits undone together: the next is undone by itself.
+    pub fn seal_edit(&self) {
+        lock(&self.session).seal();
+    }
+
+    /// The newest edit runs together with the next ones that have
+    /// `merge`: a note made, then written in, is undone as one.
+    pub fn continue_edit(&self, merge: Merge) {
+        lock(&self.session).continue_as(merge);
+    }
+
+    /// Whether the plan is other than the one last saved or opened: its
+    /// revision isn't the saved one ([`Session::is_dirty`]).
+    pub fn plan_is_dirty(&self) -> bool {
+        lock(&self.session).is_dirty()
+    }
+
+    /// The plan as it is now is saved, somewhere the engine doesn't
+    /// write itself.
+    pub fn mark_plan_saved(&self) {
+        lock(&self.session).mark_saved();
+    }
+
+    /// The plan as it was at `revision` is saved: written out from a
+    /// copy taken then ([`plan_and_revision`](Self::plan_and_revision)).
+    /// An edit since keeps it dirty.
+    pub fn mark_plan_saved_at(&self, revision: u64) {
+        lock(&self.session).mark_saved_at(revision);
+    }
+
+    /// A copy of the plan and its revision, taken together: to save it
+    /// and then say which revision was saved.
+    pub fn plan_and_revision(&self) -> (Plan, u64) {
+        let session = lock(&self.session);
+        (session.plan().clone(), session.revision())
+    }
+
+    /// The plan is not saved anywhere: one made from a template.
+    pub fn forget_plan_saved(&self) {
+        lock(&self.session).forget_saved();
     }
 
     /// What a command would do to the plan, with the plan left as it
@@ -192,15 +288,18 @@ impl Engine {
     }
 
     /// Makes a command on the plan, whole or not at all, even while
-    /// running, and says what it did. See [`Plan::apply_command`]. What
-    /// is on stage follows, as after [`edit_plan`](Self::edit_plan).
+    /// running, and says what it did. See [`Plan::apply_command`]. It is
+    /// kept for undo by the name it gives ([`PlanCommand::edit`]); one
+    /// refused is not. What is on stage follows, as after
+    /// [`edit_plan`](Self::edit_plan).
     pub fn apply_command(&self, command: PlanCommand) -> Result<PlanDelta, PlanCommandError> {
-        self.edit_plan(|plan| plan.apply_command(command))
+        let edit = command.edit();
+        self.edit_plan_as(edit, |plan| plan.apply_command(command))
     }
 
     /// Carries steps of the plan to `to`. See [`Plan::carry`].
     pub fn carry(&self, steps: &[StepId], to: Place, how: Carry) -> Result<Carried, CarryError> {
-        self.edit_plan(|plan| plan.carry(steps, to, how))
+        self.edit_plan_as(Edit::new("Move steps"), |plan| plan.carry(steps, to, how))
     }
 
     /// Puts a new section round the rows from `a` to `b`. See
@@ -211,22 +310,28 @@ impl Engine {
         b: StepId,
         label: impl Into<String>,
     ) -> Result<StepId, BracketError> {
-        self.edit_plan(|plan| plan.bracket_over(a, b, label))
+        self.edit_plan_as(Edit::new("Make section"), |plan| {
+            plan.bracket_over(a, b, label)
+        })
     }
 
     /// Takes a section away and leaves its steps where they are. See
     /// [`Plan::unbracket`].
     pub fn unbracket(&self, section: StepId) -> bool {
-        self.edit_plan(|plan| plan.unbracket(section))
+        self.edit_plan_as(Edit::new("Remove section"), |plan| plan.unbracket(section))
     }
 
     /// Has a section end at a row, or run on. See [`Plan::reach_section`].
     pub fn reach_section(&self, section: StepId, last: Option<StepId>) -> Result<(), BracketError> {
-        self.edit_plan(|plan| plan.reach_section(section, last))
+        self.edit_plan_as(Edit::new("End section"), |plan| {
+            plan.reach_section(section, last)
+        })
     }
 
-    /// Replaces the plan and rewinds to the start. The stage is left
-    /// alone: what is on keeps the look it went up with until something
+    /// Replaces the plan and rewinds to the start. The edits of the plan
+    /// before are forgotten, and the new one counts as saved
+    /// ([`forget_plan_saved`](Self::forget_plan_saved) says it isn't).
+    /// The stage is left alone: what is on keeps the look it went up with until something
     /// else goes on, or the default look is set again. With nothing on,
     /// the stage takes the new plan's look.
     pub fn load_plan(&self, plan: Plan) {
@@ -261,9 +366,13 @@ impl Engine {
         Ok(report)
     }
 
-    /// Saves the current plan, including what live slots have collected.
+    /// Saves the current plan, including what live slots have collected:
+    /// it is the one saved now.
     pub fn save_plan(&self, path: impl AsRef<Path>) -> Result<(), EngineError> {
-        Ok(lock(&self.session).plan().save(path)?)
+        let mut session = lock(&self.session);
+        session.plan().save(path)?;
+        session.mark_saved();
+        Ok(())
     }
 
     /// The step the session is at.
@@ -330,7 +439,7 @@ impl Engine {
         left: Duration,
         most: usize,
     ) -> Vec<lantern_orchestrator::Coming> {
-        lock(&self.session).ahead(length, left, most)
+        lock(&self.session).ahead(length, left, std::time::SystemTime::now(), most)
     }
 
     /// What going on from the step that is on goes back round: the step
@@ -523,6 +632,21 @@ impl Engine {
     /// the current step (at the end before the service starts).
     pub fn add(&self, after: Option<StepId>, label: impl Into<String>, action: Action) -> StepId {
         self.revise(|session| session.insert_after(after, label, action))
+    }
+
+    /// Adds a step showing each of `resources`, one after another from
+    /// where [`add`](Self::add) puts one, as one edit. Returns their ids.
+    pub fn add_resources(&self, after: Option<StepId>, resources: &[Resource]) -> Vec<StepId> {
+        let steps = resources
+            .iter()
+            .map(|resource| {
+                let action = Action::Show {
+                    resource: resource.clone(),
+                };
+                (resource.title.clone(), action)
+            })
+            .collect();
+        self.revise(|session| session.insert_all_after(after, steps))
     }
 
     /// Adds a step showing `resource`, titled after it. See [`add`](Self::add).
@@ -1276,6 +1400,7 @@ mod tests {
                     index: 3,
                     section: Some(sermon),
                 },
+                how: Carry::Whole,
             })
             .unwrap();
         assert_eq!(delta.moved, [a]);
@@ -1293,6 +1418,156 @@ mod tests {
             .unwrap();
         assert_eq!(delta.moved, [music]);
         assert_eq!(engine.plan().position(music), Some(3));
+    }
+
+    #[test]
+    fn every_edit_through_the_engine_is_undone_by_its_name() {
+        let engine = Engine::new();
+        let mut plan = Plan::new("Sunday");
+        let welcome = plan.push("Welcome", Action::Note);
+        engine.load_plan(plan);
+        let start = engine.plan();
+        assert_eq!(engine.undo_label(), None, "a plan opened has no edits");
+        assert!(!engine.plan_is_dirty());
+
+        engine
+            .apply_command(PlanCommand::SetStarts {
+                starts: TimeOfDay::parse("10:30"),
+            })
+            .unwrap();
+        engine
+            .apply_command(PlanCommand::SetTarget {
+                target: Some(Duration::from_secs(5400)),
+            })
+            .unwrap();
+        engine
+            .apply_command(PlanCommand::SetTemplate { template: true })
+            .unwrap();
+        engine.add(None, "Prayer", Action::Blank);
+        // Even the plain door is kept: no edit can skip undo.
+        engine.edit_plan(|plan| plan.title = "Sabbath".into());
+        engine
+            .apply_command(PlanCommand::RemoveSteps { ids: vec![welcome] })
+            .unwrap();
+        assert!(engine.plan_is_dirty());
+        assert_eq!(engine.undo_label().as_deref(), Some("Remove step"));
+
+        let mut undone = Vec::new();
+        while let Some(label) = engine.undo() {
+            undone.push(label);
+        }
+        assert_eq!(
+            undone,
+            [
+                "Remove step",
+                "Edit",
+                "Add step",
+                "Make template",
+                "Set target",
+                "Set start time"
+            ]
+        );
+        assert_eq!(engine.plan(), start);
+        assert!(!engine.plan_is_dirty(), "undone back to what was opened");
+        assert_eq!(engine.redo().as_deref(), Some("Set start time"));
+        assert!(engine.plan().starts.is_some());
+        assert!(engine.plan_is_dirty());
+    }
+
+    #[test]
+    fn undo_moves_the_revision_on_and_a_refused_command_keeps_nothing() {
+        let engine = Engine::new();
+        let mut plan = Plan::new("Sunday");
+        let a = plan.push("a", Action::Note);
+        engine.load_plan(plan);
+        let start = engine.plan_revision();
+        let edits = engine.plan_edits();
+        engine
+            .apply_command(PlanCommand::RenameStep {
+                id: a,
+                label: "b".into(),
+            })
+            .unwrap();
+        assert_eq!(engine.plan_revision(), start + 1);
+        assert_eq!(engine.plan_edits(), edits + 1);
+        assert_eq!(
+            engine
+                .plan_before_edit()
+                .map(|plan| plan.steps()[0].label.clone()),
+            Some("a".into())
+        );
+        engine.undo();
+        assert_eq!(
+            engine.plan_revision(),
+            start + 2,
+            "what was worked out goes"
+        );
+        assert_eq!(engine.plan_edits(), edits + 1, "an undo is no edit");
+
+        let refused = PlanCommand::RemoveNote {
+            id: engine.plan().add_note(&[NoteOn::Step(a)], "").unwrap(),
+        };
+        assert!(engine.apply_command(refused).is_err());
+        assert_eq!(
+            engine.redo_label().as_deref(),
+            Some("Rename"),
+            "a refused command leaves redo as it was"
+        );
+        assert_eq!(engine.plan_edits(), edits + 1);
+    }
+
+    #[test]
+    fn saving_marks_the_revision_saved_and_an_amend_keeps_it_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plan.json");
+        let engine = Engine::new();
+        engine.add(None, "a", Action::Note);
+        assert!(engine.plan_is_dirty());
+        engine.save_plan(&path).unwrap();
+        assert!(!engine.plan_is_dirty());
+        engine.amend_plan(|plan| plan.title = "Fetched".into());
+        assert!(!engine.plan_is_dirty(), "not an edit");
+        assert_eq!(engine.undo_label().as_deref(), Some("Add step"));
+
+        // Saved from a copy: an edit made meanwhile is still to save.
+        let (_, revision) = engine.plan_and_revision();
+        engine.add(None, "b", Action::Note);
+        engine.mark_plan_saved_at(revision);
+        assert!(engine.plan_is_dirty());
+
+        engine.open_plan(&path).unwrap();
+        assert!(!engine.plan_is_dirty(), "as it was read");
+        assert_eq!(engine.undo_label(), None);
+        engine.forget_plan_saved();
+        assert!(engine.plan_is_dirty());
+    }
+
+    #[test]
+    fn steps_put_in_together_undo_together() {
+        let engine = Engine::new();
+        let source = SourceId::new("test").unwrap();
+        let songs: Vec<Resource> = ["one", "two", "three"]
+            .into_iter()
+            .map(|name| {
+                Resource::new(
+                    ResourceId::new(&source, name),
+                    name,
+                    Kind::Image,
+                    Location::Url(name.into()),
+                )
+            })
+            .collect();
+        let ids = engine.add_resources(None, &songs);
+        assert_eq!(ids.len(), 3);
+        let labels: Vec<String> = engine
+            .plan()
+            .steps()
+            .iter()
+            .map(|s| s.label.clone())
+            .collect();
+        assert_eq!(labels, ["one", "two", "three"]);
+        assert_eq!(engine.undo().as_deref(), Some("Add 3 steps"));
+        assert!(engine.plan_is_empty());
     }
 
     #[test]

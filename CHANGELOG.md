@@ -8,6 +8,34 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A step's sound is chosen in a picker of its own: the ♪ "sound…" under a
+  selected step, or "Choose…" in Look & timing's Sound, opens a search of
+  the library's sounds and videos (↑↓ to pick, Enter to choose, "Take
+  sound off" to remove it). Choosing no longer needs a sound picked in the
+  search or the library first, and leaves the search, the library, the
+  selection and the preview as they were. While it is open no key reaches
+  the plan, and Escape closes only it.
+- "Text slide" under ADD A STEP opens a box to write words on several
+  lines, a blank line before each new slide; Ctrl+Enter adds it after the
+  selected step. A text slide's "edit text" opens its words again to
+  change them in place, keeping a name you gave the step.
+- Search results can be pulled into the plan, as files of the library can,
+  one or several picked together; a dragged result makes the same step as
+  "Add to the plan". A sound let go on the middle of a picture's row plays
+  with that picture ("♪ plays with …"), and on the row's top or bottom edge
+  it goes in as a step of its own.
+
+- Undo and Redo buttons (↶ ↷) beside the plan's name, whose hints say what
+  they would take back ("Undo: Remove step"), and a "Removed “Prayer”" banner
+  with an Undo button after a step is taken off the plan. Every edit of the
+  plan is undone the same way, now including its start time, target and
+  template, which Ctrl+Z used to skip; typing in one field undoes as one.
+
+- Listen to a sound or a video's sound while planning: the preview has a
+  Listen button under a sound file of the library or a plan step, and
+  pressed again it stops. It plays on a player of its own, never on the
+  stage, and stops by itself when a service starts, Live is entered, or
+  the stage plays a sound.
 - Pictures and videos say their size in the corner of their picture
   ("1920×1080"), and the preview says it too. One that the stage has
   to blow up to fill the screen it shows on says so in amber, with a ⚠:
@@ -651,6 +679,25 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Opening another plan with unsaved changes asks whether to save them, discard
+  them or keep editing, for a plan with a file too: it no longer saves it
+  without asking. **Make a copy** no longer saves the original first.
+- Lantern writes a plan's file only when you save it. Reopening the last plan
+  at startup no longer rewrites `last-plan`, and YouTube titles fetched again
+  are kept in `youtube-titles.json` beside the plans instead of being written
+  into saved plans; a plan takes them as it opens, without showing as edited.
+- **Every way into a service asks twice, and a service starts waiting at
+  its first step.** The strip's Start the service and its key (Ctrl+2)
+  now ask twice like the Run pill ("Again to start"). Once started,
+  nothing is on the projector and nothing plays until the operator
+  presses Begin (Next): the first step is lined up as Up next instead of
+  going on, and its sound, at once.
+- The library's video and sound lengths and its pictures', videos' and
+  PDFs' thumbnails are made in the background as soon as it is indexed,
+  not only once a row is looked at, so a section's time is right sooner
+  and rows don't fill in as they scroll. Thumbnails are kept in the data
+  folder, so a later start shows them at once. The warming waits while a
+  service or Live is on, and what is on screen always goes first.
 - Shared UI controls, colour tokens, and modal overlays now live in the
   `lantern-ui` crate: scroll areas keep a permanent scrollbar gutter (no
   horizontal shift when overflow toggles), dropdowns open downward when
@@ -1031,6 +1078,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keys no longer reach what an open window hides. With the settings open,
+  the arrows, Delete, Ctrl+Z, Ctrl+N, Ctrl+D, Alt+arrows and typing leave
+  the plan, the library and the search alone; with a step's ring open,
+  so do Delete, Ctrl+Z, Alt+arrows, PgDn and typing. Blackout, clear,
+  pause and the stage window still work. Escape closes only what is on
+  top: a menu, then a ring, then a name being typed, then the search. An
+  Escape that closes a menu in the settings no longer also asks about
+  unsaved changes or closes them. Right-clicking a section's header
+  selects it, as right-clicking a step's dot does.
+- A video or sound file changed on disk is measured again. Its length
+  stayed a guess ("~4:00") until Lantern was started again.
 - Something dragged from the library lands wherever it is let go in the
   plan: under the last row and under "+ Add a section" (the end of the
   plan), in a plan with nothing in it (its first step), and on the place

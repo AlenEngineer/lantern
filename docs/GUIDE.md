@@ -99,7 +99,13 @@ changes.
 
 Results show a thumbnail: a picture, a PDF's or a deck's first page or a
 video's still
-(YouTube too). A passage has a book instead, and its result says how it
+(YouTube too). The library's are made in the background once it is
+indexed and kept in the data folder, so the next start shows them at once.
+
+While planning, a sound file, or a video, looked at in the preview has
+**Listen**: you hear it on this computer, apart from the projector, and
+pressed again it stops. It stops by itself when the service starts, Live
+is entered, or the stage plays a sound. A passage has a book instead, and its result says how it
 starts. While planning, a plan step's row has the time of day it comes
 (once the plan has a start time), its dot on the rail, a small picture
 with its length or page count in the corner and how far its download has
@@ -265,8 +271,14 @@ blackout = "f9"
 ### Plan, Run, Live
 
 Lantern is always in one of three modes, switched at the top or by key:
-Ctrl+1 is Plan, Ctrl+2 starts the service, Ctrl+3 is Live. In a run,
-Ctrl+1 pressed twice ends the service, as the button does.
+Ctrl+1 is Plan, Ctrl+2 starts the service, Ctrl+3 is Live. Starting is
+asked twice, by the Run pill, **Start the service** or Ctrl+2 alike, so a
+stray press never starts a service. In a run, Ctrl+1 pressed twice ends
+the service, as the button does.
+
+A service starts waiting at its first step: it is lined up as Up next,
+and nothing is on the projector, and nothing plays, until you press
+**Begin** (Next).
 
 - **Plan**: making and managing plans. Nothing reaches the projector: a
   step or a search result is looked at on this screen only, and Enter adds
@@ -336,9 +348,10 @@ what you picked yourself and put on the projector, in a service or in
 Live: looked up in a search, or taken from the library. A step the fill
 put in the plan doesn't count when it is shown, so filling with whatever
 fits teaches it nothing; replace such a step with something you picked
-and it counts again. Files are measured the
-first time a folder is asked about; the ring with a number says how many
-are still to be measured.
+and it counts again. Files are measured in the background once the
+library is indexed, ahead of being asked about, and again when one
+changes; the ring with a number says how many are still to be measured.
+Until then a file's length is a guess, written with a `~`.
 
 The **library** is the media folders as a tree: a click looks at a file on this
 screen, a double click or Enter adds it to the plan after the selected
@@ -472,9 +485,19 @@ rename it. **Save** (Ctrl+S) writes it to
 plan that already has a file saves over it, and a new plan never replaces
 another one with the same name (`sunday-service-2.json`). **Save** shows
 in the strip while it has changes since. **Open** (Ctrl+O) lists the saved plans, newest
-first. **New** (Ctrl+N) starts an empty one. Leaving a plan saves it first if
-it has a file, and otherwise asks before discarding it. The app reopens the
-last plan you opened or saved, and says why if it can't.
+first. **New** (Ctrl+N) starts an empty one. Leaving a plan with changes
+never saves or loses them by itself: it asks whether to **Save** them first,
+**Discard** them, or **Keep editing**. Nothing is written to a plan's file
+unless you save it. The app reopens the last plan you opened or saved, and
+says why if it can't.
+
+**Undo.** Every edit of the plan can be taken back: its name, start and
+target times, whether it's a template, a step's name, sound or length, a
+removal, a move. The ↶ and ↷ beside the plan's name undo and redo (Ctrl+Z,
+Ctrl+Shift+Z), and their hints say what they would take back ("Undo: Remove
+step"). A step taken off with its ✕ leaves "Removed “Prayer”" with an
+**Undo** button until the next edit. Typing in one field undoes as one edit;
+the last 50 edits are kept, and opening another plan starts afresh.
 
 **Templates.** The ☆ beside a saved plan makes it a template, such as
 "Domingo" with its sections, times, live slots and notes. Templates sit at
@@ -544,7 +567,7 @@ colour so the words read; an empty stage shows it as it is.
 Settings: click the plan's name in the header and its panel opens where the
 side panel is. It has the plan's name, when it starts, its target time,
 whether it is a template, its own media, its own look, **Make a copy**
-(saves the plan and opens a copy), **Export** and **Delete** (press twice;
+(saves the plan as it is now to a file of its own and opens it; the plan's own file keeps what was last saved in it), **Export** and **Delete** (press twice;
 Ctrl+Z right after brings the plan back). Settings keeps what holds for
 this computer and for every plan.
 

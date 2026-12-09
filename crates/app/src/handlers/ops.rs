@@ -3,7 +3,7 @@
 
 use iced::Task;
 use iced::widget::{operation, scrollable};
-use lantern_engine::{Action, Plan, StepId};
+use lantern_engine::{Action, Plan, PlanCommand, StepId};
 
 use crate::dashboard::SEARCH_BOX;
 use crate::handlers::PlanEditMsg;
@@ -17,9 +17,17 @@ use crate::plan::{edit, files, pane};
 use crate::{App, Message, keys, log, mode, settings};
 
 impl App {
-    /// A key, button or script press. `only_if_empty`: it only counts
-    /// while the search box is empty.
+    /// A key or button press. `only_if_empty`: it only counts while the
+    /// search box is empty.
+    ///
+    /// The topmost of what is open owns the keyboard ([`InputScope`](crate::input::InputScope)): a
+    /// press it doesn't admit does nothing, so nothing hidden behind the
+    /// settings or a ring is changed by it. (A script's `press` goes
+    /// straight to [`App::op`]: it drives the app, as a test does.)
     pub(crate) fn key(&mut self, op: Op, only_if_empty: bool) -> Task<Message> {
+        if !self.input_scope().admits(op) {
+            return Task::none();
+        }
         if !only_if_empty || self.searching.search.query.is_empty() || self.searching.stepping {
             return self.op(op);
         }
@@ -89,7 +97,7 @@ impl App {
             Op::Mode(_) if self.settings.is_some() => {}
             Op::Mode(to) => {
                 return match (self.service.mode, to) {
-                    (mode::Mode::Plan, mode::Mode::Run) => self.start_service(),
+                    (mode::Mode::Plan, mode::Mode::Run) => self.ask_to_start(),
                     (mode::Mode::Run, mode::Mode::Plan) => self.end_service(),
                     (_, to) => self.set_mode(to),
                 };
@@ -100,16 +108,12 @@ impl App {
             // While a section is carried, → and ← take it a level in or
             // out, even with the keys in the library: a header carried
             // off is never let go over, so it was never pressed.
-            Op::In | Op::Out
-                if self
-                    .drag
-                    .as_ref()
-                    .is_some_and(|drag| drag.moving && drag.is_section()) =>
-            {
+            Op::In | Op::Out if self.carrying_rows().is_some_and(|carry| carry.is_section()) => {
                 let plan = engine.plan();
-                if let Some(drag) = self.drag.as_mut() {
-                    drag.nudge(op == Op::In);
-                    drag.aim_level(&plan);
+                let (reached, how) = (self.reached(&plan), self.carry_how());
+                if let Some(carry) = self.carry.as_mut() {
+                    carry.nudge(op == Op::In);
+                    carry.aim_at(carry.target(), &plan, reached, how);
                 }
             }
             // The library has the arrows: they walk its tree.
@@ -259,14 +263,15 @@ impl App {
             // Results picked together go in together, in their order,
             // after the selected step.
             Op::AddToPlan if self.searching() && !self.searching.search.together().is_empty() => {
-                self.remember(None);
-                let mut after = self.selected;
-                let mut ids = Vec::new();
-                for resource in self.searching.search.together() {
-                    let id = engine.add_resource(after, &resource);
-                    after = Some(id);
-                    ids.push(id);
-                }
+                let together: Vec<lantern_engine::Resource> = self
+                    .searching
+                    .search
+                    .together()
+                    .into_iter()
+                    .map(|resource| (*resource).clone())
+                    .collect();
+                // One undo takes them all back.
+                let ids = engine.add_resources(self.selected, &together);
                 self.motion.rows_came(ids.clone());
                 self.selected = ids.first().copied();
                 self.plan_edit.picked = ids;
@@ -286,7 +291,6 @@ impl App {
                         .or_else(|| self.searching.search.first())
                 };
                 if let Some(resource) = resource {
-                    self.remember(None);
                     let id = engine.add_resource(self.selected, &resource);
                     self.selected = Some(id);
                     // It travels from where it was found, or looked at, to
@@ -319,12 +323,9 @@ impl App {
                     found.or_else(|| engine.stage().preview.map(|scene| scene.resource.clone()));
                 if let Some(resource) = resource {
                     let resource = (*resource).clone();
-                    let kept =
-                        engine.edit_plan(|plan| plan.standby.iter().any(|r| r.id == resource.id));
-                    if !kept {
-                        self.remember(None);
-                        engine.edit_plan(|plan| plan.keep_ready(resource));
-                    }
+                    engine.edit_plan_as(lantern_engine::Edit::new("Put on standby"), |plan| {
+                        plan.keep_ready(resource)
+                    });
                     return self.preload();
                 }
             }
@@ -444,50 +445,8 @@ impl App {
             }
             // In a search Home and End are the box's own.
             Op::PickFirst | Op::PickLast => {}
-            Op::ClearSearch if self.settings.is_some() => return self.op(Op::Settings),
-            // Esc cancels any active pointer gesture (row drag, library carry,
-            // rail pull, section head/foot, sound line, seam) without mutating.
-            Op::ClearSearch if self.cancel_active_gesture() => {}
-            Op::ClearSearch if self.rail.ring.is_some() => {
-                self.rail.ring = None;
-                self.rail.repeat_until.clear();
-            }
-            Op::ClearSearch => {
-                // Esc also lets go of a name being typed, and of Add step.
-                if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
-                    self.plan_files.plans.cancel();
-                    self.name_done();
-                }
-                // With nothing else to let go of, Esc leaves the list of
-                // plans for the plan that's open.
-                let idle = self.plan_files.importing.is_none()
-                    && !self.searching()
-                    && !matches!(self.plan_files.plans.mode, files::Mode::Renaming(_));
-                if idle
-                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
-                    && self.plan_files.plans.has_plan(&engine.plan())
-                {
-                    self.plan_files.plans.cancel();
-                }
-                // Esc empties the search and keeps its bang, for the next
-                // search of the same source; on an empty box it closes
-                // the search, and the bang goes with it.
-                let closing = !self.searching.open || self.searching.search.query.is_empty();
-                if closing {
-                    self.searching.open = false;
-                }
-                self.plan_edit.editing = None;
-                self.plan_edit.target_typed = None;
-                self.plan_edit.starts_typed = None;
-                self.plan_files.list_pick = None;
-                self.plan_files.importing = None;
-                if closing {
-                    self.searching.search.clear(&engine);
-                } else {
-                    self.searching.search.empty(&engine);
-                }
-                return operation::focus(SEARCH_BOX);
-            }
+            // Escape closes the topmost of what is open, and only that.
+            Op::ClearSearch => return self.escape(),
             Op::Save if self.settings.is_some() => self.save_settings(),
             // Closing with changes unsaved asks once: the first press says
             // so, the second discards them.
@@ -560,8 +519,10 @@ impl App {
                 if ids.is_empty() {
                     return Task::none();
                 }
-                self.remember(None);
-                let copies = engine.edit_plan(|plan| plan.duplicate(&ids));
+                let copies = engine
+                    .apply_command(PlanCommand::DuplicateSteps { ids })
+                    .map(|delta| delta.created)
+                    .unwrap_or_default();
                 if let Some(first) = copies.first() {
                     self.motion.changed(*first);
                     self.selected = Some(*first);
@@ -580,9 +541,8 @@ impl App {
             // all back.
             Op::RemoveStep if !self.searching() => {
                 if let Some(line) = self.rail.line_picked.take() {
-                    self.remember(None);
                     // A section's join is on the same span, and stays.
-                    engine.edit_plan(|plan| {
+                    engine.edit_plan_as(lantern_engine::Edit::new("Remove line"), |plan| {
                         plan.unloop(line);
                         plan.unshuffle(line);
                     });
@@ -595,8 +555,16 @@ impl App {
                 };
                 if !ids.is_empty() {
                     let whole = self.mods.shift();
-                    self.remember(None);
-                    engine.edit_plan(|plan| {
+                    let named = engine.read_plan(|plan| match ids.as_slice() {
+                        [one] => plan.get(*one).map(crate::handlers::plan_edit::removed_name),
+                        many => Some(format!("{} steps", many.len())),
+                    });
+                    let edit = lantern_engine::Edit::new(match ids.len() {
+                        1 => "Remove step".to_string(),
+                        n => format!("Remove {n} steps"),
+                    });
+                    let edits = engine.plan_edits();
+                    engine.edit_plan_as(edit, |plan| {
                         for id in &ids {
                             let section = plan.get(*id).is_some_and(|step| step.is_section());
                             match (section, whole) {
@@ -623,6 +591,11 @@ impl App {
                             }
                         }
                     });
+                    if engine.plan_edits() != edits
+                        && let Some(named) = named
+                    {
+                        self.removed(named);
+                    }
                     self.selected = None;
                     self.plan_edit.picked.clear();
                     self.close_note();
@@ -637,20 +610,13 @@ impl App {
             // With no edit to take back, a plan just deleted comes back.
             Op::RemoveStep => {}
             Op::Undo
-                if self.plan_edit.undo.is_empty() && self.plan_files.plans.undelete(&engine) =>
+                if engine.undo_label().is_none() && self.plan_files.plans.undelete(&engine) =>
             {
                 return self.switched(true);
             }
-            Op::Undo => {
-                if let Some(before) = self.plan_edit.undo.pop() {
-                    self.plan_edit.redo.push(engine.plan());
-                    return self.put_back(before);
-                }
-            }
-            Op::Redo => {
-                if let Some(after) = self.plan_edit.redo.pop() {
-                    self.plan_edit.undo.push(engine.plan());
-                    return self.put_back(after);
+            Op::Undo | Op::Redo => {
+                if self.step_history(op == Op::Redo) {
+                    return self.preload();
                 }
             }
             Op::Open => {
@@ -691,6 +657,36 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    /// Escape with nothing open over the dashboard: lets go of the list
+    /// of plans and of what the search holds.
+    pub(crate) fn clear_search(&mut self) -> Task<Message> {
+        let engine = self.engine.0.clone();
+        // With nothing else to let go of, Esc leaves the list of plans
+        // for the plan that's open.
+        let idle = self.plan_files.importing.is_none() && !self.searching();
+        if idle
+            && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
+            && self.plan_files.plans.has_plan(&engine.plan())
+        {
+            self.plan_files.plans.cancel();
+        }
+        // Esc empties the search and keeps its bang, for the next search
+        // of the same source; on an empty box it closes the search, and
+        // the bang goes with it.
+        let closing = !self.searching.open || self.searching.search.query.is_empty();
+        if closing {
+            self.searching.open = false;
+        }
+        self.plan_files.list_pick = None;
+        self.plan_files.importing = None;
+        if closing {
+            self.searching.search.clear(&engine);
+        } else {
+            self.searching.search.empty(&engine);
+        }
+        operation::focus(SEARCH_BOX)
     }
 }
 

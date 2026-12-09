@@ -14,7 +14,7 @@ impl App {
             ShelfMsg::Fold(folder) => {
                 // Pulled far enough to be carried, the press was no click:
                 // the folder stays as it was, open or closed.
-                if self.shelf.clicked() {
+                if self.held_clicked() {
                     self.shelf.fold(folder);
                 }
             }
@@ -32,7 +32,7 @@ impl App {
             }
             ShelfMsg::Add(new) => {
                 // Pulled far enough to be carried, the press was no click.
-                if self.shelf.clicked() {
+                if self.held_clicked() {
                     return self.update(Message::PlanEdit(PlanEditMsg::AddStep(new)));
                 }
             }

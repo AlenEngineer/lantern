@@ -487,6 +487,10 @@ pub enum Icon {
     Target,
     /// A cross: close, take away.
     Close,
+    /// An arrow curling back: take the last edit back.
+    Undo,
+    /// An arrow curling on: do again what was taken back.
+    Redo,
     /// Two sheets: a copy of it.
     Copy,
     /// A triangle with a mark in it: this can't be.
@@ -543,6 +547,12 @@ impl Icon {
             ),
             Icon::Note => mdi!(
                 "M14,10V4.5L19.5,10M5,3C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V9L15,3H5Z"
+            ),
+            Icon::Undo => mdi!(
+                "M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z"
+            ),
+            Icon::Redo => mdi!(
+                "M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z"
             ),
             Icon::Close => mdi!(
                 "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"

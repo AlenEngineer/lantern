@@ -2,7 +2,7 @@
 //! joins, ends and section colours.
 
 use iced::Task;
-use lantern_engine::{Flow, FlowOf, SpanError};
+use lantern_engine::{Edit, Flow, FlowOf, SpanError};
 
 use crate::handlers::pointer::pointer_at;
 use crate::plan::rail;
@@ -12,22 +12,28 @@ impl App {
     pub(crate) fn handle_rail(&mut self, message: rail::Act) -> Task<Message> {
         match message {
             rail::Act::Press { step, toggle } => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.rail.pull = Some(rail::Pull::new(step, toggle));
             }
             rail::Act::PressOrder(step, line) => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.rail.pull = Some(rail::Pull::on_order(step, line));
             }
             rail::Act::PressLoop(step, line) => {
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.rail.pull = Some(rail::Pull::on_loop(step, line));
             }
+            // A ring changes the plan: where it is locked (a run not
+            // unlocked, Live) none opens, whatever asked for it.
+            rail::Act::Ring(_) if !self.can_edit() => {}
             rail::Act::Ring(on) => {
                 self.rail.pull = None;
-                self.drag = None;
+                self.carry.take_if(|carry| carry.is_rows());
                 self.hovered = None;
-                if let rail::RingOn::Dot(id) = on {
+                // What the ring is on is what is selected: a step by its
+                // dot, a section by its header. Its keys act on it once
+                // the ring is closed.
+                if let rail::RingOn::Dot(id) | rail::RingOn::All(id) = on {
                     self.selected = Some(id);
                     self.plan_edit.picked.clear();
                     self.rail.line_picked = None;
@@ -65,8 +71,9 @@ impl App {
                 self.plan_edit.picked.clear();
                 self.rail.ring = None;
                 self.rail.repeat_until.clear();
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| plan.unloop(of));
+                self.engine
+                    .0
+                    .edit_plan_as(Edit::new("Stop repeating"), |plan| plan.unloop(of));
                 return self.preload();
             }
             rail::Act::Unshuffle(of) => {
@@ -74,8 +81,9 @@ impl App {
                 // picked are let go.
                 self.plan_edit.picked.clear();
                 self.rail.ring = None;
-                self.remember(None);
-                self.engine.0.edit_plan(|plan| plan.unshuffle(of));
+                self.engine
+                    .0
+                    .edit_plan_as(Edit::new("Stop shuffling"), |plan| plan.unshuffle(of));
                 return self.preload();
             }
             rail::Act::Over(step) => {
@@ -91,10 +99,9 @@ impl App {
             rail::Act::SetRepeat(of, repeat) => self.set_flow(of, |flow| flow.repeat = repeat),
             rail::Act::SetShuffle(of, on) => self.set_flow(of, |flow| flow.shuffle = on),
             rail::Act::SectionColor(id, slot) => {
-                self.remember(None);
-                self.engine
-                    .0
-                    .edit_plan(|plan| plan.set_section_color(id, slot));
+                self.engine.0.edit_plan_as(Edit::new("Set colour"), |plan| {
+                    plan.set_section_color(id, slot)
+                });
                 if let Some(ring) = &mut self.rail.ring {
                     ring.colors = false;
                 }
@@ -129,7 +136,7 @@ impl App {
 
     /// Has `of` move as `change` leaves its flow, or says why it can't.
     fn set_flow(&mut self, of: FlowOf, change: impl FnOnce(&mut Flow)) {
-        self.try_edit(|plan| {
+        self.try_edit("Set flow", |plan| {
             let mut flow = plan.flow_of(of).ok_or(SpanError::Missing)?;
             change(&mut flow);
             plan.set_flow(of, flow)

@@ -635,7 +635,6 @@ impl App {
                 };
                 // After the step the service is at, or at the plan's end.
                 let after = self.engine.0.current_step().map(|step| step.id);
-                self.remember(None);
                 self.engine.0.add_resource(after, &resource);
                 self.preload()
             }

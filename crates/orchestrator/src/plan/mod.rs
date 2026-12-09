@@ -432,6 +432,20 @@ impl Plan {
         report
     }
 
+    /// Whether this plan and `other` are the same to the operator: alike
+    /// but for the colours sections are shown in and the counters new ids
+    /// come from, which only go up. An edit and its opposite (a note made
+    /// and taken away again) leave one the same as it was.
+    pub(crate) fn same_as(&self, other: &Plan) -> bool {
+        let (mut a, mut b) = (self.clone(), other.clone());
+        a.keep_section_colors();
+        b.keep_section_colors();
+        for plan in [&mut a, &mut b] {
+            (plan.next_id, plan.next_span, plan.next_note) = (0, 0, 0);
+        }
+        a == b
+    }
+
     /// A step with a new id, not yet in the plan.
     fn new_step(&mut self, label: impl Into<String>, action: Action) -> Step {
         let mut step = Step::new(label, action);

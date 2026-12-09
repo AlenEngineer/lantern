@@ -13,6 +13,7 @@
 mod config;
 mod dashboard;
 mod handlers;
+mod input;
 mod keys;
 mod library;
 mod media;
@@ -21,6 +22,7 @@ mod output;
 mod own;
 mod phone;
 mod plan;
+mod popover;
 mod run;
 mod script;
 mod settings;
@@ -53,14 +55,16 @@ use crate::library::search::SearchMsg;
 use crate::library::search::SearchState;
 use crate::library::shelf::ShelfMsg;
 use crate::library::{lengths, shelf, side, thumbs};
+use crate::media::audition::{Audition, AuditionMsg};
 use crate::media::youtube::Downloads;
 use crate::media::{youtube, yt_titles};
 use crate::mode::{ModeMsg, ShowMsg};
 use crate::output::{fit, outputs};
-use crate::plan::drag::{Drag, Half};
+use crate::plan::drag::{Carry, Half};
 use crate::plan::files::{PlanFilesMsg, Plans, Store};
 use crate::plan::fill::{self, usage};
 use crate::plan::{edit, files, pane, rail, track};
+use crate::popover::{Popover, PopoverMsg};
 use crate::script::{Script, Ui};
 use crate::stage::Stage;
 use crate::stage_view::slide;
@@ -248,6 +252,8 @@ enum Message {
     Shelf(ShelfMsg),
     /// The mode switch, the service's start and end, and the rehearsal.
     Mode(ModeMsg),
+    /// A sound heard while planning, apart from the stage.
+    Audition(AuditionMsg),
     /// A move through what is on stage.
     Show(ShowMsg),
     /// The search and the YouTube picker.
@@ -266,6 +272,8 @@ enum Message {
     /// Goes to this slide or page of what the preview holds, on this
     /// screen.
     PreviewFrame(usize),
+    /// Something done in the popover over the dashboard, or opening one.
+    Popover(PopoverMsg),
 }
 
 /// A deck left for something one of its slides plays or links to.
@@ -308,6 +316,8 @@ struct App {
     look: Look,
     /// Thumbnails for results and plan steps.
     thumbs: thumbs::Thumbs,
+    /// A sound heard while planning, on a player apart from the stage.
+    pub(crate) audition: Audition,
     /// YouTube titles being asked for, for the open plan.
     titles: Arc<yt_titles::Titles>,
     /// How long each library file plays, measured once and kept.
@@ -349,8 +359,10 @@ struct App {
     last_click: Option<(Clicked, Instant)>,
     /// The plan row (and its half) under the pointer.
     hovered: Option<(StepId, Half)>,
-    /// The plan row the button went down on, while it's held.
-    drag: Option<Drag>,
+    /// What the button went down on to carry, while it's held: rows of
+    /// the plan, or a file, folder or step of the library, or results of
+    /// the search, on their way in.
+    carry: Option<Carry>,
     /// What the open plan asked of the library when it was last given it
     /// (its own folders, its Bibles), to notice when another plan or an
     /// edit asks for something else.
@@ -376,6 +388,9 @@ struct App {
     pub(crate) plan_edit: edit::PlanEditState,
     pub(crate) side_panel: side::SidePanelState,
     pub(crate) phone: phone::RemoteFeedState,
+    /// What is open over the dashboard and has the keyboard: a step's
+    /// sound being picked, a text slide being written.
+    pub(crate) popover: Option<Popover>,
 }
 
 impl App {
@@ -406,14 +421,33 @@ impl App {
         let screens = outputs::Memory::new(&store.data());
         let last_sound = outputs::Memory::named(&store.data(), "sound-output");
         let lengths = lengths::Lengths::start(&store.data());
+        let thumbs = thumbs::Thumbs::start(&store.data());
+        // Once indexed, the library's files are measured and thumbnailed
+        // ahead of being looked at, behind whatever is on screen.
+        let (warm_lengths, warm_thumbs) = (lengths.clone(), thumbs.clone());
+        library.0.warm_with(Arc::new(move |resources| {
+            let lengths = warm_lengths.warm(resources.iter().map(|r| &**r));
+            let thumbs = warm_thumbs.warm(resources.iter().map(|r| &**r));
+            if lengths + thumbs > 0 {
+                log(format!(
+                    "library: warming {lengths} lengths and {thumbs} thumbnails"
+                ));
+            }
+        }));
         let usage = usage::Usage::read(&store.data());
         // The look where a plan says nothing of its own.
         engine.0.set_default_look(config.stage.clone());
         let plans = Plans::start(store, &engine.0);
         // YouTube's titles in saved plans are kept no longer than YouTube
         // allows: the old ones are fetched again, off to the side.
+        let titles = Arc::new(yt_titles::Titles::with_cache(
+            &plans.store().data().join(yt_titles::CACHE),
+        ));
         let (saved, open) = (plans.store().clone(), plans.file().map(Path::to_path_buf));
-        std::thread::spawn(move || yt_titles::refresh_saved(&saved, open.as_deref()));
+        let refreshing = titles.clone();
+        std::thread::spawn(move || {
+            yt_titles::refresh_saved(&refreshing, &saved, open.as_deref());
+        });
         let mut app = App {
             media: Stage::new(downloads.0.clone()),
             engine,
@@ -424,8 +458,9 @@ impl App {
             colors: config.colors.clone().map(palette::Source::new),
             slides: fit::Splitter::new(&config.stage),
             look: config.stage.clone(),
-            thumbs: thumbs::Thumbs::start(),
-            titles: Arc::default(),
+            thumbs,
+            audition: Audition::default(),
+            titles,
             lengths,
             usage,
             plan_scrolled: 0.0,
@@ -444,7 +479,7 @@ impl App {
             selected: None,
             last_click: None,
             hovered: None,
-            drag: None,
+            carry: None,
             plan_needs: library::PlanNeeds::default(),
             parts: HashMap::new(),
             scrub: None,
@@ -462,6 +497,7 @@ impl App {
             plan_edit: edit::PlanEditState::default(),
             side_panel: side::SidePanelState::default(),
             phone: phone::RemoteFeedState::default(),
+            popover: None,
         };
         app.motion.still = app.config.no_motion;
         app.check_palette();
@@ -516,9 +552,15 @@ impl App {
         // the phone.
         // What going on would go back round, and where the service is:
         // after, a step that went back round lights its line.
-        let edits = self.plan_edit.edits;
+        let edits = self.engine.0.plan_edits();
         let round = self.engine.0.follows_back();
         let was_at = self.engine.0.current_step().map(|step| step.id);
+        // Under an open popover its own keys are its messages.
+        let routed = match &message {
+            Message::Key { op, .. } => self.popover_key(*op),
+            _ => None,
+        };
+        let message = routed.map_or(message, Message::Popover);
         let task = match self.refused(&message) {
             Some(why) => {
                 log(format!("mode: {why}"));
@@ -535,15 +577,15 @@ impl App {
             self.side_panel.look_and_timing = None;
         }
         // An edit that put a section over its time shows it tipping.
-        if self.plan_edit.edits != edits
-            && let Some(before) = self.plan_edit.undo.last()
+        if self.engine.0.plan_edits() != edits
+            && let Some(before) = self.engine.0.plan_before_edit()
         {
             let after = self.engine.0.plan();
             // What each section holds, as the plan's total counts it.
             let told = |plan: &Plan| {
                 lantern_engine::timing::schedule(plan, &|step| self.loaded_length(step))
             };
-            let (holds, held) = (told(&after), told(before));
+            let (holds, held) = (told(&after), told(&before));
             let over = |told: &lantern_engine::Schedule, section: &Step| match section.action {
                 Action::Section {
                     budget: Some(budget),
@@ -573,31 +615,42 @@ impl App {
         self.motion
             .stage_shows(self.stage.program.as_ref().map(|scene| scene.id));
         self.sync_lock();
+        self.sync_audition();
+        // Warming the library waits while anything may be on the projector.
+        let showing = self.service.mode != mode::Mode::Plan;
+        self.lengths.hold_warming(showing);
+        self.thumbs.hold_warming(showing);
         self.motion.mode_is(self.service.mode);
         self.motion.empty_plan(self.engine.0.plan_is_empty());
         // The gap opens where what is held would land, as that moves.
-        match (&self.drag, &self.shelf.carried) {
-            // Just picked up: its gap is where it was, open already.
-            (Some(drag), _) if drag.moving && self.motion.no_gap() => {
-                match drag.landing == Some(drag.home) {
-                    true => self.motion.lands_open(drag.home),
-                    false => self.motion.lands_at(drag.landing),
+        match self.carrying() {
+            // Rows just picked up: their gap is where they were, open
+            // already.
+            Some(rows) if rows.is_rows() && self.motion.no_gap() => {
+                match rows.landing == Some(rows.home) {
+                    true => self.motion.lands_open(rows.home),
+                    false => self.motion.lands_at(rows.landing),
                 }
                 self.motion.picked_up();
             }
-            (Some(drag), _) if drag.moving => self.motion.lands_at(drag.landing),
-            (_, Some(held)) if held.moving => {
-                let landing = self.carry_landing(&self.engine.0.plan());
+            // What is carried in opens a place only where it would go
+            // in: not off the plan, nor where it can't, nor onto a step.
+            Some(carry) => {
+                let landing = match carry.is_rows() {
+                    true => carry.landing,
+                    false => carry.gap().map(|(at, ..)| at),
+                };
                 self.motion.lands_at(landing);
             }
-            _ => self.motion.nothing_held(),
+            None => self.motion.nothing_held(),
         }
         // The gap is as far in as what is held would land, and the
         // section it would be a part of lights up.
-        if let Some((_, level, section)) = self.carry_target(&self.engine.0.plan()) {
+        if let Some((_, level, section)) = self.carry_gap() {
             self.motion.gap_is_in(pane::INDENT * f32::from(level));
             self.motion.hosted_by(section);
         }
+        self.sync_popover();
         self.sync_parts();
         self.sync_changed();
         self.sync_shelf();
@@ -748,6 +801,7 @@ impl App {
             || self.library.0.indexing()
             || self.thumbs.busy()
             || self.titles.busy()
+            || self.audition.playing().is_some()
             || self.searching.picker.is_some()
         {
             subscriptions.push(

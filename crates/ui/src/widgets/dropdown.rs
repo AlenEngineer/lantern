@@ -4,7 +4,9 @@
 //! Replaces raw `iced::widget::pick_list` so menus:
 //! - open downward whenever they fit below the trigger (flipping upward only
 //!   when genuinely clipped by the viewport),
-//! - close on `Escape` and capture the key,
+//! - own the keyboard while open: `Escape` closes, the arrows and Enter pick,
+//!   other plain keys are swallowed, and each is [claimed](crate::claim) so
+//!   the app's own Escape doesn't also fire,
 //! - swallow outside clicks instead of mutating covered rows, and
 //! - block hover events on lower layers while open.
 
@@ -313,6 +315,62 @@ struct MenuOverlay<'a, 'b, T, Message> {
     text_size: f32,
 }
 
+impl<T, Message> MenuOverlay<'_, '_, T, Message>
+where
+    T: Clone,
+{
+    /// A key pressed while the menu is open, and whether the menu took it.
+    ///
+    /// The open menu is the topmost thing on screen, so it owns the
+    /// keyboard: Escape closes it, the arrows and Enter pick, and any other
+    /// key without Ctrl or Alt is swallowed, so Delete or a typed letter
+    /// can't reach the rows the menu covers. Every key it takes it also
+    /// [claims](crate::claim), so the app's own listener (which hears
+    /// captured keys too) leaves it be: Escape that closed a menu doesn't
+    /// also close the settings it was in. Ctrl and Alt keys go on to the
+    /// app, which decides by what is open under the menu.
+    fn on_key(
+        &mut self,
+        key: &keyboard::Key,
+        modifiers: keyboard::Modifiers,
+        shell: &mut Shell<'_, Message>,
+    ) -> bool {
+        match key {
+            keyboard::Key::Named(Named::Escape) => self.state.is_open = false,
+            keyboard::Key::Named(Named::ArrowDown) if !self.options.is_empty() => {
+                self.state.hovered_option = Some(match self.state.hovered_option {
+                    Some(i) => (i + 1) % self.options.len(),
+                    None => 0,
+                });
+            }
+            keyboard::Key::Named(Named::ArrowUp) if !self.options.is_empty() => {
+                self.state.hovered_option = Some(match self.state.hovered_option {
+                    Some(0) | None => self.options.len() - 1,
+                    Some(i) => i - 1,
+                });
+            }
+            keyboard::Key::Named(Named::Enter) => {
+                if let Some(option) = self
+                    .state
+                    .hovered_option
+                    .and_then(|idx| self.options.get(idx))
+                {
+                    shell.publish((self.on_select)(option.clone()));
+                }
+                self.state.is_open = false;
+            }
+            _ if modifiers.control() || modifiers.command() || modifiers.alt() => return false,
+            // A modifier on its own is no key press of the menu's.
+            keyboard::Key::Named(
+                Named::Shift | Named::Control | Named::Alt | Named::Super | Named::Meta,
+            ) => return false,
+            _ => {}
+        }
+        crate::claim::claim(key);
+        true
+    }
+}
+
 impl<T, Message> MenuOverlay<'_, '_, T, Message> {
     fn row_height(&self) -> f32 {
         (self.text_size * 1.3 + 10.0).max(26.0)
@@ -384,50 +442,11 @@ where
         let menu = layout.bounds();
 
         match event {
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(Named::Escape),
-                ..
-            }) => {
-                self.state.is_open = false;
-                shell.capture_event();
-                shell.request_redraw();
-            }
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(Named::ArrowDown),
-                ..
-            }) if !self.options.is_empty() => {
-                let next = match self.state.hovered_option {
-                    Some(i) => (i + 1) % self.options.len(),
-                    None => 0,
-                };
-                self.state.hovered_option = Some(next);
-                shell.capture_event();
-                shell.request_redraw();
-            }
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(Named::ArrowUp),
-                ..
-            }) if !self.options.is_empty() => {
-                let prev = match self.state.hovered_option {
-                    Some(0) | None => self.options.len() - 1,
-                    Some(i) => i - 1,
-                };
-                self.state.hovered_option = Some(prev);
-                shell.capture_event();
-                shell.request_redraw();
-            }
-            Event::Keyboard(keyboard::Event::KeyPressed {
-                key: keyboard::Key::Named(Named::Enter),
-                ..
-            }) => {
-                if let Some(idx) = self.state.hovered_option
-                    && let Some(option) = self.options.get(idx)
-                {
-                    shell.publish((self.on_select)(option.clone()));
+            Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+                if self.on_key(key, *modifiers, shell) {
+                    shell.capture_event();
+                    shell.request_redraw();
                 }
-                self.state.is_open = false;
-                shell.capture_event();
-                shell.request_redraw();
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) => {
                 let hovered = cursor.position().and_then(|pt| self.option_at(menu, pt));
@@ -564,6 +583,73 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open_menu<'a, 'b>(
+        state: &'b mut State,
+        options: &'b [&'static str],
+        on_select: &'b (dyn Fn(&'static str) -> &'static str + 'a),
+    ) -> MenuOverlay<'a, 'b, &'static str, &'static str> {
+        state.is_open = true;
+        MenuOverlay {
+            palette: Palette::default(),
+            options,
+            selected: None,
+            on_select,
+            state,
+            trigger: Rectangle::new(Point::ORIGIN, Size::new(160.0, 28.0)),
+            text_size: BODY,
+        }
+    }
+
+    #[test]
+    fn escape_closes_the_menu_and_is_claimed_from_the_app() {
+        let mut state = State::default();
+        let options = ["A", "B"];
+        let pick = |option| option;
+        let mut menu = open_menu(&mut state, &options, &pick);
+        let mut published = Vec::new();
+        let mut shell = Shell::new(&mut published);
+        let escape = keyboard::Key::Named(Named::Escape);
+        assert!(menu.on_key(&escape, keyboard::Modifiers::empty(), &mut shell));
+        assert!(!menu.state.is_open, "Escape closes it");
+        assert!(
+            crate::claim::take(&escape),
+            "and the app's listener is told the key was the menu's"
+        );
+        assert!(published.is_empty());
+    }
+
+    #[test]
+    fn an_open_menu_swallows_plain_keys_and_lets_ctrl_through() {
+        let mut state = State::default();
+        let options = ["A", "B"];
+        let pick = |option| option;
+        let mut menu = open_menu(&mut state, &options, &pick);
+        let mut published = Vec::new();
+        let mut shell = Shell::new(&mut published);
+        let delete = keyboard::Key::Named(Named::Delete);
+        assert!(
+            menu.on_key(&delete, keyboard::Modifiers::empty(), &mut shell),
+            "Delete can't reach the rows under the menu"
+        );
+        assert!(menu.state.is_open, "and doesn't close it");
+        assert!(crate::claim::take(&delete));
+        let z = keyboard::Key::Character("z".into());
+        assert!(
+            !menu.on_key(&z, keyboard::Modifiers::CTRL, &mut shell),
+            "Ctrl keys are the app's to judge"
+        );
+        assert!(!crate::claim::take(&z));
+        // Down picks the first, Enter takes it and closes.
+        let down = keyboard::Key::Named(Named::ArrowDown);
+        let enter = keyboard::Key::Named(Named::Enter);
+        assert!(menu.on_key(&down, keyboard::Modifiers::empty(), &mut shell));
+        assert!(menu.on_key(&enter, keyboard::Modifiers::empty(), &mut shell));
+        assert!(crate::claim::take(&down) && crate::claim::take(&enter));
+        assert!(!menu.state.is_open);
+        drop(shell);
+        assert_eq!(published, vec!["A"]);
+    }
 
     #[test]
     fn menu_opens_downward_when_it_fits_even_in_lower_half() {

@@ -3,7 +3,6 @@
 //! search) and buttons to move or remove it, and new steps go right after
 //! it.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use iced::widget::{Space, button, container, row, text, text_input, tooltip};
@@ -13,30 +12,32 @@ use lantern_engine::{Action, Kind, Plan, Step, StepId};
 use crate::handlers::PlanEditMsg;
 use crate::keys::{self, Op};
 use crate::plan::files::PlanFilesMsg;
+use crate::popover::{PopoverMsg, TextGoes, written_text};
 use crate::ui::length;
 use crate::ui::look::{self, Icon, META, Tone};
 use crate::ui::palette::Palette;
 use crate::{App, Message};
 
 /// What editing the plan holds while it is under way: the steps picked
-/// together, the note open, what is typed and not yet taken, the section
-/// ends being pulled, and the plans kept for undo and redo.
+/// together, the note open, what is typed and not yet taken, and the
+/// section ends being pulled. The plans kept for undo and redo are the
+/// engine's ([`lantern_engine::History`]).
 #[derive(Default)]
 pub(crate) struct PlanEditState {
     /// The steps picked together, with the selected one: Ctrl and a
     /// click adds or drops one, Shift and a click takes all from the
     /// selected step to there. Empty when only one is selected.
     pub(crate) picked: Vec<StepId>,
-    /// The note open, what it says as it is written, and whether an undo
-    /// step was kept for this writing.
+    /// The note open, and what it says as it is written.
     pub(crate) note_open: Option<lantern_engine::NoteId>,
     pub(crate) note_text: iced::widget::text_editor::Content,
-    pub(crate) note_kept: bool,
     /// The time of day a section should be over by, as it is typed.
     pub(crate) done_typed: Option<(StepId, String)>,
-    /// How many edits have been kept for undo: one more says the plan
-    /// was just edited.
-    pub(crate) edits: u64,
+    /// What was just taken off the plan, for the banner that offers to
+    /// bring it back, and the engine's count of edits
+    /// ([`lantern_engine::Engine::plan_edits`]) once it was: another edit
+    /// after it puts the banner away.
+    pub(crate) removed: Option<(String, u64)>,
     /// The foot of a section held: the section, and the row it
     /// would end at if let go now.
     pub(crate) foot: Option<(StepId, Option<StepId>)>,
@@ -56,14 +57,6 @@ pub(crate) struct PlanEditState {
     pub(crate) target_typed: Option<String>,
     /// The part of a step being edited in its row.
     pub(crate) editing: Option<(StepId, Part)>,
-    /// The plan before each edit, newest last, for Ctrl+Z.
-    pub(crate) undo: Vec<Plan>,
-    /// The plans Ctrl+Z took back from, newest last, for doing again.
-    /// A new edit empties it.
-    pub(crate) redo: Vec<Plan>,
-    /// The step whose fields are being typed in, so its keystrokes undo as
-    /// one edit.
-    pub(crate) typing: Option<StepId>,
     /// Lengths being typed that don't read as one yet ("4:"), by step.
     pub(crate) drafts: std::collections::HashMap<StepId, String>,
     /// The slide a step's sound starts at, as it is being typed: it may
@@ -246,7 +239,8 @@ impl App {
 
     /// What only this step has to offer, for the line under its name:
     /// what a live slot searches, a sound to play with it and where in
-    /// it that starts, a copy of a file from outside the media folders.
+    /// it that starts, a text slide's words, a copy of a file from
+    /// outside the media folders.
     /// `None` for a step with none of those.
     pub(crate) fn step_own_actions(&self, step: &Step) -> Option<Element<'_, Message>> {
         let p = self.palette;
@@ -285,27 +279,22 @@ impl App {
                 Message::PlanEdit(PlanEditMsg::EditStep(Some((id, Part::Search)))),
             ));
         }
+        // Its sound: picked in a popover of the library's sounds and
+        // videos, whatever the search or the library has picked.
         if takes_sound(step) {
-            let picked = self
-                .searching
-                .search
-                .picked()
-                .filter(|resource| resource.kind == Kind::Audio);
-            // With no sound on it and none picked there is nothing to
-            // press: how to give it one is said where its sources are,
-            // in its look and timing.
-            match (&step.sound, picked) {
-                (Some(sound), _) => {
-                    any = true;
+            any = true;
+            let pick = Message::Popover(PopoverMsg::OpenSound(id));
+            match &step.sound {
+                Some(sound) => {
                     actions = actions.push(small(
                         worded(Icon::Music, "sound", p.primary),
                         Tone::Selected,
                         format!(
-                            "Plays {} with it, from slide {}. Click to take it off",
+                            "Plays {} with it, from slide {}. Click to choose another or take it off",
                             sound.resource.title,
                             sound.from + 1
                         ),
-                        Message::PlanEdit(PlanEditMsg::StepSound(id, None)),
+                        pick,
                     ));
                     // Where in the step it starts: the slide's number.
                     actions = actions.push(lantern_ui::hinted(
@@ -326,17 +315,25 @@ impl App {
                         tooltip::Position::Top,
                     ));
                 }
-                (None, Some(sound)) => {
-                    any = true;
+                None => {
                     actions = actions.push(small(
-                        worded(Icon::Music, "play the picked sound", p.primary),
+                        worded(Icon::Music, "sound…", p.primary),
                         Tone::Plain,
-                        format!("Play {} with this step", sound.title),
-                        Message::PlanEdit(PlanEditMsg::StepSound(id, Some(Arc::clone(sound)))),
+                        "Choose a sound or a video to play with this step".into(),
+                        pick,
                     ));
                 }
-                (None, None) => {}
             }
+        }
+        // A text slide's words open again in the box they were written in.
+        if written_text(step).is_some() {
+            any = true;
+            actions = actions.push(small(
+                worded(Icon::Pencil, "edit text", p.primary),
+                Tone::Plain,
+                "Change the words this step shows".into(),
+                Message::Popover(PopoverMsg::OpenText(TextGoes::Replace(id))),
+            ));
         }
         // A file from outside the media folders may move or be deleted:
         // a copy kept with the plan won't.

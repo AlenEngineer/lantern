@@ -4,7 +4,8 @@ use std::time::{Duration, SystemTime};
 use lantern_resource::Resource;
 use serde::{Deserialize, Serialize};
 
-use crate::{Action, Ending, Flow, FlowOf, Place, Plan, Repeat, SpanId, Step, StepId};
+use crate::history::{Edit, History};
+use crate::{Action, Ending, Flow, FlowOf, Place, Plan, Repeat, SpanId, Step, StepId, timing};
 
 /// Something that was put on stage.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,6 +43,9 @@ pub struct Session {
     now: Option<Duration>,
     /// How many times the plan has changed: [`revision`](Self::revision).
     revision: u64,
+    /// Each edit's plan before it, for undo and redo, and which revision
+    /// is saved.
+    history: History,
 }
 
 /// A step still to come, as the service will reach it.
@@ -74,6 +78,74 @@ fn counted(group: Group) -> FlowOf {
     group.map_or(FlowOf::Plan, FlowOf::Span)
 }
 
+/// A section on the road ahead that holds out for a time of its own.
+#[derive(Debug, Clone)]
+struct Held {
+    /// Its heading.
+    id: StepId,
+    /// The rows it holds.
+    rows: std::ops::Range<usize>,
+    /// When, from now, its time is up.
+    until: Duration,
+}
+
+/// Going on from the row `from` (none: not started) to the row `to` of
+/// `plan`, `after` from now: each section in `held` left behind ends,
+/// and what follows waits till its time is up; each section with a time
+/// of its own that `to` is in begins, and one with no steps passed over
+/// on the way begins and ends again. Going back, as a loop or the plan coming again does, it
+/// only leaves what `to` is not in and begins what it is in.
+fn pass(plan: &Plan, held: &mut Vec<Held>, from: Option<usize>, to: usize, after: &mut Duration) {
+    let leave = |held: &mut Vec<Held>, row: usize, after: &mut Duration| {
+        held.retain(|section| {
+            let inside = section.rows.contains(&row);
+            if !inside {
+                *after = (*after).max(section.until);
+            }
+            inside
+        });
+    };
+    let begin = |held: &mut Vec<Held>, heading: usize, after: Duration| {
+        let id = plan.steps()[heading].id;
+        if held.iter().any(|section| section.id == id) {
+            return;
+        }
+        if let Some(own) = timing::own_time(plan, heading) {
+            held.push(Held {
+                id,
+                rows: heading + 1..plan.group_end(heading),
+                until: after + own,
+            });
+        }
+    };
+    let first = match from {
+        None => Some(0),
+        Some(from) if from < to => Some(from + 1),
+        Some(_) => None,
+    };
+    // Passed over going on: only a section with no steps, which takes
+    // its time all the same. One with steps begins at its first that
+    // comes.
+    let steps = plan.steps();
+    let empty = |heading: usize| {
+        steps[heading + 1..plan.group_end(heading)]
+            .iter()
+            .all(Step::is_section)
+    };
+    for row in first.map_or(to..to, |first| first..to) {
+        leave(held, row, after);
+        if steps[row].is_section() && empty(row) {
+            begin(held, row, *after);
+        }
+    }
+    leave(held, to, after);
+    for id in plan.within(to) {
+        if let Some(heading) = plan.position(id) {
+            begin(held, heading, *after);
+        }
+    }
+}
+
 impl Session {
     /// A session that hasn't started yet.
     pub fn new(plan: Plan) -> Self {
@@ -88,7 +160,15 @@ impl Session {
                 .map_or(1, |since| since.as_nanos() as u64 | 1),
             now: None,
             revision: 0,
+            history: History::default(),
         }
+        .saved()
+    }
+
+    /// The same session, with the plan as it is counted as saved.
+    fn saved(mut self) -> Self {
+        self.history.mark_saved(self.revision);
+        self
     }
 
     /// The plan.
@@ -105,9 +185,54 @@ impl Session {
         self.revision
     }
 
-    /// Edits the plan. If the current step is removed, the cursor moves to the
-    /// step before it, so the next [`next`](Self::next) lands on what followed.
+    /// Edits the plan, kept for undo as "Edit": see
+    /// [`edit_as`](Self::edit_as).
     pub fn edit<R>(&mut self, f: impl FnOnce(&mut Plan) -> R) -> R {
+        self.edit_as(&Edit::new("Edit"), f)
+    }
+
+    /// Edits the plan. If the current step is removed, the cursor moves
+    /// to the step before it, so the next [`next`](Self::next) lands on
+    /// what followed. An edit that changes the plan is kept for undo as
+    /// `edit` says ([`History`]); one that changes nothing is not, so a
+    /// look at the plan through here is only a look.
+    pub fn edit_as<R>(&mut self, edit: &Edit, f: impl FnOnce(&mut Plan) -> R) -> R {
+        let (was, result) = self.change(f);
+        if let Some(was) = was {
+            let was_at = self.revision;
+            self.revision += 1;
+            self.history.record(
+                (was, was_at),
+                (&self.plan, self.revision),
+                edit,
+                Plan::same_as,
+            );
+        }
+        result
+    }
+
+    /// Changes the plan without it being an edit the operator made, such
+    /// as a video's title fetched again: it isn't kept for undo, and
+    /// every plan kept for undo and redo takes it too. A plan that was
+    /// saved stays counted as saved. Returns what `f` did to the plan
+    /// itself.
+    pub fn amend<R>(&mut self, f: impl Fn(&mut Plan) -> R) -> R {
+        let (was, result) = self.change(&f);
+        if was.is_some() {
+            let was_at = self.revision;
+            self.revision += 1;
+            self.history.arrived(was_at, self.revision);
+        }
+        self.history.amend(&|plan: &mut Plan| {
+            f(plan);
+        });
+        result
+    }
+
+    /// Runs `f` on the plan, keeping each section's colour and the
+    /// cursor where they can be. Returns the plan before it, where `f`
+    /// changed anything.
+    fn change<R>(&mut self, f: impl FnOnce(&mut Plan) -> R) -> (Option<Plan>, R) {
         let before = self.current_index();
         // Each section keeps the colour it is shown in, whatever the edit
         // moves; an edit that changes nothing changes no colour either.
@@ -124,10 +249,17 @@ impl Session {
                 }
             }
             if bare == was {
-                self.plan = was;
+                self.plan = was.clone();
                 changed = false;
             }
         }
+        self.keep_cursor(before);
+        (changed.then_some(was), result)
+    }
+
+    /// After a change, a cursor whose step is gone, that was at `before`,
+    /// is on the step before it.
+    fn keep_cursor(&mut self, before: Option<usize>) {
         if let (Some(index), None) = (before, self.current_index()) {
             let steps = self.plan.steps();
             self.cursor = steps[..index.min(steps.len())]
@@ -136,16 +268,79 @@ impl Session {
                 .find(|s| !s.is_section())
                 .map(|s| s.id);
         }
-        if changed {
-            self.revision += 1;
-        }
-        result
     }
 
-    /// Swaps in a different plan and starts over. The log is kept.
+    /// Takes the newest edit back. Returns its name, or `None` with
+    /// nothing to undo. The service stays where it is, on the step
+    /// before where that step is gone.
+    pub fn undo(&mut self) -> Option<std::borrow::Cow<'static, str>> {
+        let (plan, at, label) = self.history.undo(self.plan.clone(), self.revision)?;
+        self.put_back(plan, at);
+        Some(label)
+    }
+
+    /// Does the newest edit undone again. Returns its name, or `None`
+    /// with nothing to redo.
+    pub fn redo(&mut self) -> Option<std::borrow::Cow<'static, str>> {
+        let (plan, at, label) = self.history.redo(self.plan.clone(), self.revision)?;
+        self.put_back(plan, at);
+        Some(label)
+    }
+
+    /// Makes the plan `plan`, the state that was at revision `at`.
+    fn put_back(&mut self, plan: Plan, at: u64) {
+        let before = self.current_index();
+        self.plan = plan;
+        self.keep_cursor(before);
+        self.revision += 1;
+        self.history.arrived(at, self.revision);
+    }
+
+    /// The edits kept for undo and redo, and which revision is saved.
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    /// Ends a run of merged edits: the next is undone by itself.
+    pub fn seal(&mut self) {
+        self.history.seal();
+    }
+
+    /// The newest edit runs together with the next ones that have
+    /// `merge` ([`History::continue_as`]).
+    pub fn continue_as(&mut self, merge: crate::history::Merge) {
+        self.history.continue_as(merge);
+    }
+
+    /// The plan as it is now is the one saved.
+    pub fn mark_saved(&mut self) {
+        self.history.mark_saved(self.revision);
+    }
+
+    /// The plan as it was at `revision` is the one saved: written out
+    /// from a copy taken then. Changed since, it is not saved as it is.
+    pub fn mark_saved_at(&mut self, revision: u64) {
+        self.history.mark_saved(revision);
+    }
+
+    /// The plan is not saved anywhere, as it is now or as it was.
+    pub fn forget_saved(&mut self) {
+        self.history.forget_saved();
+    }
+
+    /// Whether the plan is other than the one saved: its revision isn't
+    /// the saved one.
+    pub fn is_dirty(&self) -> bool {
+        self.history.is_dirty(self.revision)
+    }
+
+    /// Swaps in a different plan and starts over. The log is kept; the
+    /// edits of the plan before are forgotten, and the new plan counts
+    /// as saved ([`forget_saved`](Self::forget_saved) says it isn't).
     pub fn replace_plan(&mut self, plan: Plan) {
         self.plan = plan;
         self.revision += 1;
+        self.history.restart(self.revision);
         self.reset();
     }
 
@@ -184,13 +379,20 @@ impl Session {
 
     /// The road ahead: what comes after the step that is on, in the
     /// order the service will reach it, at most `most` of them. `length`
-    /// is how long a step takes, and `left` how long the step that is on
-    /// has still to go. The time of day moves on with the steps, so a
-    /// repeat until a time ends where it will.
+    /// is how long a step takes, `left` how long the step that is on
+    /// has still to go, and `now` the time it is, for how long a section
+    /// under way has been going. The time of day moves on with the
+    /// steps, so a repeat until a time ends where it will.
+    ///
+    /// A section with a time of its own ([`timing::own_time`]) holds
+    /// what follows it until that is up, where its steps are over
+    /// sooner: the same rule the [timing](timing::timing) of the service
+    /// goes by, so the road and the sections' ends agree.
     pub fn ahead(
         &self,
         length: impl Fn(&Step) -> Duration,
         left: Duration,
+        now: SystemTime,
         most: usize,
     ) -> Vec<Coming> {
         let mut road = Session {
@@ -202,25 +404,65 @@ impl Session {
             seed: self.seed,
             now: self.now,
             revision: self.revision,
+            history: History::default(),
         };
         let base = self.now;
         let (mut start, mut after) = match self.cursor {
             Some(_) => (Duration::ZERO, left),
             None => (Duration::ZERO, Duration::ZERO),
         };
+        // The sections under way that hold out for a time of their own,
+        // and when from now it is up.
+        let mut held: Vec<Held> = self
+            .current_index()
+            .map(|at| self.plan.within(at))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|id| {
+                let heading = self.plan.position(id)?;
+                let own = timing::own_time(&self.plan, heading)?;
+                let stop = self.plan.group_end(heading);
+                let began = self.plan.steps()[heading + 1..stop]
+                    .iter()
+                    .filter_map(|step| self.entered(step.id))
+                    .min();
+                let elapsed = began
+                    .and_then(|began| now.duration_since(began).ok())
+                    .unwrap_or_default();
+                Some(Held {
+                    id,
+                    rows: heading + 1..stop,
+                    until: own.saturating_sub(elapsed),
+                })
+            })
+            .collect();
         let mut found = Vec::new();
         while found.len() < most {
             // Cut off there and then: what is on ends at that time.
             if let (Some(base), Some(cut)) = (base, road.cut_at()) {
                 after = after.min(cut.saturating_sub(base).max(start));
             }
-            road.now = base.map(|base| base + after);
-            let joined = road.current_index().is_some_and(|at| road.plan.goes_on(at));
+            let from = road.current_index();
+            // Where it goes is told by the time it gets there: after any
+            // section it leaves has had its time.
+            let before = after;
+            if let Some((to, _)) = road.following() {
+                let mut trial = held.clone();
+                let mut when = before;
+                pass(&road.plan, &mut trial, from, to, &mut when);
+                road.now = base.map(|base| base + when);
+            }
+            let joined = from.is_some_and(|at| road.plan.goes_on(at));
             let Some(step) = road.next() else {
                 break;
             };
             let id = step.id;
             let took = length(step);
+            let Some(to) = road.current_index() else {
+                break;
+            };
+            after = before;
+            pass(&road.plan, &mut held, from, to, &mut after);
             found.push(Coming {
                 step: id,
                 round: road.counting(id).map_or(0, |(_, round)| round),
@@ -610,28 +852,62 @@ impl Session {
         label: impl Into<String>,
         action: Action,
     ) -> StepId {
-        self.revision += 1;
-        let Some(at) = after
-            .and_then(|id| self.plan.position(id))
-            .or(self.current_index())
-        else {
-            return self.plan.insert(self.plan.len(), label, action);
+        let at_current = self.current_index();
+        self.edit_as(&Edit::new("Add step"), |plan| {
+            Self::insert_into(plan, at_current, after, label, action)
+        })
+    }
+
+    /// Inserts `steps` one after another, the first where
+    /// [`insert_after`](Self::insert_after) puts one, as one edit: one
+    /// undo takes them all back. Returns their ids, in order.
+    pub fn insert_all_after(
+        &mut self,
+        after: Option<StepId>,
+        steps: Vec<(String, Action)>,
+    ) -> Vec<StepId> {
+        let at_current = self.current_index();
+        let edit = match steps.len() {
+            1 => Edit::new("Add step"),
+            n => Edit::new(format!("Add {n} steps")),
+        };
+        self.edit_as(&edit, |plan| {
+            let mut after = after;
+            let mut ids = Vec::new();
+            for (label, action) in steps {
+                let id = Self::insert_into(plan, at_current, after, label, action);
+                after = Some(id);
+                ids.push(id);
+            }
+            ids
+        })
+    }
+
+    fn insert_into(
+        plan: &mut Plan,
+        current: Option<usize>,
+        after: Option<StepId>,
+        label: impl Into<String>,
+        action: Action,
+    ) -> StepId {
+        let Some(at) = after.and_then(|id| plan.position(id)).or(current) else {
+            return plan.insert(plan.len(), label, action);
         };
         // In the same section as the step it follows, though that
         // section ended at it; right after a heading, in that section.
-        let step = &self.plan.steps()[at];
+        let step = &plan.steps()[at];
         let section = match step.is_section() {
             true => Some(step.id),
-            false => self.plan.within(at).last().copied(),
+            false => plan.within(at).last().copied(),
         };
         let to = Place {
             index: at + 1,
             section,
         };
         let label = label.into();
-        match self.plan.insert_at(to, label.clone(), action.clone()) {
+        match plan.insert_at(to, label.clone(), action.clone()) {
             Ok(id) => id,
-            Err(_) => self.plan.insert(at + 1, label, action),
+            Err(_) => plan.insert(at + 1, label, action),
         }
     }
 
@@ -789,6 +1065,277 @@ mod tests {
         assert!(s.log()[0].planned && !s.log()[1].planned);
     }
 
+    // ----- Undo, redo and what is saved ------------------------------------
+
+    use crate::{Edit, Merge, PlanCommand, UNDO_DEPTH};
+
+    fn titles(s: &Session) -> Vec<String> {
+        s.plan()
+            .steps()
+            .iter()
+            .map(|step| step.label.clone())
+            .collect()
+    }
+
+    #[test]
+    fn every_edit_is_kept_for_undo_and_comes_back_with_redo() {
+        let mut s = session();
+        assert!(!s.is_dirty(), "a new session's plan is as it came");
+        assert_eq!(s.history().undo_label(), None);
+        let before = s.plan().clone();
+        s.edit_as(&Edit::new("Add Offering"), |plan| {
+            plan.push("Offering", Action::Blank)
+        });
+        // A look changes nothing, so nothing is kept for it.
+        s.edit(|plan| plan.len());
+        assert_eq!(s.history().undo_len(), 1);
+        assert_eq!(s.history().undo_label(), Some("Add Offering"));
+        assert!(s.is_dirty());
+        let after = s.plan().clone();
+
+        assert_eq!(s.undo().as_deref(), Some("Add Offering"));
+        assert_eq!(s.plan(), &before);
+        assert!(!s.is_dirty(), "back to what was saved");
+        assert_eq!(s.history().redo_label(), Some("Add Offering"));
+        assert_eq!(s.undo(), None, "nothing more");
+
+        assert_eq!(s.redo().as_deref(), Some("Add Offering"));
+        assert_eq!(s.plan(), &after);
+        assert!(s.is_dirty());
+        assert_eq!(s.redo(), None);
+    }
+
+    #[test]
+    fn the_edits_the_app_used_to_skip_are_undone_too() {
+        let mut s = session();
+        let welcome = s.plan().steps()[0].id;
+        let start = s.plan().clone();
+        let commands = [
+            PlanCommand::SetStarts {
+                starts: crate::timing::TimeOfDay::parse("10:30"),
+            },
+            PlanCommand::SetTarget {
+                target: Some(Duration::from_secs(3600)),
+            },
+            PlanCommand::SetTemplate { template: true },
+            PlanCommand::RemoveSteps { ids: vec![welcome] },
+        ];
+        for command in commands {
+            let edit = command.edit();
+            s.edit_as(&edit, |plan| plan.apply_command(command))
+                .unwrap();
+        }
+        assert_eq!(s.history().undo_label(), Some("Remove step"));
+        assert!(s.plan().get(welcome).is_none());
+        let mut undone = Vec::new();
+        while let Some(label) = s.undo() {
+            undone.push(label.to_string());
+        }
+        assert_eq!(
+            undone,
+            [
+                "Remove step",
+                "Make template",
+                "Set target",
+                "Set start time"
+            ]
+        );
+        assert_eq!(s.plan(), &start);
+    }
+
+    #[test]
+    fn a_refused_edit_is_not_kept() {
+        let mut s = session();
+        let refused = PlanCommand::RenameStep {
+            id: StepId(99),
+            label: "x".into(),
+        };
+        let edit = refused.edit();
+        let revision = s.revision();
+        assert!(
+            s.edit_as(&edit, |plan| plan.apply_command(refused))
+                .is_err()
+        );
+        assert_eq!(s.history().undo_len(), 0);
+        assert_eq!(s.revision(), revision);
+        assert!(!s.is_dirty());
+    }
+
+    #[test]
+    fn keystrokes_on_one_step_undo_as_one_until_something_else_comes() {
+        let mut s = session();
+        let welcome = s.plan().steps()[0].id;
+        let typing = |s: &mut Session, label: &str| {
+            let command = PlanCommand::RenameStep {
+                id: welcome,
+                label: label.into(),
+            };
+            let edit = command.edit();
+            s.edit_as(&edit, |plan| plan.apply_command(command))
+                .unwrap();
+        };
+        for label in ["W", "We", "Wel"] {
+            typing(&mut s, label);
+        }
+        assert_eq!(s.history().undo_len(), 1, "one run of typing");
+        s.seal();
+        typing(&mut s, "Welc");
+        assert_eq!(s.history().undo_len(), 2, "sealed, the next is its own");
+        s.edit(|plan| plan.push("x", Action::Note));
+        typing(&mut s, "Welco");
+        assert_eq!(s.history().undo_len(), 4, "another edit came between");
+        let edits = s.history().edits();
+        assert_eq!(edits, 6, "each keystroke counts as an edit made");
+        s.undo();
+        assert_eq!(s.plan().steps()[0].label, "Welc");
+        s.undo();
+        s.undo();
+        assert_eq!(s.plan().steps()[0].label, "Wel");
+        s.undo();
+        assert_eq!(s.plan().steps()[0].label, "Welcome");
+    }
+
+    #[test]
+    fn a_pull_put_back_where_it_began_leaves_nothing_to_undo_and_stays_saved() {
+        let mut s = session();
+        let start = s.plan().clone();
+        let pull = Edit::new("Move section start").merging(Merge::Gesture);
+        s.edit_as(&pull, |plan| plan.move_to(plan.steps()[0].id, 2));
+        s.edit_as(&pull, |plan| plan.move_to(plan.steps()[0].id, 1));
+        assert_eq!(s.history().undo_len(), 1);
+        assert!(s.is_dirty());
+        let back = start.clone();
+        s.edit_as(&pull, |plan| *plan = back);
+        assert_eq!(s.plan(), &start);
+        assert_eq!(s.history().undo_len(), 0, "nothing to take back");
+        assert!(!s.is_dirty(), "as it was saved");
+    }
+
+    #[test]
+    fn a_made_note_and_its_writing_undo_together_and_an_empty_one_leaves_nothing() {
+        let mut s = session();
+        let welcome = s.plan().steps()[0].id;
+        let start = s.plan().clone();
+        let note = s
+            .edit_as(&Edit::new("Add note"), |plan| {
+                plan.add_note(&[crate::NoteOn::Step(welcome)], "")
+            })
+            .unwrap();
+        s.continue_as(Merge::Note(note));
+        for text in ["M", "Mi"] {
+            let command = PlanCommand::SetNoteText {
+                id: note,
+                text: text.into(),
+            };
+            let edit = command.edit();
+            s.edit_as(&edit, |plan| plan.apply_command(command))
+                .unwrap();
+        }
+        assert_eq!(s.history().undo_len(), 1);
+        assert_eq!(s.history().undo_label(), Some("Add note"));
+        s.undo();
+        assert_eq!(s.plan(), &start, "the note and what it said, at once");
+
+        // Made and let go empty: as if it never was.
+        let note = s
+            .edit_as(&Edit::new("Add note"), |plan| {
+                plan.add_note(&[crate::NoteOn::Step(welcome)], "")
+            })
+            .unwrap();
+        s.continue_as(Merge::Note(note));
+        let gone = PlanCommand::RemoveNote { id: note };
+        let edit = gone.edit();
+        s.edit_as(&edit, |plan| plan.apply_command(gone)).unwrap();
+        assert_eq!(s.plan().notes().len(), 0);
+        assert_eq!(s.history().undo_len(), 0, "nothing to undo");
+    }
+
+    #[test]
+    fn undo_keeps_no_more_than_its_depth() {
+        let mut s = session();
+        for n in 0..UNDO_DEPTH + 5 {
+            s.edit(|plan| plan.push(format!("{n}"), Action::Note));
+        }
+        assert_eq!(s.history().undo_len(), UNDO_DEPTH);
+        while s.undo().is_some() {}
+        assert_eq!(s.plan().len(), 3 + 5, "the oldest five stay done");
+    }
+
+    #[test]
+    fn what_is_saved_follows_its_revision_through_undo_and_redo() {
+        let mut s = session();
+        s.edit(|plan| plan.push("a", Action::Note));
+        s.mark_saved();
+        assert!(!s.is_dirty());
+        s.edit(|plan| plan.push("b", Action::Note));
+        assert!(s.is_dirty());
+        s.undo();
+        assert!(!s.is_dirty(), "back at the saved state");
+        s.undo();
+        assert!(s.is_dirty(), "before it");
+        s.redo();
+        assert!(!s.is_dirty());
+        s.redo();
+        assert!(s.is_dirty());
+        s.forget_saved();
+        s.undo();
+        assert!(s.is_dirty(), "saved nowhere now");
+
+        // Saved from a copy taken earlier: an edit since keeps it dirty.
+        let at = s.revision();
+        s.edit(|plan| plan.push("c", Action::Note));
+        s.mark_saved_at(at);
+        assert!(s.is_dirty());
+        s.undo();
+        assert!(!s.is_dirty());
+    }
+
+    #[test]
+    fn another_plan_forgets_the_edits_and_counts_as_saved() {
+        let mut s = session();
+        s.edit(|plan| plan.push("a", Action::Note));
+        s.replace_plan(Plan::new("Evening"));
+        assert_eq!(s.history().undo_len(), 0);
+        assert_eq!(s.undo(), None, "never back into the plan before");
+        assert!(!s.is_dirty());
+    }
+
+    #[test]
+    fn an_amend_is_no_edit_and_reaches_the_plans_kept_for_undo() {
+        let mut s = session();
+        s.edit(|plan| plan.push("a", Action::Note));
+        s.mark_saved();
+        let retitle = |plan: &mut Plan| {
+            let id = plan.steps()[0].id;
+            plan.get_mut(id).unwrap().label = "Bienvenida".into();
+        };
+        s.amend(retitle);
+        assert!(!s.is_dirty(), "a saved plan stays saved");
+        assert_eq!(s.history().undo_len(), 1, "nothing new to undo");
+        s.undo();
+        assert_eq!(titles(&s)[0], "Bienvenida", "the plan undone to has it");
+        assert!(s.is_dirty());
+        s.redo();
+        assert_eq!(titles(&s), ["Bienvenida", "Worship", "Prayer", "a"]);
+        assert!(!s.is_dirty());
+    }
+
+    #[test]
+    fn undo_while_running_keeps_the_place_or_the_step_before() {
+        let mut s = session();
+        s.next(); // Welcome
+        s.next(); // Worship
+        let worship = s.current().unwrap().id;
+        s.edit(|plan| plan.push("Offering", Action::Blank));
+        s.undo();
+        assert_eq!(s.current().map(|step| step.id), Some(worship));
+        // A step put in, gone again with the service on it.
+        let added = s.insert_after(None, "Song", Action::Blank);
+        s.goto(added);
+        s.undo();
+        assert_eq!(s.current().map(|step| step.id), Some(worship));
+    }
+
     #[test]
     fn insert_after_current() {
         let mut s = session();
@@ -944,7 +1491,12 @@ mod tests {
 
     fn road(session: &Session, left: u64, most: usize) -> String {
         session
-            .ahead(|_| Duration::from_secs(60), Duration::from_secs(left), most)
+            .ahead(
+                |_| Duration::from_secs(60),
+                Duration::from_secs(left),
+                SystemTime::now(),
+                most,
+            )
             .iter()
             .map(|coming| {
                 let label = &session.plan().get(coming.step).unwrap().label;
@@ -984,7 +1536,12 @@ mod tests {
         session.next();
         session.next();
         let ahead: Vec<StepId> = session
-            .ahead(|_| Duration::from_secs(60), Duration::ZERO, 100)
+            .ahead(
+                |_| Duration::from_secs(60),
+                Duration::ZERO,
+                SystemTime::now(),
+                100,
+            )
             .iter()
             .map(|coming| coming.step)
             .collect();
@@ -1044,10 +1601,20 @@ mod tests {
         let mut joined = session.clone();
         joined.edit(|plan| plan.flow.joined = true);
         joined.next();
-        let ahead = joined.ahead(|_| Duration::from_secs(60), Duration::ZERO, 2);
+        let ahead = joined.ahead(
+            |_| Duration::from_secs(60),
+            Duration::ZERO,
+            SystemTime::now(),
+            2,
+        );
         assert!(ahead.iter().all(|coming| coming.joined));
         session.next();
-        let ahead = session.ahead(|_| Duration::from_secs(60), Duration::ZERO, 2);
+        let ahead = session.ahead(
+            |_| Duration::from_secs(60),
+            Duration::ZERO,
+            SystemTime::now(),
+            2,
+        );
         assert!(ahead.iter().all(|coming| !coming.joined));
     }
 

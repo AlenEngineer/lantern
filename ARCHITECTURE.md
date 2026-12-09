@@ -481,8 +481,9 @@ left open:
 - **Multiple outputs**: named outputs (main stage, stage display for
   musicians showing the next stanza, livestream overlay) with their own
   program and blackout.
-- **Thumbnails and durations**: partly done. The app makes thumbnails on
-  background threads (`thumbs.rs`) and reads lengths of time the operator
-  types (`length.rs`), and the stage reports a video's duration. Still
-  open: an enrichment step after scanning, in the sources, so a result
+- **Thumbnails and durations**: partly done. Once the library is indexed,
+  the app warms its files' thumbnails (`thumbs.rs`, kept on disk by path
+  and change time) and media lengths (`lengths.rs`) on background threads,
+  behind what a view waits on (`library/queue.rs`), and the stage reports
+  a video's duration. Still open: doing it in the sources, so a result
   carries both before it is shown.

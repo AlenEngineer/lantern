@@ -714,6 +714,11 @@ pub fn with_key(what: &str, op: Op) -> String {
     format!("{what} · {}", label(op))
 }
 
+/// Held by the tests that press Escape through [`key_event`]: one that
+/// has a menu claim it must not have its claim taken by another's press.
+#[cfg(test)]
+pub(crate) static ESCAPE_CLAIMS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A key press as a message: an op, or text typed while the search box
 /// didn't have focus, which goes into it. Held keys don't repeat (except
 /// picking), so holding Ctrl+B can't flicker the projector.
@@ -735,6 +740,11 @@ pub fn key_event(
     else {
         return None;
     };
+    // An open menu took the key for itself (it is on top of everything):
+    // Escape that closed it mustn't also close what it was in.
+    if lantern_ui::claim::take(&key) {
+        return None;
+    }
     if RECORDING.load(Ordering::Relaxed) {
         if repeat {
             return None;
@@ -886,6 +896,7 @@ mod tests {
 
     #[test]
     fn arrows_step_only_through_an_empty_search() {
+        let _escape = ESCAPE_CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             op(press(Key::Named(Named::ArrowRight), NONE, TYPING)),
             Some((Op::In, true))
@@ -906,6 +917,22 @@ mod tests {
             op(press(Key::Named(Named::Backspace), NONE, TYPING)),
             Some((Op::DropBang, true)),
             "only an empty box gives up its chip"
+        );
+    }
+
+    #[test]
+    fn a_key_an_open_menu_claimed_is_not_the_apps() {
+        let _escape = ESCAPE_CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
+        let escape = Key::Named(Named::Escape);
+        lantern_ui::claim::claim(&escape);
+        assert!(
+            press(escape.clone(), NONE, TYPING).is_none(),
+            "the menu closed on it"
+        );
+        assert_eq!(
+            op(press(escape, NONE, TYPING)),
+            Some((Op::ClearSearch, false)),
+            "the next Escape, with no menu open, is the app's"
         );
     }
 

@@ -1365,7 +1365,12 @@ mod tests {
     }
 
     fn road_of(session: &Session, played: &[StepId], shut: &dyn Fn(StepId) -> bool) -> Road {
-        let ahead = session.ahead(|_| Duration::from_secs(60), Duration::ZERO, 50);
+        let ahead = session.ahead(
+            |_| Duration::from_secs(60),
+            Duration::ZERO,
+            std::time::SystemTime::now(),
+            50,
+        );
         lay(
             session.plan(),
             played,

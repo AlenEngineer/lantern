@@ -5,6 +5,7 @@
 pub(crate) mod gallery;
 pub(crate) mod lengths;
 pub(crate) mod paths;
+pub(crate) mod queue;
 pub(crate) mod search;
 pub(crate) mod shelf;
 pub(crate) mod side;
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-use lantern_engine::{Engine, Plan, SourceId};
+use lantern_engine::{Engine, Plan, Resource, SourceId};
 use lantern_source_bible::{Bible, BibleSource, Book, Translation};
 use lantern_source_brave::BraveImages;
 use lantern_source_clock::ClockSource;
@@ -82,6 +83,11 @@ impl PlanNeeds {
     }
 }
 
+/// What is done with the library's resources each time they are indexed
+/// or a folder is scanned again: their lengths and thumbnails are warmed
+/// ahead of being looked at ([`Library::warm_with`]).
+pub(crate) type Warm = Arc<dyn Fn(&[Arc<Resource>]) + Send + Sync>;
+
 /// The configured sources and the index's progress.
 pub struct Library {
     engine: Arc<Engine>,
@@ -100,6 +106,8 @@ pub struct Library {
     generation: AtomicU64,
     /// The Bibles the config loaded, as their books, for a picker.
     outlines: Mutex<Vec<Outline>>,
+    /// What warms the library's files once indexed, once there is one.
+    warm: Arc<Mutex<Option<Warm>>>,
 }
 
 /// A Bible's books, chapters and verses, without its text: what a picker
@@ -161,6 +169,7 @@ impl Library {
             changes: Arc::default(),
             generation: AtomicU64::new(0),
             outlines: Mutex::new(Vec::new()),
+            warm: Arc::default(),
         });
         library.apply(config);
         library
@@ -196,14 +205,31 @@ impl Library {
             for line in summary(Some(&reports)) {
                 log(line);
             }
-            // Watch the folders from now on: a change scans its source again.
-            let watching = watch::start(folders, Arc::clone(engine), Arc::clone(&library.changes));
+            // What was indexed is warmed behind whatever is looked at.
+            warm(engine, &library.warm, None);
+            // Watch the folders from now on: a change scans its source
+            // again, and warms what it found.
+            let (scanning, warming) = (Arc::clone(engine), Arc::clone(&library.warm));
+            let watching = watch::start(
+                folders,
+                Arc::clone(engine),
+                Arc::clone(&library.changes),
+                move |source| warm(&scanning, &warming, Some(source)),
+            );
             *library.watch.lock().unwrap_or_else(|e| e.into_inner()) = watching;
             if library.generation.load(Ordering::SeqCst) == generation {
                 *library.lock() = Some(reports);
                 library.done.notify_all();
             }
         });
+    }
+
+    /// Warms the library's files with `with` from now on: what is indexed
+    /// now at once, off to the side, and after every index and scan.
+    pub(crate) fn warm_with(&self, with: Warm) {
+        *self.warm.lock().unwrap_or_else(|e| e.into_inner()) = Some(with);
+        let (engine, warming) = (Arc::clone(&self.engine), Arc::clone(&self.warm));
+        std::thread::spawn(move || warm(&engine, &warming, None));
     }
 
     fn lock(&self) -> MutexGuard<'_, Option<Vec<Indexed>>> {
@@ -242,6 +268,22 @@ impl Library {
     pub fn problems(&self) -> Vec<String> {
         problems(self.lock().as_deref())
     }
+}
+
+/// Hands what is indexed, or only `source`'s, to whatever warms it.
+fn warm(engine: &Engine, warming: &Mutex<Option<Warm>>, source: Option<&SourceId>) {
+    let Some(warm) = warming.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return;
+    };
+    // Taken out of the index first, so no search waits on the warming.
+    let resources: Vec<Arc<Resource>> = engine
+        .searcher()
+        .index()
+        .resources()
+        .filter(|resource| source.is_none_or(|source| resource.id.belongs_to(source)))
+        .cloned()
+        .collect();
+    warm(&resources);
 }
 
 fn problems(reports: Option<&[Indexed]>) -> Vec<String> {

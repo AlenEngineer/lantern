@@ -21,7 +21,7 @@ use crate::handlers::{PlanEditMsg, PointerMsg, SidePanelMsg};
 use crate::keys::{self, Op};
 use crate::media::pixels::{Pixels, looks_soft};
 use crate::mode::ModeMsg;
-use crate::plan::drag::Half;
+use crate::plan::drag::{Carry, Half};
 use crate::plan::edit::{
     NewStep, Part, goes_on_when, insertion_gap, insertion_mark, insertion_words,
 };
@@ -172,6 +172,30 @@ impl Rows {
             Rows::Line => 44.0,
         }
     }
+}
+
+/// The loops, drawn orders and joins letting go where `aimed` is would
+/// cut.
+fn drag_cuts(aimed: &crate::plan::drag::Aimed) -> Vec<lantern_engine::SpanId> {
+    match &aimed.outcome {
+        Err(refusal) => refusal.cuts().to_vec(),
+        Ok(_) => Vec::new(),
+    }
+}
+
+/// `row` ringed as the step a sound carried would play with.
+fn onto_ring<'a>(p: Palette, row: Element<'a, Message>) -> Element<'a, Message> {
+    container(row)
+        .style(move |_| container::Style {
+            background: Some(Palette::tint(p.primary, 0.10).into()),
+            border: iced::Border {
+                color: p.primary,
+                width: 2.0,
+                radius: 9.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// What the place of a file carried in from the library goes by, among the
@@ -1365,7 +1389,8 @@ pub(crate) fn kind_word(resource: &Resource) -> Option<&str> {
     }
 }
 
-/// A length as a row says it: `4:00` when known, `~4 min` when guessed,
+/// A length as a row says it: `4:00` when known or set, `~4:00` when
+/// guessed (a file still being measured, or one that couldn't say),
 /// nothing for a guess of nothing.
 fn length_words(estimate: Estimate) -> String {
     match estimate.basis {
@@ -1451,8 +1476,11 @@ impl App {
         {
             status = status.push(readiness);
         }
-        if let Some(notice) = self.plan_notice(&plan) {
+        if let Some(notice) = self.plan_notice() {
             status = status.push(notice);
+        }
+        if let Some(banner) = self.removed_banner() {
+            pane = pane.push(banner);
         }
         // While planning, a section carried says at the foot how to set
         // how far in it goes, past what the row under the pointer says.
@@ -1521,7 +1549,7 @@ impl App {
         )
         .clip(true);
         let items: Vec<&Step> = plan.steps().iter().filter(|s| !s.is_section()).collect();
-        let save: Option<Element<'_, Message>> = if self.plan_files.plans.is_dirty(plan) {
+        let save: Option<Element<'_, Message>> = if self.plan_files.plans.is_dirty(&self.engine.0) {
             // In a run an icon, clear of the run's own buttons.
             let act: Element<'_, Message> = match planning {
                 true => pill(p, "Save", Tone::Selected, PILL_SMALL, Some(op(Op::Save))).into(),
@@ -1558,14 +1586,19 @@ impl App {
             // The sliders' button, and Save or its tick: the name keeps
             // them their room.
             const TUNE: f32 = 35.0;
-            let saving = match (self.plan_files.plans.is_dirty(plan), save.is_some()) {
+            // Undo and Redo.
+            const HISTORY: f32 = 62.0;
+            let saving = match (
+                self.plan_files.plans.is_dirty(&self.engine.0),
+                save.is_some(),
+            ) {
                 (true, _) => widgets::steady("Save", BODY) + 32.0,
                 (false, true) => 34.0,
                 (false, false) => 0.0,
             };
             // The pill round the name: its padding and the chevron.
             const AROUND: f32 = 40.0;
-            let name_room = room - TUNE - saving - 18.0 - AROUND;
+            let name_room = room - TUNE - HISTORY - saving - 18.0 - AROUND;
             // Pressed, the list of plans takes the plan's place, the name
             // lit while it shows; pressed again, the plan is back.
             let chevron = look::icon(Icon::Down, 14.0, p.primary).rotation(match browsing {
@@ -1592,6 +1625,7 @@ impl App {
                 keys::with_key("Your plans", Op::Open),
                 tooltip::Position::Bottom,
             ));
+            header = header.push(self.history_buttons());
             let open = self.plan_panel_open();
             header = header.push(hinted(
                 p,
@@ -1643,13 +1677,79 @@ impl App {
         header.push(save).into()
     }
 
+    /// "Removed “Prayer” · Undo", right after a step was taken off the
+    /// plan and until the next edit: the way back without knowing the key.
+    pub(crate) fn removed_banner(&self) -> Option<Element<'_, Message>> {
+        let p = self.palette;
+        let (what, at) = self.plan_edit.removed.as_ref()?;
+        if *at != self.engine.0.plan_edits() || self.engine.0.undo_label().is_none() {
+            return None;
+        }
+        let undo = hinted(
+            p,
+            pill(p, "Undo", Tone::Selected, PILL_SMALL, Some(op(Op::Undo))),
+            keys::with_key("Bring it back", Op::Undo),
+            tooltip::Position::Top,
+        );
+        Some(
+            container(
+                row![
+                    text(format!("Removed {what}"))
+                        .size(META)
+                        .color(p.on_surface_variant)
+                        .width(Fill),
+                    undo,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .padding([0, 8])
+            .into(),
+        )
+    }
+
+    /// Undo and Redo, as buttons beside the plan's name, each saying in
+    /// its hint what it would take back or do again. Dim when there is
+    /// nothing to.
+    fn history_buttons(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let button_for = |icon, label: Option<String>, what: &str, key: Op| {
+            let color = match label.is_some() {
+                true => p.on_surface_variant,
+                false => iced::Color {
+                    a: 0.35,
+                    ..p.on_surface_variant
+                },
+            };
+            let hint = match &label {
+                Some(label) => keys::with_key(&format!("{what}: {label}"), key),
+                None => format!("Nothing to {}", what.to_lowercase()),
+            };
+            hinted(
+                p,
+                button(look::icon(icon, 15.0, color))
+                    .padding([9, 8])
+                    .on_press_maybe(label.map(|_| op(key)))
+                    .style(look::strip_item(p, Tone::Plain)),
+                hint,
+                tooltip::Position::Bottom,
+            )
+        };
+        row![
+            button_for(Icon::Undo, self.engine.0.undo_label(), "Undo", Op::Undo),
+            button_for(Icon::Redo, self.engine.0.redo_label(), "Redo", Op::Redo),
+        ]
+        .spacing(0)
+        .into()
+    }
+
     /// The last save or open: its error, or that it worked while nothing
     /// has changed since.
-    fn plan_notice(&self, plan: &Plan) -> Option<Element<'_, Message>> {
+    fn plan_notice(&self) -> Option<Element<'_, Message>> {
         let p = self.palette;
         let (message, color) = match self.plan_files.plans.notice.as_ref()? {
             Notice::Failed(why) => (why, p.error),
-            Notice::Done(_) if self.plan_files.plans.is_dirty(plan) => return None,
+            Notice::Done(_) if self.plan_files.plans.is_dirty(&self.engine.0) => return None,
             Notice::Done(what) => (what, p.on_surface_variant),
         };
         // On as many lines as it takes: an export's result or an error's
@@ -1679,22 +1779,22 @@ impl App {
             .max()
             .map(|last| (last..plan.group_end(last)).last().unwrap_or(last))
             .filter(|_| {
-                self.plan_edit.picked.len() > 1
-                    && self.can_edit()
-                    && self.drag.as_ref().is_none_or(|drag| !drag.moving)
+                self.plan_edit.picked.len() > 1 && self.can_edit() && self.carrying_rows().is_none()
             })
             .map(|last| plan.steps()[last].id);
         // What a shuffle has given already this round, wherever it stands.
         let drawn = self.engine.0.drawn_before();
         // While a drag moves, its rows leave the list and a gap opens where
         // they'd land; the editing strip and marks step aside.
-        let moving = self.drag.as_ref().filter(|drag| drag.moving);
+        let moving = self.carrying_rows();
         let carried = moving.map_or(&[][..], |drag| drag.carried.as_slice());
-        // What is carried in from the library opens the same gap.
-        let held = self.shelf.carried.as_ref().filter(|held| held.moving);
-        // Where it would land, as the plan has it: before which of the
-        // rows that stay, how far in, and in which section.
-        let target = self.carry_target(plan);
+        // What is carried in from the library or the search opens the
+        // same gap.
+        let held = self.carrying_in();
+        // Where it would land, as letting go there would make it: before
+        // which of the rows that stay, how far in, and in which section.
+        // Onto a step, no place opens.
+        let target = self.carry_gap();
         let landing = target.map(|(at, ..)| at);
         // It opens as it comes, so the rows under it are moved aside and
         // not thrown there.
@@ -1723,11 +1823,17 @@ impl App {
             .filter(|drag| !drag.is_section())
             .map(|drag| drag.carried.iter().copied().take(PLACES).collect())
             // Files carried in from the library have a step's place each.
-            .or_else(|| held.map(|held| (0..held.rows().min(PLACES)).map(held_place).collect()))
+            .or_else(|| {
+                held.map(|held| {
+                    (0..held.payload.rows().min(PLACES))
+                        .map(held_place)
+                        .collect()
+                })
+            })
             .unwrap_or_default();
         let blockwise = moving
             .filter(|drag| drag.is_section())
-            .map(|drag| drag.step);
+            .and_then(|drag| drag.step);
         let gap_tall = match (stepwise.len(), blockwise) {
             (0, None) => gap_tall,
             (0, Some(_)) => step_rows.head_room() + HEAD_LINE + ruler.map_or(0.0, |_| RULER_TALL),
@@ -1844,7 +1950,7 @@ impl App {
                 }
                 (true, None) => container(drop_gap(
                     p,
-                    held.map(crate::library::shelf::Carried::title)
+                    held.map(|held| held.payload.title(plan))
                         .unwrap_or_default(),
                 ))
                 .padding(iced::Padding::default().left(gap_in))
@@ -2011,14 +2117,18 @@ impl App {
         };
         let fill_section = self.side_panel.filling().map(|fill| fill.section);
         let mut closed = closing.is_none();
+        // The place closing is in sight: what is let go is aimed as if it
+        // were shut already.
+        let mut closing_shown = false;
         let mut filled = fill_at.is_none();
         for row in &rows_listed {
             let index = index_of(row);
             if let (Some(index), Some((at, left))) = (index, closing.filter(|_| !closed))
                 && rest_at(index) >= at
             {
-                put!(closing_gap(left));
+                put!(track::seen(track::Key::Closing, &places, closing_gap(left)));
                 closed = true;
+                closing_shown = true;
             }
             let fills = match *row {
                 Listed::Foot(section) => fill_section == Some(section),
@@ -2243,7 +2353,8 @@ impl App {
             put!(track::seen(track::Key::Fill, &places, proposed));
         }
         if let Some((_, left)) = closing.filter(|_| !closed) {
-            put!(closing_gap(left));
+            put!(track::seen(track::Key::Closing, &places, closing_gap(left)));
+            closing_shown = true;
         }
         rows = rows.push(list);
         if self.selected.is_none() && current.is_none() && !plan.is_empty() && moving.is_none() {
@@ -2305,6 +2416,7 @@ impl App {
                 .iter()
                 .copied()
                 .chain(gapped.then_some(track::Key::Gap))
+                .chain(closing_shown.then_some(track::Key::Closing))
                 .collect(),
         );
         // The spans beside the line: each from the first to the last of
@@ -2357,10 +2469,9 @@ impl App {
         // in says which time round it is.
         // What letting go of the steps being carried would do to the
         // loops and drawn orders they are in.
-        let (would_cut, would_leave) = match self.carry_check(plan) {
-            Some(Err(lantern_engine::CarryError::Crosses(spans))) => (spans, Vec::new()),
-            Some(Ok(carried)) => (Vec::new(), carried.left),
-            _ => (Vec::new(), Vec::new()),
+        let (would_cut, would_leave) = match moving.and_then(|drag| drag.aimed.as_ref()) {
+            Some(aimed) => (drag_cuts(aimed), aimed.left.clone()),
+            None => (Vec::new(), Vec::new()),
         };
         // A join is the line between its dots: one that letting go would
         // cut, or that was just not cut, is coloured as a loop's would be.
@@ -2976,9 +3087,14 @@ impl App {
             mouse_area(Space::new().width(Fill).height(Fill))
                 .on_enter(Message::Pointer(PointerMsg::Hover(Some((id, half)))))
         };
+        // A sound carried onto it lights it up: let go, it plays with it.
+        let row = match self.carrying().and_then(Carry::onto) == Some(id) {
+            true => onto_ring(self.palette, row),
+            false => row,
+        };
         let area = mouse_area(stack![row, column![half(Half::Upper), half(Half::Lower)]])
             .on_exit(Message::Pointer(PointerMsg::Unhover(id)));
-        if self.drag.as_ref().is_some_and(|drag| drag.moving) {
+        if self.carrying_rows().is_some() {
             area.interaction(mouse::Interaction::Grabbing).into()
         } else if self.balk.is_some_and(|(_, pulled)| pulled) {
             // Pulled at in a run that won't let it move.
@@ -3098,8 +3214,7 @@ impl App {
         // While planning, the line under its name says what there is to
         // say.
         let said = said.filter(|_| facts.is_none());
-        let selected =
-            self.selected == Some(step.id) && !self.drag.as_ref().is_some_and(|drag| drag.moving);
+        let selected = self.selected == Some(step.id) && self.carrying_rows().is_none();
         // The length is edited where it's read: on the selected row a click
         // on it turns it into its field. A live slot has none to set.
         let has_length = !matches!(step.action, Action::Live { .. });
@@ -3158,7 +3273,7 @@ impl App {
         };
         // What can be done to the selected row comes up while the pointer
         // is on it, and never where its name is: rename and remove, small,
-        // at its end before its length, and what only this step offers
+        // between its name and its length, and what only this step offers
         // under its name. At rest it is as the other rows are, and so it
         // is while its name or length is typed: the field has the room.
         let acting = selected
@@ -3195,12 +3310,21 @@ impl App {
             line = line.push(self.row_picture(&facts.thumb, PICTURE));
         }
         let mut line = line.push(container(label).width(Fill).clip(true));
-        // Under the pointer, a row that can change says so, in its
-        // length's place so its name keeps its room: what would replace
-        // it, and the way to take it out. The selected row has all of
-        // that on its second line already.
-        let pointed = self.pointed(step.id);
-        if pointed {
+        // Under the pointer, a row that can change says so in a place of
+        // its own, between its name and its marks: what would replace
+        // it, and the way to take it out. Its length stays where it is
+        // read, so the pointer never takes its place. The selected row
+        // has all of that on its second line already; there, under the
+        // pointer, the same place has rename and remove. Its name comes
+        // first: in a plan too narrow for both, those give way, and the
+        // ring and the keys still do it all.
+        let controls_least = match facts {
+            Some(_) => CONTROLS_LEAST_TALL,
+            None => CONTROLS_LEAST_LINE,
+        };
+        if acting && self.plan_width() >= controls_least {
+            line = line.push(self.step_controls(step));
+        } else if self.pointed(step.id) {
             line = line.push(self.pointed_actions(step.id));
         }
         if place == Place::Current && shown && self.motion.by_phone() && self.motion.rung_by_phone()
@@ -3236,20 +3360,9 @@ impl App {
             )),
             None => line,
         };
-        // Its name comes first: in a plan too narrow for both, the
-        // controls give way, and the ring and the keys still do it all.
-        let controls_least = match facts {
-            Some(_) => CONTROLS_LEAST_TALL,
-            None => CONTROLS_LEAST_LINE,
-        };
-        let line = match (acting, pointed) {
-            (true, _) if self.plan_width() >= controls_least => {
-                line.push(self.step_controls(step)).push(end)
-            }
-            (true, _) => line.push(end),
-            (false, true) => line,
-            (false, false) => line.push(end),
-        };
+        // Its length last, in the same place on every row, under the
+        // pointer or not.
+        let line = line.push(end);
         // Its row is lit a shade more as it goes up, and settles.
         let fill = look::row_fill(p, tone);
         let fill = match ring {
@@ -4429,7 +4542,7 @@ impl App {
                 Half::Lower,
             )))))
             .on_exit(Message::Pointer(PointerMsg::Unhover(section)));
-        let area = match self.drag.as_ref().is_some_and(|drag| drag.moving) {
+        let area = match self.carrying_rows().is_some() {
             true => area.interaction(mouse::Interaction::Grabbing),
             false => area,
         };
@@ -4438,9 +4551,7 @@ impl App {
 
     /// Whether a section is being carried.
     pub(crate) fn carrying_section(&self) -> bool {
-        self.drag
-            .as_ref()
-            .is_some_and(|drag| drag.moving && drag.is_section())
+        self.carrying_rows().is_some_and(Carry::is_section)
     }
 
     /// A section over in a service, by the clock of its run.
@@ -4830,8 +4941,11 @@ impl App {
             .into()
     }
 
-    /// How long a step takes: `4:00` when known, `~4 min` when guessed,
-    /// nothing for a step that shows nothing.
+    /// How long a step takes: `4:00` when known or set, `~4:00` when
+    /// guessed, nothing for a step that shows nothing. A file's length is
+    /// measured ahead, once the library is indexed, so a guess stands only
+    /// while its file is still being measured or couldn't say
+    /// ([`Lengths`](crate::library::lengths::Lengths)).
     pub(crate) fn step_length(&self, step: &Step) -> String {
         length_words(lantern_engine::timing::estimate(
             step,
@@ -4962,7 +5076,7 @@ impl App {
         let open = self.engine.0.plan();
         if self.plan_files.plans.has_plan(&open) {
             let steps = open.steps().iter().filter(|s| !s.is_section()).count();
-            let detail = if self.plan_files.plans.is_dirty(&open) {
+            let detail = if self.plan_files.plans.is_dirty(&self.engine.0) {
                 format!("{} · unsaved changes", count(steps, "step"))
             } else {
                 count(steps, "step")
@@ -5442,7 +5556,8 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
 }
 
 /// Asks before `switch` replaces the plan: `leaving` a plan that's
-/// running, or else discarding one that was never saved.
+/// running, or else what to do with changes that aren't saved: save
+/// them first, discard them, or keep the plan.
 fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Element<'a, Message> {
     let then = match switch {
         Switch::New => "start a new one",
@@ -5459,27 +5574,39 @@ fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Eleme
         )
     } else {
         (
-            format!("“{}” was never saved. Discard it and {then}?", plan.title),
-            format!("{} saves it instead.", keys::label(Op::Save)),
+            format!(
+                "“{}” has changes that aren't saved. Save them and {then}?",
+                plan.title
+            ),
+            "Discard loses them; Keep editing stays on this plan.".to_string(),
             "Discard",
             Message::PlanFiles(PlanFilesMsg::Discard),
-            "Keep it",
+            "Keep editing",
         )
     };
+    let mut choices = row![].spacing(4);
+    if !leaving {
+        choices = choices.push(wide(pill(
+            p,
+            "Save",
+            Tone::Selected,
+            PILL_SMALL,
+            Some(Message::PlanFiles(PlanFilesMsg::SaveFirst)),
+        )));
+    }
+    let choices = choices
+        .push(wide(pill(p, yes, Tone::Danger, PILL_SMALL, Some(go))))
+        .push(wide(pill(
+            p,
+            no,
+            Tone::Plain,
+            PILL_SMALL,
+            Some(Message::PlanFiles(PlanFilesMsg::Close)),
+        )));
     column![
         text(ask).size(BODY),
         text(more).size(META).color(p.on_surface_variant),
-        row![
-            wide(pill(p, yes, Tone::Danger, PILL_SMALL, Some(go))),
-            wide(pill(
-                p,
-                no,
-                Tone::Plain,
-                PILL_SMALL,
-                Some(Message::PlanFiles(PlanFilesMsg::Close))
-            )),
-        ]
-        .spacing(4),
+        choices,
     ]
     .spacing(10)
     .padding([4, 8])

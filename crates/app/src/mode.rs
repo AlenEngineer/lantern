@@ -38,9 +38,10 @@ pub(crate) struct ModeState {
     pub(crate) unlocked: Option<Option<StepId>>,
     /// "End the service" was pressed once, awaiting confirmation.
     pub(crate) ending: lantern_ui::ConfirmState,
-    /// The `Run` pill in the mode switch was pressed once, awaiting confirmation
-    /// so a stray click on the tab bar does not start the service immediately.
-    pub(crate) starting_tab: lantern_ui::ConfirmState,
+    /// The service was asked to start once (the switch's Run, the strip's
+    /// Start or their key), awaiting the second ask, so one stray click or
+    /// key never starts a service.
+    pub(crate) arming_start: lantern_ui::ConfirmState,
     /// The stage window was asked to close once in a run or Live, awaiting
     /// confirmation.
     pub(crate) closing_stage: lantern_ui::ConfirmState,
@@ -78,11 +79,12 @@ pub(crate) struct ModeState {
 pub(crate) enum ModeMsg {
     /// The Plan or Live button of the mode switch.
     Set(Mode),
-    /// From planning to running the plan.
+    /// Every way into a service: the switch's Run, the strip's Start and
+    /// their key. The first ask arms it; a second, while armed, starts it.
     Start,
-    /// The `Run` pill in the mode switch: first press arms confirmation,
-    /// second press starts the service.
-    ArmRun,
+    /// "Start anyway", once the look round has said what it found: the
+    /// start was asked for twice already.
+    StartAnyway,
     /// The look round said something, and the service is not started.
     NotYet,
     /// From running back to planning: asked twice.
@@ -127,7 +129,7 @@ impl ModeState {
             mode: Mode::Plan,
             unlocked: None,
             ending: lantern_ui::ConfirmState::default(),
-            starting_tab: lantern_ui::ConfirmState::default(),
+            arming_start: lantern_ui::ConfirmState::default(),
             closing_stage: lantern_ui::ConfirmState::default(),
             resuming: None,
             starting: None,
@@ -271,6 +273,7 @@ fn does(message: &Message) -> Does {
             | PlanFilesMsg::SetTemplate(..)
             | PlanFilesMsg::Open(_)
             | PlanFilesMsg::Discard
+            | PlanFilesMsg::SaveFirst
             | PlanFilesMsg::Leave
             | PlanFilesMsg::Close
             | PlanFilesMsg::EditName
@@ -442,9 +445,9 @@ impl App {
         let moment = Instant::now();
         self.service.ending.sync(moment);
         if self.service.mode == Mode::Run {
-            self.service.starting_tab.disarm();
+            self.service.arming_start.disarm();
         } else {
-            self.service.starting_tab.sync(moment);
+            self.service.arming_start.sync(moment);
         }
         if self.service.mode == Mode::Plan || self.windows.stage.is_none() {
             self.service.closing_stage.disarm();
@@ -497,7 +500,38 @@ impl App {
         self.preload()
     }
 
-    /// From planning to running: the plan's first step goes on.
+    /// Every way into a service comes here: the switch's Run, the strip's
+    /// Start, their key and a script. The first ask only arms the start;
+    /// asked again while armed, the service starts
+    /// ([`start_service`](Self::start_service)).
+    pub(crate) fn ask_to_start(&mut self) -> Task<Message> {
+        if let Err(why) = self.op_in_mode(Op::Mode(Mode::Run)) {
+            self.refuse(why);
+            return Task::none();
+        }
+        if self.service.mode != Mode::Plan {
+            return Task::none();
+        }
+        if self.service.arming_start.press(Instant::now()) {
+            return self.start_service();
+        }
+        log("mode: asked to start the service; asked again, it starts");
+        Task::none()
+    }
+
+    /// Whether the service has started and waits at its first step for
+    /// the operator's Go: nothing is on the projector, and nothing plays,
+    /// until then.
+    pub(crate) fn waiting_to_begin(&self) -> bool {
+        self.service.mode == Mode::Run
+            && self.service.resuming.is_none()
+            && self.engine.0.current_step().is_none()
+    }
+
+    /// From planning to running, once the start was asked for twice
+    /// ([`ask_to_start`](Self::ask_to_start)). The plan waits at its first
+    /// step, lined up as Up next: nothing reaches the projector, and no
+    /// sound plays, until the operator says Go.
     pub(crate) fn start_service(&mut self) -> Task<Message> {
         let plan = self.engine.0.plan();
         if self.service.mode != Mode::Plan || !plan.steps().iter().any(|step| !step.is_section()) {
@@ -565,9 +599,9 @@ impl App {
         self.service.opened.clear();
         self.service.unlocked = None;
         self.service.ending.disarm();
-        self.service.starting_tab.disarm();
-        log("mode: the service starts");
-        self.op(Op::Next)
+        self.service.arming_start.disarm();
+        log("mode: the service starts, waiting at its first step for Go");
+        self.preload()
     }
 
     /// From running back to planning. Asked twice: the first press only
@@ -650,7 +684,7 @@ impl App {
                 } else {
                     END
                 };
-                PILL_WIDE + 8.0 + crate::ui::widgets::steady(end, BODY) + 28.0
+                SWITCH + 8.0 + crate::ui::widgets::steady(end, BODY) + 28.0
             }
             Mode::Plan | Mode::Live => SWITCH,
         }
@@ -659,12 +693,11 @@ impl App {
     /// The switch between the modes, and in a run the way out of it.
     pub(crate) fn mode_switch(&self) -> Element<'_, Message> {
         let p = self.palette;
-        // In a run only Run shows: the others are reached by ending it,
-        // and the strip has the service's time to show instead.
-        let shown: Vec<Mode> = Mode::ALL
-            .into_iter()
-            .filter(|mode| self.service.mode != Mode::Run || *mode == Mode::Run)
-            .collect();
+        // Every mode keeps its place in every mode, so nothing moves when
+        // a run starts or ends. In a run the others are reached by ending
+        // it: they show, dimmed and unpressable.
+        let shown = Mode::ALL;
+        let running = self.service.mode == Mode::Run;
         const TALL: f32 = 32.0;
         let place = |mode: Mode| {
             let at = shown.iter().position(|shown| *shown == mode).unwrap_or(0);
@@ -736,7 +769,7 @@ impl App {
             // switched off.
             let starts = !on && mode == Mode::Run;
             let can_start = plan_has_steps;
-            let armed_run = starts && self.service.starting_tab.is_armed(Instant::now());
+            let armed_run = starts && self.service.arming_start.is_armed(Instant::now());
             let label = container(
                 text(if armed_run { "Start?" } else { mode.name() })
                     .size(BODY)
@@ -745,13 +778,16 @@ impl App {
             )
             .center_x(Fill)
             .center_y(Fill);
+            // In a run, the others wait for its end.
+            let shut = running && !on;
             let pill = button(label)
                 .width(PILL_WIDE)
                 .height(TALL)
                 .padding(0)
-                .on_press_maybe(match starts {
-                    true => can_start.then_some(Message::Mode(ModeMsg::ArmRun)),
-                    false => Some(Message::Mode(ModeMsg::Set(mode))),
+                .on_press_maybe(match (shut, starts) {
+                    (true, _) => None,
+                    (false, true) => can_start.then_some(Message::Mode(ModeMsg::Start)),
+                    (false, false) => Some(Message::Mode(ModeMsg::Set(mode))),
                 });
             // The others are flat on the switch's ground: one switch,
             // not three buttons.
@@ -761,6 +797,8 @@ impl App {
                 (false, false) => pill.style(look::strip_item(p, Tone::Plain)).into(),
             };
             let does = match mode {
+                Mode::Plan if shut => "End the service to plan",
+                Mode::Live if shut => "End the service to show with no plan",
                 Mode::Plan => "Make and manage plans",
                 // Unpressable, it says why.
                 Mode::Run if starts && !can_start => "Add a step to the plan before running",
@@ -841,7 +879,7 @@ impl App {
                         "Start anyway",
                         Tone::Live,
                         PILL,
-                        Some(Message::Mode(ModeMsg::Start))
+                        Some(Message::Mode(ModeMsg::StartAnyway))
                     )
                     .width(Fill),
                     pill(
@@ -867,29 +905,47 @@ impl App {
                 })
                 .into();
         }
-        // A service cut short: where it was, and the way back to it.
-        if let Some((step, frame)) = self.service.resuming {
-            let label = self
-                .engine
-                .0
-                .plan()
-                .get(step)
-                .map_or_else(String::new, |step| step.label.clone());
-            let slide = match frame {
-                0 => String::new(),
-                frame => format!(", slide {}", frame + 1),
-            };
+        // A service waiting for the operator, with nothing on the projector:
+        // cut short, where it was and the way back to it; just started, its
+        // first step and the way in.
+        let plan = self.engine.0.plan();
+        let label_of = |step: StepId| {
+            plan.get(step)
+                .map_or_else(String::new, |step| step.label.clone())
+        };
+        let waiting = match self.service.resuming {
+            Some((step, frame)) => {
+                let slide = match frame {
+                    0 => String::new(),
+                    frame => format!(", slide {}", frame + 1),
+                };
+                Some((
+                    format!("The service was at “{}”{slide}.", label_of(step)),
+                    "Nothing is on the projector until you pick it up.",
+                    "Pick up there",
+                ))
+            }
+            None if self.waiting_to_begin() => {
+                let first = self.engine.0.up_next().map(|step| step.id);
+                Some((
+                    match first {
+                        Some(step) => format!("Ready at “{}”.", label_of(step)),
+                        None => "Ready.".to_string(),
+                    },
+                    "Nothing is on the projector, and nothing plays, until you begin.",
+                    "Begin",
+                ))
+            }
+            None => None,
+        };
+        if let Some((said, until, act)) = waiting {
             return container(
                 column![
-                    text(format!("The service was at “{label}”{slide}."))
-                        .size(META)
-                        .color(p.on_surface),
-                    text("Nothing is on the projector until you pick it up.")
-                        .size(META)
-                        .color(p.on_surface_variant),
+                    text(said).size(META).color(p.on_surface),
+                    text(until).size(META).color(p.on_surface_variant),
                     pill(
                         p,
-                        &keys::with_key("Pick up there", Op::Next),
+                        &keys::with_key(act, Op::Next),
                         Tone::Live,
                         PILL,
                         Some(Message::Key {
@@ -1160,6 +1216,7 @@ mod tests {
             PlanFilesMsg::SetTemplate(path.clone(), true),
             PlanFilesMsg::Open(path.clone()),
             PlanFilesMsg::Discard,
+            PlanFilesMsg::SaveFirst,
             PlanFilesMsg::Leave,
             PlanFilesMsg::Close,
             PlanFilesMsg::EditName,
@@ -1190,6 +1247,7 @@ mod tests {
         for message in [
             Message::Mode(ModeMsg::Set(Mode::Live)),
             Message::Mode(ModeMsg::Start),
+            Message::Mode(ModeMsg::StartAnyway),
             Message::Mode(ModeMsg::End),
             Message::Mode(ModeMsg::Rehearse(None)),
             Message::Search(SearchMsg::Query("amazing".into())),

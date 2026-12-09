@@ -1,6 +1,6 @@
 //! Where a picked step's picture and sound come from, in its card: its
-//! own, another file (the one picked in search or the library), what was
-//! on kept, or nothing. And the lines under a row that says so, on the
+//! own, another file (a picture picked in search or the library, a sound
+//! chosen in its own popover), what was on kept, or nothing. And the lines under a row that says so, on the
 //! rows that mix. And how it lays out what it shows with a second
 //! thing. And where the card is open: under the preview while planning,
 //! under its row in a run ([`App::card_open`]).
@@ -12,12 +12,13 @@ use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Fill, Length};
 use lantern_engine::{
     Action, FadeTime, Kind, Layout, Location, Meets, Picture, Plan, Resource, ResourceId, SourceId,
-    Step, StepId, StepSound,
+    Step, StepId,
 };
 
 use crate::FadeEnd;
 use crate::handlers::SidePanelMsg;
 use crate::mode::Mode;
+use crate::popover::PopoverMsg;
 use crate::ui::look::{self, BOLD, Icon, META, Tone};
 use crate::ui::palette::Palette;
 use crate::ui::widgets::caption;
@@ -58,8 +59,10 @@ impl fmt::Display for PictureChoice {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SoundChoice {
     Own,
-    /// Another sound: the one picked, named.
-    File(Option<String>),
+    /// The sound it has now, named.
+    File(String),
+    /// Another sound, chosen in the sound picker.
+    Choose,
     None,
 }
 
@@ -67,8 +70,8 @@ impl fmt::Display for SoundChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SoundChoice::Own => write!(f, "its own"),
-            SoundChoice::File(Some(name)) => write!(f, "{name}"),
-            SoundChoice::File(None) => write!(f, "the picked sound"),
+            SoundChoice::File(name) => write!(f, "{name}"),
+            SoundChoice::Choose => write!(f, "Choose…"),
             SoundChoice::None => write!(f, "none"),
         }
     }
@@ -137,7 +140,7 @@ fn picture_now(step: &Step) -> PictureChoice {
 /// What the step's sound is set to now.
 fn sound_now(step: &Step) -> SoundChoice {
     match (&step.sound, step.silent) {
-        (Some(sound), _) => SoundChoice::File(Some(sound.resource.title.clone())),
+        (Some(sound), _) => SoundChoice::File(sound.resource.title.clone()),
         (None, true) => SoundChoice::None,
         (None, false) => SoundChoice::Own,
     }
@@ -212,12 +215,6 @@ impl App {
             .filter(|file| matches!(file.kind, Kind::Image | Kind::Document | Kind::Presentation))
     }
 
-    /// The picked file, when it can be heard.
-    fn picked_sound(&self) -> Option<Arc<Resource>> {
-        self.picked_file()
-            .filter(|file| matches!(file.kind, Kind::Audio | Kind::Video))
-    }
-
     /// The lines of a picked step's card that set where its picture and
     /// its sound come from, each chooser `width` wide.
     pub(crate) fn sources_card<'a>(
@@ -244,19 +241,25 @@ impl App {
             )
         };
         let sound = {
-            let choices = vec![
-                SoundChoice::Own,
-                SoundChoice::File(self.picked_sound().map(|file| file.title.clone())),
-                SoundChoice::None,
-            ];
+            let now = sound_now(step);
+            let mut choices = vec![SoundChoice::Own];
+            if let SoundChoice::File(_) = &now {
+                choices.push(now.clone());
+            }
+            choices.extend([SoundChoice::Choose, SoundChoice::None]);
             chooser(
                 p,
                 Icon::Music,
                 "Sound",
                 choices,
-                sound_now(step),
+                now,
                 width,
-                move |choice| Message::SidePanel(SidePanelMsg::StepSoundFrom(id, choice)),
+                // Another sound is chosen in its picker, from the
+                // library's sounds and videos.
+                move |choice| match choice {
+                    SoundChoice::Choose => Message::Popover(PopoverMsg::OpenSound(id)),
+                    choice => Message::SidePanel(SidePanelMsg::StepSoundFrom(id, choice)),
+                },
             )
         };
         let mut card = column![picture, self.layout_card(p, step, width), sound].spacing(4);
@@ -381,37 +384,39 @@ impl App {
     /// else a text still to type.
     pub(crate) fn set_layout(&mut self, id: StepId, choice: LayoutChoice) {
         let picked = self.picked_second();
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            let Some(step) = plan.get_mut(id) else {
-                return;
-            };
-            let second = step
-                .layout
-                .second()
-                .cloned()
-                .or_else(|| picked.map(|file| (*file).clone()))
-                .unwrap_or_else(|| typed(id, ""));
-            step.layout = match choice {
-                LayoutChoice::Alone => Layout::One,
-                LayoutChoice::Beside => Layout::Beside(second),
-                LayoutChoice::LowerThird => Layout::LowerThird(second),
-            };
-        });
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set layout"), |plan| {
+                let Some(step) = plan.get_mut(id) else {
+                    return;
+                };
+                let second = step
+                    .layout
+                    .second()
+                    .cloned()
+                    .or_else(|| picked.map(|file| (*file).clone()))
+                    .unwrap_or_else(|| typed(id, ""));
+                step.layout = match choice {
+                    LayoutChoice::Alone => Layout::One,
+                    LayoutChoice::Beside => Layout::Beside(second),
+                    LayoutChoice::LowerThird => Layout::LowerThird(second),
+                };
+            });
     }
 
     /// Puts `second` in the step `id`'s layout, as it is laid out.
     pub(crate) fn set_second(&mut self, id: StepId, second: Resource) {
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(step) = plan.get_mut(id) {
-                step.layout = match &step.layout {
-                    Layout::One => Layout::One,
-                    Layout::Beside(_) => Layout::Beside(second),
-                    Layout::LowerThird(_) => Layout::LowerThird(second),
-                };
-            }
-        });
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set second picture"), |plan| {
+                if let Some(step) = plan.get_mut(id) {
+                    step.layout = match &step.layout {
+                        Layout::One => Layout::One,
+                        Layout::Beside(_) => Layout::Beside(second),
+                        Layout::LowerThird(_) => Layout::LowerThird(second),
+                    };
+                }
+            });
     }
 
     /// The picture or text picked, laid out with the step `id`.
@@ -437,31 +442,36 @@ impl App {
 
     /// Sets how far the step `id`'s sound keeps going.
     pub(crate) fn set_until(&mut self, id: StepId, until: Option<StepId>) {
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
-                sound.until = until;
-            }
-        });
+        self.engine.0.edit_plan_as(
+            lantern_engine::Edit::new("Set how far the sound goes"),
+            |plan| {
+                if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
+                    sound.until = until;
+                }
+            },
+        );
     }
 
     /// Sets what the step `id`'s sound does under a step with a sound of
     /// its own.
     pub(crate) fn set_meets(&mut self, id: StepId, meets: Meets) {
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
-                sound.meets = meets;
-            }
-        });
+        self.engine.0.edit_plan_as(
+            lantern_engine::Edit::new("Set how the sound meets"),
+            |plan| {
+                if let Some(sound) = plan.get_mut(id).and_then(|step| step.sound.as_mut()) {
+                    sound.meets = meets;
+                }
+            },
+        );
     }
 
     /// Sets how the step `id`'s sound apart fades: with its picture,
     /// or on its own (starting from the picture's fade), one end
     /// longer or shorter.
     pub(crate) fn set_sound_fade(&mut self, id: StepId, change: Option<(FadeEnd, i64)>) {
-        self.remember(Some(id));
-        self.engine.0.edit_plan(|plan| {
+        let edit =
+            lantern_engine::Edit::new("Set sound fade").merging(lantern_engine::Merge::Step(id));
+        self.engine.0.edit_plan_as(edit, |plan| {
             let Some(step) = plan.get_mut(id) else {
                 return;
             };
@@ -495,44 +505,32 @@ impl App {
                 }
             },
         };
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            if let Some(step) = plan.get_mut(id) {
-                step.picture = picture;
-            }
-        });
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set picture"), |plan| {
+                if let Some(step) = plan.get_mut(id) {
+                    step.picture = picture;
+                }
+            });
     }
 
-    /// Sets where the step `id`'s sound comes from: its own, the sound
-    /// picked, or none.
+    /// Sets where the step `id`'s sound comes from: its own, or none.
+    /// The sound it has stays as it is; another is chosen in the sound
+    /// picker ([`crate::popover::SoundPicker`]).
     pub(crate) fn set_sound(&mut self, id: StepId, choice: SoundChoice) {
-        let picked = self.picked_sound();
-        if matches!(choice, SoundChoice::File(_)) && picked.is_none() {
-            self.refuse_on(id, "Pick a sound or a video in search or the library first");
-            return;
-        }
-        self.remember(None);
-        self.engine.0.edit_plan(|plan| {
-            let Some(step) = plan.get_mut(id) else {
-                return;
-            };
-            match choice {
-                SoundChoice::Own => {
+        let silent = match choice {
+            SoundChoice::Own => false,
+            SoundChoice::None => true,
+            SoundChoice::File(_) | SoundChoice::Choose => return,
+        };
+        self.engine
+            .0
+            .edit_plan_as(lantern_engine::Edit::new("Set sound"), |plan| {
+                if let Some(step) = plan.get_mut(id) {
                     step.sound = None;
-                    step.silent = false;
+                    step.silent = silent;
                 }
-                SoundChoice::None => {
-                    step.sound = None;
-                    step.silent = true;
-                }
-                SoundChoice::File(_) => {
-                    if let Some(file) = picked {
-                        step.sound = Some(StepSound::new((*file).clone()));
-                        step.silent = false;
-                    }
-                }
-            }
-        });
+            });
     }
 }
 

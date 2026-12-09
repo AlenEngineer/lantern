@@ -3,6 +3,7 @@
 //! keep the order `App::handle` had: an arm's guard decides only against
 //! the arms of its own variant above it.
 
+pub(crate) mod audition;
 pub(crate) mod feed;
 pub(crate) mod gesture;
 pub(crate) mod mode;
@@ -10,6 +11,7 @@ pub(crate) mod ops;
 pub(crate) mod plan_edit;
 pub(crate) mod plan_files;
 pub(crate) mod pointer;
+pub(crate) mod popover;
 pub(crate) mod preload;
 pub(crate) mod rail;
 pub(crate) mod remote_feed;
@@ -44,8 +46,10 @@ impl App {
             Message::Feed(feed) => self.handle_feed(feed),
             Message::Remote(remote) => self.handle_remote(remote),
             Message::Rail(act) => self.handle_rail(act),
+            Message::Popover(popover) => self.handle_popover(popover),
             Message::Shelf(shelf) => self.handle_shelf(shelf),
             Message::Mode(mode) => self.handle_mode(mode),
+            Message::Audition(audition) => self.handle_audition(audition),
             Message::Show(show) => self.handle_show(show),
             Message::Search(search) => self.handle_search(search),
             Message::Window(window) => self.handle_window(window),
@@ -95,7 +99,12 @@ impl App {
                 Task::none()
             }
             Message::Mods(mods) => {
+                // Ctrl and Alt change what letting go of steps would do.
+                let changed = self.mods != mods;
                 self.mods = mods;
+                if changed {
+                    self.aim();
+                }
                 Task::none()
             }
         }

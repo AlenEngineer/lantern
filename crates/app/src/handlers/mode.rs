@@ -14,12 +14,8 @@ impl App {
     pub(crate) fn handle_mode(&mut self, message: ModeMsg) -> Task<Message> {
         match message {
             ModeMsg::Set(to) => return self.set_mode(to),
-            ModeMsg::Start => return self.start_service(),
-            ModeMsg::ArmRun => {
-                if self.service.starting_tab.press(std::time::Instant::now()) {
-                    return self.start_service();
-                }
-            }
+            ModeMsg::Start => return self.ask_to_start(),
+            ModeMsg::StartAnyway => return self.start_service(),
             ModeMsg::End => return self.end_service(),
             ModeMsg::NotYet => self.service.starting = None,
             ModeMsg::SaveSession => return self.save_session(),

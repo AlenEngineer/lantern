@@ -1,13 +1,18 @@
-//! Typed changes to a plan's rows: [`PlanCommand`], tried without
-//! changing anything ([`Plan::preview_command`]) or made
-//! ([`Plan::apply_command`]), each saying what it did.
+//! Typed changes to a plan: [`PlanCommand`], tried without changing
+//! anything ([`Plan::preview_command`]) or made ([`Plan::apply_command`]),
+//! each saying what it did, and each named for undo ([`PlanCommand::edit`]).
 
 use std::ops::Range;
+use std::time::Duration;
 
-use super::{Action, Carry, CarryError, Place, Plan, SettleReport, SpanId, Step, StepId};
+use super::{
+    Action, Carry, CarryError, Place, Plan, SettleReport, SpanId, Step, StepId, StepSound,
+};
+use crate::NoteId;
+use crate::history::{Edit, Merge};
+use crate::timing::TimeOfDay;
 
-/// A change to the rows of a plan, as one command: it is made whole or
-/// not at all.
+/// A change to a plan, as one command: it is made whole or not at all.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlanCommand {
     /// Puts `steps` in at `at`, in the section it names, in their order
@@ -32,14 +37,18 @@ pub enum PlanCommand {
         /// Where it goes.
         at: Place,
     },
-    /// Carries the steps `ids` to `to` ([`Plan::carry`] with
-    /// [`Carry::Whole`]): refused where they would leave a loop, a drawn
-    /// order or a join behind, or where one is a section's heading.
+    /// Carries the steps `ids` to `to` ([`Plan::carry`]), by `how`: with
+    /// [`Carry::Whole`] refused where they would leave a loop, a drawn
+    /// order or a join behind; with [`Carry::CutLoose`] or
+    /// [`Carry::Stripped`] they leave it. Refused where one is a
+    /// section's heading.
     MoveSteps {
         /// The steps, in any order: they land in the plan's.
         ids: Vec<StepId>,
         /// Where they go.
         to: Place,
+        /// What they do to the loops, drawn orders and joins they cross.
+        how: Carry,
     },
     /// Moves the section `section`, with all it holds, to `to`: it is
     /// in the section `to` names, and holds what it held there, sections
@@ -50,6 +59,105 @@ pub enum PlanCommand {
         /// Where it goes, among the rows that stay.
         to: Place,
     },
+    /// Takes the steps `ids` out of the plan, each as [`Plan::remove`]
+    /// does: a section's own steps stay.
+    RemoveSteps {
+        /// The steps, in any order.
+        ids: Vec<StepId>,
+    },
+    /// Copies the steps `ids` ([`Plan::duplicate`]).
+    DuplicateSteps {
+        /// The steps, in any order; a section with all it holds.
+        ids: Vec<StepId>,
+    },
+    /// Names the step `id` `label`.
+    RenameStep {
+        /// The step.
+        id: StepId,
+        /// Its new name.
+        label: String,
+    },
+    /// Gives the step `id` a sound to play with it, or with `None` takes
+    /// its sound away.
+    SetStepSound {
+        /// The step.
+        id: StepId,
+        /// The sound.
+        sound: Option<Box<StepSound>>,
+    },
+    /// Puts `step` in place of the step with its id, where that one is:
+    /// any of its fields changed at once (its length, fade, layout...).
+    ReplaceStep {
+        /// The step as it is to be.
+        step: Box<Step>,
+    },
+    /// Names the plan.
+    SetTitle {
+        /// Its name.
+        title: String,
+    },
+    /// When the service starts, or with `None`, that it has no time.
+    SetStarts {
+        /// The time of day.
+        starts: Option<TimeOfDay>,
+    },
+    /// How long the whole service is meant to take, or none.
+    SetTarget {
+        /// The length.
+        target: Option<Duration>,
+    },
+    /// Makes the plan an order of service to start others from, or a
+    /// plan again.
+    SetTemplate {
+        /// Whether it is one.
+        template: bool,
+    },
+    /// What the note `id` says.
+    SetNoteText {
+        /// The note.
+        id: NoteId,
+        /// What it says.
+        text: String,
+    },
+    /// Takes the note `id` away.
+    RemoveNote {
+        /// The note.
+        id: NoteId,
+    },
+}
+
+impl PlanCommand {
+    /// How it is kept for undo: a short name for the operator, and, for
+    /// one typed a key at a time, what runs together with it.
+    pub fn edit(&self) -> Edit {
+        let many = |n: usize, one: &'static str, more: &str| match n {
+            1 => Edit::new(one),
+            n => Edit::new(format!("{more} {n} steps")),
+        };
+        match self {
+            PlanCommand::InsertSteps { steps, .. } => many(steps.len(), "Add step", "Add"),
+            PlanCommand::CreateSectionWithSteps { .. } => Edit::new("Add section"),
+            PlanCommand::MoveSteps { ids, .. } => many(ids.len(), "Move step", "Move"),
+            PlanCommand::MoveSection { .. } => Edit::new("Move section"),
+            PlanCommand::RemoveSteps { ids } => many(ids.len(), "Remove step", "Remove"),
+            PlanCommand::DuplicateSteps { ids } => many(ids.len(), "Duplicate step", "Duplicate"),
+            PlanCommand::RenameStep { id, .. } => Edit::new("Rename").merging(Merge::Step(*id)),
+            PlanCommand::SetStepSound { sound: Some(_), .. } => Edit::new("Set sound"),
+            PlanCommand::SetStepSound { sound: None, .. } => Edit::new("Remove sound"),
+            PlanCommand::ReplaceStep { step } => {
+                Edit::new("Edit step").merging(Merge::Step(step.id))
+            }
+            PlanCommand::SetTitle { .. } => Edit::new("Rename plan").merging(Merge::Title),
+            PlanCommand::SetStarts { .. } => Edit::new("Set start time").merging(Merge::Starts),
+            PlanCommand::SetTarget { .. } => Edit::new("Set target").merging(Merge::Target),
+            PlanCommand::SetTemplate { template: true } => Edit::new("Make template"),
+            PlanCommand::SetTemplate { template: false } => Edit::new("Make plan"),
+            PlanCommand::SetNoteText { id, .. } => Edit::new("Edit note").merging(Merge::Note(*id)),
+            // Emptied and let go, a note goes with the writing that
+            // emptied it.
+            PlanCommand::RemoveNote { id } => Edit::new("Remove note").merging(Merge::Note(*id)),
+        }
+    }
 }
 
 /// Why a [`PlanCommand`] can't be made. Nothing is changed.
@@ -61,6 +169,12 @@ pub enum PlanCommandError {
     /// It names a step as a section that isn't one.
     #[error("{0} is not a section")]
     NotSection(StepId),
+    /// It names a step that isn't in the plan.
+    #[error("there is no step {0}")]
+    NoStep(StepId),
+    /// It names a note that isn't in the plan.
+    #[error("there is no note {0:?}")]
+    NoNote(NoteId),
     /// A heading would come among the steps of this drawn order, which
     /// would make it the plan's order again.
     #[error("it would cut a drawn order ({0})")]
@@ -81,6 +195,10 @@ pub struct PlanDelta {
     /// The rows moved, in the plan's order: for a section, its heading
     /// and all it holds.
     pub moved: Vec<StepId>,
+    /// The steps taken out.
+    pub removed: Vec<StepId>,
+    /// The steps changed where they are: renamed, given a sound...
+    pub changed: Vec<StepId>,
     /// The spans still in the plan that are over other steps than they
     /// were: steps came into them, or left them.
     pub reshaped: Vec<SpanId>,
@@ -227,11 +345,11 @@ impl Plan {
                     ..PlanDelta::default()
                 })
             }
-            PlanCommand::MoveSteps { ids, to } => {
+            PlanCommand::MoveSteps { ids, to, how } => {
                 if ids.is_empty() {
                     return Err(PlanCommandError::Empty);
                 }
-                let carried = self.carry(&ids, to, Carry::Whole)?;
+                let carried = self.carry(&ids, to, how)?;
                 Ok(PlanDelta {
                     moved: carried.steps,
                     ..PlanDelta::default()
@@ -256,7 +374,85 @@ impl Plan {
                     ..PlanDelta::default()
                 })
             }
+            PlanCommand::RemoveSteps { ids } => {
+                if ids.is_empty() {
+                    return Err(PlanCommandError::Empty);
+                }
+                let mut removed = Vec::new();
+                for id in ids {
+                    self.remove(id).ok_or(PlanCommandError::NoStep(id))?;
+                    removed.push(id);
+                }
+                Ok(PlanDelta {
+                    removed,
+                    ..PlanDelta::default()
+                })
+            }
+            PlanCommand::DuplicateSteps { ids } => {
+                if let Some(gone) = ids.iter().find(|id| self.get(**id).is_none()) {
+                    return Err(PlanCommandError::NoStep(*gone));
+                }
+                let created = self.duplicate(&ids);
+                if created.is_empty() {
+                    return Err(PlanCommandError::Empty);
+                }
+                Ok(PlanDelta {
+                    created,
+                    ..PlanDelta::default()
+                })
+            }
+            PlanCommand::RenameStep { id, label } => {
+                self.change_step(id, |step| step.label = label)
+            }
+            PlanCommand::SetStepSound { id, sound } => {
+                self.change_step(id, |step| step.sound = sound.map(|sound| *sound))
+            }
+            PlanCommand::ReplaceStep { step } => {
+                let id = step.id;
+                self.change_step(id, |was| *was = *step)
+            }
+            PlanCommand::SetTitle { title } => {
+                self.title = title;
+                Ok(PlanDelta::default())
+            }
+            PlanCommand::SetStarts { starts } => {
+                self.starts = starts;
+                Ok(PlanDelta::default())
+            }
+            PlanCommand::SetTarget { target } => {
+                self.target = target;
+                Ok(PlanDelta::default())
+            }
+            PlanCommand::SetTemplate { template } => {
+                self.template = template;
+                Ok(PlanDelta::default())
+            }
+            PlanCommand::SetNoteText { id, text } => match self.set_note_text(id, text) {
+                true => Ok(PlanDelta::default()),
+                false => Err(PlanCommandError::NoNote(id)),
+            },
+            PlanCommand::RemoveNote { id } => match self.remove_note(id) {
+                Some(_) => Ok(PlanDelta::default()),
+                None => Err(PlanCommandError::NoNote(id)),
+            },
         }
+    }
+
+    /// Changes the step `id` where it is with `f`, and settles the plan:
+    /// a step whose id `f` changed is refused.
+    fn change_step(
+        &mut self,
+        id: StepId,
+        f: impl FnOnce(&mut Step),
+    ) -> Result<PlanDelta, PlanCommandError> {
+        let step = self.get_mut(id).ok_or(PlanCommandError::NoStep(id))?;
+        f(step);
+        step.id = id;
+        self.settle();
+        Ok(PlanDelta {
+            changed: vec![id],
+            ..PlanDelta::default()
+        })
     }
 
     /// `steps` with ids of their own in this plan, as new steps: a
