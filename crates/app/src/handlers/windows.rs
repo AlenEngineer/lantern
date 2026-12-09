@@ -7,7 +7,7 @@ use iced::{Task, window};
 
 use crate::handlers::pointer::DOUBLE_CLICK;
 use crate::output::{desktop, outputs};
-use crate::windows::WindowMsg;
+use crate::windows::{Role, WindowMsg};
 use crate::{App, Message, STAGE_APP_ID, log, mode, platform};
 
 impl App {
@@ -71,26 +71,26 @@ impl App {
                     self.windows.stage_wish = Some(false);
                 }
             }
-            WindowMsg::Resized(window, size) if window == self.windows.dashboard => {
-                self.windows.dashboard_open = true;
-                self.windows.dashboard_size = size;
-            }
-            WindowMsg::Resized(window, size) if Some(window) == self.windows.stage => {
-                if self.slides.set_stage(size) {
-                    self.report_slides();
+            WindowMsg::Resized(window, size) => match self.windows.role(window) {
+                Role::Dashboard => {
+                    self.windows.dashboard_open = true;
+                    self.windows.dashboard_size = size;
                 }
-            }
-            // A stage window let go of while it opened: not the dashboard.
-            WindowMsg::Resized(..) => {}
+                Role::Stage => {
+                    if self.slides.set_stage(size) {
+                        self.report_slides();
+                    }
+                }
+                Role::Stray => {}
+            },
             // Closed before it was there, a window still opens: closing
             // can't reach one that isn't there yet. Once it is, it goes.
-            WindowMsg::Opened(window)
-                if window != self.windows.dashboard && Some(window) != self.windows.stage =>
-            {
-                log("stage: a window no longer wanted opened: it closes");
-                return window::close(window);
+            WindowMsg::Opened(window) => {
+                if self.windows.role(window) == Role::Stray {
+                    log("stage: a window no longer wanted opened: it closes");
+                    return window::close(window);
+                }
             }
-            WindowMsg::Opened(_) => {}
         }
         Task::none()
     }

@@ -2279,9 +2279,7 @@ impl App {
                 Tone::Selected,
             ));
         }
-        // The step whose name and facts are under it: one opened to
-        // rename is selected without being lined up, and is drawn all the
-        // same.
+        // The step whose name and facts are under it, as lined up.
         let mut preview: Vec<Element<'_, Message>> = vec![
             head.into(),
             self.preview_picture(self.previewed_step().as_ref(), Edge::Hairline),
@@ -2846,8 +2844,9 @@ impl App {
     /// The selected plan step, ready to show (a section stands for its
     /// first step).
     pub(crate) fn cued(&self) -> Option<Step> {
+        let selected = self.selected?;
         let plan = self.engine.0.plan();
-        let at = plan.position(self.selected?)?;
+        let at = plan.position(selected)?;
         plan.steps()[at..].iter().find(|s| !s.is_section()).cloned()
     }
 

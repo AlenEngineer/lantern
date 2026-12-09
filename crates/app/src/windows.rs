@@ -12,6 +12,16 @@ use crate::media::pixels;
 use crate::mode::Mode;
 use crate::output::{desktop, outputs};
 
+/// What a window of this app is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Dashboard,
+    Stage,
+    /// A stage window let go of while it was still opening, until it
+    /// closes: neither the dashboard nor the stage.
+    Stray,
+}
+
 pub(crate) struct WindowState {
     pub(crate) dashboard: window::Id,
     /// The dashboard's window is open, so the desktop can be told.
@@ -81,6 +91,18 @@ pub(crate) enum WindowMsg {
 }
 
 impl WindowState {
+    /// What `window` is: a window that isn't the stage isn't therefore
+    /// the dashboard.
+    pub(crate) fn role(&self, window: window::Id) -> Role {
+        if window == self.dashboard {
+            Role::Dashboard
+        } else if Some(window) == self.stage {
+            Role::Stage
+        } else {
+            Role::Stray
+        }
+    }
+
     pub(crate) fn new(
         dashboard: window::Id,
         screens: outputs::Memory,

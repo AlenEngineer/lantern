@@ -17,6 +17,7 @@ pub(crate) mod rail;
 pub(crate) mod remote_feed;
 pub(crate) mod script_driver;
 pub(crate) mod search;
+pub(crate) mod selection;
 pub(crate) mod settings;
 pub(crate) mod shelf;
 pub(crate) mod side_panel;

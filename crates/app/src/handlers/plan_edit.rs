@@ -480,7 +480,9 @@ impl App {
                 self.shelf.pick = None;
                 self.shelf.folder = None;
                 self.shelf.in_library = false;
-                // A click on a row always takes the preview from a pick.
+                // A click lines its step up afresh in any mode, taking
+                // the preview from a pick; `sync_preview` only follows a
+                // selection that moved, and lines up only while planning.
                 self.searching.search.unpick();
                 self.engine.0.clear_preview();
                 self.line_up_selected();
@@ -530,10 +532,8 @@ impl App {
             }
             PlanEditMsg::EditStep(None) => self.plan_edit.editing = None,
             PlanEditMsg::EditStep(Some((id, part))) => {
-                if self.selected != Some(id) {
-                    self.selected = Some(id);
-                    self.engine.0.clear_preview();
-                }
+                // The preview follows: see `sync_preview`.
+                self.selected = Some(id);
                 self.plan_edit.editing = Some((id, part));
                 // It is typed where it is read, in its row: the sections
                 // it is folded away in open, so the field is there to take

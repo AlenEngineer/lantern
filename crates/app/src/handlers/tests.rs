@@ -90,6 +90,10 @@ fn a_stage_window_let_go_of_while_it_opened_never_sizes_the_dashboard() {
     )));
     assert_eq!(app.windows.dashboard_size, size);
     assert!(!app.windows.dashboard_open, "nor counts as the dashboard");
+    // Nor does its pointer: a release there lets go of nothing here.
+    app.windows.resizing = Some(Side::Left);
+    let _ = app.update(Message::Pointer(PointerMsg::Button(Some(stray), false)));
+    assert_eq!(app.windows.resizing, Some(Side::Left));
 }
 
 #[test]

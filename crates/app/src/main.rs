@@ -70,7 +70,7 @@ use crate::stage::Stage;
 use crate::stage_view::slide;
 use crate::ui::palette::Palette;
 use crate::ui::{length, look, motion, palette};
-use crate::windows::WindowMsg;
+use crate::windows::{Role, WindowMsg};
 
 /// The Wayland app id of the audience window. A Hyprland rule matches it to
 /// send the window to the projector.
@@ -524,10 +524,9 @@ impl App {
     }
 
     fn title(&self, window: window::Id) -> String {
-        if Some(window) == self.windows.stage {
-            "lantern stage".into()
-        } else {
-            "lantern".into()
+        match self.windows.role(window) {
+            Role::Stage | Role::Stray => "lantern stage".into(),
+            Role::Dashboard => "lantern".into(),
         }
     }
 
@@ -666,14 +665,12 @@ impl App {
     }
 
     fn view(&self, window: window::Id) -> Element<'_, Message> {
-        if Some(window) == self.windows.stage {
-            self.stage_view()
-        } else if window == self.windows.dashboard {
-            self.dashboard_view()
-        } else {
-            // A stage window let go of while it opened, until it closes:
-            // black, never the dashboard on the audience's screen.
-            stage_view::black(iced::widget::Space::new())
+        match self.windows.role(window) {
+            Role::Stage => self.stage_view(),
+            Role::Dashboard => self.dashboard_view(),
+            // Black until it closes, never the dashboard on the
+            // audience's screen.
+            Role::Stray => stage_view::black(iced::widget::Space::new()),
         }
     }
 
