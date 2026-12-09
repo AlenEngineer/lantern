@@ -1442,14 +1442,14 @@ impl App {
             .align_y(Alignment::Center),
         ]
         .spacing(16);
-        // What the desktop is told as a service starts and ends, for one
-        // that can't be asked over the bus.
+        // What the desktop is told as notifications are held and let go,
+        // for one that can't be asked over the bus.
         let service = column![
             row![
                 hinted(
                     p,
-                    wide_label("As a service starts, run"),
-                    "A command, such as the one that turns on do-not-disturb. Lantern already asks the desktop to hold notifications; this is for a desktop that can't be asked that way.".to_string(),
+                    wide_label("As showing starts, run"),
+                    "A command, such as the one that turns on do-not-disturb, run as a service starts or the stage window opens. Lantern already asks the desktop to hold notifications; this is for a desktop that can't be asked that way.".to_string(),
                     iced::widget::tooltip::Position::Bottom,
                 ),
                 field(p, "makoctl mode -a dnd", &draft.on_service_start, Edit::ServiceStart)
@@ -1460,8 +1460,8 @@ impl App {
             row![
                 hinted(
                     p,
-                    wide_label("As it ends, run"),
-                    "Run as the service ends, or as Lantern closes with one running.".to_string(),
+                    wide_label("As showing ends, run"),
+                    "Run once no service runs and the stage window is closed, or as Lantern closes before then.".to_string(),
                     iced::widget::tooltip::Position::Bottom,
                 ),
                 field(p, "makoctl mode -r dnd", &draft.on_service_end, Edit::ServiceEnd)

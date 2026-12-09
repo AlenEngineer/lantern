@@ -1,0 +1,17 @@
+# The projector never shows the pointer or the desktop. Run with
+# E2E_CURSOR=1, so the shots draw the pointer, which waits at the stage
+# screen's top left corner: no stage shot shows it there. Ending the
+# service leaves the stage open and empty (a stage shot is still taken,
+# where windows.log would say "closed while planning") until F7 closes it.
+add fixtures/image.png
+wait 1500
+mode start
+next
+wait 2500
+shot 1-running
+mode end
+wait 1500
+shot 2-ended-stage-stays
+press f7
+wait 1500
+shot 3-closed-by-hand

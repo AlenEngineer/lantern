@@ -61,7 +61,10 @@ fullscreen **stage** for the audience. Lantern starts with the dashboard
 alone. The stage opens when it has a screen and something can reach it (see
 *Putting the stage on the projector*); the screen button in the strip (F7)
 opens or closes it by hand, which holds until the mode or the screens
-change. Closing the stage never closes Lantern: with a service or Live
+change. Once open, the stage stays open when the service ends or you leave
+Live: the projector shows the empty stage, never your desktop, until you
+close it (F7 or the button) or quit Lantern. The mouse pointer is never
+drawn on the stage. Closing the stage never closes Lantern: with a service or Live
 going, its button turns red and the live picture says the stage is closed.
 Closing the dashboard quits; while the projector is in use it has to be
 closed twice within a few seconds. In Run and Live the dashboard is three
@@ -290,7 +293,8 @@ and nothing is on the projector, and nothing plays, until you press
   what the service has reached or passed stays as it was, the projector is
   untouched meanwhile, and the plan locks again when the service moves to
   its next step. **End the service**, pressed twice, empties the projector
-  and goes back to Plan.
+  and goes back to Plan; the stage window stays open and empty until you
+  close it.
 - **Live**: no plan. What is picked is shown, PgDn and PgUp turn its
   slides, and the pane lists what was shown this session. **Save these as
   a plan** makes one of them and opens it in Plan.
@@ -678,8 +682,8 @@ works. Unknown keys are errors, so typos show up on the dashboard.
 brave_api_key = "…"       # optional, for !gi image search
 colors = "~/.config/amane/colors.json"  # optional, see below
 stage_output = "Epson EB-X41"  # optional: the screen the stage prefers, see below
-on_service_start = "dunstctl set-paused true"   # optional, see While it shows
-on_service_end = "dunstctl set-paused false"
+on_service_start = "dunstctl set-paused true"   # optional, see While it shows: as showing starts
+on_service_end = "dunstctl set-paused false"      # and as it ends
 
 [[folders]]
 path = "~/Videos"
@@ -750,7 +754,9 @@ Where the stage goes depends on the screens connected:
 If the stage's screen is unplugged mid-service the stage closes and the
 live picture says the projector is gone; plugged back, the stage returns.
 F7 still opens or closes the window by hand, until the mode or the screens
-change.
+change. A stage that is open stays open, empty, as the service ends or
+Live is left; with other screens plugged in by then, it goes where they
+say.
 
 This needs Hyprland for now: iced can't list monitors or fullscreen on a
 chosen one, and on Wayland only the compositor places windows, so Lantern
@@ -779,12 +785,14 @@ which hypridle, KDE and GNOME answer. Nothing is asked while planning,
 and it ends when Lantern does. Settings → Screens → **Keep the screens
 on** switches this off (`no_keep_awake = true`).
 
-For the length of a service it also asks the notification service to
-hold its popups, with the `Inhibit` that KDE added to
-`org.freedesktop.Notifications`. Most other notification daemons have no
-such call. For those, name a command to run as a service starts and one
-as it ends (or as Lantern closes with one running), under Settings →
-**Service** or in the config:
+For the length of a service, and whenever the stage window is open (in
+Live, and after a service until you close it), it also asks the
+notification service to hold its popups, with the `Inhibit` that KDE
+added to `org.freedesktop.Notifications`: a popup over a fullscreen
+window is in front of everyone. Most other notification daemons have no
+such call. For those, name a command to run as showing starts and one as
+it ends (once no service runs and the stage is closed, or as Lantern
+closes before then), under Settings → **Service** or in the config:
 
 ```toml
 on_service_start = "dunstctl set-paused true"
@@ -793,6 +801,13 @@ on_service_end = "dunstctl set-paused false"
 
 They run in `sh`, and Lantern does not wait for them. If Lantern is
 killed mid-service, the end command never runs.
+
+Lantern can't keep a popup off one screen by itself: on Wayland a
+notification daemon draws on a layer of its own, and most put it above
+fullscreen windows. To keep popups off the projector for good, show them
+only on the dashboard's screen: in mako, `output=eDP-1` (your laptop's
+screen, as `hyprctl monitors` names it); in dunst, `follow = none` with
+`monitor =` that screen's number.
 
 ### End-to-end screenshots
 
