@@ -49,6 +49,12 @@ impl Desktop {
         true
     }
 
+    /// Whether notifications are held now.
+    #[cfg(test)]
+    pub fn quiet(&self) -> bool {
+        self.quiet
+    }
+
     fn send(&mut self, ask: Ask, hold: bool) {
         // A test that starts a service would otherwise hold the screens
         // of whoever runs it.

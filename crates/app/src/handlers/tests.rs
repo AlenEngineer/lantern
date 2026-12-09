@@ -96,6 +96,140 @@ fn a_stage_window_let_go_of_while_it_opened_never_sizes_the_dashboard() {
     assert_eq!(app.windows.resizing, Some(Side::Left));
 }
 
+/// An app with a second screen for the stage, the projector, whatever
+/// screens the machine running the test has.
+fn with_projector(home: &Path) -> App {
+    let mut app = app(home);
+    app.windows.place = Some(crate::output::outputs::Place::Spare("HDMI-A-1".into()));
+    app
+}
+
+/// Something that changes nothing, after which the windows are matched
+/// to the mode again, as after any message.
+fn settle(app: &mut App) {
+    let _ = app.update(Message::Mods(iced::keyboard::Modifiers::default()));
+}
+
+/// Asks for the service's end twice, as the button is pressed.
+fn end(app: &mut App) {
+    for _ in 0..2 {
+        let _ = app.update(Message::Mode(ModeMsg::End));
+    }
+    assert_eq!(app.service.mode, Mode::Plan, "the service ended");
+}
+
+/// Starts a service on a plan of one step, through every check.
+fn started(app: &mut App) {
+    app.engine.0.add(None, "Prayer", Action::Blank);
+    for _ in 0..2 {
+        let _ = app.update(Message::Mode(ModeMsg::Start));
+    }
+    if app.service.starting.is_some() {
+        let _ = app.update(Message::Mode(ModeMsg::StartAnyway));
+    }
+    assert_eq!(app.service.mode, Mode::Run);
+}
+
+#[test]
+fn the_stage_stays_open_after_the_service_until_it_is_closed_by_hand() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    started(&mut app);
+    let stage = app.windows.stage.expect("the stage opens for the service");
+    end(&mut app);
+    // The projector shows the empty stage, never the desktop.
+    assert_eq!(app.windows.stage, Some(stage), "still open, planning");
+    assert!(app.stage.program.is_none(), "and empty");
+    assert!(!app.windows.stage_lost, "with no alarm");
+    // Planning goes on: it stays.
+    settle(&mut app);
+    assert_eq!(app.windows.stage, Some(stage));
+    // One press while planning closes it, and it stays closed.
+    let _ = app.update(Message::Key {
+        op: Op::Stage,
+        only_if_empty: false,
+    });
+    assert_eq!(app.windows.stage, None, "closed by hand");
+    settle(&mut app);
+    assert_eq!(app.windows.stage, None);
+    // The next service opens it again.
+    started(&mut app);
+    assert!(app.windows.stage.is_some());
+}
+
+#[test]
+fn the_stage_stays_open_leaving_live_for_planning() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+    let stage = app.windows.stage.expect("Live opens the stage");
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
+    assert_eq!(app.windows.stage, Some(stage));
+}
+
+#[test]
+fn a_stage_closed_from_outside_after_the_service_stays_closed() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    started(&mut app);
+    let stage = app.windows.stage.unwrap();
+    end(&mut app);
+    let _ = app.update(Message::Window(crate::windows::WindowMsg::Closed(stage)));
+    assert_eq!(app.windows.stage, None);
+    settle(&mut app);
+    assert_eq!(app.windows.stage, None, "not opened again while planning");
+}
+
+#[test]
+fn a_stage_closed_by_hand_in_a_service_stays_closed_once_it_ends() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    started(&mut app);
+    for _ in 0..2 {
+        let _ = app.update(Message::Key {
+            op: Op::Stage,
+            only_if_empty: false,
+        });
+    }
+    assert_eq!(app.windows.stage, None, "closed with two presses");
+    end(&mut app);
+    assert_eq!(app.windows.stage, None, "planning doesn't open it");
+}
+
+#[test]
+fn a_stage_let_go_of_while_opening_after_the_service_still_closes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    started(&mut app);
+    let stage = app.windows.stage.unwrap();
+    end(&mut app);
+    // Closed by hand before iced said it was open: when it does, it goes.
+    let _ = app.update(Message::Key {
+        op: Op::Stage,
+        only_if_empty: false,
+    });
+    assert_eq!(app.windows.stage, None);
+    assert_eq!(app.windows.role(stage), crate::windows::Role::Stray);
+    let task = app.update(Message::Window(crate::windows::WindowMsg::Opened(stage)));
+    assert!(task.units() > 0, "it is closed");
+}
+
+#[test]
+fn notifications_wait_while_the_stage_is_open_after_the_service() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    assert!(!app.windows.desktop.quiet(), "planning, no stage");
+    started(&mut app);
+    assert!(app.windows.desktop.quiet(), "a service");
+    end(&mut app);
+    assert!(app.windows.desktop.quiet(), "its stage, still open");
+    let _ = app.update(Message::Key {
+        op: Op::Stage,
+        only_if_empty: false,
+    });
+    assert!(!app.windows.desktop.quiet(), "the stage closed by hand");
+}
+
 #[test]
 fn a_release_lets_go_of_a_seam_before_what_the_library_carries() {
     let home = tempfile::tempdir().unwrap();

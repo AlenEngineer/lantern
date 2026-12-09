@@ -171,7 +171,9 @@ impl App {
     /// Asks of the desktop what the moment needs. The screens stay on
     /// with a service running or anything on the projector: a still slide
     /// through a sermon is no reason to turn them off. Notifications wait
-    /// for the length of a service.
+    /// for the length of a service and while the stage window is open, in
+    /// Live and after a service too: a popup there is in front of
+    /// everyone.
     pub(crate) fn sync_desktop(&mut self) {
         // Closing, with the service still running: what was taken back
         // is not asked for again.
@@ -182,8 +184,9 @@ impl App {
         self.windows
             .desktop
             .keep_awake(!self.config.no_keep_awake && (running || self.stage.program.is_some()));
-        if self.windows.desktop.keep_quiet(running) {
-            let command = match running {
+        let quiet = running || self.windows.stage.is_some();
+        if self.windows.desktop.keep_quiet(quiet) {
+            let command = match quiet {
                 true => &self.config.on_service_start,
                 false => &self.config.on_service_end,
             };
@@ -215,13 +218,15 @@ impl App {
         iced::exit()
     }
 
-    /// Opens or closes the stage window to match the mode: open with a
-    /// service or in Live, closed while planning. What the operator did
-    /// by hand holds until the mode changes.
+    /// Opens or closes the stage window to match the mode: it opens with
+    /// a service or in Live, and an open stage stays open, whatever the
+    /// mode becomes, until it is closed by hand or Lantern quits, so the
+    /// projector never drops to the desktop as a service ends. What the
+    /// operator did by hand holds until the mode changes.
     pub(crate) fn sync_stage(&mut self) -> Task<Message> {
         if self.service.mode != self.windows.stage_mode {
             self.windows.stage_mode = self.service.mode;
-            self.windows.stage_wish = None;
+            self.windows.stage_wish = self.windows.stage.is_some().then_some(true);
             self.windows.stage_lost = false;
         }
         let wanted = self.windows.stage_wish.unwrap_or(self.stage_expected());
