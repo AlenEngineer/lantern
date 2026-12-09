@@ -1489,6 +1489,39 @@ fn closing_lantern_saves_the_plans_last_changes() {
 }
 
 #[test]
+fn save_ticks_only_when_the_plan_was_saved() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add(None, "Welcome", Action::Blank);
+    app.plan_files.plans.store().jam(true);
+    let _ = app.op(Op::Save);
+    assert_eq!(app.motion.tick(), None, "it failed: no tick");
+    assert!(app.plan_files.plans.unsaved(&app.engine.0));
+    app.plan_files.plans.store().jam(false);
+    let _ = app.op(Op::Save);
+    assert!(app.motion.tick().is_some(), "saved: the tick shows");
+}
+
+#[test]
+fn the_plan_is_woken_once_when_its_changes_are_due() {
+    use iced::futures::StreamExt as _;
+    let due = std::time::Instant::now() + Duration::from_millis(50);
+    let woken: Vec<Message> =
+        iced::futures::executor::block_on(crate::save_when_due(&due).collect());
+    assert!(std::time::Instant::now() >= due, "not before it is due");
+    assert!(
+        matches!(
+            woken.as_slice(),
+            [Message::PlanFiles(
+                crate::plan::files::PlanFilesMsg::SaveDue
+            )]
+        ),
+        "once, then done: {} messages",
+        woken.len()
+    );
+}
+
+#[test]
 fn closing_with_changes_that_cant_be_saved_asks_again_first() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
