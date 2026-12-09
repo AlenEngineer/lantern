@@ -81,8 +81,8 @@ While planning, the plan is in the middle instead, the one brighter
 surface on the window's background: the **library** to its left (Lantern's
 own sources, then your folders) and the **preview** to its right (what is
 picked, its slides, where it is from and how it plays, and Look & timing).
-The strip floats over all three with the plan's name, its settings and Save,
-and Start the service.
+The strip floats over all three with the plan's name and its settings, and
+Start the service.
 
 There is one screen, the same before and during the service. The plan is
 edited where it is: the selected step's row carries small buttons to rename
@@ -94,8 +94,7 @@ after it, where the pink line shows while you search.
 **Black** or **Note**. The **‹** beside the plan's name (Ctrl+O) goes to
 your plans: the one that's open, your templates, **New plan** and the
 saved ones. A new plan starts on its name, and with no plan to reopen
-Lantern starts on that list. **Save** shows while the plan has unsaved
-changes.
+Lantern starts on that list. The plan saves itself as you edit it.
 
 Results show a thumbnail: a picture, a PDF's or a deck's first page or a
 video's still
@@ -480,16 +479,20 @@ The cache is plain `.mp4` files, safe to delete. A video unused for 30 days
 ### Plans
 
 The plan pane holds the rundown you build with Ctrl+Enter. Click its name to
-rename it. **Save** (Ctrl+S) writes it to
-`~/.local/share/lantern/plans/<name>.json` (or under `$XDG_DATA_HOME`); a
-plan that already has a file saves over it, and a new plan never replaces
-another one with the same name (`sunday-service-2.json`). **Save** shows
-in the strip while it has changes since. **Open** (Ctrl+O) lists the saved plans, newest
-first. **New** (Ctrl+N) starts an empty one. Leaving a plan with changes
-never saves or loses them by itself: it asks whether to **Save** them first,
-**Discard** them, or **Keep editing**. Nothing is written to a plan's file
-unless you save it. The app reopens the last plan you opened or saved, and
-says why if it can't.
+rename it. The plan saves itself a moment after each change, before
+another plan takes its place, and when Lantern closes, to
+`~/.local/share/lantern/plans/<name>.json` (or under `$XDG_DATA_HOME`). A
+new plan gets its file once it has a name or a step, one started from a
+template once you change it, and never replaces another one with the
+same name (`sunday-service-2.json`). A name you're still typing is kept
+when Lantern closes. Undo (Ctrl+Z)
+takes back an edit whether or not it was saved. Ctrl+S saves at once and
+says so. **Open** (Ctrl+O) lists the saved plans, newest first. **New**
+(Ctrl+N) starts an empty one. If a change can't be written (a full disk,
+a folder you can't write to), the reason shows under the plan's name and
+**Save** shows in the strip to try again; leaving that plan asks whether to
+**Try again**, **Discard** the changes, or **Keep editing**. The app
+reopens the last plan you opened or saved, and says why if it can't.
 
 **Undo.** Every edit of the plan can be taken back: its name, start and
 target times, whether it's a template, a step's name, sound or length, a
@@ -501,7 +504,7 @@ the last 50 edits are kept, and opening another plan starts afresh.
 
 **Templates.** The ☆ beside a saved plan makes it a template, such as
 "Domingo" with its sections, times, live slots and notes. Templates sit at
-the top of the list; clicking one starts a new, unsaved plan from it, titled
+the top of the list; clicking one starts a new plan from it, titled
 with today's date ("Domingo 2026-11-15"), with everything but what its live
 slots showed last time. **Edit** opens the template itself.
 
@@ -567,7 +570,7 @@ colour so the words read; an empty stage shows it as it is.
 Settings: click the plan's name in the header and its panel opens where the
 side panel is. It has the plan's name, when it starts, its target time,
 whether it is a template, its own media, its own look, **Make a copy**
-(saves the plan as it is now to a file of its own and opens it; the plan's own file keeps what was last saved in it), **Export** and **Delete** (press twice;
+(saves the plan as it is now to a file of its own and opens it; the plan's own file keeps it as it was copied), **Export** and **Delete** (press twice;
 Ctrl+Z right after brings the plan back). Settings keeps what holds for
 this computer and for every plan.
 

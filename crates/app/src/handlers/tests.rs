@@ -1463,3 +1463,49 @@ fn a_ctrl_drag_cuts_its_step_loose_from_its_loop() {
     assert_eq!(app.engine.0.plan().span_steps(looped), [a, c]);
     assert_eq!(app.engine.0.undo_label().as_deref(), Some("Move step"));
 }
+
+#[test]
+fn closing_lantern_saves_the_plans_last_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .edit_plan(|plan| plan.title = "Domingo".to_string());
+    app.engine.0.add(None, "Welcome", Action::Blank);
+    let _ = app.update(Message::PlanFiles(
+        crate::plan::files::PlanFilesMsg::SaveDue,
+    ));
+    assert!(
+        app.plan_files.plans.due().is_some(),
+        "the change waits its moment"
+    );
+    assert!(app.plan_files.plans.is_dirty(&app.engine.0));
+    let _ = app.leave();
+    assert!(!app.plan_files.plans.is_dirty(&app.engine.0));
+    let file = app.plan_files.plans.file().expect("it has a file now");
+    let saved = lantern_engine::Plan::load(file).unwrap();
+    assert_eq!(saved.title, "Domingo");
+    assert_eq!(saved.len(), 1);
+}
+
+#[test]
+fn closing_with_changes_that_cant_be_saved_asks_again_first() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .edit_plan(|plan| plan.title = "Domingo".to_string());
+    app.engine.0.add(None, "Welcome", Action::Blank);
+    app.plan_files.plans.store().jam(true);
+    let dashboard = app.windows.dashboard;
+    let _ = app.update(Message::Window(crate::windows::WindowMsg::CloseAsked(
+        dashboard,
+    )));
+    assert!(!app.windows.leaving, "the first close only asks");
+    assert!(app.windows.quitting.is_some());
+    assert!(app.plan_files.plans.unsaved(&app.engine.0));
+    let _ = app.update(Message::Window(crate::windows::WindowMsg::CloseAsked(
+        dashboard,
+    )));
+    assert!(app.windows.leaving, "the second goes, as asked");
+}

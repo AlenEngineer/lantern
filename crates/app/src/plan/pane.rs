@@ -1546,7 +1546,8 @@ impl App {
     /// While `planning` the name drops the list of plans and the sliders
     /// beside it open the plan's own settings; its facts are in its title
     /// over its rows. In a run it is only a name, with where the service
-    /// is: "3 of 7". Then Save, while the plan has changes.
+    /// is: "3 of 7". Then Save, while the plan has changes that couldn't
+    /// be saved by themselves.
     pub(crate) fn plan_header(
         &self,
         plan: &Plan,
@@ -1560,7 +1561,9 @@ impl App {
         const ENDS: f32 = 20.0;
         // Save as an icon, or its tick once saved.
         const SAVE_ICON: f32 = 34.0;
-        let dirty = self.plan_files.plans.is_dirty(&self.engine.0);
+        // Changes are saved as they're made: Save is there only once a
+        // write has failed, to try again.
+        let dirty = self.plan_files.plans.unsaved(&self.engine.0);
         // Saved: Save is a tick for a moment, fading.
         let tick = self.motion.tick().filter(|_| !dirty);
         // Where the service is shows only once it's running.
@@ -1768,13 +1771,12 @@ impl App {
         .into()
     }
 
-    /// The last save or open: its error, or that it worked while nothing
-    /// has changed since.
+    /// The last save or open: its error, or that it worked, until the
+    /// plan's next write ([`files::Plans::keep`]) puts it behind.
     fn plan_notice(&self) -> Option<Element<'_, Message>> {
         let p = self.palette;
         let (message, color) = match self.plan_files.plans.notice.as_ref()? {
             Notice::Failed(why) => (why, p.error),
-            Notice::Done(_) if self.plan_files.plans.is_dirty(&self.engine.0) => return None,
             Notice::Done(what) => (what, p.on_surface_variant),
         };
         // On as many lines as it takes: an export's result or an error's
@@ -5102,8 +5104,8 @@ impl App {
         let open = self.engine.0.plan();
         if self.plan_files.plans.has_plan(&open) {
             let steps = open.steps().iter().filter(|s| !s.is_section()).count();
-            let detail = if self.plan_files.plans.is_dirty(&self.engine.0) {
-                format!("{} · unsaved changes", count(steps, "step"))
+            let detail = if self.plan_files.plans.unsaved(&self.engine.0) {
+                format!("{} · not saved", count(steps, "step"))
             } else {
                 count(steps, "step")
             };
@@ -5582,8 +5584,8 @@ fn saved_plan(p: Palette, entry: &Entry, detail: String, picked: bool) -> Elemen
 }
 
 /// Asks before `switch` replaces the plan: `leaving` a plan that's
-/// running, or else what to do with changes that aren't saved: save
-/// them first, discard them, or keep the plan.
+/// running, or else what to do with changes that couldn't be saved: try
+/// again first, discard them, or keep the plan.
 fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Element<'a, Message> {
     let then = match switch {
         Switch::New => "start a new one",
@@ -5601,7 +5603,7 @@ fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Eleme
     } else {
         (
             format!(
-                "“{}” has changes that aren't saved. Save them and {then}?",
+                "“{}” has changes that couldn't be saved. Try again and {then}?",
                 plan.title
             ),
             "Discard loses them; Keep editing stays on this plan.".to_string(),
@@ -5614,7 +5616,7 @@ fn confirm<'a>(p: Palette, plan: &Plan, switch: &Switch, leaving: bool) -> Eleme
     if !leaving {
         choices = choices.push(wide(pill(
             p,
-            "Save",
+            "Try again",
             Tone::Selected,
             PILL_SMALL,
             Some(Message::PlanFiles(PlanFilesMsg::SaveFirst)),
@@ -5819,15 +5821,18 @@ mod tests {
     }
 
     /// An app on the plan "Sunday Service" of three steps, changed since
-    /// it was saved.
+    /// it was saved and unable to save them: the folder plans go in is a
+    /// file.
     fn sunday(home: &std::path::Path) -> App {
-        let app = crate::handlers::tests::app(home);
+        let mut app = crate::handlers::tests::app(home);
         app.engine
             .0
             .edit_plan(|plan| plan.title = "Sunday Service".to_string());
         for name in ["Welcome", "Hymn", "Prayer"] {
             app.engine.0.add(None, name, Action::Blank);
         }
+        app.plan_files.plans.store().jam(true);
+        assert!(!app.plan_files.plans.flush(&app.engine.0));
         app
     }
 
