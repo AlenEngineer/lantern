@@ -711,11 +711,8 @@ impl App {
             subscriptions.push(iced::event::listen_with(cursor_event));
         }
         // Changes waiting to be saved are written once they're due.
-        if self.plan_files.plans.due().is_some() {
-            subscriptions.push(
-                iced::time::every(Duration::from_millis(200))
-                    .map(|_| Message::PlanFiles(PlanFilesMsg::SaveDue)),
-            );
+        if let Some(due) = self.plan_files.plans.due() {
+            subscriptions.push(Subscription::run_with(due, save_when_due));
         }
         // A search on screen follows files added to or removed from a folder.
         if !self.searching.search.query.is_empty() {
@@ -908,6 +905,14 @@ fn in_thread<T: Send + 'static>(
             .await
             .unwrap_or_else(|_| Err("it stopped before it finished".into()))
     }
+}
+
+/// Wakes the app once, at `due`, to write the plan's changes waiting
+/// for then ([`Plans::keep`]), and is done.
+fn save_when_due(due: &Instant) -> impl iced::futures::Stream<Item = Message> + use<> {
+    use iced::futures::StreamExt as _;
+    let wait = due.saturating_duration_since(Instant::now());
+    iced::futures::stream::once(after(wait)).map(|()| Message::PlanFiles(PlanFilesMsg::SaveDue))
 }
 
 fn after(delay: Duration) -> impl Future<Output = ()> {
