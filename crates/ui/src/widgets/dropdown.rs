@@ -359,7 +359,7 @@ where
                 }
                 self.state.is_open = false;
             }
-            _ if modifiers.command() || modifiers.alt() => return false,
+            _ if modifiers.control() || modifiers.command() || modifiers.alt() => return false,
             // A modifier on its own is no key press of the menu's.
             keyboard::Key::Named(
                 Named::Shift | Named::Control | Named::Alt | Named::Super | Named::Meta,
