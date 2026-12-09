@@ -3154,7 +3154,7 @@ impl App {
                 self.stage
                     .program
                     .as_ref()
-                    .is_some_and(|scene| step.shows(&scene.resource.id))
+                    .is_some_and(|scene| step.shows(&scene.resource))
                     || self.apart_of(step.id).is_some()
             }
             _ => false,

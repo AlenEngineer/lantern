@@ -584,7 +584,7 @@ impl App {
             Command::Show { id } => self.phone_send(self.phone_found(&id), false),
             Command::LineUp { id } => self.phone_send(self.phone_found(&id), true),
             Command::ShowText { text, line_up } => {
-                let made = library::text_source().written(&text);
+                let made = library::text_source().passing(&text);
                 self.phone_send(made.map(Arc::new), line_up)
             }
             Command::ShowClock { clock, line_up } => {
@@ -1318,9 +1318,9 @@ mod tests {
         let source = library::text_source();
         let typed = lantern_engine::Query::new("Feliz sábado | a todos || Dios les bendiga")
             .with_source(source.id().clone());
-        let written = source.written("Feliz sábado\na todos\n\nDios les bendiga");
+        let written = source.passing("Feliz sábado\na todos\n\nDios les bendiga");
         assert_eq!(written, source.search(&typed).unwrap().pop());
-        assert_eq!(source.written("\n \n"), None);
+        assert_eq!(source.passing("\n \n"), None);
     }
 
     #[test]

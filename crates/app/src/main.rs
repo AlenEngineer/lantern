@@ -287,6 +287,11 @@ pub(crate) struct Left {
     pub(crate) more: bool,
 }
 
+/// What a step shows, as [`App`] looks at it to see that it changed: the
+/// resource's id and its content, since a text keeps its id when its
+/// words change.
+pub(crate) type Shows = (ResourceId, lantern_engine::Location);
+
 struct App {
     engine: Shared<Engine>,
     library: Shared<Library>,
@@ -377,7 +382,7 @@ struct App {
     pub(crate) balk: Option<(Option<iced::Point>, bool)>,
     /// The plan's file and its steps with what each shows, as last looked
     /// at: a step that is new or shows something else flashes.
-    seen: (Option<PathBuf>, HashMap<StepId, Option<ResourceId>>),
+    seen: (Option<PathBuf>, HashMap<StepId, Option<Shows>>),
     /// The plan's revision when `seen` was last taken: an update that
     /// finds it the same has nothing in the plan to look at again.
     seen_at: Option<u64>,

@@ -12,7 +12,9 @@ use crate::{FolderPath, Kind, Location, ResourceId};
 /// it is gone or re-indexed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Resource {
-    /// Stable, globally unique id.
+    /// Stable, globally unique id. It names the thing, not what it says:
+    /// a text keeps its id when its words change, so whether two resources
+    /// show the same is [`Resource::shows_same`].
     pub id: ResourceId,
     /// Main display name, and the most important field for search.
     pub title: String,
@@ -52,6 +54,13 @@ impl Resource {
     /// Meta key for which page of a paged file (a PDF, a deck) the
     /// resource is, counted from 0: the stage shows that page alone.
     pub const PAGE: &'static str = "page";
+
+    /// Whether `other` shows what this shows: the same thing, with the same
+    /// content. The id alone can't say: a text keeps its id when its words
+    /// are changed. A title or a tag given since is the same content.
+    pub fn shows_same(&self, other: &Resource) -> bool {
+        self.id == other.id && self.location == other.location
+    }
 
     /// Page `n` of this paged file, counted from 0, as a resource of its
     /// own: the same file, its own id, and a title that says which page.
@@ -214,5 +223,25 @@ mod tests {
             Location::Inline("x".into()),
         );
         assert!(!loose.is_in(&FolderPath::new("Music")));
+    }
+
+    #[test]
+    fn the_same_thing_with_other_words_shows_something_else() {
+        let source = SourceId::new("text").unwrap();
+        let hola = Resource::new(
+            ResourceId::new(&source, "w1"),
+            "Hola",
+            Kind::Text,
+            Location::Inline("Hola".into()),
+        );
+        let mut renamed = hola.clone().with_subtitle("your text");
+        renamed.title = "Greeting".into();
+        assert!(hola.shows_same(&renamed));
+        let mut fixed = hola.clone();
+        fixed.location = Location::Inline("Holà".into());
+        assert!(!hola.shows_same(&fixed));
+        let mut other = hola.clone();
+        other.id = ResourceId::new(&source, "w2");
+        assert!(!hola.shows_same(&other));
     }
 }

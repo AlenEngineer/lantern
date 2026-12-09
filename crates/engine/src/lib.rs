@@ -399,7 +399,7 @@ impl Engine {
             .as_ref()
             .is_some_and(|program| of_step(step, program));
         let off = match &step.action {
-            Action::Show { .. } => !own && !step.shows(&seen.resource.id),
+            Action::Show { .. } => !own && !step.shows(&seen.resource),
             Action::Blank => true,
             Action::Live { .. } | Action::Note | Action::Section { .. } => false,
         };
@@ -956,7 +956,7 @@ fn lay_out(session: &Session, stage: &mut Showman) {
     };
     let layout = session
         .current()
-        .filter(|step| step.shows(&seen.resource.id))
+        .filter(|step| step.shows(&seen.resource))
         .map_or(Layout::One, |step| step.layout.clone());
     let id = seen.id;
     stage.set_layout(id, layout);
@@ -974,15 +974,17 @@ fn take_off(stage: &mut Showman) {
     }
 }
 
-/// Whether `scene` is what `step` shows, or the sound it plays with that.
+/// Whether `scene` is what `step` shows, or the sound it plays with that:
+/// as the step has it now, so a text shown before its words were changed
+/// is not ([`Resource::shows_same`]).
 fn of_step(step: &Step, scene: &Scene) -> bool {
     match &step.action {
         Action::Show { resource } => {
-            scene.resource.id == resource.id
+            resource.shows_same(&scene.resource)
                 || step
                     .sound
                     .as_ref()
-                    .is_some_and(|sound| sound.resource.id == scene.resource.id)
+                    .is_some_and(|sound| sound.resource.shows_same(&scene.resource))
         }
         _ => false,
     }
