@@ -58,6 +58,11 @@ pub enum Key {
     PlanView,
     /// The place that opens in the plan's list for what is carried.
     Gap,
+    /// The place that is closing where what is carried was aimed before.
+    Closing,
+    /// The search's panel, while it is open: what is let go on it lands
+    /// nowhere, though the plan's list is under it.
+    SearchPanel,
     /// The arrow on a section's header that folds it.
     Chevron(StepId),
     /// The note's button of the ring that is open.

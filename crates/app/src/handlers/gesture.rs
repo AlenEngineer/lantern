@@ -1,7 +1,8 @@
 //! Who holds the pointer. A press on the dashboard is one of a few
-//! things: a pane's seam being pulled, something carried from the
-//! library, a section's head, a sound's line, a section's foot, a pull on
-//! the rail, a plan row, or a row a run won't let move. Each keeps what it
+//! things: a pane's seam being pulled, something carried (from the
+//! library, from the search, or rows of the plan), a section's head, a
+//! sound's line, a section's foot, a pull on the rail, or a row a run
+//! won't let move. Each keeps what it
 //! needs where it always did; this says which of them the pointer is
 //! held by, in the order [`App::handle_pointer`] tries them, and how far
 //! it has got.
@@ -13,18 +14,21 @@
 //! steps aside ([`App::is_gesture_active`]): they are where it might land,
 //! not something to press.
 
-use lantern_engine::{Plan, StepId};
+use lantern_engine::{Plan, Step};
 
 use crate::App;
-use crate::plan::drag::{self, DropTarget, Frames};
+use crate::plan::drag::{self, Carry, DropTarget, Frames};
 use crate::plan::files;
+use crate::plan::track::Key;
 
 /// What holds the pointer down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum PointerGesture {
     /// The seam between two panes.
     Seam,
-    /// A file of the library, or a step it always has.
+    /// Something carried: a file, a folder or a step of the library, a
+    /// result of the search, or rows of the plan, a section by its
+    /// header.
     Carry,
     /// A section's head, to start it somewhere else.
     Head,
@@ -34,8 +38,6 @@ pub(crate) enum PointerGesture {
     Foot,
     /// A dot or a line of the rail.
     Pull,
-    /// A plan row, or a section by its header.
-    Row,
     /// A row the running plan won't let move.
     Balk,
 }
@@ -66,10 +68,9 @@ impl App {
         use PointerGesture as G;
         [
             self.windows.resizing.map(|_| (G::Seam, Phase::Active)),
-            self.shelf
-                .carried
+            self.carry
                 .as_ref()
-                .map(|carried| (G::Carry, Phase::of(carried.moving))),
+                .map(|carry| (G::Carry, Phase::of(carry.moving))),
             self.plan_edit
                 .head
                 .as_ref()
@@ -82,9 +83,6 @@ impl App {
                 .pull
                 .as_ref()
                 .map(|pull| (G::Pull, Phase::of(pull.moving))),
-            self.drag
-                .as_ref()
-                .map(|drag| (G::Row, Phase::of(drag.moving))),
             self.balk.map(|(_, pulled)| (G::Balk, Phase::of(pulled))),
         ]
         .into_iter()
@@ -115,7 +113,8 @@ impl App {
                 self.windows.resizing = None;
             }
             PointerGesture::Carry => {
-                let _ = self.shelf.let_go();
+                let _ = self.held_let_go();
+                self.carry = None;
                 self.motion.nothing_held();
             }
             PointerGesture::Head => {
@@ -136,10 +135,6 @@ impl App {
             PointerGesture::Pull => {
                 self.rail.pull = None;
             }
-            PointerGesture::Row => {
-                self.drag = None;
-                self.motion.nothing_held();
-            }
             PointerGesture::Balk => {
                 self.balk = None;
             }
@@ -147,15 +142,16 @@ impl App {
         true
     }
 
-    /// Where something let go at `cursor`, a place in the dashboard
+    /// Where `carry`, let go at `cursor`, a place in the dashboard
     /// window, would land in `plan`: read off the plan's list as it was
-    /// last laid out, with what is carried `aimed` somewhere already or
-    /// not. Nowhere while the pane shows something else.
+    /// last laid out, with what is carried aimed somewhere already or not.
+    /// Nowhere while the pane shows something else, or on the search's
+    /// panel where it lies over the list.
     pub(crate) fn drop_target(
         &self,
         cursor: iced::Point,
         plan: &Plan,
-        aimed: Option<DropTarget>,
+        carry: &Carry,
     ) -> Option<DropTarget> {
         if !matches!(
             self.plan_files.plans.mode,
@@ -164,25 +160,34 @@ impl App {
             return None;
         }
         let rows = self.plan_rows.borrow();
-        let frames = Frames::read(&self.rail.places, &rows, self.plan_scrolled)?.aimed_at(aimed);
-        drag::resolve_drop(cursor, &frames, plan)
+        let covered = self
+            .searching
+            .open
+            .then(|| self.rail.places.borrow().get(&Key::SearchPanel).copied())
+            .flatten();
+        let frames = Frames::read(&self.rail.places, &rows, self.plan_scrolled)?
+            .aimed_at(carry.target())
+            .covered_by(covered);
+        let rest = carry.rest(plan);
+        let onto = |id| {
+            plan.get(id)
+                .is_some_and(|step: &Step| drag::onto(&carry.payload, step))
+        };
+        drag::aim(cursor, &frames, &rest, &onto)
     }
 
-    /// Where in `plan` new steps let go on `target` go in, and the
-    /// section it names for them. In a run, only after the step the
-    /// service is at.
-    pub(crate) fn drop_place(
-        &self,
-        plan: &Plan,
-        target: DropTarget,
-    ) -> Option<(usize, Option<StepId>)> {
-        let at = target.index(plan)?;
-        let reached = (self.service.mode == crate::mode::Mode::Run)
+    /// Whether the plan's list has been laid out where the pointer is
+    /// told: until then, what is carried is aimed by the row under it.
+    pub(crate) fn plan_laid_out(&self) -> bool {
+        self.rail.places.borrow().contains_key(&Key::PlanView)
+    }
+
+    /// In a run, where the service is in `plan`: only what is after it
+    /// can change.
+    pub(crate) fn reached(&self, plan: &Plan) -> Option<usize> {
+        (self.service.mode == crate::mode::Mode::Run)
             .then(|| self.engine.0.current_step())
             .flatten()
-            .and_then(|step| plan.position(step.id));
-        reached
-            .is_none_or(|reached| at > reached)
-            .then_some((at, target.section()))
+            .and_then(|step| plan.position(step.id))
     }
 }

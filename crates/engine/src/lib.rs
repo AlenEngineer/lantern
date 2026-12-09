@@ -1400,6 +1400,7 @@ mod tests {
                     index: 3,
                     section: Some(sermon),
                 },
+                how: Carry::Whole,
             })
             .unwrap();
         assert_eq!(delta.moved, [a]);

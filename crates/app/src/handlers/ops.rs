@@ -108,16 +108,12 @@ impl App {
             // While a section is carried, → and ← take it a level in or
             // out, even with the keys in the library: a header carried
             // off is never let go over, so it was never pressed.
-            Op::In | Op::Out
-                if self
-                    .drag
-                    .as_ref()
-                    .is_some_and(|drag| drag.moving && drag.is_section()) =>
-            {
+            Op::In | Op::Out if self.carrying_rows().is_some_and(|carry| carry.is_section()) => {
                 let plan = engine.plan();
-                if let Some(drag) = self.drag.as_mut() {
-                    drag.nudge(op == Op::In);
-                    drag.aim_level(&plan);
+                let (reached, how) = (self.reached(&plan), self.carry_how());
+                if let Some(carry) = self.carry.as_mut() {
+                    carry.nudge(op == Op::In);
+                    carry.aim_at(carry.target(), &plan, reached, how);
                 }
             }
             // The library has the arrows: they walk its tree.
