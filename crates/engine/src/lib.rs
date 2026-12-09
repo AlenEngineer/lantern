@@ -708,6 +708,16 @@ impl Engine {
             .collect()
     }
 
+    /// How many things were taken onto the stage for `step` in the show
+    /// ([`takes`](Self::takes)): what a live slot has shown.
+    pub fn shown_in(&self, step: StepId) -> usize {
+        let run = lock(&self.run);
+        run.show()
+            .takes()
+            .filter(|take| take.step == Some(step))
+            .count()
+    }
+
     /// What Enter on a search result does here: shows it at once where
     /// no plan someone made is running, or the step is a slot for
     /// searching; else lines it up, for a second Enter to show.

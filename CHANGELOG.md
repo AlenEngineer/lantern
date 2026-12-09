@@ -8,6 +8,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Each service, and each stay in Live, is kept as it happens, in
+  `~/.local/share/lantern/shows`. After a crash Lantern comes back where
+  the service was, now with the page of a PDF, a video or song paused at
+  the point it had reached, and the service's clock running from when it
+  started; **Pick up there** puts it back on the projector.
+- In a run with the plan locked, and in Live, Ctrl+Z puts back what was on
+  before the last thing shown, held as it was; again, it puts the other
+  back. The plan's own undo is still Ctrl+Z while it is unlocked.
+
 - The plan saves itself: a moment after each change, before another plan
   takes its place, and when Lantern closes, so a crash or a quit never
   loses the plan. A new plan gets its file once it has a name or a step,
@@ -685,6 +694,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `preview_command` and `apply_command`.
 
 ### Changed
+
+- While the projector is black, Next and Back (PgDn, PgUp, a clicker) only
+  lift the black, onto the same slide: they no longer move on behind it,
+  and a video ending behind the black no longer takes the plan on.
+- **Back to the plan** returns to exactly where the plan was left: the
+  same step, slide or page, and a video or song paused at the point it had
+  reached, rather than the step shown again from its start.
+- Enter on a search result shows it at once in Live and in a run's live
+  slot; elsewhere in a run it is still lined up first.
+- Edits made while a service runs change that service's copy of the plan,
+  never the plan's file, which stays as it was prepared. What a live slot
+  showed is kept with the service, not written into the plan.
+- What has been used, for filling a section, is read from the services
+  kept; the `usage` file older versions wrote is still read, never written.
 
 - Opening another plan with unsaved changes asks whether to save them, discard
   them or keep editing, for a plan with a file too: it no longer saves it

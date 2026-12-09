@@ -1046,7 +1046,9 @@ impl App {
     /// how long it takes.
     pub(crate) fn remote_detail(&self, step: &Step) -> String {
         match &step.action {
-            Action::Live { hint, shown } => slot_detail(hint.as_ref(), shown.len()),
+            Action::Live { hint, shown } => {
+                slot_detail(hint.as_ref(), shown.len() + self.engine.0.shown_in(step.id))
+            }
             Action::Blank => "black".to_string(),
             Action::Note => "note".to_string(),
             Action::Section { budget, .. } => budget.map(length::clock).unwrap_or_default(),

@@ -170,6 +170,7 @@ fn a_sunday_service() {
     // The show knows what was shown for the live slot; the plan is left
     // as it was prepared.
     let plan = engine.plan();
+    assert_eq!(engine.shown_in(worship), 2);
     let Action::Live { shown, .. } = &plan.get(worship).unwrap().action else {
         panic!()
     };
