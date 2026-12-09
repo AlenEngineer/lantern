@@ -1091,9 +1091,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   their gutter and bottom padding; `1 of 3`, step hover actions, `Make a
   copy`, `Unlock to edit` and pill labels stay on one line; `Run` preview
   corners stay inside their rounded ring; `Rehearse` has its own row; the
-  text-slide editor uses the rounded input border; and the library shelf
-  distinguishes `OPEN A SEARCH` chips and click-only `✎ Text slide…` from
-  draggable chips.
+  text-slide editor uses the rounded input border; adding a multi-slide step
+  from search shows its filmstrip immediately; on Hyprland `lantern-stage`
+  opens directly onto its target monitor instead of flashing fullscreen over
+  the dashboard; and the library shelf distinguishes `OPEN A SEARCH` chips
+  and click-only `✎ Text slide…` from draggable chips.
 - Keys no longer reach what an open window hides. With the settings open,
   the arrows, Delete, Ctrl+Z, Ctrl+N, Ctrl+D, Alt+arrows and typing leave
   the plan, the library and the search alone; with a step's ring open,
