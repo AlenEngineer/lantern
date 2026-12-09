@@ -192,6 +192,9 @@ const PILL_GAP: f32 = 2.0;
 /// The way out of a run, and the same armed by a first press.
 const END: &str = "End the service";
 const AGAIN_TO_END: &str = "Again to end it";
+/// What the Run pill says of starting a service, and once it is armed.
+const START: &str = "Start the service (click twice to confirm)";
+const AGAIN_TO_START: &str = "Click again to start the service";
 /// How wide the switch is with every mode on it.
 pub(crate) const SWITCH: f32 = Mode::ALL.len() as f32 * (PILL_WIDE + PILL_GAP) - PILL_GAP;
 
@@ -281,6 +284,19 @@ fn does(message: &Message) -> Does {
             | PlanFilesMsg::SubmitName,
         ) => Does::ManagesPlans,
         _ => Does::Neither,
+    }
+}
+
+/// What the switch's Run pill says of a start asked for from the mode
+/// `from`, and whether a press may ask: a service starts only from Plan,
+/// with a step to run. Unpressable, it says why, so no press is refused
+/// under its own hint.
+fn start_from(from: Mode, has_steps: bool, armed: bool) -> (bool, &'static str) {
+    match from {
+        Mode::Live => (false, "Switch to Plan to start a service"),
+        _ if !has_steps => (false, "Add a step to the plan before running"),
+        _ if armed => (true, AGAIN_TO_START),
+        _ => (true, START),
     }
 }
 
@@ -476,6 +492,8 @@ impl App {
     /// the service and left by ending it.
     pub(crate) fn set_mode(&mut self, to: Mode) -> Task<Message> {
         self.service.starting = None;
+        // A start asked for once was asked of the mode that is left.
+        self.service.arming_start.disarm();
         self.service.rehearsal = None;
         self.service.rehearsed = None;
         self.side_panel.put_away();
@@ -768,8 +786,10 @@ impl App {
             // pressable too, to no effect: unpressable, it would look
             // switched off.
             let starts = !on && mode == Mode::Run;
-            let can_start = plan_has_steps;
-            let armed_run = starts && self.service.arming_start.is_armed(Instant::now());
+            let armed_run = starts
+                && self.service.mode == Mode::Plan
+                && self.service.arming_start.is_armed(Instant::now());
+            let (can_start, start_says) = start_from(self.service.mode, plan_has_steps, armed_run);
             let label = container(
                 text(if armed_run { "Start?" } else { mode.name() })
                     .size(BODY)
@@ -800,10 +820,8 @@ impl App {
                 Mode::Plan if shut => "End the service to plan",
                 Mode::Live if shut => "End the service to show with no plan",
                 Mode::Plan => "Make and manage plans",
-                // Unpressable, it says why.
-                Mode::Run if starts && !can_start => "Add a step to the plan before running",
-                Mode::Run if armed_run => "Click again to start the service",
-                Mode::Run => "Start the service (click twice to confirm)",
+                Mode::Run if starts => start_says,
+                Mode::Run => START,
                 Mode::Live => "Show with no plan",
             };
             hinted(
@@ -907,7 +925,8 @@ impl App {
         }
         // A service waiting for the operator, with nothing on the projector:
         // cut short, where it was and the way back to it; just started, its
-        // first step and the way in.
+        // first step. The way in is the dashboard's Begin, the one button
+        // for going on: a second here would be the same press twice.
         let plan = self.engine.0.plan();
         let label_of = |step: StepId| {
             plan.get(step)
@@ -922,7 +941,7 @@ impl App {
                 Some((
                     format!("The service was at “{}”{slide}.", label_of(step)),
                     "Nothing is on the projector until you pick it up.",
-                    "Pick up there",
+                    Some("Pick up there"),
                 ))
             }
             None if self.waiting_to_begin() => {
@@ -933,16 +952,19 @@ impl App {
                         None => "Ready.".to_string(),
                     },
                     "Nothing is on the projector, and nothing plays, until you begin.",
-                    "Begin",
+                    None,
                 ))
             }
             None => None,
         };
         if let Some((said, until, act)) = waiting {
-            return container(
-                column![
-                    text(said).size(META).color(p.on_surface),
-                    text(until).size(META).color(p.on_surface_variant),
+            let mut card = column![
+                text(said).size(META).color(p.on_surface),
+                text(until).size(META).color(p.on_surface_variant),
+            ]
+            .spacing(6);
+            if let Some(act) = act {
+                card = card.push(
                     pill(
                         p,
                         &keys::with_key(act, Op::Next),
@@ -954,19 +976,19 @@ impl App {
                         }),
                     )
                     .width(Fill),
-                ]
-                .spacing(6),
-            )
-            .padding([8, 10])
-            .style(move |_| container::Style {
-                background: Some(p.surface_container_highest.into()),
-                border: iced::Border {
-                    radius: 12.0.into(),
-                    ..iced::Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into();
+                );
+            }
+            return container(card)
+                .padding([8, 10])
+                .style(move |_| container::Style {
+                    background: Some(p.surface_container_highest.into()),
+                    border: iced::Border {
+                        radius: 12.0.into(),
+                        ..iced::Border::default()
+                    },
+                    ..container::Style::default()
+                })
+                .into();
         }
         // Something was just refused: the note says why, lit, and shakes
         // its head once. A refusal with nothing to see reads as a fault.
@@ -1032,7 +1054,11 @@ impl App {
         if self.service.mode == Mode::Run {
             let (label, does, tone) = match self.service.unlocked {
                 Some(_) => ("Done", "Lock the plan again", Tone::Solid),
-                None => ("Unlock", "Change what is still ahead", Tone::Selected),
+                None => (
+                    "Unlock to edit",
+                    "Change what is still ahead",
+                    Tone::Selected,
+                ),
             };
             line = line.push(hinted(
                 p,
@@ -1067,7 +1093,9 @@ impl App {
     }
 
     /// The pane in Live, where the plan would be: what was shown this
-    /// session, newest last, and the way to make a plan of it.
+    /// session, newest last, and the way to make a plan of it. Before
+    /// anything is shown it says how to show something: empty, it read
+    /// as a pane that had failed to load.
     pub(crate) fn session_pane(&self) -> Element<'_, Message> {
         let p = self.palette;
         let shown: Vec<_> = self
@@ -1107,7 +1135,22 @@ impl App {
             );
         }
         let body: Element<'_, Message> = if shown.is_empty() {
-            Space::new().into()
+            container(
+                column![
+                    text("Nothing shown yet")
+                        .size(BODY)
+                        .color(p.on_surface_variant),
+                    text("Pick something from the library or the search to show it live.")
+                        .size(META)
+                        .color(p.on_surface_variant)
+                        .center(),
+                ]
+                .spacing(4)
+                .align_x(Alignment::Center),
+            )
+            .center(Fill)
+            .padding([0, 12])
+            .into()
         } else {
             crate::ui::widgets::scrolling(rows).into()
         };
@@ -1147,16 +1190,53 @@ impl App {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::time::Instant;
 
     use lantern_engine::{Action, FlowOf, Plan, Repeat};
 
-    use super::{Does, Mode, ModeMsg, ShowMsg, does};
+    use super::{AGAIN_TO_START, Does, Mode, ModeMsg, START, ShowMsg, does, start_from};
     use crate::Message;
+    use crate::handlers::tests::app;
     use crate::library::search::SearchMsg;
     use crate::library::shelf::ShelfMsg;
     use crate::plan::files::PlanFilesMsg;
     use crate::plan::rail::Act;
     use crate::windows::WindowMsg;
+
+    #[test]
+    fn a_start_asked_for_once_does_not_outlast_the_mode() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        app.engine.0.add(None, "Prayer", Action::Blank);
+        let _ = app.update(Message::Mode(ModeMsg::Start));
+        assert_eq!(app.service.mode, Mode::Plan, "asked once, it only arms");
+        assert!(app.service.arming_start.is_armed(Instant::now()));
+
+        let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+        assert_eq!(app.service.mode, Mode::Live);
+        assert!(
+            !app.service.arming_start.is_armed(Instant::now()),
+            "Live doesn't show Start? for what was asked of Plan"
+        );
+        // Back in Plan, the next ask is a first ask again.
+        let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
+        let _ = app.update(Message::Mode(ModeMsg::Start));
+        assert_eq!(app.service.mode, Mode::Plan);
+    }
+
+    #[test]
+    fn the_run_pill_is_pressed_only_where_a_service_can_start() {
+        assert_eq!(start_from(Mode::Plan, true, false), (true, START));
+        assert_eq!(start_from(Mode::Plan, true, true), (true, AGAIN_TO_START));
+        let (pressed, says) = start_from(Mode::Plan, false, false);
+        assert!(!pressed && says.contains("Add a step"), "{says}");
+        // From Live it is never pressed, armed or not, with steps or not:
+        // it says where a service starts instead of refusing the press.
+        for (has_steps, armed) in [(true, false), (true, true), (false, false)] {
+            let (pressed, says) = start_from(Mode::Live, has_steps, armed);
+            assert!(!pressed && says.contains("Switch to Plan"), "{says}");
+        }
+    }
 
     #[test]
     fn every_move_through_the_stage_reaches_the_projector() {

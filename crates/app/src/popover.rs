@@ -305,11 +305,25 @@ impl App {
             .height(180)
             .size(14)
             .padding(8)
+            // The edge and ground of every other field: iced's own box is
+            // square.
             .style(move |theme, status| {
-                let mut style = text_editor::default(theme, status);
-                style.value = p.on_surface;
-                style.placeholder = p.on_surface_variant;
-                style
+                let field = look::input(p)(
+                    theme,
+                    match status {
+                        text_editor::Status::Focused { is_hovered } => {
+                            text_input::Status::Focused { is_hovered }
+                        }
+                        _ => text_input::Status::Active,
+                    },
+                );
+                text_editor::Style {
+                    background: field.background,
+                    border: field.border,
+                    placeholder: p.on_surface_variant,
+                    value: field.value,
+                    selection: field.selection,
+                }
             });
         let slides = made
             .as_ref()

@@ -487,6 +487,7 @@ impl App {
             }
             Op::Search => {
                 self.searching.open = true;
+                self.end_inline_edit();
                 return Task::batch([
                     operation::focus(SEARCH_BOX),
                     operation::move_cursor_to_end(SEARCH_BOX),

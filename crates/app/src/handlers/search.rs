@@ -12,6 +12,7 @@ use crate::handlers::plan_edit::typed_into;
 use crate::library::search::SearchMsg;
 use crate::media::{web_player, yt_titles};
 use crate::output::outputs;
+use crate::plan::files;
 use crate::{App, Message, after, in_thread, log, stage};
 
 impl App {
@@ -131,6 +132,7 @@ impl App {
     pub(crate) fn query(&mut self, query: String) -> Task<Message> {
         // A search from anywhere (a bang row, a live slot, a script) opens it.
         self.searching.open = true;
+        self.end_inline_edit();
         self.searching.stepping = false;
         // What was searched is on stage: typing starts the next search.
         let fresh = std::mem::take(&mut self.searching.spent)
@@ -166,6 +168,21 @@ impl App {
             pause,
             operation::snap_to(RESULTS, scrollable::RelativeOffset::START),
         ])
+    }
+
+    /// The search has the keyboard now, so what was being typed in a row
+    /// is done: a step's name or length, the plan's times, its name. Each
+    /// is kept as typed. Left open, its scope
+    /// ([`InputScope::InlineEdit`](crate::input::InputScope)) would keep
+    /// Enter, the arrows and a drag from the search that took the focus.
+    pub(crate) fn end_inline_edit(&mut self) {
+        self.plan_edit.editing = None;
+        self.plan_edit.target_typed = None;
+        self.plan_edit.starts_typed = None;
+        if matches!(self.plan_files.plans.mode, files::Mode::Renaming(_)) {
+            self.plan_files.plans.submit_name(&self.engine.0);
+            self.name_done();
+        }
     }
 
     /// Puts `text` in the search box, with the cursor after it, and searches it.
@@ -262,4 +279,92 @@ pub(crate) fn live_search(stream: SearchStream) -> Task<Message> {
         let _ = send.unbounded_send(Message::Search(SearchMsg::Done(ticket)));
     });
     Task::run(events, |message| message)
+}
+
+#[cfg(test)]
+mod tests {
+    use lantern_engine::Action;
+
+    use crate::handlers::PlanEditMsg;
+    use crate::handlers::tests::app;
+    use crate::input::InputScope;
+    use crate::keys::Op;
+    use crate::library::search::SearchMsg;
+    use crate::plan::edit::Part;
+    use crate::plan::files::{self, PlanFilesMsg};
+    use crate::{App, Message};
+
+    /// A key as the keyboard sends it: only what the scope on top admits.
+    fn key(app: &mut App, op: Op) {
+        let _ = app.update(Message::Key {
+            op,
+            only_if_empty: false,
+        });
+    }
+
+    #[test]
+    fn a_search_source_pressed_ends_a_rename_and_has_the_keys_at_once() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        app.plan_files.plans.mode = files::Mode::Steps;
+        let step = app.engine.0.add(None, "Prayer", Action::Blank);
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(Some((
+            step,
+            Part::Name,
+        )))));
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::Rename(
+            step,
+            "Welcome".into(),
+        )));
+        assert_eq!(app.input_scope(), InputScope::InlineEdit);
+
+        // A source's row in the library.
+        let _ = app.update(Message::Search(SearchMsg::Bang("yt".into())));
+        assert_eq!(app.plan_edit.editing, None, "the rename is done");
+        assert_eq!(app.input_scope(), InputScope::Workspace);
+        let label = app.engine.0.plan().get(step).map(|step| step.label.clone());
+        assert_eq!(label.as_deref(), Some("Welcome"), "kept as it was typed");
+
+        // Down, Ctrl+Enter and Escape are the search's, with no Escape
+        // first to let go of the rename.
+        let _ = app.update(Message::Search(SearchMsg::Picked("dQw4w9WgXcQ".into())));
+        key(&mut app, Op::PickNext);
+        assert!(app.searching.search.picked().is_some(), "Down picks");
+        key(&mut app, Op::AddToPlan);
+        assert_eq!(app.engine.0.plan().steps().len(), 2, "Ctrl+Enter adds");
+        key(&mut app, Op::ClearSearch);
+        assert!(
+            app.searching.search.groups().is_empty(),
+            "Escape lets go of what was found"
+        );
+    }
+
+    #[test]
+    fn opening_the_search_ends_whatever_was_typed_in_a_row() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        app.plan_files.plans.mode = files::Mode::Steps;
+        let step = app.engine.0.add(None, "Prayer", Action::Blank);
+        // Every field that makes the scope: none of them outlasts the
+        // search taking the keyboard.
+        for open in [
+            Message::PlanEdit(PlanEditMsg::EditStep(Some((step, Part::Length)))),
+            Message::PlanEdit(PlanEditMsg::EditStarts),
+            Message::PlanEdit(PlanEditMsg::EditTarget),
+            Message::PlanFiles(PlanFilesMsg::EditName),
+        ] {
+            let _ = app.update(open.clone());
+            assert_eq!(app.input_scope(), InputScope::InlineEdit, "{open:?}");
+            key(&mut app, Op::Search);
+            assert_eq!(app.input_scope(), InputScope::Workspace, "{open:?}");
+            let _ = app.op(Op::ClearSearch);
+        }
+
+        // The plan's name is kept as typed, as a step's is.
+        let _ = app.update(Message::PlanFiles(PlanFilesMsg::EditName));
+        let _ = app.update(Message::PlanFiles(PlanFilesMsg::Name("Easter".into())));
+        let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+        assert_eq!(app.input_scope(), InputScope::Workspace);
+        assert_eq!(app.engine.0.plan().title, "Easter");
+    }
 }
