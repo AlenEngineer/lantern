@@ -281,12 +281,9 @@ impl App {
             Op::AddToPlan => {
                 if let Some(resource) = self.to_add() {
                     let id = engine.add_resource(self.selected, &resource);
-                    self.selected = Some(id);
                     // Lined up as a click on its row would, so its slides
-                    // are there to see.
-                    if self.service.mode == mode::Mode::Plan {
-                        engine.preview(resource.clone());
-                    }
+                    // are there to see: see `sync_preview`.
+                    self.selected = Some(id);
                     // It travels from where it was found, or looked at, to
                     // its row.
                     let from = match self.searching() {

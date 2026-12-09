@@ -79,6 +79,20 @@ fn the_stage_windows_button_is_let_be() {
 }
 
 #[test]
+fn a_stage_window_let_go_of_while_it_opened_never_sizes_the_dashboard() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let size = app.windows.dashboard_size;
+    let stray = window::Id::unique();
+    let _ = app.update(Message::Window(crate::windows::WindowMsg::Resized(
+        stray,
+        Size::new(1920.0, 1080.0),
+    )));
+    assert_eq!(app.windows.dashboard_size, size);
+    assert!(!app.windows.dashboard_open, "nor counts as the dashboard");
+}
+
+#[test]
 fn a_release_lets_go_of_a_seam_before_what_the_library_carries() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
@@ -584,6 +598,80 @@ fn closing_the_search_in_a_run_brings_up_next_back() {
     feed(&mut app);
     assert!(!app.searching(), "the empty box closes");
     assert!(!app.next_previews(), "up next, not the pick");
+}
+
+/// A picture on disk in `home`, as the library has it.
+fn still(home: &Path, title: &str) -> Resource {
+    let path = home.join(format!("{title}.png"));
+    std::fs::write(&path, b"").unwrap();
+    let source = SourceId::new("test").unwrap();
+    Resource::new(
+        ResourceId::new(&source, title),
+        title,
+        Kind::Image,
+        Location::File(path),
+    )
+}
+
+fn key(app: &mut App, op: Op) {
+    let _ = app.update(Message::Key {
+        op,
+        only_if_empty: false,
+    });
+    feed(app);
+}
+
+fn previewed(app: &App) -> Option<String> {
+    app.engine
+        .0
+        .stage()
+        .preview
+        .map(|scene| scene.resource.title.clone())
+}
+
+#[test]
+fn a_step_removed_while_planning_takes_its_preview_with_it() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    let cross = app
+        .engine
+        .0
+        .add_resource(None, &still(home.path(), "Cross"));
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(cross)));
+    assert_eq!(previewed(&app).as_deref(), Some("Cross"));
+
+    key(&mut app, Op::RemoveStep);
+    assert_eq!(previewed(&app), None, "no Add for a step that is gone");
+    key(&mut app, Op::Undo);
+    assert_eq!(previewed(&app), None, "it comes back unselected");
+}
+
+#[test]
+fn a_step_removed_in_a_run_gives_up_next_back() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    let cross = app
+        .engine
+        .0
+        .add_resource(None, &still(home.path(), "Cross"));
+    let _ = app.start_service();
+    assert_eq!(app.service.mode, Mode::Run);
+    key(&mut app, Op::Unlock);
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(cross)));
+    feed(&mut app);
+    assert!(app.next_previews(), "the step clicked is looked at");
+
+    key(&mut app, Op::RemoveStep);
+    assert_eq!(previewed(&app), None, "no Show now for a step that is gone");
+    assert!(!app.next_previews(), "up next is back");
+    key(&mut app, Op::Undo);
+    assert!(!app.next_previews(), "and stays once the step is back");
 }
 
 #[test]

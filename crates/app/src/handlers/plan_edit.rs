@@ -480,12 +480,10 @@ impl App {
                 self.shelf.pick = None;
                 self.shelf.folder = None;
                 self.shelf.in_library = false;
-                if let Some(Action::Show { resource }) = self.cued().map(|s| s.action) {
-                    self.searching.search.unpick();
-                    self.engine.0.preview(Arc::new(resource));
-                } else {
-                    self.engine.0.clear_preview();
-                }
+                // A click on a row always takes the preview from a pick.
+                self.searching.search.unpick();
+                self.engine.0.clear_preview();
+                self.line_up_selected();
                 return self.preload();
             }
             PlanEditMsg::Unstandby(id) => {

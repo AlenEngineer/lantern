@@ -65,6 +65,8 @@ pub(crate) struct WindowState {
 #[derive(Debug, Clone)]
 pub(crate) enum WindowMsg {
     Closed(window::Id),
+    /// A window this app opened is there.
+    Opened(window::Id),
     /// A window was put here, as it says (not on Wayland).
     Placed(window::Id, iced::Point),
     /// A window was asked to close: by its button, or by the desktop.

@@ -1096,6 +1096,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   opens directly onto its target monitor instead of flashing fullscreen over
   the dashboard; and the library shelf distinguishes `OPEN A SEARCH` chips
   and click-only `✎ Text slide…` from draggable chips.
+- A planned sound that plays over the picture an earlier step left no
+  longer shows as "live · off the plan" with "The plan is waiting" in a
+  run: it is its step, as it is after a video.
+- The preview follows the selected step however it changes: a text slide
+  just added is what the preview shows, and a step that is removed, or
+  undone away, takes its preview with it, so no "Show now" or "Add" is left
+  for a step that is gone and a run's "Next step" comes back.
+- A stage window closed while it was still opening (a quick switch in and
+  out of Live) is closed once it appears, and shows black until then. It
+  used to stay open on the audience's screen, showing the whole dashboard.
 - Keys no longer reach what an open window hides. With the settings open,
   the arrows, Delete, Ctrl+Z, Ctrl+N, Ctrl+D, Alt+arrows and typing leave
   the plan, the library and the search alone; with a step's ring open,

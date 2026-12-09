@@ -3751,7 +3751,10 @@ mod tests {
         assert!(search.first().is_some(), "the text is found");
         assert!(app.searching.search.picked().is_none() && app.stage.preview.is_none());
         // Ctrl+Enter adds the first result, none picked.
-        let _ = app.op(Op::AddToPlan);
+        let _ = app.update(crate::Message::Key {
+            op: Op::AddToPlan,
+            only_if_empty: false,
+        });
         app.stage = app.engine.0.stage();
         let step = app.cued().expect("the step added is selected");
         let lined_up = app.stage.preview.as_ref().map(|scene| &scene.resource.id);

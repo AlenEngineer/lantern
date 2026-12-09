@@ -411,6 +411,43 @@ mod tests {
     }
 
     #[test]
+    fn a_text_added_while_planning_is_what_the_preview_shows() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let (still, _) = planned(&mut app);
+        let _ = app.update(Message::PlanEdit(crate::handlers::PlanEditMsg::Select(
+            still,
+        )));
+        popover(
+            &mut app,
+            PopoverMsg::OpenText(TextGoes::NewAfter(Some(still))),
+        );
+        let Some(Popover::Text(draft)) = &mut app.popover else {
+            panic!("the text box opens");
+        };
+        draft.content = text_editor::Content::with_text("Bienvenidos");
+        press(&mut app, Key::Named(Named::Enter), Modifiers::CTRL);
+
+        let added = app
+            .selected
+            .and_then(|id| app.engine.0.plan().get(id).cloned());
+        let Some(Action::Show { resource }) = added.map(|step| step.action) else {
+            panic!("the new text is selected");
+        };
+        let preview = app
+            .engine
+            .0
+            .stage()
+            .preview
+            .map(|scene| scene.resource.id.clone());
+        assert_eq!(
+            preview,
+            Some(resource.id),
+            "not the still it was added after"
+        );
+    }
+
+    #[test]
     fn a_text_written_on_several_lines_is_a_step_of_its_slides() {
         let home = tempfile::tempdir().unwrap();
         let mut app = app(home.path());

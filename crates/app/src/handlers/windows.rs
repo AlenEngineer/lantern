@@ -71,15 +71,26 @@ impl App {
                     self.windows.stage_wish = Some(false);
                 }
             }
-            WindowMsg::Resized(window, size) if Some(window) != self.windows.stage => {
+            WindowMsg::Resized(window, size) if window == self.windows.dashboard => {
                 self.windows.dashboard_open = true;
                 self.windows.dashboard_size = size;
             }
-            WindowMsg::Resized(_, size) => {
+            WindowMsg::Resized(window, size) if Some(window) == self.windows.stage => {
                 if self.slides.set_stage(size) {
                     self.report_slides();
                 }
             }
+            // A stage window let go of while it opened: not the dashboard.
+            WindowMsg::Resized(..) => {}
+            // Closed before it was there, a window still opens: closing
+            // can't reach one that isn't there yet. Once it is, it goes.
+            WindowMsg::Opened(window)
+                if window != self.windows.dashboard && Some(window) != self.windows.stage =>
+            {
+                log("stage: a window no longer wanted opened: it closes");
+                return window::close(window);
+            }
+            WindowMsg::Opened(_) => {}
         }
         Task::none()
     }
@@ -218,7 +229,7 @@ impl App {
                 log("stage: the window opens");
                 // Once it is there, it is put on its screen at once, not
                 // at the next look round.
-                open.discard()
+                open.map(|stage| Message::Window(WindowMsg::Opened(stage)))
                     .chain(window::gain_focus(self.windows.dashboard))
                     .chain(
                         window::size(stage)

@@ -172,6 +172,29 @@ fn under_a_sound_the_picture_says_whether_the_plan_was_left() {
 }
 
 #[test]
+fn a_planned_sound_over_the_picture_before_it_is_on_the_plan() {
+    let mut plan = Plan::new("Sunday");
+    plan.show(image("Cross"));
+    let song = plan.show(sound("song.mp3"));
+    let engine = Engine::new();
+    engine.load_plan(plan);
+    engine.next();
+    engine.next();
+    let stage = engine.stage();
+    assert_eq!(on_stage(&engine).as_deref(), Some("song.mp3"));
+    assert_eq!(
+        stage.picture().map(|scene| scene.resource.title.as_str()),
+        Some("Cross"),
+        "the picture stays under the sound"
+    );
+    assert_eq!(off_plan(&engine), None, "the sound is the step's own");
+
+    // Something else shown over it leaves the plan.
+    engine.show_now(Arc::new(image("Notice")));
+    assert_eq!(off_plan(&engine), Some(song));
+}
+
+#[test]
 fn a_step_puts_what_it_shows_on_laid_out_as_it_says() {
     let quote = text("Quote", "A quote");
     let mut plan = Plan::new("Sunday");

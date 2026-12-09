@@ -555,6 +555,7 @@ impl App {
         let edits = self.engine.0.plan_edits();
         let round = self.engine.0.follows_back();
         let was_at = self.engine.0.current_step().map(|step| step.id);
+        let (was_selected, was_cued) = (self.selected, self.cued_resource());
         // Under an open popover its own keys are its messages.
         let routed = match &message {
             Message::Key { op, .. } => self.popover_key(*op),
@@ -614,6 +615,7 @@ impl App {
         // Whatever put it there: something new on the projector rings.
         self.motion
             .stage_shows(self.stage.program.as_ref().map(|scene| scene.id));
+        self.sync_preview(was_selected, was_cued);
         self.sync_lock();
         self.sync_audition();
         // Warming the library waits while anything may be on the projector.
@@ -666,8 +668,12 @@ impl App {
     fn view(&self, window: window::Id) -> Element<'_, Message> {
         if Some(window) == self.windows.stage {
             self.stage_view()
-        } else {
+        } else if window == self.windows.dashboard {
             self.dashboard_view()
+        } else {
+            // A stage window let go of while it opened, until it closes:
+            // black, never the dashboard on the audience's screen.
+            stage_view::black(iced::widget::Space::new())
         }
     }
 
