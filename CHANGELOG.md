@@ -1085,6 +1085,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Saving as you edit, followed up: a plan saved before it had a name
+  (`untitled.json`) takes its name in its file once named; a plan's file
+  changed or deleted outside Lantern is no longer overwritten by itself
+  (the reason shows, and Save or Try again replaces it); Ctrl+S's tick
+  shows only when the plan was saved; Make a copy while the name is being
+  typed names the original, and the copy “<name> copy”; and a save waits
+  for its moment without waking the app every 200 ms.
 - Blind-usability fixes across planning, search, Run and Live: opening or
   focusing search closes any open inline edit so `Down`, `Ctrl+Enter`,
   dragging and `Escape` work immediately; `Add to the plan` stays enabled
