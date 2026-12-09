@@ -649,7 +649,7 @@ impl Plans {
     /// A blank plan is left unwritten, and a revision that failed isn't
     /// tried again by itself.
     pub fn keep(&mut self, engine: &Engine, now: Instant) {
-        if !self.has_changes(engine) || self.failed_at == Some(engine.plan_revision()) {
+        if !self.has_changes(engine) || self.failed_at == Some(engine.prepared_revision()) {
             self.due = None;
             return;
         }

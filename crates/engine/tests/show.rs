@@ -1,0 +1,441 @@
+//! The service as a show: what the operator's verbs do to the stage and
+//! to the show's log, and what a crash leaves to pick up.
+
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use lantern_engine::{
+    Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, Playback, Resource, ResourceId,
+    ShowStore, SourceId, StepId,
+};
+
+fn resource(title: &str, kind: Kind, location: Location) -> Resource {
+    let source = SourceId::new("test").unwrap();
+    Resource::new(ResourceId::new(&source, title), title, kind, location)
+}
+
+fn image(title: &str) -> Resource {
+    resource(title, Kind::Image, Location::Url(title.into()))
+}
+
+fn document(title: &str) -> Resource {
+    resource(
+        title,
+        Kind::Document,
+        Location::File(format!("/{title}.pdf").into()),
+    )
+}
+
+fn video(title: &str) -> Resource {
+    resource(
+        title,
+        Kind::Video,
+        Location::File(format!("/{title}.mp4").into()),
+    )
+}
+
+/// What is on program: its title and frame.
+fn on(engine: &Engine) -> Option<(String, usize)> {
+    let program = engine.stage().program?;
+    Some((program.resource.title.clone(), program.frame()))
+}
+
+fn title(engine: &Engine) -> Option<String> {
+    on(engine).map(|(title, _)| title)
+}
+
+fn current(engine: &Engine) -> Option<StepId> {
+    engine.current_step().map(|step| step.id)
+}
+
+/// The program's playback and where it is.
+fn timed(engine: &Engine) -> Option<(Playback, Duration)> {
+    let program = engine.stage().program?;
+    let timed = program.timed()?;
+    Some((timed.playback, timed.position))
+}
+
+/// Tells the engine what a renderer would: how many pages, or how long.
+fn report(engine: &Engine, report: MediaReport) {
+    let scene = engine.stage().program.unwrap().id;
+    assert!(engine.report(scene, report));
+}
+
+fn pages(engine: &Engine, count: usize) {
+    report(engine, MediaReport::Frames(NonZeroUsize::new(count).unwrap()));
+}
+
+fn a_minute_long(engine: &Engine) {
+    report(
+        engine,
+        MediaReport::Timeline {
+            duration: Some(Duration::from_secs(60)),
+        },
+    );
+}
+
+fn near(at: Duration, to: Duration) -> bool {
+    at.abs_diff(to) < Duration::from_millis(500)
+}
+
+// ----- 2a: black lifts, onto the same picture -----------------------------
+
+#[test]
+fn next_or_back_while_black_lifts_the_black_onto_the_same_picture() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let notes = plan.show(document("Sermon Notes"));
+    plan.show(image("Closing"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    pages(&engine, 3);
+
+    engine.set_blackout(true);
+    assert_eq!(engine.next(), Moved::Lifted);
+    assert!(!engine.stage().blackout);
+    assert_eq!(on(&engine), Some(("Sermon Notes".into(), 0)), "not page 2");
+    assert_eq!(current(&engine), Some(notes));
+
+    assert_eq!(engine.next(), Moved::Frame(1));
+    engine.set_blackout(true);
+    assert_eq!(engine.prev(), Moved::Lifted);
+    assert_eq!(on(&engine), Some(("Sermon Notes".into(), 1)), "not page 1");
+    assert!(!engine.show().is_black());
+}
+
+#[test]
+fn going_to_a_page_while_black_lifts_the_black_onto_it() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    plan.show(document("Sermon Notes"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    pages(&engine, 3);
+
+    engine.set_blackout(true);
+    assert!(engine.goto_frame(2));
+    assert!(!engine.stage().blackout);
+    assert_eq!(on(&engine), Some(("Sermon Notes".into(), 2)));
+}
+
+#[test]
+fn a_video_ending_behind_the_black_does_not_move_the_plan() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let intro = plan.show(video("Intro"));
+    let welcome = plan.show(image("Welcome"));
+    plan.join_over(intro, welcome).unwrap();
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+
+    engine.set_blackout(true);
+    report(&engine, MediaReport::Ended);
+    assert_eq!(current(&engine), Some(intro), "nothing moves behind the black");
+    assert_eq!(engine.next(), Moved::Lifted);
+    assert_eq!(title(&engine).as_deref(), Some("Intro"));
+}
+
+// ----- 2b: back to exactly where the plan was left -------------------------
+
+#[test]
+fn back_to_the_plan_returns_to_the_same_page() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let notes = plan.show(document("Sermon Notes"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    pages(&engine, 5);
+    assert!(engine.goto_frame(3));
+
+    engine.show_now(Arc::new(image("A verse")));
+    let back = engine.return_point().unwrap();
+    assert_eq!((back.step, back.frame), (Some(notes), 3));
+    assert_eq!(engine.back_to_plan(), Some(notes));
+    assert_eq!(on(&engine), Some(("Sermon Notes".into(), 3)));
+    assert_eq!(engine.return_point(), None);
+    assert_eq!(engine.show().place().frame, 3);
+}
+
+#[test]
+fn back_to_the_plan_holds_a_video_paused_where_it_was_left() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let clip = plan.show(video("Testimony"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    a_minute_long(&engine);
+    assert_eq!(timed(&engine).unwrap().0, Playback::Playing);
+    assert!(engine.seek(Duration::from_secs(20)));
+
+    engine.show_now(Arc::new(image("A verse")));
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(engine.back_to_plan(), Some(clip));
+    let (playback, at) = timed(&engine).unwrap();
+    assert_eq!(playback, Playback::Paused, "the operator plays it on");
+    assert!(near(at, Duration::from_secs(20)), "{at:?}");
+    // The show agrees with the stage.
+    let place = engine.show().place().clone();
+    assert_eq!(place.playback(), Some(Playback::Paused));
+    assert!(near(place.media_at(std::time::SystemTime::now()).unwrap(), at));
+}
+
+#[test]
+fn back_to_the_plan_from_a_cleared_stage_comes_back_cleared() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(image("Welcome"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.clear();
+    engine.show_now(Arc::new(image("Oops")));
+
+    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(on(&engine), None, "it was cleared when the detour began");
+    assert_eq!(current(&engine), Some(welcome));
+}
+
+#[test]
+fn a_detour_from_a_detour_goes_back_to_the_plan() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(image("Welcome"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.show_now(Arc::new(image("First detour")));
+    engine.show_now(Arc::new(image("Second detour")));
+
+    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(title(&engine).as_deref(), Some("Welcome"));
+}
+
+// ----- 2c: undo a take --------------------------------------------------
+
+#[test]
+fn undoing_a_take_puts_back_what_was_on_and_says_what() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let notes = plan.show(document("Sermon Notes"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    assert_eq!(engine.undo_take_label(), None);
+    engine.next();
+    pages(&engine, 5);
+    assert_eq!(engine.undo_take_label().as_deref(), Some("an empty stage"));
+
+    engine.show_now(Arc::new(image("Wrong verse")));
+    assert_eq!(
+        engine.undo_take_label().as_deref(),
+        Some("page 1 of Sermon Notes")
+    );
+    let plan_revision = engine.plan_revision();
+    assert_eq!(engine.undo_take().as_deref(), Some("page 1 of Sermon Notes"));
+    assert_eq!(on(&engine), Some(("Sermon Notes".into(), 0)));
+    assert_eq!(current(&engine), Some(notes));
+    assert_eq!(engine.return_point(), None, "back on the plan");
+    assert_eq!(engine.plan_revision(), plan_revision, "the plan is not undone");
+
+    // It is a take of its own: undoing it puts the wrong verse back.
+    assert_eq!(engine.undo_take_label().as_deref(), Some("Wrong verse"));
+    engine.undo_take();
+    assert_eq!(title(&engine).as_deref(), Some("Wrong verse"));
+    assert_eq!(engine.takes().len(), 4);
+}
+
+#[test]
+fn undoing_a_take_of_a_video_holds_it_where_it_was() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    plan.show(video("Testimony"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    a_minute_long(&engine);
+    assert!(engine.seek(Duration::from_secs(72 / 2)));
+    engine.pause();
+
+    engine.show_now(Arc::new(image("Wrong verse")));
+    assert_eq!(
+        engine.undo_take_label().as_deref(),
+        Some("Testimony at 0:36")
+    );
+    engine.undo_take();
+    let (playback, at) = timed(&engine).unwrap();
+    assert_eq!(playback, Playback::Paused);
+    assert!(near(at, Duration::from_secs(36)), "{at:?}");
+}
+
+// ----- 2d: what Enter on a search result does --------------------------
+
+#[test]
+fn enter_shows_at_once_with_no_plan_or_in_a_slot_and_lines_up_otherwise() {
+    let engine = Engine::new();
+    assert_eq!(engine.on_enter(), Enter::Show, "no service");
+    engine.start_show_without_plan().unwrap();
+    assert_eq!(engine.on_enter(), Enter::Show, "a service with no plan");
+    engine.end_show();
+
+    let mut plan = Plan::new("Sunday");
+    plan.show(image("Welcome"));
+    let worship = plan.live("Worship", None);
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    assert_eq!(engine.on_enter(), Enter::LineUp, "a made plan runs");
+    engine.go_to(worship).unwrap();
+    assert_eq!(engine.on_enter(), Enter::Show, "a slot for searching");
+}
+
+// ----- 2e: no plan: one grows ------------------------------------------
+
+#[test]
+fn a_service_with_no_plan_grows_one_step_for_each_thing_shown() {
+    let engine = Engine::new();
+    engine.start_show_without_plan().unwrap();
+    engine.show_now(Arc::new(image("Welcome")));
+    engine.show_now(Arc::new(image("Announcements")));
+    engine.show_now(Arc::new(image("Announcements")));
+
+    let copy = engine.show_copy().unwrap();
+    let titles: Vec<_> = copy.steps().iter().map(|step| step.label.as_str()).collect();
+    assert_eq!(titles, ["Welcome", "Announcements"], "shown again, the same step");
+    assert_eq!(copy.title, "", "an unnamed plan");
+    assert_eq!(current(&engine), Some(copy.steps()[1].id));
+    assert!(engine.takes().iter().all(|take| take.step.is_some()));
+    assert_eq!(engine.return_point(), None, "never off a plan");
+
+    // The plan it grew is walked like any other.
+    assert_eq!(engine.prev(), Moved::Step(copy.steps()[0].id));
+    assert_eq!(title(&engine).as_deref(), Some("Welcome"));
+    // Something shown from an earlier step goes in after it.
+    engine.show_now(Arc::new(image("Prayer")));
+    let titles: Vec<_> = engine
+        .show_copy()
+        .unwrap()
+        .steps()
+        .iter()
+        .map(|step| step.label.clone())
+        .collect();
+    assert_eq!(titles, ["Welcome", "Prayer", "Announcements"]);
+}
+
+// ----- Edits during the service ------------------------------------------
+
+#[test]
+fn edits_during_a_service_go_to_its_copy_and_never_the_plan() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    plan.show(image("Welcome"));
+    engine.load_plan(plan);
+    let (prepared, revision) = engine.plan_and_revision();
+    engine.start_show(None).unwrap();
+    engine.next();
+
+    let added = engine.add_resource(None, &image("Pastor's request"));
+    assert_eq!(engine.up_next().unwrap().id, added, "the service sees it");
+    assert_eq!(engine.show_copy().unwrap().steps().len(), 2);
+    assert!(!engine.plan_is_dirty(), "nothing for the plan file to save");
+    assert_eq!(engine.plan_and_revision(), (prepared.clone(), revision));
+
+    // An edit no command can make is refused, and said to be.
+    engine.edit_plan(|plan| plan.look = Some(Look::default()));
+    assert!(engine.refused_edit().is_some());
+    assert_eq!(engine.refused_edit(), None, "said once");
+    assert!(engine.read_plan(|plan| plan.look.is_none()));
+
+    // The copy, edits and all, stays in the show's log when it ends.
+    engine.end_show();
+    let copy = engine.show().plan().cloned();
+    assert_eq!(copy, None, "an idle show keeps no copy");
+    assert_eq!(engine.plan(), prepared, "the plan as it was prepared");
+}
+
+// ----- A crash ------------------------------------------------------------
+
+#[test]
+fn a_crash_keeps_the_page_the_detour_and_the_clock() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    let (notes, ran) = {
+        let engine = Engine::new();
+        engine.keep_shows(store.clone());
+        let mut plan = Plan::new("Sunday");
+        let notes = plan.show(document("Sermon Notes"));
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        engine.next();
+        pages(&engine, 5);
+        engine.goto_frame(2);
+        engine.add_resource(None, &image("Added mid-service"));
+        engine.show_now(Arc::new(image("A verse")));
+        thread::sleep(Duration::from_millis(200));
+        (notes, engine.elapsed())
+        // Lantern stops here: the service never ends.
+    };
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().expect("left unfinished");
+    engine.resume_show(show.id()).unwrap();
+    assert!(engine.elapsed() >= ran, "the clock runs from the start");
+    assert!(engine.elapsed() >= Duration::from_millis(200));
+    assert_eq!(engine.show_copy().unwrap().steps().len(), 2, "edits kept");
+
+    assert!(engine.pick_up());
+    assert_eq!(title(&engine).as_deref(), Some("A verse"));
+    assert_eq!(engine.back_to_plan(), Some(notes));
+    assert_eq!(on(&engine), Some(("Sermon Notes".into(), 2)));
+}
+
+#[test]
+fn a_crash_holds_a_playing_video_paused_where_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    {
+        let engine = Engine::new();
+        engine.keep_shows(store.clone());
+        let mut plan = Plan::new("Sunday");
+        plan.show(video("Testimony"));
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        engine.next();
+        a_minute_long(&engine);
+        engine.seek(Duration::from_secs(20));
+        thread::sleep(Duration::from_millis(300));
+    }
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    assert!(engine.pick_up());
+    let (playback, at) = timed(&engine).unwrap();
+    assert_eq!(playback, Playback::Paused, "held, for the operator to play");
+    // Where the log last knew it to be: the seek, not the crash.
+    assert!(near(at, Duration::from_secs(20)), "{at:?}");
+    assert_eq!(engine.takes().len(), 1);
+}
+
+#[test]
+fn a_service_declined_after_a_crash_is_not_offered_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    {
+        let engine = Engine::new();
+        engine.keep_shows(store.clone());
+        engine.load_plan(Plan::new("Sunday"));
+        engine.start_show(None).unwrap();
+    }
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    engine.end_show();
+    assert!(engine.unfinished_show().is_none());
+}

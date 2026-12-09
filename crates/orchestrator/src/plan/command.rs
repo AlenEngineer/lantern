@@ -237,6 +237,123 @@ pub struct PlanEffect {
 }
 
 impl Plan {
+    /// The commands that make this plan `after`, made in order: what an
+    /// edit made some other way did, as commands a show's log can keep
+    /// ([`crate::EventKind::Edited`]). Plan-wide fields first, then the
+    /// steps taken out, those put in, those moved, those changed, and
+    /// the notes changed or taken away. `None` where no commands make it
+    /// exactly: a change to the loops, drawn orders or joins, the look,
+    /// the shelf, the folders or Bibles, or a note made. Empty where the
+    /// two are the same.
+    pub fn commands_to(&self, after: &Plan) -> Option<Vec<PlanCommand>> {
+        let mut now = self.clone();
+        let mut made = Vec::new();
+        let mut make = |now: &mut Plan, command: PlanCommand| -> Option<()> {
+            now.apply_command(command.clone()).ok()?;
+            made.push(command);
+            Some(())
+        };
+        if now.title != after.title {
+            let title = after.title.clone();
+            make(&mut now, PlanCommand::SetTitle { title })?;
+        }
+        if now.starts != after.starts {
+            let starts = after.starts;
+            make(&mut now, PlanCommand::SetStarts { starts })?;
+        }
+        if now.target != after.target {
+            let target = after.target;
+            make(&mut now, PlanCommand::SetTarget { target })?;
+        }
+        if now.template != after.template {
+            let template = after.template;
+            make(&mut now, PlanCommand::SetTemplate { template })?;
+        }
+        let gone: Vec<StepId> = now
+            .steps()
+            .iter()
+            .filter(|step| after.get(step.id).is_none())
+            .map(|step| step.id)
+            .collect();
+        if !gone.is_empty() {
+            make(&mut now, PlanCommand::RemoveSteps { ids: gone })?;
+        }
+        // Each step put in goes before the first row after it that is
+        // there already, in the section it is in, and must come out with
+        // the id it has.
+        for (index, step) in after.steps().iter().enumerate() {
+            if now.get(step.id).is_some() {
+                continue;
+            }
+            let at = Place {
+                index: after.steps()[index + 1..]
+                    .iter()
+                    .find_map(|next| now.position(next.id))
+                    .unwrap_or(now.len()),
+                section: after.within(index).last().copied(),
+            };
+            let steps = vec![step.clone()];
+            make(&mut now, PlanCommand::InsertSteps { steps, at })?;
+            now.get(step.id)?;
+        }
+        // The rows out of order are carried, one at a time and the last
+        // first, each before the row that follows it: every other row
+        // keeps its place, the longest run already in order.
+        let rows: Vec<usize> = after
+            .steps()
+            .iter()
+            .map(|step| now.position(step.id))
+            .collect::<Option<_>>()?;
+        let kept = in_order(&rows);
+        for index in (0..rows.len()).rev().filter(|index| !kept[*index]) {
+            let step = &after.steps()[index];
+            let without = |id: StepId| {
+                let at = now.position(id)?;
+                let from = now.position(step.id)?;
+                Some(if from < at { at - 1 } else { at })
+            };
+            let to = Place {
+                index: after
+                    .steps()
+                    .get(index + 1)
+                    .and_then(|next| without(next.id))
+                    .unwrap_or(now.len().saturating_sub(1)),
+                section: after.within(index).last().copied(),
+            };
+            let command = match step.is_section() {
+                true => PlanCommand::MoveSection {
+                    section: step.id,
+                    to,
+                },
+                false => PlanCommand::MoveSteps {
+                    ids: vec![step.id],
+                    to,
+                    how: Carry::Whole,
+                },
+            };
+            make(&mut now, command)?;
+        }
+        for step in after.steps() {
+            if now.get(step.id) != Some(step) {
+                let step = Box::new(step.clone());
+                make(&mut now, PlanCommand::ReplaceStep { step })?;
+            }
+        }
+        for note in self.notes() {
+            match after.note(note.id) {
+                None if now.note(note.id).is_some() => {
+                    make(&mut now, PlanCommand::RemoveNote { id: note.id })?;
+                }
+                Some(kept) if now.note(note.id).is_some_and(|at| at.text != kept.text) => {
+                    let text = kept.text.clone();
+                    make(&mut now, PlanCommand::SetNoteText { id: note.id, text })?;
+                }
+                _ => {}
+            }
+        }
+        (now == *after).then_some(made)
+    }
+
     /// What [`apply_command`](Plan::apply_command) would do, with the
     /// plan left as it is; or why it can't be done.
     pub fn preview_command(&self, command: &PlanCommand) -> Result<PlanEffect, PlanCommandError> {
@@ -474,4 +591,27 @@ impl Plan {
             })
             .collect()
     }
+}
+
+/// Which of `rows` stay where they are: the longest run of them already
+/// in order, the first such where there are several.
+fn in_order(rows: &[usize]) -> Vec<bool> {
+    // The longest run ending at each row, and the row before it in it.
+    let mut runs: Vec<(usize, Option<usize>)> = Vec::with_capacity(rows.len());
+    for (at, row) in rows.iter().enumerate() {
+        let best = (0..at)
+            .filter(|before| rows[*before] < *row)
+            .max_by_key(|before| (runs[*before].0, std::cmp::Reverse(*before)));
+        runs.push(match best {
+            Some(before) => (runs[before].0 + 1, Some(before)),
+            None => (1, None),
+        });
+    }
+    let mut kept = vec![false; rows.len()];
+    let mut at = (0..rows.len()).max_by_key(|at| (runs[*at].0, std::cmp::Reverse(*at)));
+    while let Some(row) = at {
+        kept[row] = true;
+        at = runs[row].1;
+    }
+    kept
 }

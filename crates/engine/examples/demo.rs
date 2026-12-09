@@ -139,14 +139,17 @@ fn main() {
             }
             ":plan" => print_plan(&engine),
             ":log" => {
-                for entry in engine.log() {
-                    let how = if entry.planned { "planned" } else { "live" };
+                for entry in engine.takes() {
+                    let how = match entry.step {
+                        Some(_) => "planned",
+                        None => "live",
+                    };
                     println!("  {how:8} {}", entry.resource.title);
                 }
             }
             ":n" => println!("{:?}", engine.next()),
             ":p" => println!("{:?}", engine.prev()),
-            ":resume" => println!("{:?}", engine.resume()),
+            ":resume" => println!("{:?}", engine.back_to_plan()),
             ":x" => {
                 engine.toggle_blackout();
             }

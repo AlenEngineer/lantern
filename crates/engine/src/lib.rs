@@ -1,10 +1,11 @@
 //! The lantern engine.
 //!
-//! One [`Engine`] owns the [`Searcher`] (sources and index), the
-//! [`Session`] (the plan being run) and the stage, and keeps them
-//! consistent: moving through the plan puts things on stage, and everything
-//! that goes on stage is logged. The engine is the only way to change the
-//! stage.
+//! One [`Engine`] owns the [`Searcher`] (sources and index), the plan,
+//! the [`Show`] being performed and the stage, and keeps them consistent:
+//! moving through the plan puts things on stage, and everything the stage
+//! does goes in the show's log, from which the service's place, its way
+//! back and its copy of the plan are folded. The engine is the only way
+//! to change the stage.
 //!
 //! The engine is `Send + Sync`. Share it behind an `Arc` between the UI
 //! thread, the dashboard and the stage window. Every method returns quickly.
@@ -21,9 +22,13 @@
 //! # drop(feed);
 //! ```
 
-use std::path::Path;
+mod run;
+
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+
+use run::{Doing, Run, Seen};
 
 pub use lantern_orchestrator::timing::{
     self, Basis, Estimate, Pace, Phase, Schedule, SectionTiming, TimeOfDay, Timing,
@@ -31,10 +36,14 @@ pub use lantern_orchestrator::timing::{
 pub use lantern_orchestrator::{
     Action, BracketError, COLORS, CURRENT_SCHEMA_VERSION, Carried, Carry, CarryError, Coming,
     DEEPEST, DepthClamped, Drawn, DroppedSpan, Edit, Ending, Fade, Flow, FlowOf, History,
-    LEGACY_SCHEMA_VERSION, LastCleared, Layout, LogEntry, Looped, Meets, Merge, Note, NoteId,
+    LEGACY_SCHEMA_VERSION, LastCleared, Layout, Looped, Meets, Merge, Note, NoteId,
     NoteOn, Over, Picture, Place, Plan, PlanCommand, PlanCommandError, PlanDelta, PlanEffect,
     PlanError, Rehearsal, Repeat, Session, SettleReport, Span, SpanDropped, SpanError, SpanId,
     Step, StepId, StepSound, UNDO_DEPTH, fill,
+};
+pub use lantern_orchestrator::{
+    EventKind, Origin as TakenFrom, PlanRef, Position, ReadReport, SHOW_FORMAT_VERSION, Show,
+    ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
 };
 pub use lantern_resource::{
     Capabilities, FolderPath, Hit, Kind, Location, Query, Resource, ResourceId, Source,
@@ -62,6 +71,9 @@ pub enum EngineError {
     /// No step with that id in the current plan.
     #[error("no step {0} in the plan")]
     UnknownStep(StepId),
+    /// A service's log couldn't be made, found or read.
+    #[error(transparent)]
+    Show(#[from] ShowError),
 }
 
 /// What [`Engine::next`] or [`Engine::prev`] did.
@@ -74,15 +86,30 @@ pub enum Moved {
     /// The step that is on started fading out over this long; the plan
     /// goes on once the stage says it has ([`Engine::faded`]).
     FadingOut(FadeTime),
+    /// The stage was black: the press lifted the black, onto what was
+    /// behind it, and moved nothing.
+    Lifted,
     /// Already at the edge; nothing changed.
     Nothing,
+}
+
+/// What Enter on a search result does where the service is
+/// ([`Engine::on_enter`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Enter {
+    /// Puts it straight on stage: no plan is running, or the step is a
+    /// slot for searching.
+    Show,
+    /// Puts it in the preview, so a second Enter shows it: a plan someone
+    /// made is running, and one stray key shouldn't break it.
+    LineUp,
 }
 
 /// The engine. See the [crate docs](crate).
 pub struct Engine {
     searcher: Searcher,
-    // Lock order, whenever both are needed: `session`, then `stage`.
-    session: Mutex<Session>,
+    // Lock order, whenever both are needed: `run`, then `stage`.
+    run: Mutex<Run>,
     stage: Mutex<Showman>,
     /// The sound the current step is playing over what it shows
     /// ([`StepSound`]), while it is on program. Locked last.
@@ -99,11 +126,13 @@ impl Default for Engine {
 }
 
 impl Engine {
-    /// No sources, an empty untitled plan, an empty stage.
+    /// No sources, an empty untitled plan, an empty stage, and no
+    /// service: services are kept in memory until
+    /// [`keep_shows`](Self::keep_shows) says where to keep them.
     pub fn new() -> Self {
         Self {
             searcher: Searcher::new(),
-            session: Mutex::new(Session::new(Plan::default())),
+            run: Mutex::new(Run::new(Plan::default())),
             stage: Mutex::new(Showman::new()),
             accompanying: Mutex::default(),
             default_look: Mutex::default(),
@@ -161,22 +190,26 @@ impl Engine {
     }
 
     // ----- Plan ----------------------------------------------------------
+    //
+    // "The plan" is the plan that runs: while a service runs, its copy in
+    // the show; otherwise the plan as prepared. Saving is always of the
+    // plan as prepared, which no service changes.
 
-    /// A copy of the current plan.
+    /// A copy of the plan that runs.
     pub fn plan(&self) -> Plan {
-        lock(&self.session).plan().clone()
+        lock(&self.run).plan().clone()
     }
 
     /// Whether the plan has no steps, asked without copying it.
     pub fn plan_is_empty(&self) -> bool {
-        lock(&self.session).plan().is_empty()
+        lock(&self.run).plan().is_empty()
     }
 
-    /// A count that goes up each time the plan changes
-    /// ([`Session::revision`]): asked to see whether it has, without
-    /// copying it.
+    /// A count that goes up each time the plan that runs changes
+    /// ([`Session::revision`]), and as a service starts or ends: asked
+    /// to see whether it has, without copying it.
     pub fn plan_revision(&self) -> u64 {
-        lock(&self.session).revision()
+        lock(&self.run).revision()
     }
 
     /// Edits the plan in place, even while running, kept for undo as
@@ -184,19 +217,32 @@ impl Engine {
     /// and how it is laid out. An edit with a name of its own goes
     /// through [`edit_plan_as`](Self::edit_plan_as) or
     /// [`apply_command`](Self::apply_command).
+    ///
+    /// While a service runs, the edit changes its copy of the plan only,
+    /// and goes in its log as the commands that make it
+    /// ([`Plan::commands_to`]); the plan's file is left as it was. An
+    /// edit no command makes (a loop, the look, a note made) is refused
+    /// then, with the copy left as it was: [`refused_edit`](Self::refused_edit)
+    /// says so.
     pub fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> R {
         self.revise(|session| session.edit(f))
     }
 
     /// Edits the plan in place, kept for undo as `edit` says. See
-    /// [`Session::edit_as`].
+    /// [`Session::edit_as`] and [`edit_plan`](Self::edit_plan).
     pub fn edit_plan_as<R>(&self, edit: Edit, f: impl FnOnce(&mut Plan) -> R) -> R {
         self.revise(|session| session.edit_as(&edit, f))
     }
 
+    /// Why the latest edit was refused while a service ran, once: an
+    /// edit no command makes can't go into the service's copy.
+    pub fn refused_edit(&self) -> Option<&'static str> {
+        lock(&self.run).refused.take()
+    }
+
     /// A look at the plan, without copying it: `f` can't change it.
     pub fn read_plan<R>(&self, f: impl FnOnce(&Plan) -> R) -> R {
-        f(lock(&self.session).plan())
+        f(lock(&self.run).plan())
     }
 
     /// Changes the plan without it being an edit: not kept for undo, and
@@ -206,7 +252,8 @@ impl Engine {
     }
 
     /// Takes the newest edit of the plan back. Returns its name, or
-    /// `None` with nothing to undo. See [`Session::undo`].
+    /// `None` with nothing to undo. See [`Session::undo`]. While a
+    /// service runs, of the edits made to its copy.
     pub fn undo(&self) -> Option<String> {
         self.revise(|session| session.undo().map(Into::into))
     }
@@ -219,67 +266,86 @@ impl Engine {
 
     /// What an undo would take back, by name.
     pub fn undo_label(&self) -> Option<String> {
-        lock(&self.session).history().undo_label().map(Into::into)
+        lock(&self.run)
+            .session()
+            .history()
+            .undo_label()
+            .map(Into::into)
     }
 
     /// What a redo would do again, by name.
     pub fn redo_label(&self) -> Option<String> {
-        lock(&self.session).history().redo_label().map(Into::into)
+        lock(&self.run)
+            .session()
+            .history()
+            .redo_label()
+            .map(Into::into)
     }
 
     /// The plan before its newest edit: what an undo goes back to.
     pub fn plan_before_edit(&self) -> Option<Plan> {
-        lock(&self.session).history().before_last().cloned()
+        lock(&self.run).session().history().before_last().cloned()
     }
 
     /// A count that goes up with every edit of the plan, one undone
     /// together with the one before it too ([`History::edits`]).
     pub fn plan_edits(&self) -> u64 {
-        lock(&self.session).history().edits()
+        lock(&self.run).session().history().edits()
     }
 
     /// Ends a run of edits undone together: the next is undone by itself.
     pub fn seal_edit(&self) {
-        lock(&self.session).seal();
+        lock(&self.run).edit(Session::seal);
     }
 
     /// The newest edit runs together with the next ones that have
     /// `merge`: a note made, then written in, is undone as one.
     pub fn continue_edit(&self, merge: Merge) {
-        lock(&self.session).continue_as(merge);
+        lock(&self.run).edit(|session| session.continue_as(merge));
     }
 
-    /// Whether the plan is other than the one last saved or opened: its
-    /// revision isn't the saved one ([`Session::is_dirty`]).
+    /// Whether the plan as prepared is other than the one last saved or
+    /// opened: its revision isn't the saved one ([`Session::is_dirty`]).
+    /// A service never makes it so.
     pub fn plan_is_dirty(&self) -> bool {
-        lock(&self.session).is_dirty()
+        lock(&self.run).prepared.is_dirty()
     }
 
-    /// The plan as it is now is saved, somewhere the engine doesn't
-    /// write itself.
+    /// The plan as prepared, as it is now, is saved, somewhere the engine
+    /// doesn't write itself.
     pub fn mark_plan_saved(&self) {
-        lock(&self.session).mark_saved();
+        lock(&self.run).prepared.mark_saved();
     }
 
-    /// The plan as it was at `revision` is saved: written out from a
-    /// copy taken then ([`plan_and_revision`](Self::plan_and_revision)).
-    /// An edit since keeps it dirty.
+    /// The plan as prepared, as it was at `revision`, is saved: written
+    /// out from a copy taken then
+    /// ([`plan_and_revision`](Self::plan_and_revision)). An edit since
+    /// keeps it dirty.
     pub fn mark_plan_saved_at(&self, revision: u64) {
-        lock(&self.session).mark_saved_at(revision);
+        lock(&self.run).prepared.mark_saved_at(revision);
     }
 
-    /// A copy of the plan and its revision, taken together: to save it
-    /// and then say which revision was saved.
+    /// The plan as prepared's own revision, as
+    /// [`plan_and_revision`](Self::plan_and_revision) gives it: it goes up
+    /// with each edit before a service, never during one.
+    pub fn prepared_revision(&self) -> u64 {
+        lock(&self.run).prepared.revision()
+    }
+
+    /// A copy of the plan as prepared and its revision, taken together:
+    /// to save it and then say which revision was saved. The revision is
+    /// the prepared plan's own, which a service never moves: not
+    /// [`plan_revision`](Self::plan_revision)'s count.
     pub fn plan_and_revision(&self) -> (Plan, u64) {
-        let session = lock(&self.session);
-        (session.plan().clone(), session.revision())
+        let run = lock(&self.run);
+        (run.prepared.plan().clone(), run.prepared.revision())
     }
 
     /// What a command would do to the plan, with the plan left as it
     /// is: where its rows land, the ids it would give, the spans it would
     /// change. See [`Plan::preview_command`].
     pub fn preview_command(&self, command: &PlanCommand) -> Result<PlanEffect, PlanCommandError> {
-        lock(&self.session).plan().preview_command(command)
+        lock(&self.run).plan().preview_command(command)
     }
 
     /// Makes a command on the plan, whole or not at all, even while
@@ -323,17 +389,19 @@ impl Engine {
         })
     }
 
-    /// Replaces the plan and rewinds to the start. The edits of the plan
-    /// before are forgotten, and the new one counts as saved.
-    /// The stage is left alone: what is on keeps the look it went up with until something
-    /// else goes on, or the default look is set again. With nothing on,
-    /// the stage takes the new plan's look.
+    /// Replaces the plan as prepared. The edits of the plan before are
+    /// forgotten, and the new one counts as saved. Outside a service the
+    /// place goes back to the start; a service goes on with its copy.
+    /// The stage is left alone: what is on keeps the look it went up
+    /// with until something else goes on, or the default look is set
+    /// again. With nothing on, the stage takes the new plan's look.
     pub fn load_plan(&self, plan: Plan) {
-        let mut session = lock(&self.session);
-        session.replace_plan(plan);
+        let mut run = lock(&self.run);
+        run.prepared.replace_plan(plan);
+        run.restart();
         let mut stage = lock(&self.stage);
         lock(&self.default_look).held = stage.program().is_some();
-        self.follow(&session, &mut stage, false);
+        self.follow(run.walker(), &mut stage, false);
     }
 
     /// Sets how the stage looks where the plan doesn't say: the look for
@@ -360,18 +428,19 @@ impl Engine {
         Ok(report)
     }
 
-    /// Saves the current plan, including what live slots have collected:
-    /// it is the one saved now.
+    /// Saves the plan as prepared: it is the one saved now. A service's
+    /// copy is never saved here ([`show_copy`](Self::show_copy)).
     pub fn save_plan(&self, path: impl AsRef<Path>) -> Result<(), EngineError> {
-        let mut session = lock(&self.session);
-        session.plan().save(path)?;
-        session.mark_saved();
+        let (plan, revision) = self.plan_and_revision();
+        plan.save(path)?;
+        self.mark_plan_saved_at(revision);
         Ok(())
     }
 
-    /// The step the session is at.
+    /// The step the service is at: where it is on the plan, or on a
+    /// detour, the step the way back goes to.
     pub fn current_step(&self) -> Option<Step> {
-        lock(&self.session).current().cloned()
+        lock(&self.run).current().cloned()
     }
 
     /// The plan's current step, while the stage shows something that
@@ -383,8 +452,8 @@ impl Engine {
     /// over whatever picture it found on, an earlier step's or one shown
     /// on the fly.
     pub fn off_plan(&self) -> Option<Step> {
-        let session = lock(&self.session);
-        let step = session.current()?;
+        let run = lock(&self.run);
+        let step = run.current()?;
         let stage = lock(&self.stage);
         let state = stage.state();
         let seen = state.picture().or(state.program.as_ref())?;
@@ -403,33 +472,31 @@ impl Engine {
     /// Whether the current step goes on by itself when done: a join
     /// holds it ([`Plan::goes_on`]).
     pub fn goes_on(&self) -> bool {
-        let session = lock(&self.session);
-        session
-            .current_index()
-            .is_some_and(|at| session.plan().goes_on(at))
+        goes_on(&lock(&self.run))
     }
 
-    /// When the service began: when its first step was reached.
-    pub fn started(&self) -> Option<std::time::SystemTime> {
-        lock(&self.session).started()
+    /// When the service began: when its first step was reached, as its
+    /// log says, so a service picked up after a crash keeps its clock.
+    pub fn started(&self) -> Option<SystemTime> {
+        lock(&self.run).show().reached().first().map(|(_, at)| *at)
     }
 
     /// Which time round a repeating step, span or plan is on: 0 the
     /// first time. A section's heading says it for the span attached to
     /// the section.
     pub fn round_of(&self, of: impl Into<FlowOf>) -> u16 {
-        lock(&self.session).round_of(of)
+        lock(&self.run).session().round_of(of)
     }
 
     /// Whether the service has reached step `id` yet.
     pub fn reached(&self, id: StepId) -> bool {
-        lock(&self.session).entered(id).is_some()
+        lock(&self.run).show().entered(id).is_some()
     }
 
     /// The steps that have come already this round of each shuffled span
     /// the step that is on is in.
     pub fn drawn_before(&self) -> Vec<StepId> {
-        lock(&self.session).drawn_before()
+        lock(&self.run).walker().drawn_before()
     }
 
     /// The road ahead: what comes after the step that is on, in the
@@ -440,19 +507,21 @@ impl Engine {
         left: Duration,
         most: usize,
     ) -> Vec<lantern_orchestrator::Coming> {
-        lock(&self.session).ahead(length, left, std::time::SystemTime::now(), most)
+        let mut run = lock(&self.run);
+        let (walker, show) = run.walker_and_show();
+        walker.ahead_by(&|id| show.entered(id), length, left, SystemTime::now(), most)
     }
 
     /// What going on from the step that is on goes back round: the step
     /// itself, a span or the plan. `None` when it goes forward.
     pub fn follows_back(&self) -> Option<FlowOf> {
-        lock(&self.session).follows_back()
+        lock(&self.run).walker().follows_back()
     }
 
     /// Which time round `of` is on, from 0, and of how many: `None` for
     /// one with no number to it.
     pub fn rounds(&self, of: impl Into<FlowOf>) -> (u16, Option<u16>) {
-        lock(&self.session).rounds(of)
+        lock(&self.run).session().rounds(of)
     }
 
     /// Whether what is on should be cut off now: it is in something
@@ -460,32 +529,27 @@ impl Engine {
     /// the time has come. Going on then leaves it, fading it out first
     /// where its step fades out; while it fades, it is being cut.
     pub fn cut_now(&self) -> bool {
-        let session = lock(&self.session);
-        session.cut_now() && lock(&self.stage).state().fading_out.is_none()
+        let mut run = lock(&self.run);
+        run.walker().cut_now() && lock(&self.stage).state().fading_out.is_none()
     }
 
     /// The time of day, as time since midnight, for a repeat that ends
     /// at one.
     pub fn tell_time(&self, since_midnight: Duration) {
-        lock(&self.session).tell_time(since_midnight);
+        lock(&self.run).tell_time(since_midnight);
     }
 
     /// The step that [`next`](Self::next) would move to.
     pub fn up_next(&self) -> Option<Step> {
-        lock(&self.session).peek_next().cloned()
-    }
-
-    /// Everything shown so far.
-    pub fn log(&self) -> Vec<LogEntry> {
-        lock(&self.session).log().to_vec()
+        lock(&self.run).walker().peek_next().cloned()
     }
 
     /// How each section of the plan is keeping to its budget, now. `loaded`
     /// gives a step's media length once the app has loaded it. While the
     /// current step's video plays, what's left of it is exact.
     pub fn timing(&self, loaded: &dyn Fn(&Step) -> Option<Duration>) -> Timing {
-        let session = lock(&self.session);
-        let current = session.current().cloned();
+        let run = lock(&self.run);
+        let current = run.current().cloned();
         let current_left = current.as_ref().and_then(|step| {
             let Action::Show { resource } = &step.action else {
                 return None;
@@ -497,18 +561,161 @@ impl Engine {
             let timed = scene.timed()?;
             Some(timed.duration?.saturating_sub(timed.position))
         });
-        let entered = |id| session.entered(id);
+        let show = run.show();
+        let entered = |id| show.entered(id);
         timing::timing(
-            session.plan(),
+            run.plan(),
             &timing::Clock {
-                now: std::time::SystemTime::now(),
+                now: SystemTime::now(),
                 current: current.map(|step| step.id),
                 entered: &entered,
                 current_left,
                 loaded,
-                of_day: session.time_of_day(),
+                of_day: run.session().time_of_day(),
             },
         )
+    }
+
+    // ----- The service -----------------------------------------------------
+
+    /// Keeps each service from now on as a file in `store`
+    /// (`<data>/lantern/shows/` in the app), so one cut short can be
+    /// picked up ([`resume_show`](Self::resume_show)).
+    pub fn keep_shows(&self, store: ShowStore) {
+        lock(&self.run).set_store(Some(store));
+    }
+
+    /// Where services are kept, if they are.
+    pub fn show_store(&self) -> Option<ShowStore> {
+        lock(&self.run).store().cloned()
+    }
+
+    /// Starts a service of the plan as prepared, whose file is `path` if
+    /// it has one: a show is recorded from here on, and edits go to its
+    /// copy of the plan. A service running is ended first. Nothing goes
+    /// on stage: the service waits at its start.
+    pub fn start_show(&self, path: Option<PathBuf>) -> Result<ShowId, EngineError> {
+        let mut run = lock(&self.run);
+        let id = run.start(path, None)?;
+        self.follow(run.walker(), &mut lock(&self.stage), false);
+        Ok(id)
+    }
+
+    /// Starts a service with no plan: an unnamed one grows in its copy,
+    /// a step for each thing shown ([`Engine::show_copy`]). A service
+    /// running is ended first.
+    pub fn start_show_without_plan(&self) -> Result<ShowId, EngineError> {
+        let mut run = lock(&self.run);
+        let id = run.start(None, Some(Plan::new("")))?;
+        self.follow(run.walker(), &mut lock(&self.stage), false);
+        Ok(id)
+    }
+
+    /// The newest service that never ended, as a crash leaves it, kept
+    /// where services are ([`keep_shows`](Self::keep_shows)).
+    pub fn unfinished_show(&self) -> Option<Show> {
+        let store = self.show_store()?;
+        store.latest_unfinished().ok().flatten().map(|(show, _)| show)
+    }
+
+    /// Goes on with the service `id`, as after a crash: its place, its
+    /// way back, its copy of the plan and its clock are as its log left
+    /// them. Audio or video that was playing is held where it was last
+    /// known to be. Nothing goes on stage until
+    /// [`pick_up`](Self::pick_up). A service running is ended first.
+    pub fn resume_show(&self, id: &ShowId) -> Result<(), EngineError> {
+        let mut run = lock(&self.run);
+        run.resume(id)?;
+        self.follow(run.walker(), &mut lock(&self.stage), false);
+        Ok(())
+    }
+
+    /// Ends the service: `Ended` goes in its log, and the plan as
+    /// prepared runs again, as it was before the service. Its copy, with
+    /// the edits made during it, stays in its log ([`Show::plan`]); read
+    /// it first with [`show_copy`](Self::show_copy) to keep them. The
+    /// stage is left alone.
+    pub fn end_show(&self) {
+        let mut run = lock(&self.run);
+        run.end();
+        self.follow(run.walker(), &mut lock(&self.stage), false);
+    }
+
+    /// The service's copy of its plan, with every edit made during it:
+    /// what a later "keep these changes?" would keep. `None` outside a
+    /// service.
+    pub fn show_copy(&self) -> Option<Plan> {
+        let run = lock(&self.run);
+        run.in_service().then(|| run.plan().clone())
+    }
+
+    /// The service running, or the idle show outside one: its log and
+    /// everything folded from it.
+    pub fn show(&self) -> Show {
+        lock(&self.run).show().clone()
+    }
+
+    /// The id of the service running, if one is.
+    pub fn show_id(&self) -> Option<ShowId> {
+        let run = lock(&self.run);
+        run.in_service().then(|| run.show().id().clone())
+    }
+
+    /// The file the service is kept in, while it is.
+    pub fn show_file(&self) -> Option<PathBuf> {
+        lock(&self.run).file().map(Path::to_path_buf)
+    }
+
+    /// Why the service's file stopped being written, if it did: the
+    /// service goes on, kept in memory only from then on.
+    pub fn show_trouble(&self) -> Option<String> {
+        lock(&self.run).trouble.clone()
+    }
+
+    /// How long the service has run, by its log: a service picked up
+    /// after a crash counts from when it started. Zero outside one.
+    pub fn elapsed(&self) -> Duration {
+        let run = lock(&self.run);
+        match run.in_service() {
+            true => run.show().elapsed(SystemTime::now()),
+            false => Duration::ZERO,
+        }
+    }
+
+    /// Everything taken onto the stage in the show, oldest first, with
+    /// the step it was shown for: what was shown, for usage reports and
+    /// the list of what Live showed.
+    pub fn takes(&self) -> Vec<Shown> {
+        lock(&self.run)
+            .show()
+            .takes()
+            .map(|take| Shown {
+                at: take.at,
+                resource: take.resource.clone(),
+                step: take.step,
+                from: take.from,
+            })
+            .collect()
+    }
+
+    /// What Enter on a search result does here: shows it at once where
+    /// no plan someone made is running, or the step is a slot for
+    /// searching; else lines it up, for a second Enter to show.
+    pub fn on_enter(&self) -> Enter {
+        let run = lock(&self.run);
+        let slot = run
+            .current()
+            .is_some_and(|step| matches!(step.action, Action::Live { .. }));
+        match run.runs_a_plan() && !slot {
+            true => Enter::LineUp,
+            false => Enter::Show,
+        }
+    }
+
+    /// Where "back to the plan" goes, held as it was left: the step,
+    /// what was on and where it was. `None` while on the plan.
+    pub fn return_point(&self) -> Option<Spot> {
+        lock(&self.run).show().return_point().cloned()
     }
 
     // ----- Running the plan ----------------------------------------------
@@ -517,24 +724,32 @@ impl Engine {
     /// otherwise the next step of the plan. Under a sound, the frames are
     /// those of the picture it plays over.
     ///
+    /// While the stage is black it only lifts the black, onto the same
+    /// picture: nothing moves on behind the black ([`Moved::Lifted`]).
+    ///
     /// A step that fades out ([`Fade::fade_out`]) and still has something
     /// on stage fades it out first: the plan goes on once the stage says
     /// it has faded ([`faded`](Self::faded)). Pressed again while it
     /// fades, it goes on at once.
     pub fn next(&self) -> Moved {
-        self.operate(true, |session, stage| {
+        self.operate(Doing::Plan, |act, stage| {
+            if stage.state().blackout {
+                stage.set_blackout(false);
+                return Moved::Lifted;
+            }
             if stage.next_frame() {
                 return Moved::Frame(current_frame(stage));
             }
             if stage.state().fading_out.is_none()
-                && let Some(fade) = session
+                && let Some(fade) = act
+                    .session
                     .current()
                     .and_then(|step| how_it_fades_out(step, stage.state()))
             {
                 stage.fade_out(fade);
                 return Moved::FadingOut(fade.over);
             }
-            self.go_on(session, stage)
+            self.go_on(act.session, stage)
         })
     }
 
@@ -545,14 +760,14 @@ impl Engine {
     /// returning `false`, when that scene isn't on program or isn't
     /// fading out any more: something else was put on.
     pub fn faded(&self, scene: SceneId) -> bool {
-        self.operate(true, |session, stage| {
+        self.operate(Doing::Plan, |act, stage| {
             let state = stage.state();
             let due = state.fading_out.is_some()
                 && stage.program().is_some_and(|program| program.id == scene);
             if !due {
                 return false;
             }
-            let from_here = session.current().is_some_and(|step| {
+            let from_here = act.session.current().is_some_and(|step| {
                 [state.program.as_ref(), state.under.as_ref()]
                     .into_iter()
                     .flatten()
@@ -560,7 +775,7 @@ impl Engine {
             });
             match from_here {
                 true => {
-                    self.go_on(session, stage);
+                    self.go_on(act.session, stage);
                 }
                 false => take_off(stage),
             }
@@ -568,15 +783,21 @@ impl Engine {
         })
     }
 
-    /// The "back" button: the previous frame, otherwise the previous step.
+    /// The "back" button: the previous frame, otherwise the previous
+    /// step. While the stage is black it only lifts the black, as
+    /// [`next`](Self::next) does.
     pub fn prev(&self) -> Moved {
-        self.operate(true, |session, stage| {
+        self.operate(Doing::Plan, |act, stage| {
+            if stage.state().blackout {
+                stage.set_blackout(false);
+                return Moved::Lifted;
+            }
             if stage.prev_frame() {
                 return Moved::Frame(current_frame(stage));
             }
-            match session.prev().cloned() {
+            match act.session.prev().cloned() {
                 Some(step) => {
-                    self.perform(session, stage, &step);
+                    self.perform(act.session, stage, &step);
                     Moved::Step(step.id)
                 }
                 None => Moved::Nothing,
@@ -586,47 +807,104 @@ impl Engine {
 
     /// Jumps to a step and performs it.
     pub fn go_to(&self, id: StepId) -> Result<(), EngineError> {
-        self.operate(true, |session, stage| {
-            let step = session
+        self.operate(Doing::Plan, |act, stage| {
+            let step = act
+                .session
                 .goto(id)
                 .cloned()
                 .ok_or(EngineError::UnknownStep(id))?;
-            self.perform(session, stage, &step);
+            self.perform(act.session, stage, &step);
             Ok(())
         })
     }
 
-    /// [`go_to`](Self::go_to), with what the step shows starting at
-    /// `frame`: back to where a service was when it was interrupted.
-    pub fn go_to_at(&self, id: StepId, frame: usize) -> Result<(), EngineError> {
-        self.operate(true, |session, stage| {
-            let step = session
-                .goto(id)
-                .cloned()
-                .ok_or(EngineError::UnknownStep(id))?;
-            match &step.action {
-                Action::Show { resource } if step.picture.is_own() => {
-                    self.show(session, stage, &step, resource, frame);
+    /// Back to the plan after showing things on the fly: to exactly
+    /// where the detour left it ([`Show::return_point`]), the step, the
+    /// frame, and the point on its timeline. Audio or video comes back
+    /// paused there, for the operator to play on. Where the stage had
+    /// been cleared before the detour, it comes back cleared. With no
+    /// detour, the step that is on is shown again as the plan has it,
+    /// from its start. Returns the step, or `None` before the plan has
+    /// started, with nothing changed.
+    pub fn back_to_plan(&self) -> Option<StepId> {
+        self.operate(Doing::Back, |act, stage| {
+            let Some(back) = act.show.return_point().cloned() else {
+                // No detour: the step that is on, shown again as the plan
+                // has it now, as after its words were changed.
+                let step = act.session.current().cloned()?;
+                self.perform(act.session, stage, &step);
+                return Some(step.id);
+            };
+            let step = back.step?;
+            let at = back.media_at(SystemTime::now()).unwrap_or_default();
+            match &back.resource {
+                Some(resource) => {
+                    let of = act.session.plan().get(step).cloned();
+                    self.show_held(act.session, stage, of.as_ref(), resource, back.frame, at);
                 }
-                _ => self.perform(session, stage, &step),
+                None => stage.clear(),
             }
-            Ok(())
+            Some(step)
         })
     }
 
-    /// Performs the current step again: back to the plan after showing
-    /// things on the fly. Returns the step, if the session has started.
-    pub fn resume(&self) -> Option<StepId> {
-        self.operate(true, |session, stage| {
-            let step = session.current().cloned()?;
-            self.perform(session, stage, &step);
-            Some(step.id)
+    /// After a restart, puts back on stage what the service's log says
+    /// was on: the same frame, audio or video paused where it was, and
+    /// black if it was. Nothing new goes in the log: it says so already.
+    /// Returns whether anything was put back.
+    pub fn pick_up(&self) -> bool {
+        self.operate(Doing::PickUp, |act, stage| {
+            let place = act.show.place().clone();
+            let black = act.show.is_black();
+            let Some(resource) = &place.resource else {
+                stage.set_blackout(black);
+                return false;
+            };
+            let at = place.media_at(SystemTime::now()).unwrap_or_default();
+            let of = place.step.and_then(|step| act.session.plan().get(step).cloned());
+            self.show_held(act.session, stage, of.as_ref(), resource, place.frame, at);
+            stage.set_blackout(black);
+            true
         })
     }
 
-    /// Rewinds the plan to "not started". Nothing goes on or off stage.
+    /// Undoes the latest take: puts back what was on stage before it,
+    /// held as it was then, at its frame, audio or video paused where it
+    /// was ([`Show::before_last_take`]). It is a take itself, from what
+    /// was shown earlier, so undoing again puts back what it took off.
+    /// Returns what it put back, as [`undo_take_label`](Self::undo_take_label)
+    /// said; `None` with nothing taken yet.
+    pub fn undo_take(&self) -> Option<String> {
+        self.operate(Doing::Undo, |act, stage| {
+            let before = act.show.before_last_take()?.clone();
+            let label = run::describe(&before, SystemTime::now());
+            match &before.resource {
+                Some(resource) => {
+                    let at = before.media_at(SystemTime::now()).unwrap_or_default();
+                    let of = before.step.and_then(|step| act.session.plan().get(step).cloned());
+                    self.show_held(act.session, stage, of.as_ref(), resource, before.frame, at);
+                }
+                None => stage.clear(),
+            }
+            Some(label)
+        })
+    }
+
+    /// What [`undo_take`](Self::undo_take) would put back, said as the
+    /// operator would: "page 1 of Sermon Notes", "10,000 Reasons at
+    /// 3:12", "an empty stage". `None` with nothing taken yet.
+    pub fn undo_take_label(&self) -> Option<String> {
+        let run = lock(&self.run);
+        let before = run.show().before_last_take()?;
+        Some(run::describe(before, SystemTime::now()))
+    }
+
+    /// Rewinds the plan to "not started", outside a service. Nothing
+    /// goes on or off stage. A service keeps its place: end it first.
     pub fn rewind(&self) {
-        self.revise(Session::reset);
+        let mut run = lock(&self.run);
+        run.restart();
+        self.follow(run.walker(), &mut lock(&self.stage), false);
     }
 
     /// Adds a step to the plan right after `after`, or, without one, after
@@ -675,20 +953,34 @@ impl Engine {
         self.control(Showman::clear_preview);
     }
 
-    /// Puts the preview on stage. Returns `false` if the preview was empty.
+    /// Puts the preview on stage, as found by a search. Returns `false`
+    /// if the preview was empty.
     pub fn take(&self) -> bool {
-        self.control(Showman::take)
+        self.take_from(TakenFrom::Search)
     }
 
-    /// Puts a resource on stage right away, off-plan. Your place in the plan is kept.
+    /// Puts the preview on stage, taken from `from`. Returns `false` if
+    /// the preview was empty.
+    pub fn take_from(&self, from: TakenFrom) -> bool {
+        self.operate(Doing::Off(from), |_, stage| stage.take())
+    }
+
+    /// Puts a resource on stage right away, off-plan. Your place in the
+    /// plan is kept. In a live slot it is shown for the slot; in a
+    /// service with no plan, it is a step of the plan that grows.
     pub fn show_now(&self, resource: Arc<Resource>) {
-        self.control(|stage| stage.show(resource));
+        self.show_now_from(resource, 0, TakenFrom::Search);
     }
 
     /// [`show_now`](Self::show_now), starting at `frame` of something
     /// shown in frames.
     pub fn show_now_at(&self, resource: Arc<Resource>, frame: usize) {
-        self.control(|stage| stage.show_at(resource, frame));
+        self.show_now_from(resource, frame, TakenFrom::Search);
+    }
+
+    /// [`show_now_at`](Self::show_now_at), taken from `from`.
+    pub fn show_now_from(&self, resource: Arc<Resource>, frame: usize, from: TakenFrom) {
+        self.operate(Doing::Off(from), |_, stage| stage.show_at(resource, frame));
     }
 
     /// Empties the stage. The plan cursor doesn't move.
@@ -706,9 +998,17 @@ impl Engine {
         self.control(Showman::toggle_blackout)
     }
 
-    /// Jumps to a stanza, page or slide. Returns `false` if it doesn't exist.
+    /// Jumps to a stanza, page or slide. Returns `false` if it doesn't
+    /// exist. While the stage is black, it lifts the black onto it: what
+    /// the audience sees next is what was just chosen.
     pub fn goto_frame(&self, frame: usize) -> bool {
-        self.control(|stage| stage.goto_frame(frame))
+        self.control(|stage| {
+            let went = stage.goto_frame(frame);
+            if went {
+                stage.set_blackout(false);
+            }
+            went
+        })
     }
 
     /// Turns to the next stanza, page or slide of what is seen, and
@@ -763,37 +1063,46 @@ impl Engine {
 
     /// What a renderer learned about a scene: page count, timeline,
     /// position, end, failure. Ignored, returning `false`, if the scene has
-    /// left the stage or the report doesn't apply to it.
-    ///
-    /// Takes only the stage lock, so a renderer never waits on the plan
-    /// (`save_plan` writes a file under the session lock). A report can't
-    /// change which scene is on program, so there is nothing to log.
+    /// left the stage or the report doesn't apply to it. A timeline found
+    /// in what is on program, or its end, goes in the show's log; a
+    /// position doesn't, as the log runs its own clock.
     ///
     /// When the current step's video ends and the step goes on by itself
     /// ([`Plan::goes_on`]), the plan moves to its next step, with no
     /// fade: it is over. So does the end of the step's own sound playing
-    /// apart, under a picture with no end of its own.
+    /// apart, under a picture with no end of its own. Not while the stage
+    /// is black: nothing moves on behind the black.
     pub fn report(&self, scene: SceneId, report: MediaReport) -> bool {
         let ended = report == MediaReport::Ended;
-        let applied = lock(&self.stage).report(scene, report);
-        if applied && ended && self.goes_on_after(scene) {
+        let mut run = lock(&self.run);
+        let mut stage = lock(&self.stage);
+        let before = stage.program().filter(|on| on.id == scene).cloned();
+        let applied = stage.report(scene, report);
+        if !applied {
+            return false;
+        }
+        run.derive_report(before.as_ref(), stage.program());
+        let go_on = ended && !stage.state().blackout && self.goes_on_after(&run, &stage, scene);
+        drop(stage);
+        drop(run);
+        if go_on {
             self.next();
         }
-        applied
+        true
     }
 
     /// Whether `scene` is what the current step plays, and that step goes
     /// on by itself: its own on program, or its sound apart from the
     /// program while what is seen has no end of its own.
-    fn goes_on_after(&self, scene: SceneId) -> bool {
-        let Some(step) = self.current_step().filter(|_| self.goes_on()) else {
+    fn goes_on_after(&self, run: &Run, stage: &Showman, scene: SceneId) -> bool {
+        let Some(step) = run.current().filter(|_| goes_on(run)) else {
             return false;
         };
         let Action::Show { resource } = &step.action else {
             return false;
         };
-        let apart = [self.plays_apart(), self.background()].contains(&Some((scene, step.id)));
-        let stage = lock(&self.stage);
+        let accompanying = *lock(&self.accompanying);
+        let apart = [accompanying.bed, accompanying.track].contains(&Some((scene, step.id)));
         match stage.program() {
             Some(program) if program.id == scene => program.resource.shows_same(resource),
             Some(program) => apart && program.timed().is_none(),
@@ -816,41 +1125,48 @@ impl Engine {
 
     // ----- The one door --------------------------------------------------
 
-    /// Runs an operator action with both locks, session first. This is the
-    /// only place both are taken, so the lock order lives here.
+    /// Runs an operator action with both locks, the run first. This is
+    /// the only place both are taken for an action, so the lock order
+    /// lives here.
     ///
-    /// Logging is derived, not called. If `f` left a scene on program that
-    /// wasn't there before (by id, so showing the same resource again
-    /// counts), its resource is recorded, as planned or not.
-    fn operate<R>(&self, planned: bool, f: impl FnOnce(&mut Session, &mut Showman) -> R) -> R {
-        let mut session = lock(&self.session);
+    /// The show's log is derived, not called. What `f` did to the stage
+    /// goes in it as what `doing` says it is ([`Run::derive`]): a scene on
+    /// program that wasn't there before (by id, so showing the same
+    /// resource again counts) is a take, of the step the plan moved to or
+    /// off the plan; a frame, a play, a pause, a seek, black or a clear
+    /// is what it is; a step reached that put nothing new on is reached.
+    fn operate<R>(&self, doing: Doing, f: impl FnOnce(&mut Act<'_>, &mut Showman) -> R) -> R {
+        let mut run = lock(&self.run);
         let mut stage = lock(&self.stage);
-        let before = stage.program().map(|scene| scene.id);
-        let result = f(&mut session, &mut stage);
-        let fresh = stage.program().map(|scene| scene.id) != before;
-        self.follow(&session, &mut stage, fresh);
+        let before = Seen::of(&stage);
+        let was_at = run.at();
+        let program = stage.program().map(|scene| scene.id);
+        let (session, show) = run.walker_and_show();
+        let result = f(&mut Act { session, show }, &mut stage);
+        let fresh = stage.program().map(|scene| scene.id) != program;
+        run.derive(doing, &before, was_at, &stage);
+        let walker = run.walker();
+        self.follow(walker, &mut stage, fresh);
         let mut accompanying = lock(&self.accompanying);
-        accompany(&session, &mut stage, &mut accompanying.bed);
-        accompany_track(&session, &mut stage, &mut accompanying.track);
-        mute(&session, &mut stage, &accompanying);
-        if let Some(scene) = stage.program().filter(|scene| Some(scene.id) != before) {
-            session.record((*scene.resource).clone(), planned);
-        }
+        accompany(walker, &mut stage, &mut accompanying.bed);
+        accompany_track(walker, &mut stage, &mut accompanying.track);
+        mute(walker, &mut stage, &accompanying);
         result
     }
 
     /// An off-plan operator action on the stage alone. Anything it puts on
-    /// program is logged as shown live.
+    /// program is a take found by a search.
     fn control<R>(&self, f: impl FnOnce(&mut Showman) -> R) -> R {
-        self.operate(false, |_, stage| f(stage))
+        self.operate(Doing::Off(TakenFrom::Search), |_, stage| f(stage))
     }
 
     /// Changes the plan, or the place in it, without putting anything on
-    /// stage. What is on follows: its look, and how it is laid out.
+    /// stage ([`Run::edit`]). What is on follows: its look, and how it is
+    /// laid out.
     fn revise<R>(&self, f: impl FnOnce(&mut Session) -> R) -> R {
-        let mut session = lock(&self.session);
-        let result = f(&mut session);
-        self.follow(&session, &mut lock(&self.stage), false);
+        let mut run = lock(&self.run);
+        let result = run.edit(f);
+        self.follow(run.walker(), &mut lock(&self.stage), false);
         result
     }
 
@@ -882,9 +1198,9 @@ impl Engine {
     fn perform(&self, session: &Session, stage: &mut Showman, step: &Step) {
         match &step.action {
             Action::Show { resource } => match &step.picture {
-                Picture::Own => self.show(session, stage, step, resource, 0),
+                Picture::Own => self.put_on(session, stage, step, resource, 0),
                 // Another picture in its place; its own sound plays apart.
-                Picture::File(picture) => self.show(session, stage, step, picture, 0),
+                Picture::File(picture) => self.put_on(session, stage, step, picture, 0),
                 Picture::Keep => {}
                 Picture::Black => stage.blank(),
             },
@@ -898,7 +1214,7 @@ impl Engine {
     /// Puts what the current step `step` shows on stage at `frame`, laid
     /// out as the step says. The step's look goes first, so a stage never
     /// fits what comes on to the look of what was on before it.
-    fn show(
+    fn put_on(
         &self,
         session: &Session,
         stage: &mut Showman,
@@ -915,6 +1231,25 @@ impl Engine {
         );
     }
 
+    /// Puts `resource` back on stage held still, at `frame`, its
+    /// timeline paused `at`: laid out, and coming up, as `step` says
+    /// where it is the step's own, else alone and at once.
+    fn show_held(
+        &self,
+        session: &Session,
+        stage: &mut Showman,
+        step: Option<&Step>,
+        resource: &Resource,
+        frame: usize,
+        at: Duration,
+    ) {
+        self.dress(session, stage, true);
+        let own = step.filter(|step| step.shows(resource));
+        let layout = own.map_or(Layout::One, |step| step.layout.clone());
+        let fade_in = own.and_then(|step| step.fade.fade_in);
+        stage.show_held(Arc::new(resource.clone()), frame, at, fade_in, layout);
+    }
+
     /// Moves the session to its next step and performs it. What was fading
     /// out comes off first, so a step that leaves the stage as it is (a
     /// note, a live slot) doesn't bring it back.
@@ -928,6 +1263,34 @@ impl Engine {
             None => Moved::Nothing,
         }
     }
+}
+
+/// What an operator action gets to work with: the plan's walk, standing
+/// at the service's place, and the show as it was before the action.
+struct Act<'a> {
+    session: &'a mut Session,
+    show: &'a Show,
+}
+
+/// Something taken onto the stage during the show, with the step it was
+/// shown for ([`Engine::takes`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    /// When.
+    pub at: SystemTime,
+    /// What.
+    pub resource: Resource,
+    /// The step it was shown for; `None` off the plan.
+    pub step: Option<StepId>,
+    /// Where it was taken from.
+    pub from: TakenFrom,
+}
+
+/// Whether the service's current step goes on by itself when done.
+fn goes_on(run: &Run) -> bool {
+    run.at()
+        .and_then(|at| run.plan().position(at))
+        .is_some_and(|at| run.plan().goes_on(at))
 }
 
 /// How the stage looks where the plan doesn't say, and whether what is
@@ -1299,8 +1662,8 @@ mod tests {
         engine.edit_plan(|plan| plan.title = "Sabbath".into());
         assert_eq!(engine.plan_revision(), start + 3);
 
-        // Moving leaves the plan alone; what is shown in a live slot is
-        // kept in it.
+        // Moving leaves the plan alone, and so does showing something in
+        // a live slot: the show keeps what was shown, not the plan.
         engine.next();
         assert_eq!(engine.plan_revision(), start + 3);
         let source = SourceId::new("test").unwrap();
@@ -1311,7 +1674,7 @@ mod tests {
             Location::Url("song".into()),
         );
         engine.show_now(Arc::new(song));
-        assert_eq!(engine.plan_revision(), start + 4);
+        assert_eq!(engine.plan_revision(), start + 3);
     }
 
     fn note(label: &str) -> Step {

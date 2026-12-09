@@ -76,7 +76,7 @@ fn going_on_from_a_step_that_fades_out_waits_until_it_has_faded() {
     assert_eq!(current(&engine), Some(picture));
     assert_eq!(seen(&engine).as_deref(), Some("Welcome"));
     assert_eq!(engine.stage().fading_out, None);
-    let logged: Vec<String> = engine.log().into_iter().map(|e| e.resource.title).collect();
+    let logged: Vec<String> = engine.takes().into_iter().map(|e| e.resource.title).collect();
     assert_eq!(logged, ["Song", "Welcome"]);
     assert!(!engine.faded(scene), "said twice, it goes on once");
     assert_eq!(current(&engine), Some(picture));
@@ -131,11 +131,14 @@ fn a_step_comes_up_over_its_fade_in_with_the_sound_it_plays() {
     assert_eq!(sound.fade_in, seconds(3));
     assert_eq!(picture.resource.title, "Salmo 23");
     assert_eq!(picture.fade_in, seconds(3));
-    engine.go_to_at(psalm, 1).unwrap();
+    assert_eq!(engine.next(), Moved::Frame(1));
+    engine.show_now(std::sync::Arc::new(resource("Notice", Kind::Image)));
+    assert_eq!(engine.back_to_plan(), Some(psalm));
+    let on = engine.stage().program.unwrap();
     assert_eq!(
-        engine.stage().program.unwrap().fade_in,
-        seconds(3),
-        "picked up where it was, it comes up the same way"
+        (on.frame(), on.fade_in),
+        (1, seconds(3)),
+        "back where it was, it comes up the same way"
     );
     engine.go_to(still).unwrap();
     assert_eq!(engine.stage().program.unwrap().fade_in, None, "at once");

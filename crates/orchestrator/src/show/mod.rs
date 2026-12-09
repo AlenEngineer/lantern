@@ -489,6 +489,8 @@ pub struct Show {
     copy: Option<Plan>,
     here: Spot,
     back: Option<Spot>,
+    /// What was on stage just before the latest take, held as it was.
+    before_take: Option<Spot>,
     /// Each step reached, in the order first reached, with when.
     reached: Vec<(StepId, SystemTime)>,
     black: bool,
@@ -521,6 +523,7 @@ impl Show {
             events: Vec::new(),
             here: Spot::default(),
             back: None,
+            before_take: None,
             reached: Vec::new(),
             black: false,
             ended: None,
@@ -603,9 +606,11 @@ impl Show {
                 from,
                 frame,
             } => {
+                let held = here.held(at);
                 if step.is_none() && here.on_plan() {
-                    self.back = Some(here.held(at));
+                    self.back = Some(held.clone());
                 }
+                self.before_take = Some(held);
                 *here = Spot {
                     step: *step,
                     resource: Some(resource.clone()),
@@ -670,6 +675,14 @@ impl Show {
     /// on the plan, and on a detour that began before any step.
     pub fn return_point(&self) -> Option<&Spot> {
         self.back.as_ref()
+    }
+
+    /// What was on stage just before the latest take, held as it was
+    /// then: the step, what was on and where it was, its timeline still.
+    /// What undoing that take puts back. `None` before anything was
+    /// taken.
+    pub fn before_last_take(&self) -> Option<&Spot> {
+        self.before_take.as_ref()
     }
 
     /// Whether the stage is black.
