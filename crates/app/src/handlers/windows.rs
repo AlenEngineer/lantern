@@ -200,6 +200,12 @@ impl App {
                 // Hyprland drops a fullscreen window back to tiled when
                 // another window maps on its workspace. Then the keyboard
                 // goes back to the dashboard.
+                if outputs::supported() {
+                    let output = self.windows.place.as_ref().and_then(outputs::Place::output);
+                    if let Err(why) = outputs::aim_stage(output) {
+                        log(format!("outputs: can't aim the stage: {why}"));
+                    }
+                }
                 let (stage, open) = window::open(window::Settings {
                     fullscreen: true,
                     decorations: false,
