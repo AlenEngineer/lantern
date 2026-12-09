@@ -288,6 +288,18 @@ pub(crate) struct Left {
     pub(crate) more: bool,
 }
 
+/// What a step shows, compared as [`lantern_engine::Resource::shows_same`]
+/// compares: by what is shown, not by every field, and not by the id
+/// alone, since a text keeps its id when its words change.
+#[derive(Debug, Clone)]
+pub(crate) struct Shows(pub(crate) lantern_engine::Resource);
+
+impl PartialEq for Shows {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.shows_same(&other.0)
+    }
+}
+
 struct App {
     engine: Shared<Engine>,
     library: Shared<Library>,
@@ -378,7 +390,7 @@ struct App {
     pub(crate) balk: Option<(Option<iced::Point>, bool)>,
     /// The plan's file and its steps with what each shows, as last looked
     /// at: a step that is new or shows something else flashes.
-    seen: (Option<PathBuf>, HashMap<StepId, Option<ResourceId>>),
+    seen: (Option<PathBuf>, HashMap<StepId, Option<Shows>>),
     /// The plan's revision when `seen` was last taken: an update that
     /// finds it the same has nothing in the plan to look at again.
     seen_at: Option<u64>,
@@ -435,7 +447,7 @@ impl App {
                 ));
             }
         }));
-        let usage = usage::Usage::read(&store.data());
+        let usage = usage::Usage::open(&store.data());
         // The look where a plan says nothing of its own.
         engine.0.set_default_look(config.stage.clone());
         let plans = Plans::start(store, &engine.0);

@@ -436,7 +436,7 @@ impl App {
             .program
             .as_ref()
             .filter(|scene| match &step.action {
-                Action::Show { resource } => scene.resource.id == resource.id,
+                Action::Show { resource } => scene.resource.shows_same(resource),
                 _ => false,
             });
         if let Some(timed) = scene.and_then(|scene| scene.timed())
@@ -467,7 +467,7 @@ impl App {
             .program
             .as_ref()
             .filter(|scene| match &step.action {
-                Action::Show { resource } => scene.resource.id == resource.id,
+                Action::Show { resource } => scene.resource.shows_same(resource),
                 _ => false,
             });
         if let Some((_, done)) =

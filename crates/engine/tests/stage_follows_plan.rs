@@ -111,6 +111,29 @@ fn something_shown_on_the_fly_leaves_the_plan_until_it_is_resumed() {
 }
 
 #[test]
+fn a_text_whose_words_change_while_on_is_off_the_plan_until_shown_again() {
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(text("Welcome", "Bienvenidos"));
+    let engine = Engine::new();
+    engine.load_plan(plan);
+    engine.next();
+    assert_eq!(off_plan(&engine), None);
+    // A typo fixed while it's on: the same text, its id kept, but what is
+    // on stage is the words before.
+    engine.edit_plan(|plan| {
+        let Action::Show { resource } = &mut plan.get_mut(welcome).unwrap().action else {
+            panic!("it shows the text");
+        };
+        resource.location = Location::Inline("¡Bienvenidos!".into());
+    });
+    assert_eq!(off_plan(&engine), Some(welcome));
+    engine.resume();
+    assert_eq!(off_plan(&engine), None);
+    let shown = engine.stage().program.unwrap().resource.location.clone();
+    assert_eq!(shown.as_text(), Some("¡Bienvenidos!"));
+}
+
+#[test]
 fn a_live_slot_or_a_note_is_never_left() {
     let mut plan = Plan::new("Sunday");
     plan.live("Worship", None);

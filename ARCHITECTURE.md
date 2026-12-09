@@ -97,7 +97,12 @@ the source that produced it is gone or has been re-indexed.
   `Inline(text)` for lyrics, verses and announcements. In inline text, blank
   lines separate slides.
 - **`ResourceId`** is `"<source-id>:<key>"`. The prefix tells the engine
-  which source owns the resource. The key must be stable across scans.
+  which source owns the resource. The key must be stable across scans, and
+  is short and on one line: never the content itself. An id names the
+  thing, not what it says: a text written in Lantern gets a fresh id and
+  keeps it when its words are edited (text typed after `!x` is named by a
+  hash of its words). So whether two resources show the same is
+  `Resource::shows_same` (the id and the `Location`), not the id alone.
 
 ### Source, the extension point
 
@@ -458,7 +463,9 @@ These are short ADRs. Add new ones at the end.
 2. Implement `Source`. Pick `Capabilities::INDEXED`, `LIVE`, or both, or
    `ON_REQUEST` for a slow or metered live source. Return its `bangs()` if
    the operator should be able to search it alone.
-3. Build ids with `ResourceId::new(self.id(), key)` and a stable key.
+3. Build ids with `ResourceId::new(self.id(), key)` and a stable key:
+   short, on one line, not the content (hash it if the content is all
+   there is).
 4. Choose the `Kind` by *how it should be presented*. Put source-specific
    data in `meta` and document the keys in the crate docs.
 5. For live sources, return `Ok(vec![])` quickly for queries that aren't

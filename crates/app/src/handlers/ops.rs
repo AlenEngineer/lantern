@@ -239,7 +239,9 @@ impl App {
                 // it keeps the plan, the timer and PgDn in step.
                 let preview = engine.stage().preview;
                 let cued = self.cued().filter(|step| match (&step.action, &preview) {
-                    (Action::Show { resource }, Some(scene)) => resource.id == scene.resource.id,
+                    (Action::Show { resource }, Some(scene)) => {
+                        resource.shows_same(&scene.resource)
+                    }
                     (_, Some(_)) => false,
                     (action, None) => !matches!(action, Action::Show { .. }),
                 });
