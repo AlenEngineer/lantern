@@ -31,6 +31,10 @@
 # Sound plays through your speakers on either.
 #
 # E2E_NO_BUILD=1 runs the binary already built, without building it first.
+# E2E_RECORD=1 grabs the stage's output all through the run into
+# <outdir>/frames (sway only), to see what shows between two shots:
+# scripts/e2e/black-frames.sh says where it went black. A grab every 150 ms
+# or so: it catches a stretch of black, not a single black frame.
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
@@ -81,6 +85,7 @@ export E2E_COMPOSITOR=${E2E_COMPOSITOR:-$default} E2E_OUT=$out
 app=
 sway=
 mouse=
+recorder=
 run=(env)
 case $E2E_COMPOSITOR in
 sway)
@@ -89,6 +94,7 @@ sway)
     cleanup() {
         [[ -n $app ]] && kill "$app" 2>/dev/null || true
         [[ -n $mouse ]] && kill "$mouse" 2>/dev/null || true
+        [[ -n $recorder ]] && kill "$recorder" 2>/dev/null || true
         [[ -n $sway ]] && kill "$sway" 2>/dev/null || true
     }
     trap cleanup EXIT
@@ -146,6 +152,16 @@ CONF
     layout=$(swaymsg -t get_tree | jq -r '"\(.rect.width) \(.rect.height)"')
     echo "move 1 1 $layout" >"$out/mouse.fifo"
     run=(env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$display" E2E_MOUSE="$out/mouse.fifo")
+    if [[ -n ${E2E_RECORD:-} ]]; then
+        # Grabs as fast as grim makes them (about every 150 ms; scaled
+        # down, it takes a second), each named by when it was taken.
+        rm -rf "$out/frames"
+        mkdir -p "$out/frames"
+        WAYLAND_DISPLAY=$display bash -c 'while :; do
+            grim -o "$1" -t jpeg -q 40 "$2/$(date +%s.%N).jpg" 2>/dev/null || sleep 0.05
+        done' grab "$E2E_STAGE_OUTPUT" "$out/frames" &
+        recorder=$!
+    fi
     ;;
 hyprland)
     export E2E_STAGE_OUTPUT=CQ-E2E-STAGE E2E_DASHBOARD_OUTPUT=CQ-E2E-DASH
@@ -166,11 +182,13 @@ hyprland)
     ;;
 esac
 
+# When the app started, to line its log up with the grabs.
+date +%s.%N >"$out/started"
 "${run[@]}" LANTERN_CONFIG="${LANTERN_CONFIG:-$repo/scripts/e2e/config.toml}" \
     LANTERN_SCRIPT="$script" LANTERN_SHOT="$repo/scripts/e2e/shot.sh" XDG_DATA_HOME="$data" \
     HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" \
     XDG_STATE_HOME="$home/.local/state" \
-    timeout 600 "$repo/target/$profile/lantern" 2>"$out/app.log" &
+    timeout 600 "${CARGO_TARGET_DIR:-$repo/target}/$profile/lantern" 2>"$out/app.log" &
 app=$!
 status=0
 wait "$app" || status=$?
