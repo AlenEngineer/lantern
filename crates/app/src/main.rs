@@ -59,6 +59,7 @@ use crate::media::audition::{Audition, AuditionMsg};
 use crate::media::youtube::Downloads;
 use crate::media::{youtube, yt_titles};
 use crate::mode::{ModeMsg, ShowMsg};
+use crate::output::no_pointer::no_pointer;
 use crate::output::{fit, outputs};
 use crate::plan::drag::{Carry, Half};
 use crate::plan::files::{PlanFilesMsg, Plans, Store};
@@ -521,8 +522,8 @@ impl App {
         // it. A service picked up from before this start is one already.
         app.windows.stage_mode = app.service.mode;
         app.check_outputs();
-        app.sync_desktop();
         let stage = app.sync_stage();
+        app.sync_desktop();
         let open = open_dashboard
             .discard()
             .chain(stage)
@@ -674,17 +675,20 @@ impl App {
         self.sync_blur();
         self.sync_remote();
         self.tell_remote();
+        // The stage first: notifications wait while it is open.
+        let stage = self.sync_stage();
         self.sync_desktop();
-        Task::batch([task, self.sync_stage()])
+        Task::batch([task, stage])
     }
 
     fn view(&self, window: window::Id) -> Element<'_, Message> {
         match self.windows.role(window) {
-            Role::Stage => self.stage_view(),
+            // The audience never sees the pointer.
+            Role::Stage => no_pointer(self.stage_view()),
             Role::Dashboard => self.dashboard_view(),
             // Black until it closes, never the dashboard on the
             // audience's screen.
-            Role::Stray => stage_view::black(iced::widget::Space::new()),
+            Role::Stray => no_pointer(stage_view::black(iced::widget::Space::new())),
         }
     }
 

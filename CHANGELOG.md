@@ -1095,6 +1095,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   again the new way (an older Lantern reads that file as no usage at all).
   Editing the words of a text that is on stage still shows "The plan is
   waiting" until it is shown again with the new words.
+- The projector never shows the mouse pointer or the desktop: the pointer
+  is hidden over the stage window, and ending the service (or leaving
+  Live) leaves the stage open and empty until you close it with F7 or
+  the stage button, or quit. Notifications are held while the stage is
+  open, not only during a service; the start and end commands under
+  Settings → Service run as showing starts and ends.
 - Blind-usability fixes across planning, search, Run and Live: opening or
   focusing search closes any open inline edit so `Down`, `Ctrl+Enter`,
   dragging and `Escape` work immediately; `Add to the plan` stays enabled
