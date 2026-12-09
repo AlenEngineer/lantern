@@ -1092,11 +1092,12 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 ///   carried and copied; joins cut loose from, carried back beside
 ///   their other end, copied and left with one step; a loop attached to
 ///   a section, its steps all carried out;
-/// - sections landed in at their end, in their middle and when empty,
-///   their last row moved out and removed, their heading removed with
-///   a section before them that runs on and one that ends at its last
-///   row; a section moved into another, copied there, and an empty one
-///   put in and removed there;
+/// - sections landed in at their end (and one around them that ends
+///   there too), in their middle and when empty; their last row moved
+///   out and removed; their heading removed after a section that runs on
+///   to it, one that ends at its last row, and one that holds a section;
+///   a section moved into another and copied there; an empty one put in
+///   and removed;
 /// - notes on a step and on a loop that go.
 ///
 /// Its steps hold every kind a step does, and one has every field set.
@@ -1574,9 +1575,23 @@ fn golden() -> Show {
     );
     // Copied there, as far in, and the Word grows to take the copy in.
     edit(&mut show, PlanCommand::DuplicateSteps { ids: vec![psalms] });
-    // An empty section put in at the Word's end: what it came with of a
-    // last row and how far in it is are not kept. Then removed, the Word
-    // ending at the row before it again.
+    // Into the copy at its end, where the Word ends too: both grow.
+    let copy = last_named(&show, "Psalms");
+    let index = after(&show, &[], show.plan().unwrap().last_of(copy).unwrap());
+    edit(
+        &mut show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Te Deum", Action::Note)],
+            at: Place {
+                index,
+                section: Some(copy),
+            },
+        },
+    );
+    // An empty section put in at the plan's end, in the music, which runs
+    // on to there: what it came with of a last row and how far in it is
+    // are not kept. Then removed, the music runs on to the plan's end
+    // again.
     let offertory = Step::new(
         "Offertory",
         Action::Section {
@@ -1587,15 +1602,14 @@ fn golden() -> Show {
             color: None,
         },
     );
-    let plan = show.plan().unwrap();
-    let index = plan.group_end(plan.position(section).unwrap());
+    let index = end(&show, &[]);
     edit(
         &mut show,
         PlanCommand::InsertSteps {
             steps: vec![offertory],
             at: Place {
                 index,
-                section: Some(section),
+                section: Some(music),
             },
         },
     );
@@ -1604,6 +1618,45 @@ fn golden() -> Show {
         &mut show,
         PlanCommand::RemoveSteps {
             ids: vec![offertory],
+        },
+    );
+    // A section after the music, holding a step and then a section; its
+    // heading removed, the music takes in its step, and the section in it
+    // comes out to where it was.
+    let to = place(end(&show, &[]));
+    edit(
+        &mut show,
+        PlanCommand::CreateSectionWithSteps {
+            name: "Thanksgiving".into(),
+            steps: vec![Step::new("Alleluia", Action::Note)],
+            at: to,
+        },
+    );
+    let thanksgiving = first_named(&show, "Thanksgiving");
+    let index = end(&show, &[]);
+    edit(
+        &mut show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new(
+                "Hymns",
+                Action::Section {
+                    budget: None,
+                    depth: 0,
+                    last: None,
+                    done_by: None,
+                    color: None,
+                },
+            )],
+            at: Place {
+                index,
+                section: Some(thanksgiving),
+            },
+        },
+    );
+    edit(
+        &mut show,
+        PlanCommand::RemoveSteps {
+            ids: vec![thanksgiving],
         },
     );
     record(&mut show, EventKind::Ended);

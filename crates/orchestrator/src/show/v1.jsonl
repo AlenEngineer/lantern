@@ -109,6 +109,10 @@
 {"at":{"secs_since_epoch":1796812308,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[37]}}
 {"at":{"secs_since_epoch":1796812309,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_section","section":13,"to":{"index":2,"section":28}}}
 {"at":{"secs_since_epoch":1796812310,"nanos_since_epoch":7000},"type":"edited","command":{"type":"duplicate_steps","ids":[13]}}
-{"at":{"secs_since_epoch":1796812311,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Offertory","action":{"type":"section","depth":2,"last":22}}],"at":{"index":14,"section":28}}}
-{"at":{"secs_since_epoch":1796812312,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[56]}}
-{"at":{"secs_since_epoch":1796812313,"nanos_since_epoch":7000},"type":"ended"}
+{"at":{"secs_since_epoch":1796812311,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Te Deum","action":{"type":"note"}}],"at":{"index":14,"section":50}}}
+{"at":{"secs_since_epoch":1796812312,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Offertory","action":{"type":"section","depth":2,"last":22}}],"at":{"index":52,"section":7}}}
+{"at":{"secs_since_epoch":1796812313,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[57]}}
+{"at":{"secs_since_epoch":1796812314,"nanos_since_epoch":7000},"type":"edited","command":{"type":"create_section_with_steps","name":"Thanksgiving","steps":[{"id":0,"label":"Alleluia","action":{"type":"note"}}],"at":{"index":52,"section":null}}}
+{"at":{"secs_since_epoch":1796812315,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Hymns","action":{"type":"section"}}],"at":{"index":54,"section":58}}}
+{"at":{"secs_since_epoch":1796812316,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[58]}}
+{"at":{"secs_since_epoch":1796812317,"nanos_since_epoch":7000},"type":"ended"}
