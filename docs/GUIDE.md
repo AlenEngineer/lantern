@@ -471,7 +471,10 @@ any order; an image at a link is downloaded then too. They're let go when
 they leave the plan or another plan opens. Decoded pictures are kept up to
 512 MB (about sixty at full HD); past that, the rest load when they're
 next, as videos always do: a video's player is only made for the one
-lined up and the next step's.
+lined up and the next step's. Within those 512 MB, a PDF or presentation
+on the projector has the pages either side of the one shown made ready,
+and one coming up next its first page, so a page turn never shows black:
+until the page turned to is ready, the one before stays up.
 
 The cache is plain `.mp4` files, safe to delete. A video unused for 30 days
 (not played, previewed or in the open plan) is deleted when Lantern starts.

@@ -144,6 +144,7 @@ impl App {
             .media
             .preload(preview.into_iter().chain(next))
             .map(|loaded| Message::Feed(FeedMsg::Loaded(loaded)));
-        Task::batch([keep, upcoming])
+        // The pages around the one on stage, and the first of what's next.
+        Task::batch([keep, upcoming, self.ready_pages()])
     }
 }
