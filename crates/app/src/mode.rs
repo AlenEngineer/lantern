@@ -192,9 +192,11 @@ const PILL_GAP: f32 = 2.0;
 /// The way out of a run, and the same armed by a first press.
 const END: &str = "End the service";
 const AGAIN_TO_END: &str = "Again to end it";
-/// What the Run pill says of starting a service, and once it is armed.
-const START: &str = "Start the service (click twice to confirm)";
-const AGAIN_TO_START: &str = "Click again to start the service";
+/// What the Run pill's hint says of starting a service, and once it is
+/// armed. The strip's own Start button is labelled apart, in the
+/// dashboard, where it must fit.
+const START_HINT: &str = "Start the service (click twice to confirm)";
+const AGAIN_TO_START_HINT: &str = "Click again to start the service";
 /// How wide the switch is with every mode on it.
 pub(crate) const SWITCH: f32 = Mode::ALL.len() as f32 * (PILL_WIDE + PILL_GAP) - PILL_GAP;
 
@@ -295,8 +297,8 @@ fn start_from(from: Mode, has_steps: bool, armed: bool) -> (bool, &'static str) 
     match from {
         Mode::Live => (false, "Switch to Plan to start a service"),
         _ if !has_steps => (false, "Add a step to the plan before running"),
-        _ if armed => (true, AGAIN_TO_START),
-        _ => (true, START),
+        _ if armed => (true, AGAIN_TO_START_HINT),
+        _ => (true, START_HINT),
     }
 }
 
@@ -786,9 +788,7 @@ impl App {
             // pressable too, to no effect: unpressable, it would look
             // switched off.
             let starts = !on && mode == Mode::Run;
-            let armed_run = starts
-                && self.service.mode == Mode::Plan
-                && self.service.arming_start.is_armed(Instant::now());
+            let armed_run = starts && self.service.arming_start.is_armed(Instant::now());
             let (can_start, start_says) = start_from(self.service.mode, plan_has_steps, armed_run);
             let label = container(
                 text(if armed_run { "Start?" } else { mode.name() })
@@ -821,7 +821,7 @@ impl App {
                 Mode::Live if shut => "End the service to show with no plan",
                 Mode::Plan => "Make and manage plans",
                 Mode::Run if starts => start_says,
-                Mode::Run => START,
+                Mode::Run => START_HINT,
                 Mode::Live => "Show with no plan",
             };
             let hint = if starts && !can_start {
@@ -1198,7 +1198,7 @@ mod tests {
 
     use lantern_engine::{Action, FlowOf, Plan, Repeat};
 
-    use super::{AGAIN_TO_START, Does, Mode, ModeMsg, START, ShowMsg, does, start_from};
+    use super::{AGAIN_TO_START_HINT, Does, Mode, ModeMsg, START_HINT, ShowMsg, does, start_from};
     use crate::Message;
     use crate::handlers::tests::app;
     use crate::library::search::SearchMsg;
@@ -1230,8 +1230,11 @@ mod tests {
 
     #[test]
     fn the_run_pill_is_pressed_only_where_a_service_can_start() {
-        assert_eq!(start_from(Mode::Plan, true, false), (true, START));
-        assert_eq!(start_from(Mode::Plan, true, true), (true, AGAIN_TO_START));
+        assert_eq!(start_from(Mode::Plan, true, false), (true, START_HINT));
+        assert_eq!(
+            start_from(Mode::Plan, true, true),
+            (true, AGAIN_TO_START_HINT)
+        );
         let (pressed, says) = start_from(Mode::Plan, false, false);
         assert!(!pressed && says.contains("Add a step"), "{says}");
         // From Live it is never pressed, armed or not, with steps or not:

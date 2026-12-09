@@ -26,7 +26,7 @@ use lantern_engine::{
     Action, Bang, FolderPath, Location, Query, Resource, ResourceId, folder_order,
 };
 
-use crate::dashboard::bang_about;
+use crate::dashboard::{SCROLL_FOOT, bang_about};
 use crate::handlers::{PlanEditMsg, PointerMsg};
 use crate::library::gallery;
 use crate::library::search::SearchMsg;
@@ -1313,9 +1313,7 @@ impl App {
                 .padding([4, 8]),
             );
         }
-        // Room under the last row, so it is not hard against the pane's
-        // edge when scrolled to.
-        let rows = rows.padding(Padding::default().bottom(12.0));
+        let rows = rows.padding(Padding::default().bottom(SCROLL_FOOT));
         let rows = scrolling(track::seen(Key::ShelfRows, &self.rail.places, rows))
             .id(ROWS)
             .on_scroll(|seen| Message::Shelf(ShelfMsg::Scrolled(seen.absolute_offset().y)));

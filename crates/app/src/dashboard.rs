@@ -45,8 +45,9 @@ pub const SEARCH_BOX: &str = "search";
 pub const RESULTS: &str = "results";
 /// The id of the preview while planning, to scroll it.
 pub const PREVIEW: &str = "plan-preview";
-/// The room under the last of the preview while planning.
-const PREVIEW_FOOT: f32 = 12.0;
+/// The room under the last of a pane that scrolls, so scrolled to its
+/// end it stands clear of the pane's foot.
+pub(crate) const SCROLL_FOOT: f32 = 12.0;
 pub const NAME_BOX: &str = "plan-name";
 /// The field for the path of a plan to import.
 pub const IMPORT_BOX: &str = "plan-import";
@@ -2278,9 +2279,9 @@ impl App {
                 Tone::Selected,
             ));
         }
-        // The step whose name and facts are under it: one added from the
-        // search, or opened to rename, is selected without being lined up,
-        // and is drawn all the same.
+        // The step whose name and facts are under it: one opened to
+        // rename is selected without being lined up, and is drawn all the
+        // same.
         let mut preview: Vec<Element<'_, Message>> = vec![
             head.into(),
             self.preview_picture(self.previewed_step().as_ref(), Edge::Hairline),
@@ -2331,9 +2332,7 @@ impl App {
         {
             preview = preview.push(self.look_and_timing_card(&step, CardAt::Preview));
         }
-        // Scrolled to its end, the last of it stands clear of the pane's
-        // foot.
-        scrolling(preview.padding(iced::Padding::default().bottom(PREVIEW_FOOT)))
+        scrolling(preview.padding(iced::Padding::default().bottom(SCROLL_FOOT)))
             .width(width)
             .id(PREVIEW)
             .into()
@@ -2398,8 +2397,8 @@ impl App {
     }
 
     /// What is being looked at, as a monitor with `edge`: what the
-    /// preview holds, else `cued`, the selected step with nothing lined
-    /// up.
+    /// preview holds, else the picture of `cued`, the step the caller
+    /// shows when nothing is lined up, else an empty monitor.
     fn preview_picture(&self, cued: Option<&Step>, edge: Edge) -> Element<'_, Message> {
         match (self.stage.preview.as_ref(), cued) {
             (Some(scene), _) => {
@@ -3707,8 +3706,7 @@ mod tests {
         let countdown = crate::library::clock_source()
             .resource(Clock::Down(std::time::Duration::from_secs(300)));
         for (resource, slide) in [(text, "Cristo\nvive"), (countdown, "5:00")] {
-            // As Ctrl+Enter leaves the first result it adds: selected,
-            // and never lined up.
+            // Selected and never lined up, as a step opened to rename is.
             let id = app.engine.0.add_resource(app.selected, &resource);
             app.selected = Some(id);
             app.stage = app.engine.0.stage();
@@ -3721,6 +3719,51 @@ mod tests {
             assert!(pictured(&app, slide), "{slide:?}, lined up");
             app.engine.0.clear_preview();
         }
+    }
+
+    #[test]
+    fn a_line_cut_to_fit_is_read_for_all_its_words() {
+        let line = crate::ui::ellipsis::cut("Add to the plan").into();
+        assert!(
+            words(line)
+                .iter()
+                .any(|(text, _)| text == "Add to the plan")
+        );
+    }
+
+    #[test]
+    fn a_text_added_from_the_search_has_its_slides_under_the_preview_at_once() {
+        use crate::keys::Op;
+        let home = tempfile::tempdir().unwrap();
+        let mut app = crate::handlers::tests::app(home.path());
+        let _ = app.op(Op::Search);
+        // Typed behind its bang, two slides; it is found once the search
+        // has paused.
+        let search = &mut app.searching.search;
+        let edit = search.edit("!x Cristo || vive".into(), &app.engine.0);
+        let stream = edit.and_then(|edit| search.start_live(edit, &app.engine.0));
+        let stream = stream.expect("the text source answers live");
+        let ticket = stream.ticket();
+        for event in stream {
+            search.live_event(ticket, &event, &app.engine.0);
+        }
+        search.live_done(ticket);
+        assert!(search.first().is_some(), "the text is found");
+        assert!(app.searching.search.picked().is_none() && app.stage.preview.is_none());
+        // Ctrl+Enter adds the first result, none picked.
+        let _ = app.op(Op::AddToPlan);
+        app.stage = app.engine.0.stage();
+        let step = app.cued().expect("the step added is selected");
+        let lined_up = app.stage.preview.as_ref().map(|scene| &scene.resource.id);
+        let lantern_engine::Action::Show { resource } = &step.action else {
+            panic!("it shows the text");
+        };
+        assert_eq!(
+            lined_up,
+            Some(&resource.id),
+            "lined up as a click on its row would"
+        );
+        assert_eq!(app.frames().len(), 2, "both slides, with no click");
     }
 
     #[test]

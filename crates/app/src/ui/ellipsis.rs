@@ -141,6 +141,18 @@ where
         layout::Node::new(limits.resolve(Length::Shrink, Length::Shrink, bounds))
     }
 
+    // As iced's own text: what reads a screen for its words finds the
+    // whole line, not only what is left of it once cut.
+    fn operate(
+        &mut self,
+        _tree: &mut Tree,
+        layout: Layout<'_>,
+        _renderer: &Renderer,
+        operation: &mut dyn widget::Operation,
+    ) {
+        operation.text(None, layout.bounds(), &self.content);
+    }
+
     fn draw(
         &self,
         tree: &Tree,
