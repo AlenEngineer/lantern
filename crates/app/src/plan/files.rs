@@ -329,21 +329,22 @@ impl Store {
     fn free_path(&self, title: &str) -> PathBuf {
         let slug = slug(title);
         (1..)
-            .map(|n| match n {
-                1 => self.dir.join(format!("{slug}.json")),
-                n => self.dir.join(format!("{slug}-{n}.json")),
-            })
+            .map(|n| self.dir.join(format!("{}.json", numbered(&slug, n))))
             .find(|path| !path.exists())
             .expect("some numbered name is free")
     }
 
-    /// The name the plan's file at `path`, just written, goes by for a
-    /// plan titled `title`: its own, or, while it is still named after
-    /// the default title and the plan has another, a free one after the
-    /// title. A file named any other way keeps its name, and so does one
-    /// that can't be renamed: the plan is saved all the same, and the
-    /// next write tries again.
-    fn name_for(&self, path: PathBuf, title: &str) -> PathBuf {
+    /// Renames the plan's file at `path`, just written, after `title`
+    /// while it is still named after the default title and the plan has
+    /// another; returns where the file is now. A file named any other way
+    /// keeps its name, and so does one that can't be renamed: the plan is
+    /// saved all the same, and the next write tries again.
+    ///
+    /// Where a file's name came from is told by the name alone, the one
+    /// record that outlives a restart: a plan the operator titled
+    /// "Untitled 2" keeps `untitled-2.json` while it keeps that title, and
+    /// renamed later, its file takes the new name too.
+    fn rename_after_title(&self, path: PathBuf, title: &str) -> PathBuf {
         if path.parent() != Some(self.dir.as_path())
             || !named_like(&path, &slug(&Plan::default().title))
             || named_like(&path, &slug(title))
@@ -477,7 +478,7 @@ struct PlanFile {
 }
 
 impl PlanFile {
-    /// The file as it is now, taken to be what Lantern read or wrote.
+    /// The file as it is now, taken to be what Lantern is about to read.
     fn at(path: PathBuf) -> PlanFile {
         let seen = Stamp::of(&path).ok();
         PlanFile { path, seen }
@@ -500,14 +501,27 @@ impl PlanFile {
 fn named_like(path: &Path, slug: &str) -> bool {
     path.file_stem()
         .and_then(|stem| stem.to_str())
-        .is_some_and(|stem| match stem.strip_prefix(slug) {
-            Some("") => true,
-            Some(rest) => rest
-                .strip_prefix('-')
-                .and_then(|n| n.parse::<u32>().ok())
-                .is_some_and(|n| n >= 2),
-            None => false,
+        .is_some_and(|stem| {
+            let n = match stem.strip_prefix(slug) {
+                Some("") => 1,
+                Some(rest) => match rest.strip_prefix('-').and_then(|n| n.parse().ok()) {
+                    Some(n) => n,
+                    None => return false,
+                },
+                None => return false,
+            };
+            // Read back exactly as written: never `-02` or `-+2`.
+            stem == numbered(slug, n)
         })
+}
+
+/// The `n`th file name for a title with this slug, without `.json`:
+/// `slug`, then `slug-2`, `slug-3`...
+fn numbered(slug: &str, n: u32) -> String {
+    match n {
+        1 => slug.to_string(),
+        n => format!("{slug}-{n}"),
+    }
 }
 
 /// What the plan panel shows besides the steps.
@@ -718,7 +732,7 @@ impl Plans {
                 return false;
             }
         };
-        let path = self.store.name_for(path, &plan.title);
+        let path = self.store.rename_after_title(path, &plan.title);
         // A new file is the one the next start reopens.
         let forgotten = match was.as_ref() == Some(&path) {
             true => None,
@@ -737,12 +751,14 @@ impl Plans {
     }
 
     /// Makes the saved plan at `path` a template, or a plan again. The
-    /// open plan's own file is changed as an edit of the plan, saved as
-    /// any is: written behind its back, it would look changed outside
-    /// Lantern.
-    pub fn set_template(&self, engine: &Engine, path: &Path, template: bool) -> io::Result<()> {
+    /// open plan's own file is changed as an edit of the plan: written
+    /// behind its back, it would look changed outside Lantern. It is
+    /// saved at once, so the list read next shows it starred or not; a
+    /// write that fails is in the notice, as any.
+    pub fn set_template(&mut self, engine: &Engine, path: &Path, template: bool) -> io::Result<()> {
         if self.file() == Some(path) {
             let _ = engine.apply_command(lantern_engine::PlanCommand::SetTemplate { template });
+            self.flush(engine);
             return Ok(());
         }
         self.store.set_template(path, template)
@@ -883,7 +899,7 @@ impl Plans {
         } else {
             path
         };
-        if let Err(err) = self.store.write(&path, &plan).map(|_| ()) {
+        if let Err(err) = self.store.write(&path, &plan) {
             self.notice = Some(Notice::couldnt("bring back", &path, err));
             self.deleted = Some((path, plan));
             return false;
@@ -1509,7 +1525,8 @@ mod tests {
             "the next start reopens it by its new name"
         );
 
-        // Named once, the file keeps its name: the operator may know it.
+        // Named once, the file keeps its name while it no longer looks
+        // like the default title's: the operator may know it.
         rename(&mut plans, &engine, "Lunes");
         assert!(plans.flush(&engine));
         assert_eq!(plans.file(), Some(named.as_path()));
@@ -1533,9 +1550,12 @@ mod tests {
         assert!(named_like(Path::new("untitled-12.json"), "untitled"));
         assert!(!named_like(Path::new("untitled-copy.json"), "untitled"));
         assert!(!named_like(Path::new("untitledness.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-02.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-+2.json"), "untitled"));
+        assert!(!named_like(Path::new("untitled-1.json"), "untitled"));
 
         // Titled like a numbered default by the operator, a file named
-        // after that title is its own: never renamed.
+        // after that title is its own while the title stays.
         assert!(plans.switch(&engine, Switch::New));
         rename(&mut plans, &engine, "Untitled 2");
         add_step(&engine);
@@ -1612,8 +1632,13 @@ mod tests {
         plans
             .set_template(&engine, &file, true)
             .expect("the open plan's own star");
-        assert!(plans.flush(&engine), "starred as an edit, saved as one");
-        assert!(Plan::load(&file).unwrap().template);
+        assert!(
+            Plan::load(&file).unwrap().template,
+            "written at once, for the list read next"
+        );
+        assert!(!plans.unsaved(&engine), "starred as an edit, saved as one");
+        plans.set_template(&engine, &file, false).unwrap();
+        assert!(!store.list().unwrap()[0].summary.as_ref().unwrap().template);
     }
 
     #[test]
