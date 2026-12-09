@@ -522,11 +522,7 @@ impl Plans {
     /// A blank plan is left unwritten, and a revision that failed isn't
     /// tried again by itself.
     pub fn keep(&mut self, engine: &Engine, now: Instant) {
-        if !self.is_dirty(engine) || self.is_blank(&engine.plan()) {
-            self.due = None;
-            return;
-        }
-        if self.failed_at == Some(engine.plan_revision()) {
+        if !self.has_changes(engine) || self.failed_at == Some(engine.plan_revision()) {
             self.due = None;
             return;
         }
@@ -539,13 +535,25 @@ impl Plans {
         }
     }
 
-    /// Saves the plan's changes now, if there are any: before Lantern
-    /// closes. Returns whether nothing is left unsaved.
+    /// Saves the plan's changes now, if there are any: before another
+    /// plan takes its place, and before Lantern closes. A name still being
+    /// typed isn't taken in; it is the operator's to finish. Returns
+    /// whether nothing is left unsaved.
     pub fn flush(&mut self, engine: &Engine) -> bool {
-        if !self.is_dirty(engine) || self.is_blank(&engine.plan()) {
-            return true;
-        }
-        self.write_out(engine)
+        !self.has_changes(engine) || self.write_out(engine)
+    }
+
+    /// Whether the plan has changes a write would keep: it differs from
+    /// its file, and isn't a new plan nobody has touched.
+    fn has_changes(&self, engine: &Engine) -> bool {
+        // A plan with a file is never blank: no need to copy it to ask.
+        self.is_dirty(engine) && (self.file.is_some() || !self.is_blank(&engine.plan()))
+    }
+
+    /// Whether the plan has changes that couldn't be saved: the last
+    /// write failed, and none has worked since. What shows Save.
+    pub fn unsaved(&self, engine: &Engine) -> bool {
+        self.save_failed() && self.is_dirty(engine)
     }
 
     /// Saves to the plan's file, or to a new one named after its title,
@@ -576,15 +584,16 @@ impl Plans {
             self.failed_at = Some(revision);
             return false;
         }
-        if self.file.as_ref() != Some(&path)
-            && let Err(err) = self.store.remember(&path)
-        {
-            self.notice = Some(Notice::Failed(format!(
-                "Saved “{}”, but couldn't remember it: {err}",
-                plan.title
-            )));
+        // A new file is the one the next start reopens.
+        let forgotten = match self.file.as_ref() == Some(&path) {
+            true => None,
+            false => self.unremembered(&path, &format!("Saved “{}”", plan.title)),
+        };
+        if forgotten.is_some() {
+            self.notice = forgotten;
         } else if self.failed_at.is_some() || matches!(self.notice, Some(Notice::Done(_))) {
-            // What was opened, or the failure now put right, is past.
+            // What was opened or saved, or the failure now put right, is
+            // past: the plan has moved on.
             self.notice = None;
         }
         self.failed_at = None;
@@ -792,20 +801,18 @@ impl Plans {
         self.mode = Mode::Steps;
         // Another plan is coming: the deleted one is past bringing back.
         self.deleted = None;
-        // The last plan's writes are behind it.
-        self.due = None;
-        self.failed_at = None;
         let (file, plan, notice) = match to {
             Switch::New => (None, Plan::default(), None),
-            // Unsaved, so it shows Save and asks before it's replaced.
             Switch::FromTemplate(path) => match Plan::load(&path) {
                 Ok(template) => {
                     let plan = template.from_template(format!("{} {}", template.title, today()));
                     engine.load_plan(plan);
-                    // Saved nowhere yet: it shows Save, and asks before
-                    // it's replaced.
+                    // Saved nowhere yet: it gets its own file a moment
+                    // later, as any change does.
                     engine.forget_plan_saved();
                     self.file = None;
+                    self.due = None;
+                    self.failed_at = None;
                     self.notice = Some(Notice::Done(format!("New plan from {}", template.title)));
                     return true;
                 }
@@ -829,19 +836,28 @@ impl Plans {
                 }
             },
         };
-        // What was read is what is saved.
+        // What was read is what is saved; the last plan's writes are
+        // behind it.
         engine.load_plan(plan);
         self.file = file;
         self.notice = notice;
+        self.due = None;
+        self.failed_at = None;
         true
     }
 
     /// `done`, unless the path couldn't be remembered for the next start.
     fn remembered(&self, path: &Path, done: String) -> Notice {
-        match self.store.remember(path) {
-            Ok(()) => Notice::Done(done),
-            Err(err) => Notice::Failed(format!("{done}, but couldn't remember it: {err}")),
-        }
+        self.unremembered(path, &done).unwrap_or(Notice::Done(done))
+    }
+
+    /// Remembers `path` for the next start; if it can't, says that `done`
+    /// happened all the same, and why it isn't remembered.
+    fn unremembered(&self, path: &Path, done: &str) -> Option<Notice> {
+        let err = self.store.remember(path).err()?;
+        Some(Notice::Failed(format!(
+            "{done}, but couldn't remember it: {err}"
+        )))
     }
 }
 
@@ -1010,7 +1026,10 @@ mod tests {
         assert_eq!(plan.title, format!("Domingo {}", today()));
         assert!(!plan.template);
         assert_eq!(plan.len(), 2, "the section and the step");
-        assert!(plans.is_dirty(&engine), "unsaved, so it shows Save");
+        assert!(
+            plans.is_dirty(&engine),
+            "not written yet: it will be, to a file of its own"
+        );
         assert_eq!(
             plans.file, None,
             "saving makes a new file, never the template"

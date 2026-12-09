@@ -1563,8 +1563,7 @@ impl App {
         const SAVE_ICON: f32 = 34.0;
         // Changes are saved as they're made: Save is there only once a
         // write has failed, to try again.
-        let dirty =
-            self.plan_files.plans.save_failed() && self.plan_files.plans.is_dirty(&self.engine.0);
+        let dirty = self.plan_files.plans.unsaved(&self.engine.0);
         // Saved: Save is a tick for a moment, fading.
         let tick = self.motion.tick().filter(|_| !dirty);
         // Where the service is shows only once it's running.
@@ -1772,13 +1771,12 @@ impl App {
         .into()
     }
 
-    /// The last save or open: its error, or that it worked while nothing
-    /// has changed since.
+    /// The last save or open: its error, or that it worked, until the
+    /// plan's next write ([`files::Plans::keep`]) puts it behind.
     fn plan_notice(&self) -> Option<Element<'_, Message>> {
         let p = self.palette;
         let (message, color) = match self.plan_files.plans.notice.as_ref()? {
             Notice::Failed(why) => (why, p.error),
-            Notice::Done(_) if self.plan_files.plans.is_dirty(&self.engine.0) => return None,
             Notice::Done(what) => (what, p.on_surface_variant),
         };
         // On as many lines as it takes: an export's result or an error's
@@ -5106,9 +5104,7 @@ impl App {
         let open = self.engine.0.plan();
         if self.plan_files.plans.has_plan(&open) {
             let steps = open.steps().iter().filter(|s| !s.is_section()).count();
-            let detail = if self.plan_files.plans.save_failed()
-                && self.plan_files.plans.is_dirty(&self.engine.0)
-            {
+            let detail = if self.plan_files.plans.unsaved(&self.engine.0) {
                 format!("{} · not saved", count(steps, "step"))
             } else {
                 count(steps, "step")

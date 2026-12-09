@@ -29,7 +29,8 @@ impl App {
             }
             WindowMsg::CheckOutputs => self.check_outputs(),
             // Closing the dashboard ends Lantern, and with it whatever is
-            // on the projector: with something there, it is asked twice.
+            // on the projector and changes to the plan that couldn't be
+            // saved: with either, it is asked twice.
             WindowMsg::CloseAsked(window) if self.windows.role(window) == Role::Dashboard => {
                 let showing = match self.service.mode {
                     mode::Mode::Run => true,
@@ -40,10 +41,21 @@ impl App {
                     .windows
                     .quitting
                     .is_some_and(|asked| asked.elapsed() < SURE_QUIT);
-                if showing && !sure {
+                let unsaved = !self.plan_files.plans.flush(&self.engine.0);
+                if (showing || unsaved) && !sure {
                     self.windows.quitting = Some(Instant::now());
-                    self.refuse("close again to quit");
-                    log("the dashboard was asked to close mid-service: asking again");
+                    match unsaved {
+                        true => {
+                            self.refuse("the plan's changes couldn't be saved: close again to quit without them");
+                            log(
+                                "the dashboard was asked to close with the plan unsaved: asking again",
+                            );
+                        }
+                        false => {
+                            self.refuse("close again to quit");
+                            log("the dashboard was asked to close mid-service: asking again");
+                        }
+                    }
                 } else {
                     log("the dashboard closed, exiting");
                     return self.leave();
@@ -184,7 +196,9 @@ impl App {
     /// Lantern is closing: the plan's last changes are saved, and what a
     /// running service asked of the desktop by a command is taken back by
     /// its other command. What was asked over the bus ends with the
-    /// connection.
+    /// connection. Changes that can't be saved were asked about when the
+    /// dashboard was asked to close; closed without asking, they are lost
+    /// and the log says so.
     pub(crate) fn leave(&mut self) -> Task<Message> {
         self.windows.leaving = true;
         if !self.plan_files.plans.flush(&self.engine.0) {
