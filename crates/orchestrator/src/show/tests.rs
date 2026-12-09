@@ -563,9 +563,10 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
             duration: Some(Duration::from_millis(1500)),
         },
         EventKind::Black { on: true },
-        // Paused, so no clock clamps it: a seek past the length stops at
-        // it, and a shorter length pulls the playhead back to its end. Each
-        // time a longer length after shows where the playhead was left.
+        // Paused, a seek past the length stops at it, and a shorter length
+        // pulls the playhead back to its end; a longer length after each
+        // shows where it was left. (The fold brings the playhead up to each
+        // event within the length it had, so these clamp twice over.)
         EventKind::Paused,
         EventKind::Moved {
             to: Position::Media(Duration::from_secs(99)),
