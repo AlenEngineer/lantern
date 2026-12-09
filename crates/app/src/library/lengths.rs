@@ -285,7 +285,10 @@ mod tests {
             .unwrap();
         assert_eq!(lengths.of(&hymn), None, "a guess while it is measured");
         assert!(eventually(|| lengths.of(&hymn).is_some()));
-        assert!(eventually(|| !lengths.asked.holds(&hymn)), "written to disk");
+        assert!(
+            eventually(|| !lengths.asked.holds(&hymn)),
+            "written to disk"
+        );
         assert_eq!(measured.lock().unwrap().len(), 2);
         // Kept for the next start.
         let again = Lengths::start_with(dir.path(), |_| panic!("kept, not measured"));
