@@ -477,13 +477,11 @@ impl App {
                     self.plan_edit.from_typed = None;
                 }
                 self.selected = Some(step);
-                self.shelf.pick = None;
                 self.shelf.folder = None;
                 self.shelf.in_library = false;
-                // A click lines its step up afresh in any mode, taking
-                // the preview from a pick; `sync_preview` only follows a
-                // selection that moved, and lines up only while planning.
-                self.searching.search.unpick();
+                // A click lines its step up afresh in any mode;
+                // `sync_preview` only follows a selection that moved, and
+                // lines up only while planning.
                 self.engine.0.clear_preview();
                 self.line_up_selected();
                 return self.preload();

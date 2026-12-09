@@ -14,11 +14,11 @@ impl App {
     /// it takes the preview from is let go of.
     pub(crate) fn line_up_selected(&mut self) {
         self.shelf.pick = None;
+        self.searching.search.unpick();
         match self.cued().map(|step| step.action) {
             Some(Action::Show { resource }) => {
                 let preview = self.engine.0.stage().preview;
                 if preview.is_none_or(|scene| scene.resource.id != resource.id) {
-                    self.searching.search.unpick();
                     self.engine.0.preview(Arc::new(resource));
                 }
             }

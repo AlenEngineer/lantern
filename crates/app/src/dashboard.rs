@@ -2845,9 +2845,12 @@ impl App {
     /// first step).
     pub(crate) fn cued(&self) -> Option<Step> {
         let selected = self.selected?;
-        let plan = self.engine.0.plan();
-        let at = plan.position(selected)?;
-        plan.steps()[at..].iter().find(|s| !s.is_section()).cloned()
+        // Read in place: this runs on every message, and only the step
+        // found is copied, not the plan.
+        self.engine.0.read_plan(|plan| {
+            let at = plan.position(selected)?;
+            plan.steps()[at..].iter().find(|s| !s.is_section()).cloned()
+        })
     }
 
     /// A picture of a scene: its image or page, its current slide, or a label.

@@ -30,7 +30,7 @@ impl App {
             WindowMsg::CheckOutputs => self.check_outputs(),
             // Closing the dashboard ends Lantern, and with it whatever is
             // on the projector: with something there, it is asked twice.
-            WindowMsg::CloseAsked(window) if window == self.windows.dashboard => {
+            WindowMsg::CloseAsked(window) if self.windows.role(window) == Role::Dashboard => {
                 let showing = match self.service.mode {
                     mode::Mode::Run => true,
                     mode::Mode::Live => self.stage.program.is_some(),
@@ -54,17 +54,17 @@ impl App {
             // only the stage: closed from outside, it stays closed until
             // it is opened again, like one closed by hand.
             WindowMsg::Placed(window, at) => {
-                if Some(window) == self.windows.stage {
+                if self.windows.role(window) == Role::Stage {
                     self.media
                         .set_stage_seen(Some((at.x as i32 + 1, at.y as i32 + 1)));
                 }
             }
-            WindowMsg::Closed(window) if window == self.windows.dashboard => {
+            WindowMsg::Closed(window) if self.windows.role(window) == Role::Dashboard => {
                 log("the dashboard closed, exiting");
                 return self.leave();
             }
             WindowMsg::Closed(window) => {
-                if Some(window) == self.windows.stage {
+                if self.windows.role(window) == Role::Stage {
                     log("stage: the window was closed");
                     self.windows.stage = None;
                     self.media.set_stage_open(false);
