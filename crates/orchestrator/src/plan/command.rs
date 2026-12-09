@@ -109,7 +109,8 @@ pub enum PlanCommand {
     },
     /// How long the whole service is meant to take, or none.
     SetTarget {
-        /// The length.
+        /// The length, in whole seconds as a plan's file keeps it.
+        #[serde(default, with = "super::step::seconds")]
         target: Option<Duration>,
     },
     /// Makes the plan an order of service to start others from, or a

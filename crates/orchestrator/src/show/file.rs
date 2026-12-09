@@ -1,19 +1,19 @@
 //! A show kept as a file: one JSON Lines file per show, the header first,
 //! then one line per event.
 
-use std::fs::{File, OpenOptions};
-use std::io::{self, Seek, SeekFrom, Write};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PlanRef, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId};
+use super::{EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId};
 
 /// The extension of a show's file.
 const EXTENSION: &str = "jsonl";
 
-/// Why a show can't be read or written.
+/// Why a show can't be read, written or recorded.
 #[derive(Debug, thiserror::Error)]
 pub enum ShowError {
     /// The file or its folder couldn't be read or written.
@@ -33,6 +33,13 @@ pub enum ShowError {
     /// A show with this id already has a file.
     #[error("show {0} already exists")]
     Exists(ShowId),
+    /// Another [`Recording`], in this program or another, is writing the
+    /// show.
+    #[error("show {0} is being recorded elsewhere")]
+    Busy(ShowId),
+    /// The show can't take the event.
+    #[error(transparent)]
+    Refused(#[from] Refused),
 }
 
 /// A line of a show's file that was passed over when it was read.
@@ -91,9 +98,15 @@ impl Show {
 
     /// The show as its file holds it: the header, then a line per event.
     pub fn to_jsonl(&self) -> Result<Vec<u8>, ShowError> {
-        let mut out = header_line(self)?;
-        for event in &self.events {
-            out.extend(event_line(event)?);
+        let mut out = line(&HeaderOut {
+            lantern_show: SHOW_FORMAT_VERSION,
+            id: self.id(),
+            started: self.started(),
+            plan: self.plan_ref(),
+        })
+        .map_err(io::Error::other)?;
+        for event in self.events() {
+            out.extend(line(event).map_err(io::Error::other)?);
         }
         Ok(out)
     }
@@ -146,47 +159,45 @@ fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
     serde_json::from_value(value).map_err(|e| not(e.to_string()))
 }
 
-fn header_line(show: &Show) -> Result<Vec<u8>, ShowError> {
-    line(&HeaderOut {
-        lantern_show: SHOW_FORMAT_VERSION,
-        id: &show.id,
-        started: show.started,
-        plan: show.plan_ref.as_ref(),
-    })
-}
-
-fn event_line(event: &ShowEvent) -> Result<Vec<u8>, ShowError> {
-    line(event)
-}
-
 /// `value` as one line of JSON, with its newline.
-fn line(value: &impl Serialize) -> Result<Vec<u8>, ShowError> {
-    let mut out = serde_json::to_vec(value).map_err(io::Error::other)?;
+pub(super) fn line(value: &impl Serialize) -> Result<Vec<u8>, serde_json::Error> {
+    let mut out = serde_json::to_vec(value)?;
     out.push(b'\n');
     Ok(out)
 }
 
-/// Writes a show's events to its file as they happen: each is a whole
-/// line, flushed to the disk before [`append`](Self::append) returns.
+/// A show being recorded to its file: the only way events reach the file.
+/// Each event is written as a whole line and flushed to the disk before the
+/// show takes it, so the show and its file never disagree. It holds a lock
+/// on the show while it lives, so no other recording writes the same show.
 #[derive(Debug)]
-pub struct ShowWriter {
+pub struct Recording {
+    show: Show,
     file: File,
+    /// The show's lock file, locked while the recording lives.
+    _lock: File,
     path: PathBuf,
     /// How long the file is: where the next line goes.
     len: u64,
 }
 
-impl ShowWriter {
+impl Recording {
+    /// The show, as recorded so far.
+    pub fn show(&self) -> &Show {
+        &self.show
+    }
+
     /// The file it writes.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Adds `event` to the end of the file and flushes it to the disk.
-    /// Where that fails, the file is cut back to how it was, so a later
-    /// event never lands after half of this one.
-    pub fn append(&mut self, event: &ShowEvent) -> Result<(), ShowError> {
-        let line = event_line(event)?;
+    /// Records that `kind` happened at `at`: writes it to the end of the
+    /// file, flushes it to the disk, and then folds it into the show.
+    /// Refused as [`Show::record`] refuses; where the write fails, the
+    /// file is cut back to how it was and the show is unchanged.
+    pub fn record(&mut self, at: SystemTime, kind: EventKind) -> Result<&ShowEvent, ShowError> {
+        let Prepared { line, event, copy } = self.show.prepare(ShowEvent { at, kind })?;
         let written = self
             .file
             .write_all(&line)
@@ -197,32 +208,27 @@ impl ShowWriter {
             return Err(error.into());
         }
         self.len += line.len() as u64;
-        Ok(())
-    }
-
-    /// A writer that goes on at byte `len` of `path`, the end of its last
-    /// whole line: anything after it is cut away first.
-    fn open(path: PathBuf, len: u64) -> Result<ShowWriter, ShowError> {
-        let mut file = OpenOptions::new().write(true).open(&path)?;
-        if file.metadata()?.len() != len {
-            file.set_len(len)?;
-            file.sync_data()?;
-        }
-        file.seek(SeekFrom::Start(len))?;
-        Ok(ShowWriter { file, path, len })
+        Ok(self.show.commit(event, copy))
     }
 }
 
-/// A show read back to go on with: after a crash, say.
-#[derive(Debug)]
-pub struct Resumed {
-    /// The show as its file holds it.
-    pub show: Show,
-    /// What reading it passed over.
-    pub report: ReadReport,
-    /// Writes its next events. A line cut off partway at the end of the
-    /// file has been cut away.
-    pub writer: ShowWriter,
+/// Locks the show `id` in `dir` for one recording, or says it is busy.
+///
+/// The lock is on a file of its own beside the show's, `<id>.lock`, never
+/// on the show's file: where locks are enforced (Windows), a locked file
+/// can't be read, and a show being recorded can still be listed and read.
+/// The lock file stays when the recording ends; only its lock goes.
+fn lock(dir: &Path, id: &ShowId) -> Result<File, ShowError> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(format!("{id}.lock")))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(ShowError::Busy(id.clone())),
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
 }
 
 /// A show's file, as [`ShowStore::list`] finds it.
@@ -264,26 +270,32 @@ impl ShowStore {
     }
 
     /// Makes the file of `show`, with its header and any events it has,
-    /// and returns the writer for the rest. Refused where the show has a
-    /// file already.
-    pub fn create(&self, show: &Show) -> Result<ShowWriter, ShowError> {
+    /// and starts recording it. Refused where the show has a file already.
+    pub fn create(&self, show: Show) -> Result<Recording, ShowError> {
         let bytes = show.to_jsonl()?;
         std::fs::create_dir_all(&self.dir)?;
-        let path = self.path_of(&show.id);
+        let lock = lock(&self.dir, show.id())?;
+        let path = self.path_of(show.id());
         let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(ShowError::Exists(show.id.clone()));
+                return Err(ShowError::Exists(show.id().clone()));
             }
             Err(error) => return Err(error.into()),
         };
-        if let Err(error) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+        let written = file
+            .write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| sync_dir(&self.dir));
+        if let Err(error) = written {
             drop(file);
             let _ = std::fs::remove_file(&path);
             return Err(error.into());
         }
-        Ok(ShowWriter {
+        Ok(Recording {
+            show,
             file,
+            _lock: lock,
             path,
             len: bytes.len() as u64,
         })
@@ -291,28 +303,46 @@ impl ShowStore {
 
     /// Reads the show `id`, with what reading it passed over.
     pub fn open(&self, id: &ShowId) -> Result<(Show, ReadReport), ShowError> {
-        self.read(id).map(|(show, report, _)| (show, report))
+        let (show, report, _) = self.check(id, read(&std::fs::read(self.path_of(id))?)?)?;
+        Ok((show, report))
     }
 
-    /// Reads the show `id` to go on with it: a line cut off partway at
-    /// the end of its file is cut away, and the writer adds after the
-    /// last whole line.
-    pub fn resume(&self, id: &ShowId) -> Result<Resumed, ShowError> {
-        let (show, report, whole) = self.read(id)?;
-        let writer = ShowWriter::open(self.path_of(id), whole as u64)?;
-        Ok(Resumed {
+    /// Reads the show `id` to go on recording it, as after a crash. A line
+    /// cut off partway at the end of its file is cut away, and the next
+    /// event goes after the last whole line. Refused while another
+    /// recording has it.
+    pub fn resume(&self, id: &ShowId) -> Result<(Recording, ReadReport), ShowError> {
+        let path = self.path_of(id);
+        let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
+        let lock = lock(&self.dir, id)?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let (show, report, whole) = self.check(id, read(&bytes)?)?;
+        if whole < bytes.len() {
+            file.set_len(whole as u64)?;
+            file.sync_data()?;
+        }
+        file.seek(SeekFrom::Start(whole as u64))?;
+        let recording = Recording {
             show,
-            report,
-            writer,
-        })
+            file,
+            _lock: lock,
+            path,
+            len: whole as u64,
+        };
+        Ok((recording, report))
     }
 
-    fn read(&self, id: &ShowId) -> Result<(Show, ReadReport, usize), ShowError> {
-        let read = read(&std::fs::read(self.path_of(id))?)?;
-        if read.0.id != *id {
+    /// `read`, refused where the file's header names another show.
+    fn check<T>(
+        &self,
+        id: &ShowId,
+        read: (Show, ReadReport, T),
+    ) -> Result<(Show, ReadReport, T), ShowError> {
+        if read.0.id() != id {
             return Err(ShowError::NotAShow(format!(
                 "its header names show {}",
-                read.0.id
+                read.0.id()
             )));
         }
         Ok(read)
@@ -351,9 +381,9 @@ impl ShowStore {
                 Some(ShowEntry {
                     path: self.path_of(&id),
                     id,
-                    started: show.started,
-                    title: show.plan_ref.as_ref().map(|plan| plan.title.clone()),
-                    ended: show.ended,
+                    started: show.started(),
+                    title: show.plan_ref().map(|plan| plan.title().to_owned()),
+                    ended: show.ended(),
                 })
             })
             .collect())
@@ -361,8 +391,9 @@ impl ShowStore {
 
     /// The newest show that hasn't ended, as after a crash, with what
     /// reading it passed over. A file that can't be read as a show is
-    /// passed over. It may be old: whoever offers to go on with it
-    /// decides by when it started.
+    /// passed over. It may be old, or still being recorded by another
+    /// Lantern ([`resume`](Self::resume) says so): whoever offers to go on
+    /// with it decides by when it started.
     pub fn latest_unfinished(&self) -> Result<Option<(Show, ReadReport)>, ShowError> {
         Ok(self
             .ids()?
@@ -370,4 +401,14 @@ impl ShowStore {
             .filter_map(|id| self.open(id).ok())
             .find(|(show, _)| !show.is_ended()))
     }
+}
+
+/// Flushes a folder's list of files to the disk, so a file just made in it
+/// is there after a power cut. Only where a folder can be opened as a file.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
 }

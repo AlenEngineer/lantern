@@ -5,6 +5,7 @@ use lantern_resource::{Kind, Location, Resource, ResourceId, SourceId};
 
 use super::*;
 use crate::{Action, Place, Step};
+use lantern_showman::Playback;
 
 /// 2026-12-09 10:30:00 UTC.
 const START: u64 = 1_796_812_200;
@@ -144,6 +145,11 @@ fn the_return_point_is_the_last_place_on_the_plan_before_the_latest_detour() {
     assert_eq!(show.place().step, Some(song));
     assert_eq!(show.place().frame, 2);
     assert_eq!(show.place().from, Some(Origin::Plan));
+    // Back on the plan, there is nowhere to go back to.
+    assert_eq!(show.return_point(), None);
+    show.record(at(7), frame(5)).unwrap();
+    show.record(at(7), EventKind::BackToPlan).unwrap();
+    assert_eq!(show.place().frame, 5);
 
     // Go on, then off again: the new detour leaves from the new place.
     show.record(at(8), took("reading", Some(reading), Origin::Plan, 0))
@@ -153,6 +159,64 @@ fn the_return_point_is_the_last_place_on_the_plan_before_the_latest_detour() {
         .unwrap();
     let back = show.return_point().unwrap();
     assert_eq!((back.step, back.frame), (Some(reading), 4));
+}
+
+#[test]
+fn going_on_along_the_plan_ends_the_detour() {
+    let (mut show, [song, note, reading]) = show();
+    show.record(at(1), took("song", Some(song), Origin::Plan, 0))
+        .unwrap();
+    show.record(at(2), frame(2)).unwrap();
+    show.record(at(3), took("aside", None, Origin::Search, 0))
+        .unwrap();
+    // Taking the next step of the plan rejoins it: going "back" later
+    // must not jump to the song.
+    show.record(at(4), took("reading", Some(reading), Origin::Plan, 0))
+        .unwrap();
+    show.record(at(5), frame(6)).unwrap();
+    assert_eq!(show.return_point(), None);
+    show.record(at(6), EventKind::BackToPlan).unwrap();
+    assert_eq!((show.place().step, show.place().frame), (Some(reading), 6));
+    // So does reaching a step.
+    show.record(at(7), took("aside", None, Origin::Search, 0))
+        .unwrap();
+    show.record(at(8), EventKind::Reached { step: note })
+        .unwrap();
+    assert_eq!(show.return_point(), None);
+}
+
+#[test]
+fn a_timeline_starts_paused_and_holds_at_its_end() {
+    let (mut show, [song, ..]) = show();
+    show.record(at(10), took("video", Some(song), Origin::Plan, 0))
+        .unwrap();
+    assert_eq!(show.place().playback, Playback::Paused);
+    // A seek before it plays doesn't start it.
+    let seek = |secs| EventKind::Moved {
+        to: Position::Media(Duration::from_secs(secs)),
+    };
+    show.record(at(10), seek(30)).unwrap();
+    assert_eq!(show.place().media_at(at(70)), Some(Duration::from_secs(30)));
+    show.record(at(20), EventKind::Played).unwrap();
+    show.record(at(50), EventKind::Finished).unwrap();
+    assert_eq!(show.place().playback, Playback::Ended);
+    assert_eq!(
+        show.place().media_at(at(999)),
+        Some(Duration::from_secs(60))
+    );
+    // Played again, it starts over.
+    show.record(at(100), EventKind::Played).unwrap();
+    assert_eq!(show.place().media_at(at(104)), Some(Duration::from_secs(4)));
+    show.record(at(110), EventKind::Finished).unwrap();
+    // A seek after the end leaves it paused there.
+    show.record(at(120), seek(7)).unwrap();
+    assert_eq!(show.place().playback, Playback::Paused);
+    assert_eq!(show.place().media_at(at(999)), Some(Duration::from_secs(7)));
+    // A still has no timeline to pause.
+    show.record(at(130), took("image", Some(song), Origin::Plan, 0))
+        .unwrap();
+    show.record(at(131), EventKind::Paused).unwrap();
+    assert_eq!(show.place().media, None);
 }
 
 #[test]
@@ -201,7 +265,7 @@ fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
         .unwrap();
     let back = show.return_point().unwrap();
     assert_eq!(back.media_at(at(500)), Some(Duration::from_secs(110)));
-    assert!(!back.paused);
+    assert_eq!(back.playback, Playback::Playing);
     // Back a minute later, it plays on from 110 s.
     show.record(at(100), EventKind::BackToPlan).unwrap();
     assert_eq!(
@@ -210,7 +274,7 @@ fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
     );
 
     show.record(at(110), EventKind::Paused).unwrap();
-    assert!(show.place().paused);
+    assert_eq!(show.place().playback, Playback::Paused);
     assert_eq!(
         show.place().media_at(at(999)),
         Some(Duration::from_secs(120))
@@ -219,7 +283,7 @@ fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
         .unwrap();
     show.record(at(200), EventKind::BackToPlan).unwrap();
     // Paused it stays paused where it was.
-    assert!(show.place().paused);
+    assert_eq!(show.place().playback, Playback::Paused);
     assert_eq!(
         show.place().media_at(at(999)),
         Some(Duration::from_secs(120))
@@ -275,7 +339,7 @@ fn edits_change_the_service_copy_only_and_refused_ones_are_not_kept() {
     let labels: Vec<&str> = copy.steps().iter().map(|s| s.label.as_str()).collect();
     assert_eq!(labels, ["Opening song", "Offering", "Reading"]);
     assert_eq!(show.plan_ref().unwrap().plan, snapshot);
-    assert_eq!(show.plan_ref().unwrap().title, "Sunday");
+    assert_eq!(show.plan_ref().unwrap().title(), "Sunday");
 
     let before = show.events().len();
     let refused = show.record(
@@ -356,8 +420,8 @@ fn an_ended_show_takes_nothing_more_and_its_clock_stops() {
 }
 
 /// Every kind of event, as a show might have them.
-fn every_kind(show: &mut Show, [song, note, reading]: [StepId; 3]) {
-    let events = [
+fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
+    vec![
         took("song", Some(song), Origin::Plan, 0),
         frame(1),
         EventKind::Reached { step: note },
@@ -365,6 +429,8 @@ fn every_kind(show: &mut Show, [song, note, reading]: [StepId; 3]) {
         EventKind::Moved {
             to: Position::Media(Duration::from_millis(1500)),
         },
+        EventKind::Played,
+        EventKind::Finished,
         EventKind::Played,
         EventKind::Paused,
         EventKind::Black { on: true },
@@ -388,11 +454,7 @@ fn every_kind(show: &mut Show, [song, note, reading]: [StepId; 3]) {
                 target: Some(Duration::from_millis(5_400_250)),
             },
         },
-    ];
-    for (n, kind) in events.into_iter().enumerate() {
-        show.record(at(n as u64) + Duration::from_nanos(7), kind)
-            .unwrap();
-    }
+    ]
 }
 
 fn assert_same(a: &Show, b: &Show) {
@@ -408,40 +470,137 @@ fn assert_same(a: &Show, b: &Show) {
     assert_eq!(a.ended(), b.ended());
 }
 
+/// When the `n`th event of a test happens: a little after `n` seconds.
+fn nth(n: usize) -> SystemTime {
+    at(n as u64) + Duration::from_nanos(7)
+}
+
 #[test]
 fn a_show_round_trips_through_its_file() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path().join("shows"));
-    let (mut show, ids) = show();
-    let mut writer = store.create(&show).unwrap();
-    assert_eq!(writer.path(), store.path_of(show.id()));
-    every_kind(&mut show, ids);
-    for event in show.events() {
-        writer.append(event).unwrap();
+    let (show, ids) = show();
+    let id = show.id().clone();
+    let mut recording = store.create(show).unwrap();
+    assert_eq!(recording.path(), store.path_of(&id));
+    for (n, kind) in every_kind(ids).into_iter().enumerate() {
+        recording.record(nth(n), kind).unwrap();
     }
-    let (read, report) = store.open(show.id()).unwrap();
+    let (read, report) = store.open(&id).unwrap();
     assert!(report.is_clean(), "{report:?}");
-    assert_same(&show, &read);
-    let text = std::fs::read_to_string(writer.path()).unwrap();
-    assert_eq!(text.lines().count(), 1 + show.events().len());
+    assert_same(recording.show(), &read);
+    let text = std::fs::read_to_string(recording.path()).unwrap();
+    assert_eq!(text.lines().count(), 1 + read.events().len());
     assert!(text.starts_with("{\"lantern_show\":1,"), "{text}");
     assert!(
-        matches!(store.create(&show), Err(ShowError::Exists(id)) if id == *show.id()),
+        matches!(store.create(read.clone()), Err(ShowError::Busy(busy)) if busy == id),
+        "a second recording of one show"
+    );
+    drop(recording);
+    assert!(
+        matches!(store.create(read), Err(ShowError::Exists(exists)) if exists == id),
         "a second file for one show"
     );
+}
+
+#[test]
+fn a_show_in_memory_is_the_show_its_file_reads_back_as() {
+    let (plan, [song, ..]) = plan();
+    let mut plan = plan;
+    plan.target = Some(Duration::from_millis(5_400_250));
+    let mut show = Show::new(at(0), Some(PlanRef::new(None, plan)));
+    let mut step = show.plan().unwrap().get(song).unwrap().clone();
+    step.estimate = Some(Duration::from_millis(1500));
+    for (n, kind) in [
+        EventKind::Edited {
+            command: PlanCommand::ReplaceStep {
+                step: Box::new(step),
+            },
+        },
+        EventKind::Edited {
+            command: PlanCommand::SetTarget {
+                target: Some(Duration::from_millis(90_500)),
+            },
+        },
+        EventKind::Moved {
+            to: Position::Media(Duration::from_nanos(1_500_000_001)),
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        show.record(nth(n), kind).unwrap();
+    }
+    let (read, report) = Show::from_jsonl(&show.to_jsonl().unwrap()).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_same(&show, &read);
+    assert_eq!(show.plan().unwrap().target, Some(Duration::from_secs(90)));
+    assert_eq!(
+        show.place().media,
+        Some(Duration::from_millis(1500)),
+        "kept to the millisecond, as written"
+    );
+}
+
+#[test]
+fn what_cant_be_written_is_not_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path());
+    let (show, [song, ..]) = show();
+    let mut recording = store.create(show).unwrap();
+    recording
+        .record(at(1), took("song", Some(song), Origin::Plan, 0))
+        .unwrap();
+    let before = std::fs::read(recording.path()).unwrap();
+    let refused = recording.record(UNIX_EPOCH - Duration::from_secs(1), EventKind::Cleared);
+    assert!(
+        matches!(refused, Err(ShowError::Refused(Refused::Unwritable(_)))),
+        "{refused:?}"
+    );
+    let refused = recording.record(
+        at(2),
+        EventKind::Edited {
+            command: PlanCommand::SetTitle { title: "x".into() },
+        },
+    );
+    assert!(refused.is_ok());
+    let refused = recording.record(
+        at(3),
+        EventKind::Edited {
+            command: PlanCommand::RenameStep {
+                id: StepId(999),
+                label: "gone".into(),
+            },
+        },
+    );
+    assert!(
+        matches!(refused, Err(ShowError::Refused(Refused::Edit(_)))),
+        "{refused:?}"
+    );
+    assert_eq!(recording.show().events().len(), 2);
+    assert_eq!(
+        recording.show().place().resource.as_ref().unwrap().title,
+        "song"
+    );
+    let after = std::fs::read(recording.path()).unwrap();
+    assert!(after.starts_with(&before) && after.len() > before.len());
+    let (read, report) = store.open(recording.show().id()).unwrap();
+    assert!(report.is_clean());
+    assert_same(recording.show(), &read);
 }
 
 #[test]
 fn a_cut_off_last_line_is_passed_over_and_resuming_cuts_it_away() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path());
-    let (mut show, [song, ..]) = show();
-    let mut writer = store.create(&show).unwrap();
+    let (show, [song, ..]) = show();
+    let id = show.id().clone();
+    let mut recording = store.create(show).unwrap();
     for kind in [took("song", Some(song), Origin::Plan, 0), frame(2)] {
-        let event = show.record(at(1), kind).unwrap().clone();
-        writer.append(&event).unwrap();
+        recording.record(at(1), kind).unwrap();
     }
-    drop(writer);
+    let show = recording.show().clone();
+    drop(recording);
     // A crash halfway through the next line.
     let next = took("psalm", None, Origin::Search, 0);
     let line = serde_json::to_string(&ShowEvent {
@@ -451,28 +610,27 @@ fn a_cut_off_last_line_is_passed_over_and_resuming_cuts_it_away() {
     .unwrap();
     let mut file = std::fs::OpenOptions::new()
         .append(true)
-        .open(store.path_of(show.id()))
+        .open(store.path_of(&id))
         .unwrap();
     file.write_all(&line.as_bytes()[..line.len() / 2]).unwrap();
     drop(file);
 
-    let (read, report) = store.open(show.id()).unwrap();
+    let (read, report) = store.open(&id).unwrap();
     assert!(report.torn);
     assert!(report.bad.is_empty());
     assert_same(&show, &read);
 
-    let Resumed {
-        show: mut resumed,
-        report,
-        mut writer,
-    } = store.resume(show.id()).unwrap();
+    let (mut resumed, report) = store.resume(&id).unwrap();
     assert!(report.torn);
-    let event = resumed.record(at(3), EventKind::Ended).unwrap().clone();
-    writer.append(&event).unwrap();
-    let (read, report) = store.open(show.id()).unwrap();
+    assert_same(&show, resumed.show());
+    assert!(matches!(store.resume(&id), Err(ShowError::Busy(_))));
+    resumed.record(at(3), EventKind::Ended).unwrap();
+    let (read, report) = store.open(&id).unwrap();
     assert!(report.is_clean(), "{report:?}");
     assert_eq!(read.events().len(), 3);
     assert!(read.is_ended());
+    drop(resumed);
+    assert!(store.resume(&id).is_ok());
 }
 
 #[test]
@@ -560,17 +718,16 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     let (plan, _) = plan();
     let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone())));
     let crashed = start(0);
-    store.create(&crashed).unwrap();
+    store.create(crashed.clone()).unwrap();
     let mut ended = start(86_400);
     ended.record(at(90_000), EventKind::Ended).unwrap();
-    store.create(&ended).unwrap();
-    let mut latest = start(2 * 86_400);
-    let mut writer = store.create(&latest).unwrap();
-    let event = latest
+    store.create(ended.clone()).unwrap();
+    // Still being recorded, and listed all the same.
+    let mut recording = store.create(start(2 * 86_400)).unwrap();
+    recording
         .record(at(2 * 86_400 + 5), EventKind::Ended)
-        .unwrap()
-        .clone();
-    writer.append(&event).unwrap();
+        .unwrap();
+    let latest = recording.show().clone();
     // Newest of all, but not a show; and files that aren't shows' at all.
     let broken = ShowId::from_time(at(3 * 86_400));
     std::fs::write(store.path_of(&broken), b"garbage").unwrap();
@@ -611,19 +768,21 @@ fn a_file_renamed_to_another_show_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path());
     let (show, _) = show();
-    store.create(&show).unwrap();
+    let show = store.create(show).unwrap().show().clone();
     let other = ShowId::from_time(at(7));
     std::fs::rename(store.path_of(show.id()), store.path_of(&other)).unwrap();
     assert!(matches!(store.open(&other), Err(ShowError::NotAShow(_))));
 }
 
 #[test]
-fn a_show_from_before_1970_is_not_written() {
+fn a_show_from_before_1970_starts_in_1970() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path());
     let show = Show::new(UNIX_EPOCH - Duration::from_secs(1), None);
-    assert!(store.create(&show).is_err());
-    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert_eq!(show.started(), UNIX_EPOCH);
+    let id = show.id().clone();
+    store.create(show).unwrap();
+    assert_eq!(store.open(&id).unwrap().0.started(), UNIX_EPOCH);
 }
 
 /// A small deterministic generator, so a failing case can be run again.

@@ -1,22 +1,4 @@
-//! The performance of a service: a [`Show`].
-//!
-//! A [`Plan`] is what was prepared. A show is what happened when it was
-//! run: an append-only log of [`ShowEvent`]s, each stamped with when it
-//! happened, under a header that says when the show started and which plan
-//! it ran. Everything else (where the service is now, where "back to the
-//! plan" goes, when each step was reached, what was shown, the service's
-//! own copy of its plan) is worked out from the log, so nothing about the
-//! run lives anywhere else and a log read back after a crash gives all of
-//! it again.
-//!
-//! The service's copy of the plan is the plan as it was when the show
-//! started with every [`EventKind::Edited`] command applied in order. Edits
-//! made during the service change that copy only: the plan's file is
-//! never written from here.
-//!
-//! A show is kept as one JSON Lines file ([`ShowStore`], [`ShowWriter`]):
-//! the header, then one line per event, each written and flushed as it
-//! happens.
+//! The performance of a service: a [`Show`], and its file.
 
 mod file;
 #[cfg(test)]
@@ -27,15 +9,28 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lantern_resource::Resource;
+use lantern_showman::Playback;
 use serde::{Deserialize, Serialize};
 
 use crate::{Plan, PlanCommand, PlanCommandError, StepId};
 
-pub use file::{BadLine, ReadReport, Resumed, ShowEntry, ShowError, ShowStore, ShowWriter};
+pub use file::{BadLine, ReadReport, Recording, ShowEntry, ShowError, ShowStore};
 
 /// The version of the show file format this build writes, and the newest
-/// it reads.
+/// it reads. A change to how an event or a [`PlanCommand`] is written, or
+/// to what a command does, makes it a new one: old logs are replayed by
+/// what they mean.
 pub const SHOW_FORMAT_VERSION: u32 = 1;
+
+/// The last moment a [`ShowId`] can name: 9999-12-31 23:59:59 UTC.
+const LAST: Duration = Duration::from_secs(253_402_300_799);
+
+/// `at`, brought within the times a show can start at and be written:
+/// from 1970 to the end of 9999.
+fn within_ids(at: SystemTime) -> SystemTime {
+    let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
+    UNIX_EPOCH + since.min(LAST)
+}
 
 /// Names a show. Made from the moment the show started, in UTC, as
 /// `YYYYMMDD-HHMMSS-mmm`, so sorting ids as text sorts shows by when they
@@ -46,9 +41,11 @@ pub struct ShowId(String);
 
 impl ShowId {
     /// The id of a show started at `at`. A time before 1970 is taken as
-    /// 1970 itself.
+    /// 1970 itself, and one after 9999 as the end of 9999.
     pub fn from_time(at: SystemTime) -> ShowId {
-        let since = at.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let since = within_ids(at)
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
         let secs = since.as_secs();
         let (year, month, day) = civil_from_days((secs / 86_400) as i64);
         let of_day = secs % 86_400;
@@ -123,8 +120,6 @@ pub struct PlanRef {
     /// The plan's file, if it had one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
-    /// Its title when the show started.
-    pub title: String,
     /// The whole plan when the show started. Read back the way a plan
     /// file is, so a snapshot from an older version is brought up to date.
     #[serde(with = "snapshot")]
@@ -132,13 +127,14 @@ pub struct PlanRef {
 }
 
 impl PlanRef {
-    /// `plan`, kept from `path` if it has a file, titled as it is.
+    /// `plan`, kept from `path` if it has a file.
     pub fn new(path: Option<PathBuf>, plan: Plan) -> PlanRef {
-        PlanRef {
-            path,
-            title: plan.title.clone(),
-            plan,
-        }
+        PlanRef { path, plan }
+    }
+
+    /// The plan's title when the show started.
+    pub fn title(&self) -> &str {
+        &self.plan.title
     }
 }
 
@@ -157,6 +153,22 @@ mod snapshot {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Plan, D::Error> {
         let saved = serde_json::Value::deserialize(d)?;
         Plan::from_json(&saved.to_string()).map_err(D::Error::custom)
+    }
+}
+
+/// A point on a timeline, written in whole milliseconds as the stage's
+/// reports are.
+mod millis {
+    use std::time::Duration;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(at: &Duration, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_u64(u64::try_from(at.as_millis()).unwrap_or(u64::MAX))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
+        u64::deserialize(d).map(Duration::from_millis)
     }
 }
 
@@ -180,21 +192,22 @@ pub enum Origin {
 pub enum Position {
     /// A frame, from 0: a stanza, a slide, a page.
     Frame(usize),
-    /// A point on the timeline of audio or video.
-    Media(Duration),
+    /// A point on the timeline of audio or video, to the millisecond.
+    Media(#[serde(with = "millis")] Duration),
 }
 
 /// What happened, in a [`ShowEvent`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventKind {
-    /// `resource` went on stage, at `frame`.
+    /// `resource` went on stage, at `frame`. Something with a timeline
+    /// goes on paused, as the stage puts it on.
     Took {
         /// What went on stage.
         resource: Resource,
         /// The step of the plan it is shown for: a step that shows it,
         /// or a live slot it was found for. `None` for a detour off the
-        /// plan, which leaves the place on the plan to come back to.
+        /// plan, which keeps the place on the plan to come back to.
         step: Option<StepId>,
         /// Where the operator took it from.
         from: Origin,
@@ -209,18 +222,18 @@ pub enum EventKind {
         step: StepId,
     },
     /// What is on stage went to another frame or point on its timeline.
-    /// A point recorded for something not paused means it plays from
-    /// there.
+    /// A timeline that had played to its end is paused there.
     Moved {
         /// Where it went.
         to: Position,
     },
-    /// What is on stage started playing, from where it was. Something
-    /// with a timeline records this when it starts, as well as when it
-    /// starts again.
+    /// What is on stage started playing, from where it was, or from the
+    /// start if it had played to its end.
     Played,
     /// What is on stage stopped playing, where it was.
     Paused,
+    /// What is on stage played to its end, as the stage reports.
+    Finished,
     /// The stage went black, or came back. What is on it stays.
     Black {
         /// Whether it is black now.
@@ -253,7 +266,7 @@ pub struct ShowEvent {
 
 /// Where a show is: the step it is at, and what is on stage there. Also
 /// what [`Show::return_point`] keeps.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Spot {
     /// The step of the plan it is at; `None` before the first step and on
     /// a detour off the plan.
@@ -266,14 +279,29 @@ pub struct Spot {
     /// The frame of what is on stage, from 0.
     pub frame: usize,
     /// The point its timeline was at when last recorded; `None` until
-    /// one is recorded ([`EventKind::Moved`], [`EventKind::Played`]).
+    /// one is recorded.
     pub media: Option<Duration>,
-    /// Whether its timeline was paused. A timeline with a point recorded
-    /// that is not paused is playing.
-    pub paused: bool,
-    /// Since when its timeline has been running from `media`: `None`
-    /// while paused, before it plays, and in a spot kept to come back to.
+    /// Whether its timeline is playing, paused (as it starts), or played
+    /// to its end.
+    pub playback: Playback,
+    /// Since when its timeline has run on from `media`: `None` unless it
+    /// is playing on stage. A spot kept to come back to is held still.
     pub playing_since: Option<SystemTime>,
+}
+
+impl Default for Spot {
+    /// Before anything: no step, nothing on stage.
+    fn default() -> Self {
+        Spot {
+            step: None,
+            resource: None,
+            from: None,
+            frame: 0,
+            media: None,
+            playback: Playback::Paused,
+            playing_since: None,
+        }
+    }
 }
 
 impl Spot {
@@ -330,6 +358,18 @@ pub enum Refused {
     /// An edit the service's copy of the plan refuses.
     #[error(transparent)]
     Edit(#[from] PlanCommandError),
+    /// It can't be written to the show's file, as a time before 1970
+    /// can't.
+    #[error("it can't be written: {0}")]
+    Unwritable(String),
+}
+
+/// An event made ready to keep: its line in the file, the event as that
+/// line reads back, and the plan's copy after it, if it changes that.
+struct Prepared {
+    line: Vec<u8>,
+    event: ShowEvent,
+    copy: Option<Plan>,
 }
 
 /// A service as it was performed.
@@ -337,20 +377,23 @@ pub enum Refused {
 /// A [`Plan`] is what was prepared. A show is what happened when it was
 /// run: an append-only log of [`ShowEvent`]s, each stamped with when it
 /// happened, after a header that says when the show started and which
-/// plan it ran ([`PlanRef`]). Everything else is worked out from the log:
-/// where the service is ([`place`](Self::place)), where "back to the plan"
-/// goes ([`return_point`](Self::return_point)), when each step was reached,
-/// what was shown ([`takes`](Self::takes)), and the service's own copy of
-/// its plan ([`plan`](Self::plan)). Nothing about the run lives anywhere
-/// else, so a log read back after a crash gives all of it again.
+/// plan it ran ([`PlanRef`]). Where the service is ([`place`](Self::place)),
+/// where "back to the plan" goes ([`return_point`](Self::return_point)),
+/// when each step was reached, what was shown ([`takes`](Self::takes)),
+/// and the service's own copy of its plan ([`plan`](Self::plan)) are all
+/// worked out from the log, so a log read back after a crash gives them
+/// all again. Not in it yet: how many times each loop has gone round, and
+/// what drawn orders are drawn from; a [`Session`](crate::Session) still
+/// keeps those.
 ///
 /// The copy is the plan as it was at the start with every
 /// [`EventKind::Edited`] command applied in order. Edits made during the
 /// service change it only: the plan's file is never written from here.
 ///
-/// It is kept as one JSON Lines file ([`ShowStore`], [`ShowWriter`]): the
-/// header, then one line per event, each written and flushed as it
-/// happens.
+/// A show kept as a file is recorded through its [`Recording`], which
+/// writes each event before the show takes it. An event is kept as its
+/// line in the file reads back, so the show in memory and the one read
+/// from its file are the same.
 #[derive(Debug, Clone)]
 pub struct Show {
     id: ShowId,
@@ -369,7 +412,14 @@ pub struct Show {
 
 impl Show {
     /// A show that started at `started`, running `plan` if there is one.
+    /// A start before 1970 is taken as 1970 itself, and the plan is kept
+    /// as its file would read back.
     pub fn new(started: SystemTime, plan: Option<PlanRef>) -> Show {
+        let started = within_ids(started);
+        let plan = plan.map(|PlanRef { path, plan }| PlanRef {
+            path,
+            plan: Plan::from_json(&plan.to_json()).unwrap_or(plan),
+        });
         Show::with_id(ShowId::from_time(started), started, plan)
     }
 
@@ -408,23 +458,55 @@ impl Show {
         &self.events
     }
 
-    /// Records that `kind` happened at `at`, and returns the event to be
-    /// written ([`ShowWriter::append`]). Refused once the show has ended,
-    /// and for an edit the service's copy of the plan refuses.
+    /// Records that `kind` happened at `at`, in memory only: a show kept
+    /// as a file is recorded through its [`Recording`]. Refused once the
+    /// show has ended, for an edit the service's copy of the plan refuses,
+    /// and for what can't be written.
     ///
     /// Events are kept in the order recorded, whatever their times say,
     /// so a clock set back mid-service changes no order.
     pub fn record(&mut self, at: SystemTime, kind: EventKind) -> Result<&ShowEvent, Refused> {
-        self.apply(ShowEvent { at, kind })?;
-        Ok(self.events.last().expect("an event was just recorded"))
+        let Prepared { event, copy, .. } = self.prepare(ShowEvent { at, kind })?;
+        Ok(self.commit(event, copy))
     }
 
-    /// Folds `event` into what the show knows, then keeps it.
-    fn apply(&mut self, event: ShowEvent) -> Result<(), Refused> {
+    /// `event` made ready to keep, or why it can't be. Changes nothing.
+    fn prepare(&self, event: ShowEvent) -> Result<Prepared, Refused> {
+        let unwritable = |error: serde_json::Error| Refused::Unwritable(error.to_string());
+        let line = file::line(&event).map_err(unwritable)?;
+        let event = serde_json::from_slice(&line).map_err(unwritable)?;
+        let copy = self.check(&event)?;
+        Ok(Prepared { line, event, copy })
+    }
+
+    /// Whether the show can take `event`, and the plan's copy after it,
+    /// if it changes that. Changes nothing.
+    fn check(&self, event: &ShowEvent) -> Result<Option<Plan>, Refused> {
         if self.ended.is_some() {
             return Err(Refused::Ended);
         }
+        match &event.kind {
+            EventKind::Edited { command } => {
+                let mut copy = self.copy.clone().ok_or(Refused::NoPlan)?;
+                copy.apply_command(command.clone())?;
+                Ok(Some(copy))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Checks `event` and, if the show can take it, folds it in: how a
+    /// show read from its file takes each line.
+    fn apply(&mut self, event: ShowEvent) -> Result<(), Refused> {
+        let copy = self.check(&event)?;
+        self.commit(event, copy);
+        Ok(())
+    }
+
+    /// Folds `event` into what the show knows, then keeps it.
+    fn commit(&mut self, event: ShowEvent, copy: Option<Plan>) -> &ShowEvent {
         let at = event.at;
+        let here = &mut self.here;
         match &event.kind {
             EventKind::Took {
                 resource,
@@ -432,10 +514,10 @@ impl Show {
                 from,
                 frame,
             } => {
-                if step.is_none() && self.here.on_plan() {
-                    self.back = Some(self.here.held(at));
+                if step.is_none() && here.on_plan() {
+                    self.back = Some(here.held(at));
                 }
-                self.here = Spot {
+                *here = Spot {
                     step: *step,
                     resource: Some(resource.clone()),
                     from: Some(*from),
@@ -443,61 +525,66 @@ impl Show {
                     ..Spot::default()
                 };
                 if let Some(step) = step {
-                    self.reach(*step, at);
+                    self.back = None;
+                    reach(&mut self.reached, *step, at);
                 }
             }
             EventKind::Reached { step } => {
-                self.here.step = Some(*step);
-                self.reach(*step, at);
+                here.step = Some(*step);
+                self.back = None;
+                reach(&mut self.reached, *step, at);
             }
             EventKind::Moved {
                 to: Position::Frame(frame),
-            } => self.here.frame = *frame,
+            } => here.frame = *frame,
             EventKind::Moved {
                 to: Position::Media(point),
             } => {
-                self.here.media = Some(*point);
-                self.here.playing_since = (!self.here.paused).then_some(at);
+                here.media = Some(*point);
+                if here.playback == Playback::Ended {
+                    here.playback = Playback::Paused;
+                }
+                here.playing_since = (here.playback == Playback::Playing).then_some(at);
             }
             EventKind::Played => {
-                self.here.media = Some(self.here.media_at(at).unwrap_or_default());
-                self.here.paused = false;
-                self.here.playing_since = Some(at);
+                here.media = match here.playback {
+                    Playback::Ended => Some(Duration::ZERO),
+                    _ => Some(here.media_at(at).unwrap_or_default()),
+                };
+                here.playback = Playback::Playing;
+                here.playing_since = Some(at);
             }
-            EventKind::Paused => {
-                self.here.media = Some(self.here.media_at(at).unwrap_or_default());
-                self.here.paused = true;
-                self.here.playing_since = None;
+            EventKind::Paused | EventKind::Finished => {
+                here.media = here.media_at(at);
+                here.playback = match event.kind {
+                    EventKind::Finished => Playback::Ended,
+                    _ => Playback::Paused,
+                };
+                here.playing_since = None;
             }
             EventKind::Black { on } => self.black = *on,
             EventKind::Cleared => {
-                self.here = Spot {
-                    step: self.here.step,
+                *here = Spot {
+                    step: here.step,
                     ..Spot::default()
                 };
             }
             EventKind::BackToPlan => {
-                if let Some(back) = &self.back {
-                    self.here = back.clone();
-                    if self.here.media.is_some() && !self.here.paused {
-                        self.here.playing_since = Some(at);
+                if let Some(back) = self.back.take() {
+                    *here = back;
+                    if here.playback == Playback::Playing {
+                        here.playing_since = Some(at);
                     }
                 }
             }
-            EventKind::Edited { command } => {
-                let copy = self.copy.as_mut().ok_or(Refused::NoPlan)?;
-                copy.apply_command(command.clone())?;
-            }
+            EventKind::Edited { .. } => {}
             EventKind::Ended => self.ended = Some(at),
         }
-        self.events.push(event);
-        Ok(())
-    }
-
-    fn reach(&mut self, step: StepId, at: SystemTime) {
-        if !self.reached.iter().any(|(id, _)| *id == step) {
-            self.reached.push((step, at));
+        if copy.is_some() {
+            self.copy = copy;
         }
+        self.events.push(event);
+        self.events.last().expect("an event was just kept")
     }
 
     /// Where the show is now: the step, and what is on stage there.
@@ -505,9 +592,9 @@ impl Show {
         &self.here
     }
 
-    /// The last place on the plan before the latest detour off it, held
-    /// as it was when the detour began: where [`EventKind::BackToPlan`]
-    /// goes. `None` before any detour from a place on the plan.
+    /// Where a detour off the plan goes back to: the last place on the
+    /// plan before it, held as it was when the detour began. `None` while
+    /// on the plan, and on a detour that began before any step.
     pub fn return_point(&self) -> Option<&Spot> {
         self.back.as_ref()
     }
@@ -573,5 +660,12 @@ impl Show {
     /// with every edit made since. `None` for a show that runs no plan.
     pub fn plan(&self) -> Option<&Plan> {
         self.copy.as_ref()
+    }
+}
+
+/// Notes that `step` was reached at `at`, unless it was before.
+fn reach(reached: &mut Vec<(StepId, SystemTime)>, step: StepId, at: SystemTime) {
+    if !reached.iter().any(|(id, _)| *id == step) {
+        reached.push((step, at));
     }
 }
