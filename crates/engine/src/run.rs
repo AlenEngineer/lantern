@@ -37,6 +37,9 @@ pub(crate) struct Run {
     base: u64,
     /// Why the service's file stopped being written, once it has.
     pub(crate) trouble: Option<String>,
+    /// A service taken up again after a crash waits, with nothing on
+    /// stage, until the operator picks it up or does anything else.
+    pub(crate) held: bool,
     /// Why the latest edit was refused during a service, until asked.
     pub(crate) refused: Option<&'static str>,
 }
@@ -101,6 +104,7 @@ impl Run {
             store: None,
             base: 0,
             trouble: None,
+            held: false,
             refused: None,
         }
     }
@@ -196,15 +200,24 @@ impl Run {
     /// Starts a service of the plan as prepared, from its file `path` if
     /// it has one, or with `None` for the plan, a service of an empty
     /// unnamed plan that grows. The one running is ended first.
-    pub(crate) fn start(&mut self, path: Option<PathBuf>, plan: Option<Plan>) -> Result<ShowId, ShowError> {
+    pub(crate) fn start(
+        &mut self,
+        path: Option<PathBuf>,
+        plan: Option<Plan>,
+    ) -> Result<ShowId, ShowError> {
         let plan = plan.unwrap_or_else(|| self.prepared.plan().clone());
         let show = Show::new(SystemTime::now(), Some(PlanRef::new(path, plan)))?;
-        let recording = match &self.store {
-            Some(store) => store.create(show)?,
-            None => Recording::unkept(show),
+        // A service that can't be kept still runs, in memory, and says so.
+        let (recording, trouble) = match &self.store {
+            Some(store) => match store.create(show.clone()) {
+                Ok(recording) => (recording, None),
+                Err(error) => (Recording::unkept(show), Some(error.to_string())),
+            },
+            None => (Recording::unkept(show), None),
         };
         self.end();
         self.begin(recording);
+        self.trouble = trouble;
         Ok(self.show().id().clone())
     }
 
@@ -219,6 +232,7 @@ impl Run {
         let (recording, _) = store.resume(id)?;
         self.end();
         self.begin(recording);
+        self.held = true;
         let show = self.show();
         let last = show
             .events()
@@ -249,6 +263,7 @@ impl Run {
         self.show = recording;
         self.copy = Some(session);
         self.trouble = None;
+        self.held = false;
         self.base += 1;
     }
 
@@ -261,6 +276,7 @@ impl Run {
         }
         self.record(EventKind::Ended);
         let copy = self.copy.take();
+        self.held = false;
         self.base += copy.map_or(0, |copy| copy.revision()) + 1;
         self.restart();
     }
@@ -360,7 +376,13 @@ impl Run {
     /// Records what an action `doing` did, the stage having been `before`
     /// and the plan's walk at `was_at`: what it put on, moved, played,
     /// paused, blacked out or cleared, and the step it reached.
-    pub(crate) fn derive(&mut self, doing: Doing, before: &Seen, was_at: Option<StepId>, stage: &Showman) {
+    pub(crate) fn derive(
+        &mut self,
+        doing: Doing,
+        before: &Seen,
+        was_at: Option<StepId>,
+        stage: &Showman,
+    ) {
         if doing == Doing::PickUp {
             return;
         }
@@ -440,9 +462,7 @@ impl Run {
             self.follow_the_stage(stage);
         }
         if state.blackout != before.black {
-            self.record(EventKind::Black {
-                on: state.blackout,
-            });
+            self.record(EventKind::Black { on: state.blackout });
         }
     }
 
@@ -503,7 +523,8 @@ impl Run {
             return;
         };
         let place = self.show().place();
-        let (Some(playback), Some(at)) = (place.playback(), place.media_at(SystemTime::now())) else {
+        let (Some(playback), Some(at)) = (place.playback(), place.media_at(SystemTime::now()))
+        else {
             return;
         };
         if playback == Playback::Playing && timed.playback != Playback::Playing {

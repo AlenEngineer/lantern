@@ -751,7 +751,12 @@ mod tests {
         stage.show_held(video(), 0, secs(20), None, Layout::One);
         assert_eq!(timed(&stage).playback, Playback::Paused, "not started");
         assert_eq!(timed(&stage).position, secs(20));
-        stage.report(program_id(&stage), MediaReport::Timeline { duration: Some(secs(60)) });
+        stage.report(
+            program_id(&stage),
+            MediaReport::Timeline {
+                duration: Some(secs(60)),
+            },
+        );
         assert_eq!(timed(&stage).playback, Playback::Paused);
         assert_eq!(timed(&stage).position, secs(20));
 

@@ -592,7 +592,7 @@ impl App {
                 self.phone_send(Some(Arc::new(made)), line_up)
             }
             Command::Again { n } => {
-                let entry = self.engine.0.log().into_iter().nth(n);
+                let entry = self.engine.0.takes().into_iter().nth(n);
                 self.phone_send(entry.map(|entry| Arc::new(entry.resource)), false)
             }
             Command::Browse { folder, filter } => {
@@ -745,10 +745,9 @@ impl App {
         let on = self.stage.program.as_ref().map(|scene| &scene.resource);
         self.engine
             .0
-            .log()
+            .takes()
             .into_iter()
             .enumerate()
-            .skip(self.service.live_from)
             .map(|(n, entry)| Shown {
                 n,
                 at: chrono::DateTime::<chrono::Local>::from(entry.at)

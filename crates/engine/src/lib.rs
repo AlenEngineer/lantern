@@ -36,10 +36,10 @@ pub use lantern_orchestrator::timing::{
 pub use lantern_orchestrator::{
     Action, BracketError, COLORS, CURRENT_SCHEMA_VERSION, Carried, Carry, CarryError, Coming,
     DEEPEST, DepthClamped, Drawn, DroppedSpan, Edit, Ending, Fade, Flow, FlowOf, History,
-    LEGACY_SCHEMA_VERSION, LastCleared, Layout, Looped, Meets, Merge, Note, NoteId,
-    NoteOn, Over, Picture, Place, Plan, PlanCommand, PlanCommandError, PlanDelta, PlanEffect,
-    PlanError, Rehearsal, Repeat, Session, SettleReport, Span, SpanDropped, SpanError, SpanId,
-    Step, StepId, StepSound, UNDO_DEPTH, fill,
+    LEGACY_SCHEMA_VERSION, LastCleared, Layout, Looped, Meets, Merge, Note, NoteId, NoteOn, Over,
+    Picture, Place, Plan, PlanCommand, PlanCommandError, PlanDelta, PlanEffect, PlanError,
+    Rehearsal, Repeat, Session, SettleReport, Span, SpanDropped, SpanError, SpanId, Step, StepId,
+    StepSound, UNDO_DEPTH, fill,
 };
 pub use lantern_orchestrator::{
     EventKind, Origin as TakenFrom, PlanRef, Position, ReadReport, SHOW_FORMAT_VERSION, Show,
@@ -509,7 +509,13 @@ impl Engine {
     ) -> Vec<lantern_orchestrator::Coming> {
         let mut run = lock(&self.run);
         let (walker, show) = run.walker_and_show();
-        walker.ahead_by(&|id| show.entered(id), length, left, SystemTime::now(), most)
+        walker.ahead_by(
+            &|id| show.entered(id),
+            length,
+            left,
+            SystemTime::now(),
+            most,
+        )
     }
 
     /// What going on from the step that is on goes back round: the step
@@ -615,7 +621,11 @@ impl Engine {
     /// where services are ([`keep_shows`](Self::keep_shows)).
     pub fn unfinished_show(&self) -> Option<Show> {
         let store = self.show_store()?;
-        store.latest_unfinished().ok().flatten().map(|(show, _)| show)
+        store
+            .latest_unfinished()
+            .ok()
+            .flatten()
+            .map(|(show, _)| show)
     }
 
     /// Goes on with the service `id`, as after a crash: its place, its
@@ -712,6 +722,19 @@ impl Engine {
         }
     }
 
+    /// Whether a service taken up again ([`resume_show`](Self::resume_show))
+    /// still waits to be picked up: nothing was done since, and nothing
+    /// is on stage.
+    pub fn waits_to_pick_up(&self) -> bool {
+        lock(&self.run).held
+    }
+
+    /// Where the show is: the step, what is on and where in it. Outside a
+    /// service, the idle show's.
+    pub fn place(&self) -> Spot {
+        lock(&self.run).show().place().clone()
+    }
+
     /// Where "back to the plan" goes, held as it was left: the step,
     /// what was on and where it was. `None` while on the plan.
     pub fn return_point(&self) -> Option<Spot> {
@@ -733,8 +756,7 @@ impl Engine {
     /// fades, it goes on at once.
     pub fn next(&self) -> Moved {
         self.operate(Doing::Plan, |act, stage| {
-            if stage.state().blackout {
-                stage.set_blackout(false);
+            if lift(stage) {
                 return Moved::Lifted;
             }
             if stage.next_frame() {
@@ -788,8 +810,7 @@ impl Engine {
     /// [`next`](Self::next) does.
     pub fn prev(&self) -> Moved {
         self.operate(Doing::Plan, |act, stage| {
-            if stage.state().blackout {
-                stage.set_blackout(false);
+            if lift(stage) {
                 return Moved::Lifted;
             }
             if stage.prev_frame() {
@@ -861,7 +882,9 @@ impl Engine {
                 return false;
             };
             let at = place.media_at(SystemTime::now()).unwrap_or_default();
-            let of = place.step.and_then(|step| act.session.plan().get(step).cloned());
+            let of = place
+                .step
+                .and_then(|step| act.session.plan().get(step).cloned());
             self.show_held(act.session, stage, of.as_ref(), resource, place.frame, at);
             stage.set_blackout(black);
             true
@@ -881,7 +904,9 @@ impl Engine {
             match &before.resource {
                 Some(resource) => {
                     let at = before.media_at(SystemTime::now()).unwrap_or_default();
-                    let of = before.step.and_then(|step| act.session.plan().get(step).cloned());
+                    let of = before
+                        .step
+                        .and_then(|step| act.session.plan().get(step).cloned());
                     self.show_held(act.session, stage, of.as_ref(), resource, before.frame, at);
                 }
                 None => stage.clear(),
@@ -1013,15 +1038,17 @@ impl Engine {
 
     /// Turns to the next stanza, page or slide of what is seen, and
     /// leaves the plan where it is. Returns `false` at the last one, and
-    /// for something with none.
+    /// for something with none. While the stage is black it only lifts
+    /// the black, onto the same slide, as [`next`](Self::next) does.
     pub fn next_frame(&self) -> bool {
-        self.control(Showman::next_frame)
+        self.control(|stage| lift(stage) || stage.next_frame())
     }
 
     /// Turns back one stanza, page or slide of what is seen, and leaves
-    /// the plan where it is. Returns `false` at the first one.
+    /// the plan where it is. Returns `false` at the first one. While the
+    /// stage is black it only lifts the black.
     pub fn prev_frame(&self) -> bool {
-        self.control(Showman::prev_frame)
+        self.control(|stage| lift(stage) || stage.prev_frame())
     }
 
     /// Plays the program; from the end, replays it. Returns `false` if the
@@ -1138,6 +1165,7 @@ impl Engine {
     fn operate<R>(&self, doing: Doing, f: impl FnOnce(&mut Act<'_>, &mut Showman) -> R) -> R {
         let mut run = lock(&self.run);
         let mut stage = lock(&self.stage);
+        run.held = false;
         let before = Seen::of(&stage);
         let was_at = run.at();
         let program = stage.program().map(|scene| scene.id);
@@ -1284,6 +1312,15 @@ pub struct Shown {
     pub step: Option<StepId>,
     /// Where it was taken from.
     pub from: TakenFrom,
+}
+
+/// Lifts the black, if the stage is black: whether it was.
+fn lift(stage: &mut Showman) -> bool {
+    let black = stage.state().blackout;
+    if black {
+        stage.set_blackout(false);
+    }
+    black
 }
 
 /// Whether the service's current step goes on by itself when done.

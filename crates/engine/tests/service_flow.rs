@@ -99,7 +99,11 @@ fn playback(engine: &Engine) -> Option<Playback> {
 }
 
 fn titles_logged(engine: &Engine) -> Vec<String> {
-    engine.takes().into_iter().map(|e| e.resource.title).collect()
+    engine
+        .takes()
+        .into_iter()
+        .map(|e| e.resource.title)
+        .collect()
 }
 
 #[test]

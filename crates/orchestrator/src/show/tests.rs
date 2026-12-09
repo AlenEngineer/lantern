@@ -231,7 +231,11 @@ fn before_each_take_what_was_on_is_held_to_put_back() {
     let before = show.before_last_take().unwrap();
     assert_eq!(before.resource, Some(resource("video")));
     assert_eq!(before.media_at(at(999)), Some(Duration::from_secs(6)));
-    assert_eq!(before.playback(), Some(Playback::Playing), "held, not paused");
+    assert_eq!(
+        before.playback(),
+        Some(Playback::Playing),
+        "held, not paused"
+    );
     assert_eq!(show.return_point().unwrap().step, Some(song));
     // Only a take moves it: frames, clears and steps reached don't.
     show.record(at(11), EventKind::Cleared).unwrap();

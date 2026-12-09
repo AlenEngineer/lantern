@@ -64,7 +64,10 @@ fn report(engine: &Engine, report: MediaReport) {
 }
 
 fn pages(engine: &Engine, count: usize) {
-    report(engine, MediaReport::Frames(NonZeroUsize::new(count).unwrap()));
+    report(
+        engine,
+        MediaReport::Frames(NonZeroUsize::new(count).unwrap()),
+    );
 }
 
 fn a_minute_long(engine: &Engine) {
@@ -104,6 +107,12 @@ fn next_or_back_while_black_lifts_the_black_onto_the_same_picture() {
     assert_eq!(engine.prev(), Moved::Lifted);
     assert_eq!(on(&engine), Some(("Sermon Notes".into(), 1)), "not page 1");
     assert!(!engine.show().is_black());
+
+    // Turning the slides of what is seen, as Live does, lifts it too.
+    engine.set_blackout(true);
+    assert!(engine.next_frame());
+    assert_eq!(on(&engine), Some(("Sermon Notes".into(), 1)));
+    assert!(!engine.stage().blackout);
 }
 
 #[test]
@@ -135,7 +144,11 @@ fn a_video_ending_behind_the_black_does_not_move_the_plan() {
 
     engine.set_blackout(true);
     report(&engine, MediaReport::Ended);
-    assert_eq!(current(&engine), Some(intro), "nothing moves behind the black");
+    assert_eq!(
+        current(&engine),
+        Some(intro),
+        "nothing moves behind the black"
+    );
     assert_eq!(engine.next(), Moved::Lifted);
     assert_eq!(title(&engine).as_deref(), Some("Intro"));
 }
@@ -183,7 +196,10 @@ fn back_to_the_plan_holds_a_video_paused_where_it_was_left() {
     // The show agrees with the stage.
     let place = engine.show().place().clone();
     assert_eq!(place.playback(), Some(Playback::Paused));
-    assert!(near(place.media_at(std::time::SystemTime::now()).unwrap(), at));
+    assert!(near(
+        place.media_at(std::time::SystemTime::now()).unwrap(),
+        at
+    ));
 }
 
 #[test]
@@ -237,11 +253,18 @@ fn undoing_a_take_puts_back_what_was_on_and_says_what() {
         Some("page 1 of Sermon Notes")
     );
     let plan_revision = engine.plan_revision();
-    assert_eq!(engine.undo_take().as_deref(), Some("page 1 of Sermon Notes"));
+    assert_eq!(
+        engine.undo_take().as_deref(),
+        Some("page 1 of Sermon Notes")
+    );
     assert_eq!(on(&engine), Some(("Sermon Notes".into(), 0)));
     assert_eq!(current(&engine), Some(notes));
     assert_eq!(engine.return_point(), None, "back on the plan");
-    assert_eq!(engine.plan_revision(), plan_revision, "the plan is not undone");
+    assert_eq!(
+        engine.plan_revision(),
+        plan_revision,
+        "the plan is not undone"
+    );
 
     // It is a take of its own: undoing it puts the wrong verse back.
     assert_eq!(engine.undo_take_label().as_deref(), Some("Wrong verse"));
@@ -305,8 +328,16 @@ fn a_service_with_no_plan_grows_one_step_for_each_thing_shown() {
     engine.show_now(Arc::new(image("Announcements")));
 
     let copy = engine.show_copy().unwrap();
-    let titles: Vec<_> = copy.steps().iter().map(|step| step.label.as_str()).collect();
-    assert_eq!(titles, ["Welcome", "Announcements"], "shown again, the same step");
+    let titles: Vec<_> = copy
+        .steps()
+        .iter()
+        .map(|step| step.label.as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        ["Welcome", "Announcements"],
+        "shown again, the same step"
+    );
     assert_eq!(copy.title, "", "an unnamed plan");
     assert_eq!(current(&engine), Some(copy.steps()[1].id));
     assert!(engine.takes().iter().all(|take| take.step.is_some()));
@@ -384,11 +415,13 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
     engine.keep_shows(store);
     let show = engine.unfinished_show().expect("left unfinished");
     engine.resume_show(show.id()).unwrap();
+    assert!(engine.waits_to_pick_up());
     assert!(engine.elapsed() >= ran, "the clock runs from the start");
     assert!(engine.elapsed() >= Duration::from_millis(200));
     assert_eq!(engine.show_copy().unwrap().steps().len(), 2, "edits kept");
 
     assert!(engine.pick_up());
+    assert!(!engine.waits_to_pick_up());
     assert_eq!(title(&engine).as_deref(), Some("A verse"));
     assert_eq!(engine.back_to_plan(), Some(notes));
     assert_eq!(on(&engine), Some(("Sermon Notes".into(), 2)));

@@ -299,80 +299,51 @@ impl App {
         }
     }
 
-    /// Writes down where the running service is, when it has moved, and
-    /// forgets it once the service has ended. A service cut short by a
-    /// crash or a restart is found here at the next start.
-    pub(crate) fn keep_running(&mut self) {
-        if self.service.mode != mode::Mode::Run {
-            if self.service.kept.take().is_some() {
-                self.mark_running(None);
-            }
-            return;
+    /// Says what the service's show couldn't do: an edit it refused, and,
+    /// once, that its file stopped being written.
+    pub(crate) fn keep_show(&mut self) {
+        if let Some(why) = self.engine.0.refused_edit() {
+            self.refuse(why);
         }
-        // Reached a step: whatever was waiting to be picked up is behind.
-        let Some(step) = self.engine.0.current_step() else {
-            return;
-        };
-        self.service.resuming = None;
-        let Some(plan) = self
-            .plan_files
-            .plans
-            .file()
-            .map(std::path::Path::to_path_buf)
-        else {
-            return;
-        };
-        let frame = match &step.action {
-            Action::Show { resource } => self
-                .stage
-                .picture()
-                .filter(|scene| scene.resource.shows_same(resource))
-                .map_or(0, lantern_engine::Scene::frame),
-            _ => 0,
-        };
-        let now = files::Running {
-            plan,
-            step: step.id,
-            frame,
-        };
-        if self.service.kept.as_ref() != Some(&now) {
-            self.mark_running(Some(&now));
-            self.service.kept = Some(now);
-        }
-    }
-
-    /// Writes the service's place to disk, or with `None` forgets it. A
-    /// failure goes to the log: a place left behind brings the next start
-    /// back into a service that ended.
-    fn mark_running(&self, running: Option<&files::Running>) {
-        if let Err(err) = self.plan_files.plans.store().set_running(running) {
-            let verb = if running.is_some() { "keep" } else { "forget" };
-            log(format!("mode: can't {verb} the service's place: {err}"));
-        }
-    }
-
-    /// At startup: if a service was running when Lantern last stopped, and
-    /// its plan is the one open, Lantern comes back in Run with the plan
-    /// waiting at that step. Nothing is shown until the operator says so.
-    pub(crate) fn find_running(&mut self) {
-        let Some(running) = self.plan_files.plans.store().running() else {
-            return;
-        };
-        let plan = self.engine.0.plan();
-        if self.plan_files.plans.file() == Some(running.plan.as_path())
-            && plan.get(running.step).is_some()
+        if !self.service.told_trouble
+            && let Some(trouble) = self.engine.0.show_trouble()
         {
-            self.service.mode = mode::Mode::Run;
-            self.service.resuming = Some((running.step, running.frame));
-            self.selected = Some(running.step);
-            log(format!(
-                "mode: a service was running, at step {}",
-                running.step
-            ));
-            self.service.kept = Some(running);
-        } else {
-            self.mark_running(None);
+            self.service.told_trouble = true;
+            log(format!("mode: the service is no longer kept: {trouble}"));
+            self.refuse("The service is no longer kept on disk: a crash would lose its place");
         }
+    }
+
+    /// At startup: if a service never ended, as a crash leaves it,
+    /// Lantern comes back in it, its plan as its show left it, waiting
+    /// at its place. Nothing is shown until the operator says so.
+    pub(crate) fn find_unfinished(&mut self) {
+        let Some(show) = self.engine.0.unfinished_show() else {
+            return;
+        };
+        let plan = show.plan_ref();
+        // The plan it ran is the one open, for planning once it ends.
+        if let Some(file) = plan.and_then(|plan| plan.path.clone())
+            && self.plan_files.plans.file() != Some(file.as_path())
+            && file.exists()
+        {
+            let _ = self
+                .plan_files
+                .plans
+                .switch(&self.engine.0, files::Switch::Open(file));
+        }
+        if let Err(err) = self.engine.0.resume_show(show.id()) {
+            log(format!("mode: the service cut short can't go on: {err}"));
+            return;
+        }
+        let grows = plan.is_none_or(|plan| plan.plan.is_empty());
+        self.service.mode = if grows {
+            mode::Mode::Live
+        } else {
+            mode::Mode::Run
+        };
+        self.selected = self.engine.0.current_step().map(|step| step.id);
+        log(format!("mode: a service was running: {}", show.id()));
     }
 
     /// Whether what is on stage is something a slide played or linked to,

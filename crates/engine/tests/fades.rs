@@ -76,7 +76,11 @@ fn going_on_from_a_step_that_fades_out_waits_until_it_has_faded() {
     assert_eq!(current(&engine), Some(picture));
     assert_eq!(seen(&engine).as_deref(), Some("Welcome"));
     assert_eq!(engine.stage().fading_out, None);
-    let logged: Vec<String> = engine.takes().into_iter().map(|e| e.resource.title).collect();
+    let logged: Vec<String> = engine
+        .takes()
+        .into_iter()
+        .map(|e| e.resource.title)
+        .collect();
     assert_eq!(logged, ["Song", "Welcome"]);
     assert!(!engine.faded(scene), "said twice, it goes on once");
     assert_eq!(current(&engine), Some(picture));

@@ -45,25 +45,19 @@ pub(crate) struct ModeState {
     /// The stage window was asked to close once in a run or Live, awaiting
     /// confirmation.
     pub(crate) closing_stage: lantern_ui::ConfirmState,
-    /// A service was running when Lantern last stopped: the step and the
-    /// slide it was at, until it is picked up there or ended.
-    pub(crate) resuming: Option<(StepId, usize)>,
     /// What the look round found as the service was asked to start: it
     /// starts on the next ask, or not at all.
     pub(crate) starting: Option<Vec<String>>,
     /// Where sound went as the last service started, for each set of
     /// connected screens.
     pub(crate) last_sound: outputs::Memory,
-    /// The place of the running service as it was last written down.
-    pub(crate) kept: Option<files::Running>,
+    /// The operator was told the service is no longer kept on disk.
+    pub(crate) told_trouble: bool,
     /// The plan step the service was at, to notice arriving at a new one.
     pub(crate) arrived_at: Option<StepId>,
     /// What's on stage (scene and frame) and since when, to move a still
     /// step that goes on by itself after its length.
     pub(crate) shown_since: Option<(Option<SceneId>, usize, Instant)>,
-    /// How much had been shown when Live was entered: its session is what
-    /// was shown since.
-    pub(crate) live_from: usize,
     /// Sections over in this service that the operator opened again.
     pub(crate) opened: HashSet<StepId>,
     /// Run's rail's rows, as they move while the service goes on.
@@ -131,13 +125,11 @@ impl ModeState {
             ending: lantern_ui::ConfirmState::default(),
             arming_start: lantern_ui::ConfirmState::default(),
             closing_stage: lantern_ui::ConfirmState::default(),
-            resuming: None,
             starting: None,
             last_sound,
-            kept: None,
+            told_trouble: false,
             arrived_at: None,
             shown_since: None,
-            live_from: 0,
             opened: HashSet::new(),
             road_rows: road::Rows::default(),
             rehearsal: None,
@@ -413,6 +405,11 @@ impl App {
                 _ => Ok(op),
             };
         }
+        // In a service whose plan is locked, undo takes back what was
+        // last shown, not an edit.
+        if op == Op::Undo && self.undoes_takes() {
+            return Ok(op);
+        }
         match self.service.mode {
             Mode::Plan
                 if op == Op::Take
@@ -505,15 +502,22 @@ impl App {
         match (self.service.mode, to) {
             (from, to) if from == to => {}
             (Mode::Run, _) | (_, Mode::Run) => {}
-            (_, to) => {
+            (from, to) => {
                 // Whatever was on the projector goes with the mode that
                 // put it there.
                 self.engine.0.clear();
                 self.engine.0.clear_preview();
+                // Live is a service with no plan: one show from entering
+                // it to leaving it, a step for each thing shown.
+                if from == Mode::Live {
+                    self.engine.0.end_show();
+                }
                 self.engine.0.rewind();
+                if to == Mode::Live {
+                    self.begin_show(None);
+                }
                 self.selected = None;
                 self.searching.search.unpick();
-                self.service.live_from = self.engine.0.log().len();
                 self.service.mode = to;
             }
         }
@@ -539,12 +543,38 @@ impl App {
         Task::none()
     }
 
+    /// Starts recording a service: of the plan as prepared, whose file is
+    /// `Some(file)`, or with `None` one with no plan, that grows one.
+    fn begin_show(&mut self, file: Option<Option<std::path::PathBuf>>) {
+        let started = match file {
+            Some(file) => self.engine.0.start_show(file),
+            None => self.engine.0.start_show_without_plan(),
+        };
+        self.service.told_trouble = false;
+        if let Err(err) = started {
+            log(format!("mode: the service's show didn't start: {err}"));
+        }
+    }
+
+    /// Whether undo takes back the last thing shown ([`Engine::undo_take`])
+    /// rather than the last edit: in Live, and in a run while its plan is
+    /// locked.
+    ///
+    /// [`Engine::undo_take`]: lantern_engine::Engine::undo_take
+    pub(crate) fn undoes_takes(&self) -> bool {
+        match self.service.mode {
+            Mode::Live => true,
+            Mode::Run => self.service.unlocked.is_none(),
+            Mode::Plan => false,
+        }
+    }
+
     /// Whether the service has started and waits at its first step for
     /// the operator's Go: nothing is on the projector, and nothing plays,
     /// until then.
     pub(crate) fn waiting_to_begin(&self) -> bool {
         self.service.mode == Mode::Run
-            && self.service.resuming.is_none()
+            && !self.engine.0.waits_to_pick_up()
             && self.engine.0.current_step().is_none()
     }
 
@@ -615,6 +645,12 @@ impl App {
         self.searching.open = false;
         self.engine.0.clear_preview();
         self.engine.0.rewind();
+        let file = self
+            .plan_files
+            .plans
+            .file()
+            .map(std::path::Path::to_path_buf);
+        self.begin_show(Some(file));
         self.service.mode = Mode::Run;
         self.service.opened.clear();
         self.service.unlocked = None;
@@ -635,10 +671,13 @@ impl App {
         }
         self.engine.0.clear();
         self.engine.0.clear_preview();
+        // Its log says it ended. Edits made during it stay in its copy
+        // (`Engine::show_copy`), for a later ask whether to keep them; the
+        // plan is as it was before the service.
+        self.engine.0.end_show();
         self.engine.0.rewind();
         self.selected = None;
         self.service.unlocked = None;
-        self.service.resuming = None;
         self.service.mode = Mode::Plan;
         log("mode: the service ended");
         self.preload()
@@ -667,7 +706,7 @@ impl App {
         }
         let mut plan = Plan::new(format!("Sesión {}", files::today()));
         let mut last = None;
-        for entry in self.engine.0.log().into_iter().skip(self.service.live_from) {
+        for entry in self.engine.0.takes() {
             // Shown twice running is one step.
             if last.as_ref() == Some(&entry.resource.id) {
                 continue;
@@ -932,14 +971,21 @@ impl App {
             plan.get(step)
                 .map_or_else(String::new, |step| step.label.clone())
         };
-        let waiting = match self.service.resuming {
-            Some((step, frame)) => {
-                let slide = match frame {
+        let held = (self.service.mode == Mode::Run && self.engine.0.waits_to_pick_up())
+            .then(|| self.engine.0.place());
+        let waiting = match held {
+            Some(place) => {
+                let slide = match place.frame {
                     0 => String::new(),
                     frame => format!(", slide {}", frame + 1),
                 };
+                let at = match (place.step, &place.resource) {
+                    (Some(step), _) => label_of(step),
+                    (None, Some(resource)) => resource.title.clone(),
+                    (None, None) => String::new(),
+                };
                 Some((
-                    format!("The service was at “{}”{slide}.", label_of(step)),
+                    format!("The service was at “{at}”{slide}."),
                     "Nothing is on the projector until you pick it up.",
                     Some("Pick up there"),
                 ))
@@ -1102,13 +1148,7 @@ impl App {
     /// has been shown yet, it explains how to show something live.
     pub(crate) fn session_pane(&self) -> Element<'_, Message> {
         let p = self.palette;
-        let shown: Vec<_> = self
-            .engine
-            .0
-            .log()
-            .into_iter()
-            .skip(self.service.live_from)
-            .collect();
+        let shown = self.engine.0.takes();
         let on = self.stage.program.as_ref().map(|scene| &scene.resource);
         let mut rows = column![].spacing(2);
         for entry in &shown {

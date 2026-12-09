@@ -447,7 +447,11 @@ impl App {
                 ));
             }
         }));
-        let usage = usage::Usage::open(&store.data());
+        // Each service is kept as its show, in `shows`: what a crash
+        // leaves to pick up, and what says what has been used.
+        let shows = lantern_engine::ShowStore::new(store.data().join("shows"));
+        engine.0.keep_shows(shows.clone());
+        let usage = usage::Usage::open(&store.data(), &shows);
         // The look where a plan says nothing of its own.
         engine.0.set_default_look(config.stage.clone());
         let plans = Plans::start(store, &engine.0);
@@ -515,7 +519,7 @@ impl App {
         app.motion.still = app.config.no_motion;
         app.check_palette();
         app.palette = app.bright;
-        app.find_running();
+        app.find_unfinished();
         // The plan reopened at start may bring folders of its own.
         app.sync_library();
         // Only the dashboard: the stage opens when something can reach
@@ -670,7 +674,7 @@ impl App {
         self.sync_parts();
         self.sync_changed();
         self.sync_shelf();
-        self.keep_running();
+        self.keep_show();
         self.sync_look();
         self.sync_blur();
         self.sync_remote();
