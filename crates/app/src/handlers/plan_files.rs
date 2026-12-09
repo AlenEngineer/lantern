@@ -36,6 +36,8 @@ impl App {
                     Message::PlanFiles(PlanFilesMsg::TookIn(id.clone(), pages))
                 });
             }
+            // Written in `update`, after whatever came: this only wakes it.
+            PlanFilesMsg::SaveDue => {}
             PlanFilesMsg::TookIn(id, pages) => {
                 self.plan_files.taking_in = None;
                 let Some(file) = self

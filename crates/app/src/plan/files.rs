@@ -6,15 +6,19 @@
 //! `last-plan` next to it holds the path of the plan last opened or saved,
 //! which the app reopens at startup.
 //!
-//! A plan's file is written only when the operator asks: Save, a copy, an
-//! import, bringing a deleted plan back. Opening a plan writes nothing, and
+//! The open plan is saved as it is edited: a moment after a change
+//! ([`SAVE_AFTER`]), before another plan takes its place, and when Lantern
+//! closes ([`Plans::keep`], [`Plans::flush`]). A new plan gets its file
+//! once it is anything but blank. Opening a plan writes nothing, and
 //! neither does reopening it at startup; whether the open plan has changes
 //! that aren't on disk is the engine's to say ([`Engine::plan_is_dirty`]).
+//! Only a write that fails leaves changes unsaved: Save shows then, and
+//! replacing the plan asks before they're lost.
 
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use lantern_engine::{Engine, Plan};
 
@@ -91,6 +95,9 @@ pub(crate) enum PlanFilesMsg {
     TakeIn(lantern_engine::ResourceId),
     /// It was read again: how many pages it has now, or why it can't be.
     TookIn(lantern_engine::ResourceId, Result<usize, String>),
+    /// Time to see whether the plan's changes are due to be written
+    /// ([`Plans::keep`], which runs after every message).
+    SaveDue,
 }
 
 impl PlanFilesState {
@@ -386,6 +393,10 @@ pub enum Switch {
     FromTemplate(PathBuf),
 }
 
+/// How long after a change the plan is written: a run of edits, a name
+/// typed into a step, is one write.
+pub const SAVE_AFTER: Duration = Duration::from_millis(800);
+
 /// What the plan panel shows besides the steps.
 #[derive(Debug)]
 pub enum Mode {
@@ -394,8 +405,8 @@ pub enum Mode {
     Renaming(String),
     /// The list of saved plans to open.
     Browsing(Vec<Entry>),
-    /// The plan has unsaved changes; asks before discarding them, and
-    /// offers to save them first.
+    /// The plan's changes couldn't be saved; asks before discarding
+    /// them, and offers to try saving them again first.
     Confirm(Switch),
     /// The plan is running; asks before another takes its place.
     Leaving(Switch),
@@ -424,6 +435,11 @@ pub struct Plans {
     /// The plan just deleted and the file it had, until another plan is
     /// opened or saved: what Ctrl+Z brings back.
     deleted: Option<(PathBuf, Plan)>,
+    /// When the plan's changes are written, a moment after the first.
+    due: Option<Instant>,
+    /// The revision whose write failed: it isn't tried again until the
+    /// plan changes or the operator saves, and Save shows meanwhile.
+    failed_at: Option<u64>,
 }
 
 impl Plans {
@@ -437,6 +453,8 @@ impl Plans {
             mode: Mode::Steps,
             notice: None,
             deleted: None,
+            due: None,
+            failed_at: None,
         };
         // Media of imported plans that no saved plan uses any more: a
         // deleted plan's, once the chance to bring it back has passed.
@@ -488,10 +506,66 @@ impl Plans {
         engine.plan_is_dirty()
     }
 
-    /// Saves to the plan's file, or to a new one named after its title.
-    /// A name being edited is applied first. Returns whether it saved.
+    /// Whether the last write of the plan's changes failed and none has
+    /// worked since: they're unsaved until one does.
+    pub fn save_failed(&self) -> bool {
+        self.failed_at.is_some()
+    }
+
+    /// When the plan's changes are next written, if they're waiting.
+    pub fn due(&self) -> Option<Instant> {
+        self.due
+    }
+
+    /// Saves the plan's changes once [`SAVE_AFTER`] has passed since
+    /// the first, as it is `now`. Called after everything the app does.
+    /// A blank plan is left unwritten, and a revision that failed isn't
+    /// tried again by itself.
+    pub fn keep(&mut self, engine: &Engine, now: Instant) {
+        if !self.is_dirty(engine) || self.is_blank(&engine.plan()) {
+            self.due = None;
+            return;
+        }
+        if self.failed_at == Some(engine.plan_revision()) {
+            self.due = None;
+            return;
+        }
+        match self.due {
+            None => self.due = Some(now + SAVE_AFTER),
+            Some(due) if now >= due => {
+                self.write_out(engine);
+            }
+            Some(_) => {}
+        }
+    }
+
+    /// Saves the plan's changes now, if there are any: before Lantern
+    /// closes. Returns whether nothing is left unsaved.
+    pub fn flush(&mut self, engine: &Engine) -> bool {
+        if !self.is_dirty(engine) || self.is_blank(&engine.plan()) {
+            return true;
+        }
+        self.write_out(engine)
+    }
+
+    /// Saves to the plan's file, or to a new one named after its title,
+    /// and says so. A name being edited is applied first. Returns whether
+    /// it saved.
     pub fn save(&mut self, engine: &Engine) -> bool {
         self.submit_name(engine);
+        if !self.write_out(engine) {
+            return false;
+        }
+        // The plan's name, not its file's: errors are where a path helps.
+        self.notice = Some(Notice::Done(format!("Saved “{}”", engine.plan().title)));
+        true
+    }
+
+    /// Writes the plan to its file, or to a new one named after its
+    /// title, which is then the one reopened at the next start. A failure
+    /// is in the notice. Returns whether it saved.
+    fn write_out(&mut self, engine: &Engine) -> bool {
+        self.due = None;
         let (plan, revision) = engine.plan_and_revision();
         let path = self
             .file
@@ -499,10 +573,21 @@ impl Plans {
             .unwrap_or_else(|| self.store.free_path(&plan.title));
         if let Err(err) = self.store.write(&path, &plan) {
             self.notice = Some(Notice::couldnt("save", &path, err));
+            self.failed_at = Some(revision);
             return false;
         }
-        // The plan's name, not its file's: errors are where a path helps.
-        self.notice = Some(self.remembered(&path, format!("Saved “{}”", plan.title)));
+        if self.file.as_ref() != Some(&path)
+            && let Err(err) = self.store.remember(&path)
+        {
+            self.notice = Some(Notice::Failed(format!(
+                "Saved “{}”, but couldn't remember it: {err}",
+                plan.title
+            )));
+        } else if self.failed_at.is_some() || matches!(self.notice, Some(Notice::Done(_))) {
+            // What was opened, or the failure now put right, is past.
+            self.notice = None;
+        }
+        self.failed_at = None;
         self.file = Some(path);
         engine.mark_plan_saved_at(revision);
         self.deleted = None;
@@ -531,13 +616,13 @@ impl Plans {
         }
     }
 
-    /// Replaces the plan. Unsaved changes are never saved or lost
-    /// without asking: the plan stays, and [`Mode::Confirm`] asks whether
-    /// to [`save_first`](Self::save_first) or
-    /// [`discard`](Self::discard). Returns whether the engine got a new
-    /// plan.
+    /// Replaces the plan, its changes saved first. Changes that can't be
+    /// saved are never lost without asking: the plan stays, and
+    /// [`Mode::Confirm`] asks whether to [`save_first`](Self::save_first)
+    /// again or [`discard`](Self::discard). Returns whether the engine got
+    /// a new plan.
     pub fn switch(&mut self, engine: &Engine, to: Switch) -> bool {
-        if self.is_dirty(engine) {
+        if !self.flush(engine) {
             self.mode = Mode::Confirm(to);
             return false;
         }
@@ -707,6 +792,9 @@ impl Plans {
         self.mode = Mode::Steps;
         // Another plan is coming: the deleted one is past bringing back.
         self.deleted = None;
+        // The last plan's writes are behind it.
+        self.due = None;
+        self.failed_at = None;
         let (file, plan, notice) = match to {
             Switch::New => (None, Plan::default(), None),
             // Unsaved, so it shows Save and asks before it's replaced.
@@ -1018,7 +1106,7 @@ mod tests {
     }
 
     #[test]
-    fn edits_are_unsaved_until_saved() {
+    fn edits_are_unsaved_until_written() {
         let (_data, store, engine) = setup();
         let mut plans = Plans::start(store, &engine);
         assert!(!plans.is_dirty(&engine), "a fresh plan has nothing to lose");
@@ -1033,50 +1121,126 @@ mod tests {
         assert!(plans.is_dirty(&engine));
     }
 
+    /// Makes the folder plans are saved in unwritable, or writable again.
+    fn jam(store: &Store, jammed: bool) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(&store.dir).unwrap();
+        let mode = if jammed { 0o555 } else { 0o755 };
+        std::fs::set_permissions(&store.dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
     #[test]
-    fn switching_from_an_edited_plan_asks_and_never_saves_by_itself() {
+    fn an_edit_is_saved_a_moment_after_it_is_made() {
+        let (data, store, engine) = setup();
+        let mut plans = Plans::start(store, &engine);
+        plans.load(&engine, Switch::New, true);
+        let now = Instant::now();
+        plans.keep(&engine, now);
+        assert_eq!(plans.due(), None, "a blank plan is never written");
+        rename(&mut plans, &engine, "Domingo");
+        add_step(&engine);
+        plans.keep(&engine, now);
+        assert_eq!(plans.due(), Some(now + SAVE_AFTER));
+        add_step(&engine);
+        plans.keep(&engine, now + SAVE_AFTER / 2);
+        assert!(plans.file().is_none(), "not yet");
+        assert_eq!(
+            plans.due(),
+            Some(now + SAVE_AFTER),
+            "the first edit sets when"
+        );
+        plans.keep(&engine, now + SAVE_AFTER);
+        let file = plans.file().expect("written once it was due").to_path_buf();
+        assert_eq!(
+            Plan::load(&file).unwrap().len(),
+            2,
+            "both edits, in one write"
+        );
+        assert!(!plans.is_dirty(&engine));
+        assert_eq!(plans.due(), None);
+        assert_eq!(
+            std::fs::read_to_string(data.path().join("last-plan")).unwrap(),
+            file.to_string_lossy(),
+            "and it is the plan the next start reopens"
+        );
+        assert_eq!(plans.notice, None, "saving as it goes says nothing");
+    }
+
+    #[test]
+    fn switching_from_an_edited_plan_saves_it_first() {
         let (_data, store, engine) = setup();
         let mut plans = Plans::start(store, &engine);
+        rename(&mut plans, &engine, "Domingo");
         add_step(&engine);
-        assert!(!plans.switch(&engine, Switch::New));
-        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
-        plans.ask_to_leave(Switch::New);
-        assert!(!engine.plan().is_empty(), "asking replaces nothing");
-        plans.cancel();
-        assert!(!plans.leave(&engine), "nothing was waiting");
-        plans.ask_to_leave(Switch::New);
-        assert!(!plans.leave(&engine), "then the unsaved plan still asks");
-        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
-        assert!(plans.discard(&engine));
+        assert!(plans.switch(&engine, Switch::New), "nothing to ask");
+        let file = plans.store.list().unwrap()[0].path.clone();
+        assert_eq!(Plan::load(&file).unwrap().len(), 1, "saved before it went");
         assert!(engine.plan().is_empty());
 
-        // One with a file asks too, and its file keeps what was saved.
-        add_step(&engine);
-        plans.save(&engine);
-        let file = plans.file.clone().unwrap();
-        add_step(&engine);
-        assert!(!plans.switch(&engine, Switch::New));
-        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
-        assert_eq!(Plan::load(&file).unwrap().len(), 1, "nothing was saved");
-        assert!(plans.is_dirty(&engine), "the edit is still there to save");
-        assert_eq!(engine.plan().len(), 2);
-        // Kept: the plan stays as it was, edited.
-        plans.cancel();
-        assert_eq!(engine.plan().len(), 2);
-        // Saved first, when asked to.
-        assert!(!plans.switch(&engine, Switch::New));
-        assert!(plans.save_first(&engine));
-        assert_eq!(Plan::load(&file).unwrap().len(), 2, "saved, as asked");
-        assert!(engine.plan().is_empty());
-        assert!(!plans.is_dirty(&engine));
-
-        // An undo back to what was saved is saved: nothing to ask.
+        // An undo back to what was saved is saved: nothing to write.
         assert!(plans.switch(&engine, Switch::Open(file.clone())));
         add_step(&engine);
-        assert!(plans.is_dirty(&engine));
         assert!(engine.undo().is_some());
         assert!(!plans.is_dirty(&engine));
         assert!(plans.switch(&engine, Switch::New));
+    }
+
+    #[test]
+    fn changes_that_cant_be_saved_are_never_lost_without_asking() {
+        let (_data, store, engine) = setup();
+        let mut plans = Plans::start(store.clone(), &engine);
+        rename(&mut plans, &engine, "Domingo");
+        add_step(&engine);
+        assert!(plans.flush(&engine));
+        let file = plans.file().unwrap().to_path_buf();
+        add_step(&engine);
+        jam(&store, true);
+
+        // Saving as it goes fails once, says why, and waits for a change.
+        let now = Instant::now();
+        plans.keep(&engine, now);
+        plans.keep(&engine, now + SAVE_AFTER);
+        assert!(plans.save_failed());
+        assert!(matches!(plans.notice, Some(Notice::Failed(_))));
+        plans.keep(&engine, now + SAVE_AFTER * 2);
+        assert_eq!(plans.due(), None, "the same changes aren't tried again");
+
+        // Replacing the plan asks, and asking replaces nothing.
+        assert!(!plans.switch(&engine, Switch::New));
+        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
+        assert_eq!(engine.plan().len(), 2);
+        assert!(!plans.save_first(&engine), "trying again fails again");
+        assert_eq!(engine.plan().len(), 2, "and the plan stays");
+        assert!(!plans.switch(&engine, Switch::New));
+        plans.ask_to_leave(Switch::New);
+        assert!(
+            !plans.leave(&engine),
+            "a running plan that can't save still asks"
+        );
+        assert!(matches!(plans.mode, Mode::Confirm(Switch::New)));
+        plans.cancel();
+        assert_eq!(engine.plan().len(), 2, "kept, as it was");
+
+        // Writable again, trying again saves and goes on.
+        jam(&store, false);
+        assert!(plans.switch(&engine, Switch::New));
+        assert!(!plans.save_failed());
+        assert_eq!(Plan::load(&file).unwrap().len(), 2, "saved, at last");
+        assert!(engine.plan().is_empty());
+
+        // Discard drops them, when asked.
+        plans.load(&engine, Switch::Open(file.clone()), true);
+        add_step(&engine);
+        jam(&store, true);
+        assert!(!plans.switch(&engine, Switch::New));
+        assert!(plans.discard(&engine));
+        jam(&store, false);
+        assert!(engine.plan().is_empty());
+        assert_eq!(
+            Plan::load(&file).unwrap().len(),
+            2,
+            "the file keeps what it had"
+        );
     }
 
     #[test]

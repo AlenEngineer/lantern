@@ -181,11 +181,15 @@ impl App {
         }
     }
 
-    /// Lantern is closing: what a running service asked of the desktop
-    /// by a command is taken back by its other command. What was asked
-    /// over the bus ends with the connection.
+    /// Lantern is closing: the plan's last changes are saved, and what a
+    /// running service asked of the desktop by a command is taken back by
+    /// its other command. What was asked over the bus ends with the
+    /// connection.
     pub(crate) fn leave(&mut self) -> Task<Message> {
         self.windows.leaving = true;
+        if !self.plan_files.plans.flush(&self.engine.0) {
+            log("plans: the plan's last changes couldn't be saved on closing");
+        }
         self.windows.desktop.keep_awake(false);
         if self.windows.desktop.keep_quiet(false)
             && let Some(command) = &self.config.on_service_end

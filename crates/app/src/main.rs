@@ -615,6 +615,8 @@ impl App {
         self.motion
             .stage_shows(self.stage.program.as_ref().map(|scene| scene.id));
         self.sync_preview(was_selected, was_cued);
+        // The plan is saved a moment after it changes.
+        self.plan_files.plans.keep(&self.engine.0, Instant::now());
         self.sync_lock();
         self.sync_audition();
         // Warming the library waits while anything may be on the projector.
@@ -703,6 +705,13 @@ impl App {
         // dot of the rail, a pane's edge, something of the library.
         if self.gesture().is_some() {
             subscriptions.push(iced::event::listen_with(cursor_event));
+        }
+        // Changes waiting to be saved are written once they're due.
+        if self.plan_files.plans.due().is_some() {
+            subscriptions.push(
+                iced::time::every(Duration::from_millis(200))
+                    .map(|_| Message::PlanFiles(PlanFilesMsg::SaveDue)),
+            );
         }
         // A search on screen follows files added to or removed from a folder.
         if !self.searching.search.query.is_empty() {

@@ -8,6 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The plan saves itself: a moment after each change, before another plan
+  takes its place, and when Lantern closes, so a crash or a quit never
+  loses the plan. A new plan gets its file once it has a name or a step.
+  Save shows in the strip only when a change couldn't be written, to try
+  again, and leaving such a plan asks to try again, discard the changes or
+  keep editing. Ctrl+S still saves at once.
 - A step's sound is chosen in a picker of its own: the ♪ "sound…" under a
   selected step, or "Choose…" in Look & timing's Sound, opens a search of
   the library's sounds and videos (↑↓ to pick, Enter to choose, "Take

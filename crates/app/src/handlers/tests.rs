@@ -1463,3 +1463,27 @@ fn a_ctrl_drag_cuts_its_step_loose_from_its_loop() {
     assert_eq!(app.engine.0.plan().span_steps(looped), [a, c]);
     assert_eq!(app.engine.0.undo_label().as_deref(), Some("Move step"));
 }
+
+#[test]
+fn closing_lantern_saves_the_plans_last_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .edit_plan(|plan| plan.title = "Domingo".to_string());
+    app.engine.0.add(None, "Welcome", Action::Blank);
+    let _ = app.update(Message::PlanFiles(
+        crate::plan::files::PlanFilesMsg::SaveDue,
+    ));
+    assert!(
+        app.plan_files.plans.due().is_some(),
+        "the change waits its moment"
+    );
+    assert!(app.plan_files.plans.is_dirty(&app.engine.0));
+    let _ = app.leave();
+    assert!(!app.plan_files.plans.is_dirty(&app.engine.0));
+    let file = app.plan_files.plans.file().expect("it has a file now");
+    let saved = lantern_engine::Plan::load(file).unwrap();
+    assert_eq!(saved.title, "Domingo");
+    assert_eq!(saved.len(), 1);
+}
