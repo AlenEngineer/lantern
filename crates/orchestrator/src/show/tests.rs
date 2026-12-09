@@ -14,21 +14,36 @@ fn at(secs: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(START + secs)
 }
 
-/// A resource called `title`: a video, a sound or inline text when its
-/// title starts so, else a picture.
+/// A resource called `title`: of the kind its title starts with (a video,
+/// a sound, inline text, a picture on disk, a document, a presentation, a
+/// web page or another kind), else a picture.
 fn resource(title: &str) -> Resource {
     let source = SourceId::new("test").unwrap();
+    let url = Location::Url(title.into());
     let (kind, location) = if title.starts_with("video") {
-        (Kind::Video, Location::Url(title.into()))
+        (Kind::Video, url)
     } else if title.starts_with("audio") {
-        (Kind::Audio, Location::Url(title.into()))
+        (Kind::Audio, url)
     } else if title.starts_with("text") {
         (
             Kind::Text,
             Location::Inline("Verse one\n\nVerse two".into()),
         )
+    } else if title.starts_with("file") {
+        (
+            Kind::Image,
+            Location::File(format!("/media/{title}.png").into()),
+        )
+    } else if title.starts_with("document") {
+        (Kind::Document, url)
+    } else if title.starts_with("presentation") {
+        (Kind::Presentation, url)
+    } else if title.starts_with("web") {
+        (Kind::Web, url)
+    } else if title.starts_with("other") {
+        (Kind::Other("hologram".into()), url)
     } else {
-        (Kind::Image, Location::Url(title.into()))
+        (Kind::Image, url)
     };
     Resource::new(ResourceId::new(&source, title), title, kind, location)
 }
@@ -590,6 +605,12 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         },
         EventKind::Played,
         frame(1),
+        // Every other kind of thing, and a file on this machine.
+        took("file", None, Origin::Shelf, 0),
+        took("document", None, Origin::Search, 2),
+        took("presentation", None, Origin::History, 1),
+        took("web", None, Origin::Search, 0),
+        took("other", None, Origin::Search, 0),
         // Out of the loop over the song and the note: carried whole it
         // would be refused; cut loose, the loop is left with one step and
         // goes.
@@ -1085,14 +1106,53 @@ fn golden() -> Show {
         index,
         section: None,
     };
-    let mut n = 0;
-    let mut record = |show: &mut Show, kind: EventKind| {
-        n += 1;
-        show.record(nth(n), kind).unwrap();
+    let n = std::cell::Cell::new(0);
+    // The next event, `early` before its turn.
+    let record_at = |show: &mut Show, kind: EventKind, early: Duration| {
+        n.set(n.get() + 1);
+        show.record(nth(n.get()) - early, kind).unwrap();
     };
+    let record = |show: &mut Show, kind: EventKind| record_at(show, kind, Duration::ZERO);
     for kind in every_kind([song, note, reading]) {
         record(&mut show, kind);
     }
+    // A video of the plan again, seeked while it plays: it plays on.
+    record(&mut show, took("video", Some(reading), Origin::Plan, 0));
+    record(
+        &mut show,
+        EventKind::Timeline {
+            duration: Some(Duration::from_secs(100)),
+        },
+    );
+    record(
+        &mut show,
+        EventKind::Moved {
+            to: Position::Media(Duration::from_secs(30)),
+        },
+    );
+    // An event stamped before the one before it, as a clock set back
+    // would: kept in its place, and the timeline read there has not run.
+    record_at(
+        &mut show,
+        EventKind::Black { on: true },
+        Duration::from_secs(5),
+    );
+    record(&mut show, EventKind::Black { on: false });
+    // Ended, a report of its length leaves it ended.
+    record(&mut show, EventKind::Finished);
+    record(
+        &mut show,
+        EventKind::Timeline {
+            duration: Some(Duration::from_secs(120)),
+        },
+    );
+    // A stream, whose length is never known, finishes where it is.
+    record(&mut show, took("video stream", None, Origin::Search, 0));
+    record(&mut show, EventKind::Timeline { duration: None });
+    record(&mut show, EventKind::Finished);
+    // Back, and back again with nowhere to come back to: nothing changes.
+    record(&mut show, EventKind::BackToPlan);
+    record(&mut show, EventKind::BackToPlan);
     let edits = [
         PlanCommand::InsertSteps {
             steps: vec![
@@ -1310,7 +1370,8 @@ fn variants<T: serde::de::DeserializeOwned + std::fmt::Debug>(
 }
 
 /// Every name the format writes for a kind: of events, edits, origins,
-/// carries, positions, and the actions of steps in edits.
+/// carries, positions, the actions of steps in edits, and the kinds and
+/// locations of resources.
 fn every_name() -> std::collections::BTreeSet<String> {
     use serde_json::json;
     let tagged = json!({ "type": "\u{1}" });
@@ -1320,15 +1381,17 @@ fn every_name() -> std::collections::BTreeSet<String> {
         .collect();
     every.extend(variants::<PlanCommand>("", tagged));
     every.extend(variants::<Origin>("origin ", json!("\u{1}")));
-    every.extend(variants::<crate::Carry>("carry ", json!("\u{1}")));
+    every.extend(variants::<Carry>("carry ", json!("\u{1}")));
     every.extend(variants::<Position>("position ", json!({ "\u{1}": 0 })));
     every.extend(variants::<Action>("action ", json!({ "type": "\u{1}" })));
+    every.extend(variants::<Kind>("kind ", json!("\u{1}")));
+    every.extend(variants::<Location>("location ", json!({ "\u{1}": 0 })));
     every
 }
 
 /// The names `event` is written with: its kind (an edit's by its
-/// command), the origin, carry or position it names, and the actions of
-/// the steps an edit holds.
+/// command), the origin, carry or position it names, the actions of the
+/// steps an edit holds, and the kind and location of each resource in it.
 fn names_in(event: &ShowEvent) -> Vec<String> {
     let line = serde_json::to_value(event).unwrap();
     let kind = line.get("command").unwrap_or(&line);
@@ -1349,7 +1412,31 @@ fn names_in(event: &ShowEvent) -> Vec<String> {
             names.push(format!("action {action}"));
         }
     }
+    names.extend(resource_names(&line));
     names
+}
+
+/// The kind and location of each resource in `value`, wherever it sits:
+/// a take's, a shown step's, a step's sound.
+fn resource_names(value: &serde_json::Value) -> Vec<String> {
+    use serde_json::Value;
+    let key = |value: &Value| match value {
+        Value::String(name) => name.clone(),
+        Value::Object(tagged) => tagged.keys().next().unwrap().clone(),
+        _ => panic!("not a variant: {value}"),
+    };
+    match value {
+        Value::Object(fields) => {
+            let mut names: Vec<String> = fields.values().flat_map(resource_names).collect();
+            if let (Some(kind), Some(location)) = (fields.get("kind"), fields.get("location")) {
+                names.push(format!("kind {}", key(kind)));
+                names.push(format!("location {}", key(location)));
+            }
+            names
+        }
+        Value::Array(values) => values.iter().flat_map(resource_names).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Writes the log of a new format, `v<format>.jsonl`, and what it folds
@@ -1413,7 +1500,9 @@ fn a_format_1_log_reads_as_it_did() {
     assert_eq!(folded, expected);
     // Each edit changes the copy, so none is pinned only by its own line;
     // and each move would have done something else carried another way,
-    // so how it carries is pinned too.
+    // so how it carries is pinned too. A stripped move must differ from
+    // the same move cut loose, which is accepted wherever it is: a whole
+    // move refused says nothing of what stripping does.
     let mut before = &read.plan_ref().unwrap().plan;
     for (event, copy) in read.events().iter().zip(&copies) {
         let Some(copy) = copy else { continue };
@@ -1422,24 +1511,28 @@ fn a_format_1_log_reads_as_it_did() {
             command: PlanCommand::MoveSteps { ids, to, how },
         } = &event.kind
         {
-            let otherwise = [Carry::Whole, Carry::CutLoose, Carry::Stripped]
-                .into_iter()
-                .filter(|other| other != how)
-                .any(|other| {
-                    let mut plan = before.clone();
-                    let moved = plan.apply_command(PlanCommand::MoveSteps {
-                        ids: ids.clone(),
-                        to: *to,
-                        how: other,
-                    });
-                    moved.is_err() || plan != *copy
+            let carried = |other| {
+                let mut plan = before.clone();
+                let moved = plan.apply_command(PlanCommand::MoveSteps {
+                    ids: ids.clone(),
+                    to: *to,
+                    how: other,
                 });
+                moved.is_ok().then_some(plan)
+            };
+            let otherwise = match how {
+                Carry::Stripped => carried(Carry::CutLoose).is_some_and(|plan| plan != *copy),
+                _ => [Carry::Whole, Carry::CutLoose, Carry::Stripped]
+                    .into_iter()
+                    .filter(|other| other != how)
+                    .any(|other| carried(other).is_none_or(|plan| plan != *copy)),
+            };
             assert!(otherwise, "{:?} carries as any carry would", event.kind);
         }
         before = copy;
     }
-    // It holds every kind there is, of events, edits, origins, carries
-    // and positions.
+    // It holds every kind there is, of events, edits, origins, carries,
+    // positions, actions, and resources' kinds and locations.
     let held: std::collections::BTreeSet<String> =
         read.events().iter().flat_map(names_in).collect();
     assert_eq!(held, every_name());

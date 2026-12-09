@@ -496,10 +496,11 @@ These are short ADRs. Add new ones at the end.
     service are logged `PlanCommand`s applied to the show's copy of the plan,
     so the plan's file never changes by being run. Old logs are replayed by
     what their commands mean, so a change to how a `ShowEvent` or a
-    `PlanCommand` is written (and the steps a command holds are written
-    as the plan's file writes them, with no version of their own), or to
-    what a command does, raises `SHOW_FORMAT_VERSION`. A format 1 log with every kind of event and edit
-    (`show/v1.jsonl`) must go on reading as it did.
+    `PlanCommand` is written, or to what a command does, raises
+    `SHOW_FORMAT_VERSION`. That includes the steps and resources they hold:
+    those are written as the plan's file and the resource crate write them,
+    with no version of their own. A format 1 log with every kind of event
+    and edit (`show/v1.jsonl`) must go on reading as it did.
 
 ## Writing a new source
 

@@ -17,9 +17,11 @@ use crate::{Plan, PlanCommand, PlanCommandError, StepId};
 pub use file::{BadLine, ReadReport, Recording, ShowEntry, ShowError, ShowStore};
 
 /// The version of the show file format this build writes, and the newest
-/// it reads. A change to how an event or a [`PlanCommand`] is written, or
-/// to what a command does, makes it a new one: old logs are replayed by
-/// what they mean.
+/// it reads. A change to how an event or a [`PlanCommand`] is written (the
+/// steps and resources they hold included: those are written as their own
+/// files write them, with no version of their own), or to what a command
+/// does, makes it a new one: old logs are replayed by what they mean. See
+/// ADR 11 in `ARCHITECTURE.md`.
 pub const SHOW_FORMAT_VERSION: u32 = 1;
 
 /// The last moment a [`ShowId`] can name: 9999-12-31 23:59:59 UTC.

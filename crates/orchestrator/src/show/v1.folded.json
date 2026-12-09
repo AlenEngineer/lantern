@@ -2331,11 +2331,276 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 1,
+        "frame": 0,
         "from": "shelf",
         "media_at": null,
         "playback": null,
-        "resource": "test:text",
+        "resource": "test:file",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 2,
+        "from": "search",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:document",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 1,
+        "from": "history",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:presentation",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "search",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:web",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "search",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:other",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:song",
+        "step": 0
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "search",
+        "media_at": null,
+        "playback": null,
+        "resource": "test:other",
         "step": null
       },
       "plan": {
@@ -2507,11 +2772,11 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 1,
-        "from": "shelf",
+        "frame": 0,
+        "from": "search",
         "media_at": null,
         "playback": null,
-        "resource": "test:text",
+        "resource": "test:other",
         "step": null
       },
       "plan": {
@@ -2684,12 +2949,660 @@
       "ended": null,
       "place": {
         "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 0
+        },
+        "playback": "playing",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 1
+        },
+        "playback": "playing",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 30
+        },
+        "playback": "playing",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": true,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 30
+        },
+        "playback": "playing",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 32
+        },
+        "playback": "playing",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 0
+        },
+        "playback": "playing",
+        "resource": "test:video stream",
         "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 1
+        },
+        "playback": "playing",
+        "resource": "test:video stream",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": null,
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 0,
+          "secs": 2
+        },
+        "playback": "ended",
+        "resource": "test:video stream",
+        "step": null
+      },
+      "plan": null,
+      "return_point": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "plan": null,
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ]
+      ]
+    },
+    {
+      "black": false,
+      "ended": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 10,
@@ -2845,15 +3758,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           1,
@@ -2901,13 +3806,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 12,
@@ -3078,15 +3989,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           1,
@@ -3142,13 +4045,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 12,
@@ -3305,15 +4214,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -3369,13 +4270,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 12,
@@ -3532,15 +4439,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           5,
@@ -3596,13 +4495,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 12,
@@ -3759,15 +4664,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -3823,13 +4720,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 12,
@@ -3971,15 +4874,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -4031,13 +4926,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 13,
@@ -4194,15 +5095,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -4258,13 +5151,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -4449,15 +5348,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -4521,13 +5412,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -4712,15 +5609,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -4784,13 +5673,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -4985,15 +5880,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -5057,13 +5944,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -5248,15 +6141,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -5320,13 +6205,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -5521,15 +6412,7 @@
         "target": 5400,
         "title": "Sunday"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -5593,13 +6476,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -5794,15 +6683,7 @@
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -5866,13 +6747,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -6068,15 +6955,7 @@
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -6140,13 +7019,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -6341,15 +7226,7 @@
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -6413,13 +7290,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -6615,15 +7498,7 @@
         "target": 5400,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -6687,13 +7562,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -6889,15 +7770,7 @@
         "target": 6000,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -6961,13 +7834,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -7162,15 +8041,7 @@
         ],
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -7234,13 +8105,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -7436,15 +8313,7 @@
         "target": 4800,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -7508,13 +8377,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -7711,15 +8586,7 @@
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -7783,13 +8650,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -7986,15 +8859,7 @@
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -8058,13 +8923,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -8252,15 +9123,7 @@
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           3,
@@ -8324,13 +9187,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -8518,15 +9387,7 @@
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           10,
@@ -8590,13 +9451,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -8785,15 +9652,7 @@
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           10,
@@ -8857,13 +9716,19 @@
       "black": false,
       "ended": null,
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
       "plan": {
         "next_id": 15,
@@ -9053,15 +9918,7 @@
         "template": true,
         "title": "Sunday, again"
       },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
-      },
+      "return_point": null,
       "rows": [
         [
           10,
@@ -9125,27 +9982,25 @@
       "black": false,
       "ended": {
         "nanos_since_epoch": 7,
-        "secs_since_epoch": 1796812271
+        "secs_since_epoch": 1796812288
       },
       "place": {
-        "duration": null,
-        "frame": 1,
-        "from": "shelf",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:text",
-        "step": null
-      },
-      "plan": null,
-      "return_point": {
-        "duration": null,
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
         "frame": 0,
         "from": "plan",
-        "media_at": null,
-        "playback": null,
-        "resource": "test:song",
-        "step": 0
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
       },
+      "plan": null,
+      "return_point": null,
       "rows": [
         [
           10,
