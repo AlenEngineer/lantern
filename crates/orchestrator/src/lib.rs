@@ -10,6 +10,11 @@
 //! live work can be mixed freely: showing something off-plan never loses
 //! your place.
 //!
+//! A [`Show`] is a service as it was performed: an append-only log of what
+//! was taken, moved, paused and edited, kept as a file as it happens, from
+//! which where the service is, where "back to the plan" goes and the
+//! service's own copy of the plan are all worked out.
+//!
 //! [`Action::Section`] markers split a plan into parts with a time budget,
 //! and [`timing`] reports how each part is keeping to it. Sections only
 //! name parts: what comes again, or in an order drawn afresh, is a
@@ -27,6 +32,7 @@ mod note;
 mod plan;
 mod rehearse;
 mod session;
+mod show;
 pub mod timing;
 
 pub use history::{Edit, History, Merge, UNDO_DEPTH};
@@ -40,3 +46,7 @@ pub use plan::{
 };
 pub use rehearse::Rehearsal;
 pub use session::{Coming, LogEntry, Session};
+pub use show::{
+    BadLine, EventKind, Origin, PlanRef, Position, ReadReport, Recording, Refused,
+    SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
+};

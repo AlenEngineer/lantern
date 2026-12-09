@@ -5,6 +5,8 @@
 use std::ops::Range;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use super::{
     Action, Carry, CarryError, Place, Plan, SettleReport, SpanId, Step, StepId, StepSound,
 };
@@ -13,7 +15,11 @@ use crate::history::{Edit, Merge};
 use crate::timing::TimeOfDay;
 
 /// A change to a plan, as one command: it is made whole or not at all.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// It is saved as JSON in a show's log ([`crate::EventKind::Edited`]), so
+/// a service's copy of its plan can be made again by replaying it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum PlanCommand {
     /// Puts `steps` in at `at`, in the section it names, in their order
     /// ([`Plan::insert_at`] for several). Each is given an id of its own;
@@ -103,7 +109,8 @@ pub enum PlanCommand {
     },
     /// How long the whole service is meant to take, or none.
     SetTarget {
-        /// The length.
+        /// The length, in whole seconds as a plan's file keeps it.
+        #[serde(default, with = "super::step::seconds")]
         target: Option<Duration>,
     },
     /// Makes the plan an order of service to start others from, or a

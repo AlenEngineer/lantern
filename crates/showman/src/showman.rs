@@ -624,11 +624,13 @@ impl Showman {
     /// Always emits, even to the same position. Returns `false` if the
     /// program has no timeline.
     pub fn seek(&mut self, position: Duration) -> bool {
-        let Some(timed) = self.program_timed() else {
+        let Some(mut timed) = self.program_timed() else {
             return false;
         };
-        let position = timed.duration.map_or(position, |end| position.min(end));
-        self.emit(StageEvent::Seek { position });
+        timed.seek(position);
+        self.emit(StageEvent::Seek {
+            position: timed.position,
+        });
         true
     }
 
@@ -891,6 +893,102 @@ mod tests {
         // A retry that worked brings the timeline back.
         assert!(stage.report(id, MediaReport::Timeline { duration: None }));
         assert!(stage.play());
+    }
+
+    /// `Timed`'s own rules, which a show's log is folded by, agree with
+    /// the stage's operations step by step.
+    #[test]
+    fn a_timeline_follows_the_stage_by_its_own_rules() {
+        #[derive(Clone, Copy, Debug)]
+        enum Op {
+            Play,
+            Pause,
+            Seek(u64),
+            End,
+        }
+        let ops = [
+            Op::Pause,
+            Op::Seek(5),
+            Op::Play,
+            Op::Play,
+            Op::End,
+            Op::Pause,
+            Op::Play,
+            Op::End,
+            Op::Seek(60),
+            Op::Play,
+            Op::Pause,
+            Op::Pause,
+            Op::End,
+            Op::Seek(3),
+            Op::End,
+            Op::Play,
+        ];
+        for duration in [None, Some(secs(30))] {
+            let mut stage = Showman::new();
+            stage.show(video());
+            let id = program_id(&stage);
+            // It goes on playing.
+            let mut own = Timed::guessed(&video()).unwrap();
+            own.play();
+            assert_eq!(own, timed(&stage));
+            stage.report(id, MediaReport::Timeline { duration });
+            own = Timed::reported(&video(), Some(own), duration).unwrap();
+            for op in ops {
+                match op {
+                    Op::Play => {
+                        stage.play();
+                        own.play();
+                    }
+                    Op::Pause => {
+                        stage.pause();
+                        own.pause();
+                    }
+                    Op::Seek(at) => {
+                        stage.seek(secs(at));
+                        own.seek(secs(at));
+                    }
+                    Op::End => {
+                        stage.report(id, MediaReport::Ended);
+                        own.end();
+                    }
+                }
+                assert_eq!(own, timed(&stage), "{op:?} with duration {duration:?}");
+            }
+        }
+        assert_eq!(Timed::guessed(&document()), None);
+
+        // A timeline the stage finds in what was guessed as frames.
+        let mut stage = Showman::new();
+        stage.show(document());
+        let id = program_id(&stage);
+        stage.report(
+            id,
+            MediaReport::Timeline {
+                duration: Some(secs(9)),
+            },
+        );
+        assert_eq!(
+            Timed::reported(&document(), None, Some(secs(9))),
+            Some(timed(&stage))
+        );
+
+        // A length shorter than where the playhead is takes it back to it.
+        stage.seek(secs(8));
+        stage.report(
+            id,
+            MediaReport::Timeline {
+                duration: Some(secs(5)),
+            },
+        );
+        assert_eq!(timed(&stage).position, secs(5));
+
+        // Inline text never plays.
+        let text = resource(Kind::Text, Location::Inline("Amen".into()));
+        stage.show(text.clone());
+        let id = program_id(&stage);
+        assert!(!stage.report(id, MediaReport::Timeline { duration: None }));
+        assert_eq!(Timed::reported(&text, None, None), None);
     }
 
     #[test]

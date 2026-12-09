@@ -257,12 +257,7 @@ impl Media {
     /// re-run this policy.
     pub(crate) fn after(&self, resource: &Resource, report: &MediaReport) -> Option<Media> {
         use MediaReport as R;
-        let inline = resource.location.as_text().is_some();
         match (self, report) {
-            // Inline text is slides: the stage may say how many it needed,
-            // but never that it plays.
-            (_, R::Timeline { .. }) if inline => None,
-
             (Media::Frames { frame, .. }, R::Frames(count)) => Some(Media::Frames {
                 frame: (*frame).min(count.get() - 1),
                 count: Some(*count),
@@ -273,12 +268,11 @@ impl Media {
             }),
             (Media::Timed(_), R::Frames(_)) => None,
 
-            (Media::Timed(timed), R::Timeline { duration }) => Some(Media::Timed(Timed {
-                duration: *duration,
-                ..*timed
-            })),
+            (Media::Timed(timed), R::Timeline { duration }) => {
+                Timed::reported(resource, Some(*timed), *duration).map(Media::Timed)
+            }
             (Media::Frames { .. } | Media::Failed { .. }, R::Timeline { duration }) => {
-                Some(Media::Timed(Timed::start(*duration)))
+                Timed::reported(resource, None, *duration).map(Media::Timed)
             }
 
             (Media::Timed(timed), R::Position(position)) if timed.playback != Playback::Ended => {
@@ -287,11 +281,11 @@ impl Media {
                     ..*timed
                 }))
             }
-            (Media::Timed(timed), R::Ended) => Some(Media::Timed(Timed {
-                playback: Playback::Ended,
-                position: timed.duration.unwrap_or(timed.position),
-                ..*timed
-            })),
+            (Media::Timed(timed), R::Ended) => {
+                let mut timed = *timed;
+                timed.end();
+                Some(Media::Timed(timed))
+            }
 
             (_, R::Failed { reason }) => Some(Media::Failed {
                 reason: reason.clone(),
@@ -311,12 +305,80 @@ impl Timed {
         }
     }
 
-    /// Moves the playhead. A timeline moved off its end is no longer ended.
-    pub(crate) fn seek(&mut self, position: Duration) {
-        self.position = position;
+    /// The timeline `resource` is made with, paused at the start, if the
+    /// engine's guess for it is one. [`Showman::show`] then plays it.
+    ///
+    /// [`Showman::show`]: crate::Showman::show
+    pub fn guessed(resource: &Resource) -> Option<Timed> {
+        match Media::guess(resource) {
+            Media::Timed(timed) => Some(timed),
+            Media::Frames { .. } | Media::Failed { .. } => None,
+        }
+    }
+
+    /// The timeline of `resource` after the stage reports one `duration`
+    /// long, as [`MediaReport::Timeline`] does: `was`, with that length and
+    /// its playhead within it, or, where there was none, a new one paused
+    /// at the start. `None` for inline text, which is slides: the stage
+    /// may say how many it needed, but never that it plays.
+    pub fn reported(
+        resource: &Resource,
+        was: Option<Timed>,
+        duration: Option<Duration>,
+    ) -> Option<Timed> {
+        if resource.location.as_text().is_some() {
+            return None;
+        }
+        Some(match was {
+            Some(was) => {
+                let now = Timed { duration, ..was };
+                Timed {
+                    position: now.within(was.position),
+                    ..now
+                }
+            }
+            None => Timed::start(duration),
+        })
+    }
+
+    /// `at`, kept within the length where it is known.
+    pub fn within(&self, at: Duration) -> Duration {
+        self.duration.map_or(at, |end| at.min(end))
+    }
+
+    /// Moves the playhead, clamped to the length when known. A timeline
+    /// moved off its end is no longer ended.
+    pub fn seek(&mut self, position: Duration) {
+        self.position = self.within(position);
         if self.playback == Playback::Ended {
             self.playback = Playback::Paused;
         }
+    }
+
+    /// Plays, as [`Showman::play`] does: from the start once ended.
+    ///
+    /// [`Showman::play`]: crate::Showman::play
+    pub fn play(&mut self) {
+        if self.playback == Playback::Ended {
+            self.position = Duration::ZERO;
+        }
+        self.playback = Playback::Playing;
+    }
+
+    /// Pauses, as [`Showman::pause`] does: changes nothing once ended.
+    ///
+    /// [`Showman::pause`]: crate::Showman::pause
+    pub fn pause(&mut self) {
+        if self.playback == Playback::Playing {
+            self.playback = Playback::Paused;
+        }
+    }
+
+    /// Reaches the end, as the stage's [`MediaReport::Ended`] does: the
+    /// playhead goes to the end, where its length is known.
+    pub fn end(&mut self) {
+        self.playback = Playback::Ended;
+        self.position = self.duration.unwrap_or(self.position);
     }
 }
 
