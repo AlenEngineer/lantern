@@ -59,10 +59,9 @@ A warning never borrows a state's colour: amber is on stage and red is
 blackout, so a warning in either would read as one of them.
 
 Solid `primary` is kept for the play button, the progress bar of what
-plays, and the one call to action on a screen, such as Show's next step
-(`widgets::primary_cta`, 44px tall, bold `on_primary` text). A state is
-never colour alone: the on-stage step has a ●, the next one a ○, and the
-chips say "live", "blackout" or "empty".
+plays, and the one call to action on a screen. A state is never colour
+alone: the on-stage step has a ●, the next one a ○, and the chips say
+"live", "blackout" or "empty".
 
 On stage is `tertiary`, a pinned amber, not the red of a broadcast tally,
 because red is blackout's. On the mode switch Plan is solid `primary`
@@ -146,15 +145,42 @@ in the middle, and come out on the stage on the right.
   picked, it closes. The step's row stays a row; in a run the picked
   step's settings are a card under it.
 
-Show still draws the three cards described below.
+## Show: the spine
+
+In Show the window has two columns under the strip: the spine and its
+side. They are panes of one card, with a line under the strip.
+
+- The spine is the middle and the widest. A plan played is a road down
+  it, its sections as headers; with no plan it is what has been shown so
+  far, each with the time it went on. What is on the projector is an
+  amber card on the road: a ● chip, its title in `tertiary`, and its
+  pages or slides as pictures to click, the one on stage ringed in amber,
+  the one the next press shows ringed in `primary` with ○ and its key.
+  **Undo take** says what it puts back.
+- Under what is on, in order: what is lined up (a dashed ring, "off the
+  plan", "Esc drops it"), the search as a row of the spine, the way back
+  to the plan after a detour ("Back to the plan: … exactly where you
+  left it"), and **○ Next press** with what it does in words. The search
+  says what Enter does there: **Enter shows it** with no plan or in a
+  slot for searching, **Enter lines it up** in a plan.
+- What is on stays on a reading line, about 120px under the spine's top,
+  as the show goes on. Scrolled away from it, **Back to now · Home**
+  floats over the spine. A plan's standby things are a bar at its foot.
+- A slot for searching, when the plan reaches it, is the amber card with
+  the search in it.
+- The side is 440px wide, down to 320 when the window is narrow: the
+  clock, **On the projector** with its chip and the picture ringed in
+  amber, what is on in words and **Clear the stage**, then **Preview**,
+  what the next press or Enter puts on, ringed in `primary`, with what it
+  is in words beside it.
+- With no plan the strip names the show (**Unsaved show · Ctrl+O**), and
+  Ctrl+O lists the plans on the spine, each played with Enter.
 
 ## Shape and space
 
-- In Show the window is a ground (`surface`, darkened) with three
-  cards on it: the strip, the plan and the stage. A card is `surface` with
-  22px corners (the strip is a pill), a hairline of light and a shadow,
-  10px from its neighbours and 12px from the window's edge. No lines
-  divide a card.
+- A card is `surface` with 22px corners (the strip is a pill), a hairline
+  of light and a shadow, 10px from its neighbours and 12px from the
+  window's edge. No lines divide a card but the one under the strip.
 - With **Glass** on, the ground and the cards let the desktop show through,
   the cards less than the ground so text on them reads.
 - The strip is a card's colour, with a shadow and no outline. A panel

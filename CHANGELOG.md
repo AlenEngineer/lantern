@@ -709,6 +709,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the new `show-mode` (Ctrl+2), and `run-mode` is let go. Where Lantern
   can't list the screens (Windows, X11), opening in Show leaves the stage
   window closed until something is shown or a plan is played.
+- Show is laid out as a spine: the plan (or, with no plan, what was
+  shown) runs down the middle, and what is on the projector is an amber
+  card on it with its pages to click, the one on stage marked live and
+  the one the next press shows marked next. Under it come what is lined
+  up, the search, the way back to the plan after a detour, and **Next
+  press**, saying in words what PgDn or Space will do. What is on stays at
+  one reading height as the show goes on, and **Back to now** (Home)
+  brings it back after scrolling. A slot for searching opens its search
+  in its card. The projector, what is on in words, **Clear the stage**
+  and the preview of the next press are a column on the right; the plan
+  pane, the stage pane and the floating search of Run are gone. With no
+  plan the strip says **Unsaved show · Ctrl+O**, and Ctrl+O lists the
+  plans on the spine: Enter plays the one picked. A plan's name still
+  being typed is kept on switching to Show.
 - While the projector is black, Next and Back (PgDn, PgUp, a clicker) only
   lift the black, onto the same slide: they no longer move on behind it,
   and a video ending behind the black no longer takes the plan on.

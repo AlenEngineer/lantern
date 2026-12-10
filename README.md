@@ -28,6 +28,8 @@ puts all of that in one place:
 - **Two modes: Plan and Show.** It opens in Show, ready to look something
   up and put it on: with no plan Enter shows it at once, and what you show
   can be kept as a plan afterwards. Plan builds the plan you then play.
+  In Show the plan runs down the middle as a spine: what is on, what the
+  next press does, and the way back after a detour are always in sight.
 - **Two windows.** The operator's dashboard and the audience's stage are
   separate. The stage shows only what you *take* to it. A preview lets you
   check a search result before anyone sees it.
