@@ -4,13 +4,11 @@
 //! (`MAX_SYNC_SIZE` in `iced_wgpu` 0.14's `image/cache.rs`): a frame or two
 //! of black on the projector at the cut, seen going from a PDF to a photo.
 //!
-//! A [`Resident`] keeps two kinds of picture on the card while it stays in
-//! the view. What the stage shows now is uploaded while the view is laid
-//! out, before the frame is drawn, so it is drawn in that frame: at once
-//! for one put there ahead. What may be cut to next is handed to iced's
-//! own upload thread, so it never holds up the frame of a cut. Each window
-//! has its own card cache, so iced's `image::allocate`, which goes to the
-//! first window, can't do this.
+//! A [`Resident`] hands what may be cut to next to iced's upload thread,
+//! and keeps it on the card while it stays in the view, so the stage's
+//! [`still`](crate::output::still) draws it the frame it is cut to. Each
+//! window has its own card cache, so iced's `image::allocate`, which goes
+//! to the first window, can't do this.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -24,34 +22,27 @@ use iced::{Element, Length, Rectangle, Size, mouse};
 
 /// Draws nothing; keeps its pictures on the window's graphics card.
 pub struct Resident {
-    now: Vec<Handle>,
     ahead: Vec<Handle>,
 }
 
-/// `now` put on the window's graphics card before this frame is drawn,
-/// and `ahead` put there as soon as iced can, both kept there while this
-/// is in the view. Only decoded pictures: uploading one takes
-/// milliseconds, while decoding one from its file here would stall every
-/// window.
-pub fn resident<'a, Message: 'a>(
-    now: impl IntoIterator<Item = Handle>,
-    ahead: impl IntoIterator<Item = Handle>,
-) -> Element<'a, Message> {
+/// `ahead` put on the window's graphics card as soon as iced can, and kept
+/// there while this is in the view. Only decoded pictures: uploading one
+/// takes milliseconds, while decoding one from its file here would stall
+/// every window.
+pub fn resident<'a, Message: 'a>(ahead: impl IntoIterator<Item = Handle>) -> Element<'a, Message> {
     let decoded = |picture: &Handle| matches!(picture, Handle::Rgba { .. });
     Element::new(Resident {
-        now: now.into_iter().filter(decoded).collect(),
         ahead: ahead.into_iter().filter(decoded).collect(),
     })
 }
 
 /// What holds the pictures on the card: the renderer may drop a picture
-/// only once its last allocation is gone. Those ahead land from iced's
-/// upload thread, hence the locks.
+/// only once its last allocation is gone. They land from iced's upload
+/// thread, hence the locks.
 #[derive(Default)]
 struct Held {
-    now: Vec<Allocation>,
     ahead: Arc<Mutex<HashMap<Id, Allocation>>>,
-    /// Those ahead asked for and not landed yet.
+    /// Those asked for and not landed yet.
     asked: Arc<Mutex<HashSet<Id>>>,
 }
 
@@ -74,16 +65,10 @@ where
     fn layout(
         &mut self,
         tree: &mut Tree,
-        renderer: &Renderer,
+        _renderer: &Renderer,
         _limits: &layout::Limits,
     ) -> layout::Node {
         let held = tree.state.downcast_mut::<Held>();
-        // Blocks until each is on the card: at once for one there already.
-        held.now = self
-            .now
-            .iter()
-            .filter_map(|picture| renderer.load_image(picture).ok())
-            .collect();
         // Those no longer ahead are let go, and dropped if they land.
         let ahead: HashSet<Id> = self.ahead.iter().map(Handle::id).collect();
         lock(&held.ahead).retain(|id, _| ahead.contains(id));
@@ -101,6 +86,8 @@ where
         _cursor: mouse::Cursor,
         _viewport: &Rectangle,
     ) {
+        // Asked for here, since `allocate_image` needs the renderer
+        // mutably, which only drawing has.
         let held = tree.state.downcast_ref::<Held>();
         for picture in &self.ahead {
             let id = picture.id();
@@ -118,6 +105,6 @@ where
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

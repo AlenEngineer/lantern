@@ -5,9 +5,10 @@
 //! it is drawn, drawing nothing there until it has: half a second of black
 //! on the projector at every page turn. So the pages the stage may show
 //! next are decoded here ahead, on worker threads, and the stage shows what
-//! was on until the page turned to is ready ([`Pages::face`]): a moment,
-//! the time a page takes to decode. A PDF still being turned into pages
-//! holds nothing up: the stage shows its background meanwhile, as before.
+//! was on, where it may stand in, until the page turned to is ready
+//! ([`Pages::face`]): a moment, the time a page takes to decode. A PDF
+//! still being turned into pages holds nothing up: the stage shows its
+//! background meanwhile, as before.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -58,6 +59,11 @@ pub struct Pages {
     pixels: HashMap<PathBuf, Handle>,
     /// Those being decoded now.
     decoding: HashSet<PathBuf>,
+    /// The one page being decoded for the stage, as the page on it, not
+    /// ahead. A page turned to meanwhile waits for it, so one held key
+    /// never has more than one such decode running; once it is done, the
+    /// latest page turned to is decoded, and those passed over never are.
+    for_stage: Option<PathBuf>,
     /// The pages shown lately, the latest last: [`RECENT`] of them stay
     /// decoded while they aren't wanted.
     recent: VecDeque<PathBuf>,
@@ -68,9 +74,16 @@ pub struct Pages {
     /// the one cut to.
     up_next: HashSet<PathBuf>,
     /// The still the stage shows: the picture or page on, or, while the
-    /// page turned to is still being decoded, the one that was on, so the
-    /// stage never shows black in between.
+    /// page turned to is still being decoded, its stand-in
+    /// ([`Pages::stand_in`]); nothing, when nothing may stand in for it
+    /// ([`may_stand_in`]).
     face: Option<Face>,
+    /// What stays on while a page is readied: the face, but for a page
+    /// that couldn't be decoded, which iced can't draw either, so turned
+    /// past such a page the stage shows the still before it, not black.
+    /// It stands in for a page of its own scene; for one of another, only
+    /// while it is the face, so no still comes back that wasn't on.
+    stand_in: Option<Face>,
 }
 
 /// A still on the stage: its pixels, the scene it is shown for, and the
@@ -140,30 +153,55 @@ impl Pages {
     }
 
     /// Follows what is on: the picture, or the page once it's decoded.
-    /// While the page is being decoded, and only then, what was on stays
-    /// on: of the same scene, or of any for a page laid out alone. Gives
-    /// the same face however often it is called.
+    /// While the page is being readied ([`Pages::readying`]), and only
+    /// then, what was on stays on: of the same scene, or of any for a page
+    /// laid out alone; never a page that couldn't be decoded
+    /// ([`Pages::stand_in`]). With nothing to stay on, nothing is drawn
+    /// meanwhile rather than its file, which iced would decode a second
+    /// time, alongside the decode running, and so later (#413). Gives the
+    /// same face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
-        let held = self.face.take();
-        self.face = match shown {
+        let mut broken = false;
+        let face = match shown {
             Shown::Nothing => None,
             Shown::Picture(scene, picture) => Some(Face::of(*scene, picture)),
             Shown::Page {
                 scene, at, alone, ..
-            } => Some(match file(at) {
+            } => match file(at) {
                 Some(file) => match self.pixels.get(file) {
-                    Some(page) => Face::of(*scene, page),
-                    None => held
-                        .filter(|held| {
-                            self.decoding.contains(file) && (held.from == *scene || *alone)
-                        })
-                        .map(|held| Face { on: *scene, ..held })
-                        // Not being decoded: drawn from its file, as before.
-                        .unwrap_or_else(|| Face::of(*scene, at)),
+                    Some(page) => {
+                        // Decoded pages are pixels; one that couldn't be is
+                        // its file.
+                        broken = matches!(page, Handle::Path(..));
+                        Some(Face::of(*scene, page))
+                    }
+                    None if self.readying(file) => {
+                        let on = self.face.as_ref().map(|face| face.picture.id());
+                        self.stand_in
+                            .clone()
+                            .filter(|held| {
+                                let was_on = on == Some(held.picture.id());
+                                may_stand_in(held.from, *scene, *alone && was_on)
+                            })
+                            .map(|held| Face { on: *scene, ..held })
+                    }
+                    // Not being decoded: drawn from its file, as before.
+                    None => Some(Face::of(*scene, at)),
                 },
-                None => Face::of(*scene, at),
-            }),
+                None => Some(Face::of(*scene, at)),
+            },
         };
+        if !broken {
+            self.stand_in = face.clone();
+        }
+        self.face = face;
+    }
+
+    /// Whether the page in `file`, on stage and not decoded yet, will be:
+    /// it is being decoded, or waits for the page being decoded for the
+    /// stage ([`Pages::ready`] starts it after that one).
+    fn readying(&self, file: &Path) -> bool {
+        self.decoding.contains(file) || self.for_stage.is_some()
     }
 
     /// Notes that the page in `file` was shown: the latest of those
@@ -180,10 +218,23 @@ impl Pages {
     }
 
     /// Readies the pages the stage may show next: decodes the page on
-    /// stage, then, with `room` in the memory budget, those either side of
-    /// it and the first of each paged file in `next`. Lets go of the pages
-    /// no longer wanted, but for the few shown lately.
-    pub fn ready(&mut self, shown: &Shown, next: &[Handle], room: bool) -> iced::Task<PageReady> {
+    /// stage, then, once it is decoded and with room in the memory
+    /// budget, those either side of it and the first of each paged file
+    /// in `next`, so the one the stage waits for never shares the
+    /// processor with them. The latest page turned to wins: while a page
+    /// turned to before it is still being decoded for the stage, it waits
+    /// for that decode rather than running beside it, as holding a key
+    /// down would have dozens run at once and none in time. Lets go of the
+    /// pages no longer wanted, but
+    /// for the few shown lately. `room` says whether one more page fits
+    /// beside the memory the decoded pages take.
+    pub fn ready(
+        &mut self,
+        shown: &Shown,
+        next: &[Handle],
+        room: impl FnOnce(usize) -> bool,
+    ) -> iced::Task<PageReady> {
+        let room = room(self.bytes());
         let wanted = self.wanted(shown, next);
         if let Shown::Page { at, .. } = shown
             && let Some(file) = file(at).filter(|file| self.pixels.contains_key(*file))
@@ -194,10 +245,20 @@ impl Pages {
         self.pixels.retain(|file, _| {
             wanted.iter().any(|(want, _)| want == file) || (room && recent.contains(file))
         });
+        let waiting = wanted
+            .iter()
+            .any(|(file, now)| *now && !self.pixels.contains_key(file));
         let mut tasks = Vec::new();
         for (file, now) in wanted {
-            if self.pixels.contains_key(&file) || self.decoding.contains(&file) || !(now || room) {
+            if self.pixels.contains_key(&file)
+                || self.decoding.contains(&file)
+                || !(now || (room && !waiting))
+                || (now && self.for_stage.is_some())
+            {
                 continue;
+            }
+            if now {
+                self.for_stage = Some(file.clone());
             }
             self.decoding.insert(file.clone());
             tasks.push(decode(file));
@@ -205,10 +266,22 @@ impl Pages {
         iced::Task::batch(tasks)
     }
 
-    /// A page was decoded: kept if it is still wanted. One that couldn't
-    /// be is drawn from its file, as before: iced says why it can't.
-    pub fn decoded(&mut self, page: PageReady, shown: &Shown, next: &[Handle]) {
+    /// A page was decoded: kept if it is still wanted, as one turned past
+    /// may no longer be. One that couldn't be is drawn from its file, as
+    /// before: iced says why it can't. Then readies what waited for it,
+    /// the latest page turned to first ([`Pages::ready`], which `room` is
+    /// for).
+    pub fn decoded(
+        &mut self,
+        page: PageReady,
+        shown: &Shown,
+        next: &[Handle],
+        room: impl FnOnce(usize) -> bool,
+    ) -> iced::Task<PageReady> {
         self.decoding.remove(&page.file);
+        if self.for_stage.as_ref() == Some(&page.file) {
+            self.for_stage = None;
+        }
         let pixels = page.pixels.unwrap_or_else(|err| {
             crate::log(format!("stage: can't decode a page: {err}"));
             Handle::from_path(&page.file)
@@ -220,21 +293,17 @@ impl Pages {
         {
             self.pixels.insert(page.file, pixels);
         }
+        self.ready(shown, next, room)
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
-    /// picture, the page it's at, or, while that is being readied, what
-    /// was on before.
+    /// picture, the page it's at, or, while that is being decoded, what
+    /// was on before where it may stand in, and nothing where it may not.
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.face
             .as_ref()
             .filter(|face| face.on == scene)
             .map(|face| &face.picture)
-    }
-
-    /// The still the stage shows, for any scene.
-    pub fn shown(&self) -> Option<&Handle> {
-        self.face.as_ref().map(|face| &face.picture)
     }
 
     /// The pages decoded ahead, to put on the graphics card before they
@@ -252,6 +321,15 @@ impl Pages {
     pub fn has(&self, file: &Path) -> bool {
         self.pixels.contains_key(file)
     }
+}
+
+/// Whether a still of scene `from` may stay on while the still of scene
+/// `to` is readied: one of the same scene, or of any for a still laid out
+/// `alone`, filling the stage. In a layout, it would stand beside the
+/// wrong thing. [`crate::output::still`] holds by the same rule while the
+/// still goes onto the graphics card.
+pub fn may_stand_in(from: SceneId, to: SceneId, alone: bool) -> bool {
+    from == to || alone
 }
 
 /// The file a page is drawn from, while it isn't decoded.

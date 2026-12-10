@@ -522,11 +522,19 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   What it cuts to is ready before the cut. The plan's pictures and the
   next step are loaded ahead. A PDF's or a deck's pages are decoded
   around the one on stage, and the first page of one coming up next
-  (`output/pages.rs`). The stage window puts the picture or page on
-  program, those pages and the pictures that may go on next on its
-  graphics card (`output/resident.rs`), so iced draws them in the frame
-  they are cut to; a layout's second picture isn't covered yet. Until a
-  page turned to is ready, what was on stays on.
+  (`output/pages.rs`). The stage window puts those pages and the
+  pictures that may go on next on its graphics card ahead, through
+  iced's upload thread (`output/resident.rs`), so it draws them in the
+  frame they are cut to; a layout's second picture isn't covered yet.
+  Nothing is uploaded on the app's own thread, which would freeze every
+  window. What was on stays on until the page turned to is decoded
+  (`output/pages.rs`). The latest page turned to wins: one page at a time
+  is decoded for the stage, so a held key goes as fast as one decode to
+  where it is let go, and pages passed over meanwhile never go on. What
+  was on stays on too while a still goes onto the card, for at most half
+  a second from the last turn (`output/still.rs`). In a layout, only a
+  still of the same scene stays on. The dashboard's miniature of a layout
+  draws its stills the same way, with nothing put on its card ahead.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 - Show mode always runs a show, of a plan or of none, kept in

@@ -8,6 +8,7 @@ use lantern_engine::{Look, Media};
 use crate::handlers::FeedMsg;
 use crate::output::fit;
 use crate::output::resident::resident;
+use crate::output::still::{self, still};
 use crate::stage::Content;
 use crate::ui::length;
 use crate::{App, Message, stage};
@@ -49,8 +50,7 @@ impl App {
     pub(crate) fn stage_view(&self) -> Element<'_, Message> {
         // What may be cut to next is on the graphics card already, so it
         // shows the frame it's cut to.
-        let (now, ahead) = self.media.resident();
-        stack![self.stage_shown(), resident(now, ahead)].into()
+        stack![self.stage_shown(), resident(self.media.resident())].into()
     }
 
     /// The stage as the audience sees it.
@@ -92,12 +92,18 @@ impl App {
             match (&scene.media, self.scene_text(scene)) {
                 (Media::Failed { .. }, _) => nothing(),
                 (_, Some(body)) => (slide(look, body, &kind), Over::Text),
-                // A picture, or the page the stage is at once it's decoded:
-                // until then, what was on stays on, never black between.
+                // A picture, or the page the stage is at once it's decoded
+                // and on the card: until then, what was on stays on where it
+                // may stand in, never black between; else nothing. `still`
+                // keeps what was on only while this view keeps its shape
+                // (see its doc).
                 (_, None) => match self.media.content(scene.id) {
                     Some(Content::Image(_) | Content::Pages(_)) => {
                         match self.media.face(scene.id) {
-                            Some(face) => (fit(image(face.clone())), Over::Media),
+                            Some(face) => (
+                                still(face.clone(), scene.id, scene.layout.is_one()),
+                                Over::Media,
+                            ),
                             None => nothing(),
                         }
                     }
@@ -339,7 +345,7 @@ pub(crate) fn fit(image: image::Image<image::Handle>) -> Element<'static, Messag
     image
         .width(Fill)
         .height(Fill)
-        .content_fit(ContentFit::Contain)
+        .content_fit(still::FIT)
         .into()
 }
 
