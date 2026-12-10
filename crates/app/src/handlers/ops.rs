@@ -82,20 +82,19 @@ impl App {
                 }
                 Task::none()
             }
-            // The black lifted, or the next slide of what is on. Off the
-            // plan (a show with none, or a detour) as the operator works
-            // the stage; on it as the plan's own press.
-            NextPress::Lift | NextPress::Frame { .. } if self.unplanned() || self.on_a_detour() => {
-                let turned = engine.next_frame();
-                if self.unplanned() {
-                    if turned || self.stage.picture().is_some() {
-                        self.searching.stepping = true;
-                    }
-                    return Task::none();
+            // The black lifted, or the next slide of what is on, off the
+            // plan as the operator works the stage. With no plan, the
+            // arrows are the stage's even at the last slide.
+            NextPress::Lift | NextPress::Frame { .. } if self.unplanned() => {
+                if engine.next_frame() || self.stage.picture().is_some() {
+                    self.searching.stepping = true;
                 }
-                // Pressed faster than the dashboard heard of the last
-                // slide: that was the detour's last, so back to the plan.
-                if !turned {
+                Task::none()
+            }
+            // On a detour. Pressed faster than the dashboard heard of the
+            // last slide, that was the detour's last: back to the plan.
+            NextPress::Lift | NextPress::Frame { .. } if self.on_a_detour() => {
+                if !engine.next_frame() {
                     engine.back_to_plan();
                 }
                 self.searching.stepping = true;
