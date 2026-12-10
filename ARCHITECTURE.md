@@ -522,14 +522,14 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   iced's upload thread (`output/resident.rs`), so it draws them in the
   frame they are cut to; a layout's second picture isn't covered yet.
   Nothing is uploaded on the app's own thread, which would freeze every
-  window. What was on stays on until a page turned to is decoded, or one
-  turned to on the way there, as holding a key down turns pages faster
-  than they decode; those are decoded one at a time, each going on as it
-  is (`output/pages.rs`). It stays on too while a still goes onto the
-  card, for at most half a second from the last turn
-  (`output/still.rs`). In a layout, only a still of the same scene stays
-  on. The dashboard's miniature of a layout draws its stills the same
-  way, with nothing put on its card ahead.
+  window. What was on stays on until the page turned to is decoded
+  (`output/pages.rs`). The latest page turned to wins: one page at a time
+  is decoded for the stage, so a held key goes as fast as one decode to
+  where it is let go, and pages passed over meanwhile never go on. What
+  was on stays on too while a still goes onto the card, for at most half
+  a second from the last turn (`output/still.rs`). In a layout, only a
+  still of the same scene stays on. The dashboard's miniature of a layout
+  draws its stills the same way, with nothing put on its card ahead.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 - Each run of a plan, and each stay in Live, is a service with its show

@@ -2130,8 +2130,7 @@ impl Stage {
 
     /// What the stage shows of `scene`, a picture or a paged file: its
     /// picture, the page it's at, or, while that is being decoded, what
-    /// was on before, or a page turned past since, where it may stand in,
-    /// and nothing where nothing may.
+    /// was on before where it may stand in, and nothing where nothing may.
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.pages.face(scene)
     }
@@ -2822,148 +2821,80 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_page_turned_past_that_could_not_be_decoded_leaves_what_was_on() {
-        let (engine, mut stage, _, files) = picture_then_pdf();
+    /// The PDF of `pages` pages on stage at its first page, decoded, with
+    /// the second being decoded ahead.
+    fn on_a_pdf(pages: usize) -> (Engine, Stage, Vec<PathBuf>, Handle) {
+        let (engine, mut stage, _, files) = picture_then_pdf_of(pages);
         engine.next();
         let _load = stage.program_changed(&engine.stage(), &engine);
         let _decode = stage.ready_pages(&engine.stage());
         let (first, one) = decoded(&files[0]);
         let _decode = stage.page_ready(first, &engine.stage());
         assert_eq!(face(&mut stage, &engine), Some(one.clone()));
-
-        // A key held down: two turns before either page is decoded.
-        for frame in [1, 2] {
-            assert_eq!(engine.next(), lantern_engine::Moved::Frame(frame));
-            let _decode = stage.frame_changed(&engine.stage());
-            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
-        }
-        let broken = PageReady::of(&files[1], Err("not a PNG".into()));
-        let _decode = stage.page_ready(broken, &engine.stage());
-        assert_eq!(
-            face(&mut stage, &engine),
-            Some(one),
-            "one that couldn't be decoded leaves what was on"
-        );
+        assert!(stage.pages.decoding(&files[1]), "decoded ahead");
+        (engine, stage, files, one)
     }
 
-    #[test]
-    fn a_page_turned_past_goes_on_once_it_decodes_while_the_stage_waits() {
-        let (engine, mut stage, _, files) = picture_then_pdf();
-        engine.next();
-        let _load = stage.program_changed(&engine.stage(), &engine);
-        let _decode = stage.ready_pages(&engine.stage());
-        let (first, one) = decoded(&files[0]);
-        let _decode = stage.page_ready(first, &engine.stage());
-        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
-
-        // A key held down: two turns before either page is decoded.
-        for frame in [1, 2] {
-            assert_eq!(engine.next(), lantern_engine::Moved::Frame(frame));
-            let _decode = stage.frame_changed(&engine.stage());
-            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
-        }
-        let (second, two) = decoded(&files[1]);
-        let _decode = stage.page_ready(second, &engine.stage());
-        assert_eq!(
-            face(&mut stage, &engine),
-            Some(two),
-            "the page passed shows while the stage waits for the last"
-        );
-        let (third, three) = decoded(&files[2]);
-        let _decode = stage.page_ready(third, &engine.stage());
-        assert_eq!(face(&mut stage, &engine), Some(three));
-    }
-
-    #[test]
-    fn a_page_turned_past_never_goes_on_after_one_turned_to_later() {
-        let (engine, mut stage, _, files) = picture_then_pdf_of(4);
-        engine.next();
-        let _load = stage.program_changed(&engine.stage(), &engine);
-        let _decode = stage.ready_pages(&engine.stage());
-        let (first, one) = decoded(&files[0]);
-        let _decode = stage.page_ready(first, &engine.stage());
-        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
-
-        // A key held down, then the other way: pages 2, 3, 4, 3, 2.
-        for _ in 0..3 {
+    /// Turns the page `times`, as a held key does, faster than pages
+    /// decode.
+    fn turn(engine: &Engine, stage: &mut Stage, times: usize) {
+        for _ in 0..times {
             engine.next();
             let _decode = stage.frame_changed(&engine.stage());
-            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+            face(stage, engine);
         }
-        for _ in 0..2 {
-            engine.prev();
-            let _decode = stage.frame_changed(&engine.stage());
-            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+    }
+
+    #[test]
+    fn the_latest_page_turned_to_wins_and_pages_passed_over_never_go_on() {
+        let (engine, mut stage, files, one) = on_a_pdf(4);
+        turn(&engine, &mut stage, 3);
+        assert!(stage.pages.decoding(&files[2]), "decoded for the stage");
+        assert!(
+            !stage.pages.decoding(&files[3]),
+            "the page on stage waits for it, not running beside it"
+        );
+        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+
+        for passed in [1, 2] {
+            let (page, _) = decoded(&files[passed]);
+            let _decode = stage.page_ready(page, &engine.stage());
+            assert_eq!(
+                face(&mut stage, &engine),
+                Some(one.clone()),
+                "page {} was passed over",
+                passed + 1
+            );
         }
-        let (third, three) = decoded(&files[2]);
-        let _decode = stage.page_ready(third, &engine.stage());
-        assert_eq!(face(&mut stage, &engine), Some(three.clone()));
-        let (fourth, _) = decoded(&files[3]);
+        assert!(stage.pages.decoding(&files[3]), "then the page on stage");
+        let (fourth, four) = decoded(&files[3]);
         let _decode = stage.page_ready(fourth, &engine.stage());
-        assert_eq!(
-            face(&mut stage, &engine),
-            Some(three),
-            "page 4 was last turned to before page 3 was"
-        );
+        assert_eq!(face(&mut stage, &engine), Some(four));
     }
 
     #[test]
-    fn a_page_turned_past_goes_on_though_one_after_it_could_not_be_decoded() {
-        let (engine, mut stage, _, files) = picture_then_pdf_of(4);
-        engine.next();
-        let _load = stage.program_changed(&engine.stage(), &engine);
-        let _decode = stage.ready_pages(&engine.stage());
-        let (first, one) = decoded(&files[0]);
-        let _decode = stage.page_ready(first, &engine.stage());
-        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
-
-        for _ in 0..3 {
-            engine.next();
-            let _decode = stage.frame_changed(&engine.stage());
-            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
-        }
+    fn a_page_passed_over_that_could_not_be_decoded_holds_nothing_up() {
+        let (engine, mut stage, files, one) = on_a_pdf(4);
+        turn(&engine, &mut stage, 3);
         let broken = PageReady::of(&files[2], Err("not a PNG".into()));
         let _decode = stage.page_ready(broken, &engine.stage());
         assert_eq!(face(&mut stage, &engine), Some(one));
-        let (second, two) = decoded(&files[1]);
-        let _decode = stage.page_ready(second, &engine.stage());
-        assert_eq!(
-            face(&mut stage, &engine),
-            Some(two),
-            "nothing turned to after it went on"
-        );
+        assert!(stage.pages.decoding(&files[3]));
+        let (fourth, four) = decoded(&files[3]);
+        let _decode = stage.page_ready(fourth, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(four));
     }
 
     #[test]
-    fn pages_turned_faster_than_they_decode_are_decoded_one_at_a_time() {
-        let (engine, mut stage, _, files) = picture_then_pdf_of(4);
-        engine.next();
-        let _load = stage.program_changed(&engine.stage(), &engine);
-        let _decode = stage.ready_pages(&engine.stage());
-        let (first, _) = decoded(&files[0]);
-        let _decode = stage.page_ready(first, &engine.stage());
-        face(&mut stage, &engine);
-
-        // A key held down: page 2 is being decoded (ahead), and the stage
-        // turns on to 3 and 4 before it is.
-        for _ in 0..3 {
-            engine.next();
-            let _decode = stage.frame_changed(&engine.stage());
-            face(&mut stage, &engine);
-        }
-        assert!(stage.pages.decoding(&files[1]));
-        assert!(
-            !stage.pages.decoding(&files[2]) && !stage.pages.decoding(&files[3]),
-            "the pages after it wait, not crowding it"
-        );
-        let (second, two) = decoded(&files[1]);
-        let _decode = stage.page_ready(second, &engine.stage());
-        assert_eq!(face(&mut stage, &engine), Some(two), "it goes on");
+    fn a_page_decoded_ahead_holds_up_no_page_turned_to() {
+        let (engine, mut stage, files, _) = on_a_pdf(4);
+        assert!(engine.goto_frame(3));
+        let _decode = stage.frame_changed(&engine.stage());
         assert!(
             stage.pages.decoding(&files[3]),
-            "then the page on stage is decoded"
+            "decoded at once, beside the page being decoded ahead"
         );
+        assert!(stage.pages.decoding(&files[1]));
     }
 
     #[test]
