@@ -309,6 +309,10 @@ fn note_card<'a>(
         .into()
 }
 
+/// How tall the list of older shows waiting for an answer grows before
+/// it scrolls: about three of them.
+const WAITING_TALL: f32 = 240.0;
+
 /// The name of the plan `show` ran, as it was last settled.
 fn title_of(show: &lantern_engine::Show) -> String {
     show.settled()
@@ -1154,7 +1158,10 @@ impl App {
                 .push(text(asked).size(META).color(p.on_surface))
                 .push(answers(show.id(), keep, drop));
         }
-        for show in older {
+        // However many wait, they scroll under a height of their own, so
+        // the plan stays in sight.
+        let mut rows = column![].spacing(6);
+        for show in &older {
             let day = chrono::DateTime::<chrono::Local>::from(show.started())
                 .format("%a %-d %b at %H:%M")
                 .to_string();
@@ -1162,9 +1169,13 @@ impl App {
                 true => format!("The plan grown in the show of {day}"),
                 false => format!("Changes to “{}” from the show of {day}", title_of(show)),
             };
-            card = card
+            rows = rows
                 .push(text(said).size(META).color(p.on_surface_variant))
                 .push(answers(show.id(), "Keep", "Let go"));
+        }
+        if !older.is_empty() {
+            card =
+                card.push(container(crate::ui::widgets::scrolling(rows)).max_height(WAITING_TALL));
         }
         Some(note_card(p, card))
     }

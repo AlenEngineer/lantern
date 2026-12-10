@@ -203,9 +203,23 @@ impl App {
         // A name still being typed is kept, as Enter would.
         self.plan_files.plans.submit_name(&self.engine.0);
         // A show with no plan ends with Lantern: only a show of a plan cut
-        // short is picked up at the next start.
+        // short is picked up at the next start. What it grew and nobody
+        // kept goes with it, as it always has (Keep it as a plan, Ctrl+S,
+        // keeps it): let go in its log, so it isn't asked about from then
+        // on.
         if self.unplanned() {
+            let show = self.engine.0.show();
             self.engine.0.end_show();
+            if show.has_unanswered_changes()
+                && let Err(err) = self
+                    .engine
+                    .0
+                    .answer_show(show.id(), lantern_engine::Answer::LetGo)
+            {
+                log(format!(
+                    "mode: the show left wasn't let go in its log: {err}"
+                ));
+            }
         }
         if !self.plan_files.plans.flush(&self.engine.0) {
             log("plans: the plan's last changes couldn't be saved on closing");
