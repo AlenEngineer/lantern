@@ -318,6 +318,32 @@ fn labels(plan: &lantern_engine::Plan) -> Vec<String> {
     plan.steps().iter().map(|step| step.label.clone()).collect()
 }
 
+/// The plans saved in `dir` that read, with their files.
+fn plans_in(dir: &Path) -> Vec<(std::path::PathBuf, lantern_engine::Plan)> {
+    let mut plans: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|path| {
+            lantern_engine::Plan::load(&path)
+                .ok()
+                .map(|plan| (path, plan))
+        })
+        .collect();
+    plans.sort_by(|a, b| a.0.cmp(&b.0));
+    plans
+}
+
+/// The steps of each plan saved beside `file`.
+fn beside(file: &Path) -> Vec<Vec<String>> {
+    plans_in(file.parent().unwrap())
+        .into_iter()
+        .filter(|(path, _)| path != file)
+        .map(|(_, plan)| labels(&plan))
+        .collect()
+}
+
 #[test]
 fn ending_a_show_with_no_plan_asks_to_keep_what_it_grew() {
     let home = tempfile::tempdir().unwrap();
@@ -565,11 +591,9 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
     // Kept, it writes over the plan kept during that show: one plan, with
     // the verse.
     let plans = || {
-        std::fs::read_dir(home.path().join("data").join("plans"))
-            .unwrap()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
-            .map(|entry| entry.path())
+        plans_in(&home.path().join("data").join("plans"))
+            .into_iter()
+            .map(|(path, _)| path)
             .collect::<Vec<_>>()
     };
     let before = plans();
@@ -659,14 +683,7 @@ fn keeping_one_shows_changes_during_the_next_is_never_undone_by_keeping_its_own(
         ["Welcome", "Late"],
         "A's changes stay in the plan"
     );
-    let beside: Vec<Vec<String>> = std::fs::read_dir(file.parent().unwrap())
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path != &file && path.extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|path| lantern_engine::Plan::load(&path).ok())
-        .map(|plan| labels(&plan))
-        .collect();
+    let beside = beside(&file);
     assert_eq!(
         beside,
         [vec!["Welcome".to_string(), "Other".to_string()]],
@@ -707,14 +724,7 @@ fn keeping_a_shows_changes_never_writes_over_planning_done_since() {
         ["Welcome", "Photo"]
     );
     // The show's changes are a plan beside it.
-    let beside: Vec<Vec<String>> = std::fs::read_dir(file.parent().unwrap())
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path != &file && path.extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|path| lantern_engine::Plan::load(&path).ok())
-        .map(|plan| labels(&plan))
-        .collect();
+    let beside = beside(&file);
     assert_eq!(beside, [vec!["Welcome".to_string(), "Late".to_string()]]);
     assert!(
         app.service
@@ -801,13 +811,9 @@ fn keeping_a_shows_changes_never_brings_back_a_plan_moved_since() {
     // An untitled plan's file moves when it is named.
     let (app, file) = shown_then_renamed(home.path(), None);
     assert!(!file.exists(), "the old file doesn't come back");
-    let plans: Vec<(String, Vec<String>)> = std::fs::read_dir(file.parent().unwrap())
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|path| lantern_engine::Plan::load(&path).ok())
-        .map(|plan| (plan.title.clone(), labels(&plan)))
+    let plans: Vec<(String, Vec<String>)> = plans_in(file.parent().unwrap())
+        .into_iter()
+        .map(|(_, plan)| (plan.title.clone(), labels(&plan)))
         .collect();
     assert!(
         plans.contains(&("Morning".into(), vec!["Welcome".into()])),
@@ -824,6 +830,47 @@ fn keeping_a_shows_changes_never_brings_back_a_plan_moved_since() {
             .kept
             .as_deref()
             .is_some_and(|said| said.contains("isn't where it was")),
+        "{:?}",
+        app.service.kept
+    );
+}
+
+#[test]
+fn a_grown_plan_put_away_before_the_answer_is_kept_beside_under_its_name() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    key(&mut app, Op::Save);
+    let path = app.service.kept_as.clone().expect("kept mid-show");
+    let title = lantern_engine::Plan::load(&path).unwrap().title;
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    end(&mut app);
+    assert!(app.service.keeping.is_some());
+
+    // The plan it was kept as is deleted before the answer.
+    std::fs::remove_file(&path).unwrap();
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    assert!(!path.exists(), "it doesn't come back");
+    let plans: Vec<(String, Vec<String>)> = plans_in(path.parent().unwrap())
+        .into_iter()
+        .map(|(_, plan)| (plan.title.clone(), labels(&plan)))
+        .collect();
+    assert_eq!(
+        plans,
+        [(
+            format!("{title}, as shown"),
+            vec!["Welcome".into(), "Verse".into()]
+        )]
+    );
+    assert!(
+        app.service
+            .kept
+            .as_deref()
+            .is_some_and(|said| said.starts_with(&format!("“{title}” isn't where it was"))),
         "{:?}",
         app.service.kept
     );

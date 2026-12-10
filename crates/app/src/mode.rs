@@ -71,9 +71,6 @@ pub(crate) struct ModeState {
     /// Where the unnamed plan of the show running was kept, so keeping it
     /// again writes the same plan, not another.
     pub(crate) kept_as: Option<std::path::PathBuf>,
-    /// The plan as prepared when the show of it running started: what its
-    /// changes would go over, if nothing was kept into it since.
-    pub(crate) shown_from: Option<Plan>,
     /// What keeping a plan just did, said until the next show starts.
     pub(crate) kept: Option<String>,
 }
@@ -92,9 +89,11 @@ pub(crate) struct Keeping {
     /// The show had no plan: its copy grew a step for each thing shown,
     /// and is kept as a new plan.
     pub(crate) grown: bool,
-    /// The plan the changes would go over, as it was when the show
-    /// started: changed since (planned on, or another show's changes
-    /// kept into it), it is not written over.
+    /// The plan the changes would go over, as it was: for a show of a
+    /// plan, when the show started (its log's header); for a show with
+    /// no plan, the plan it was kept as, when the show ended. Changed
+    /// since (planned on, or another show's changes kept into it), it is
+    /// not written over.
     pub(crate) under: Option<Plan>,
 }
 
@@ -169,7 +168,6 @@ impl ModeState {
             rehearsed: None,
             keeping: None,
             kept_as: None,
-            shown_from: None,
             kept: None,
         }
     }
@@ -602,10 +600,6 @@ impl App {
             None => self.engine.0.start_show_without_plan(),
         };
         self.service.told_trouble = false;
-        self.service.shown_from = match &started {
-            Ok(_) if self.engine.0.runs_a_plan() => Some(self.engine.0.plan_and_revision().0),
-            _ => None,
-        };
         if let Err(err) = started {
             log(format!("mode: the show didn't start: {err}"));
         }
@@ -632,7 +626,6 @@ impl App {
         engine.rewind();
         // Where this show's plan was kept goes with the show.
         let kept_as = self.service.kept_as.take();
-        let shown_from = self.service.shown_from.take();
         // Kept already, as it is now: nothing more to keep.
         let kept = grown
             && copy.as_ref().is_some_and(|copy| {
@@ -648,11 +641,9 @@ impl App {
                     let under = kept_as.as_ref().and_then(|path| Plan::load(path).ok());
                     (kept_as, under)
                 }
-                // A show picked up after a crash has no start here: the
-                // plan as prepared now stands in.
                 false => (
                     show.plan_ref().and_then(|plan| plan.path.clone()),
-                    shown_from.or_else(|| Some(engine.plan_and_revision().0)),
+                    show.plan_ref().map(|plan| plan.plan.clone()),
                 ),
             };
             self.service.keeping = Some(Keeping {
@@ -819,26 +810,23 @@ impl App {
             (Some(file), false) => Plan::load(file).ok(),
             (None, false) => None,
         };
-        // Planned on since the show ended (its steps, its look, its
-        // times, anything but its name), or gone from where it was (put
-        // away, or moved when it was named), that plan isn't written
-        // over: what was done since would go, or what was put away would
-        // come back. The show's plan is kept beside it.
-        let changed = match (&keeping.under, &now) {
+        // Changed since `under` (its steps, its look, its times, anything
+        // but its name: planned on, or another show's changes kept into
+        // it), or gone from where it was (put away, or moved when it was
+        // named), that plan isn't written over: what was done since would
+        // go, or what was put away would come back. The show's plan is
+        // kept beside it, named for that plan.
+        let since = match (&keeping.under, &now) {
             (Some(under), Some(now)) => {
                 let mut was = under.clone();
                 was.title.clone_from(&now.title);
-                was != *now
+                (was != *now).then(|| (now.title.clone(), "was changed since the show"))
             }
-            (Some(_), None) => true,
-            (None, _) => false,
+            (Some(under), None) => Some((under.title.clone(), "isn't where it was")),
+            (None, _) => None,
         };
-        if changed {
+        if let Some((title, since)) = since {
             log("mode: the plan changed since the show; its changes are kept beside it");
-            let (title, since) = match now {
-                Some(plan) => (plan.title, "was changed since the show"),
-                None => (keeping.copy.title.clone(), "isn't where it was"),
-            };
             keeping.copy.title = format!("{title}, as shown");
             self.service.kept = Some(match self.plan_files.plans.store().adopt(keeping.copy) {
                 Ok(path) => format!(
