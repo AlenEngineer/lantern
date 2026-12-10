@@ -6,8 +6,9 @@
 //! on the projector at every page turn. So the pages the stage may show
 //! next are decoded here ahead, on worker threads, and the stage shows what
 //! was on, where it may stand in, until the page turned to is ready
-//! ([`Pages::face`]): a moment, the time a page takes to decode. A PDF still being turned into pages
-//! holds nothing up: the stage shows its background meanwhile, as before.
+//! ([`Pages::face`]): a moment, the time a page takes to decode. A PDF
+//! still being turned into pages holds nothing up: the stage shows its
+//! background meanwhile, as before.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
