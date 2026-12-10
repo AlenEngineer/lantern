@@ -2936,6 +2936,37 @@ mod tests {
     }
 
     #[test]
+    fn pages_turned_faster_than_they_decode_are_decoded_one_at_a_time() {
+        let (engine, mut stage, _, files) = picture_then_pdf_of(4);
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        let (first, _) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        face(&mut stage, &engine);
+
+        // A key held down: page 2 is being decoded (ahead), and the stage
+        // turns on to 3 and 4 before it is.
+        for _ in 0..3 {
+            engine.next();
+            let _decode = stage.frame_changed(&engine.stage());
+            face(&mut stage, &engine);
+        }
+        assert!(stage.pages.decoding(&files[1]));
+        assert!(
+            !stage.pages.decoding(&files[2]) && !stage.pages.decoding(&files[3]),
+            "the pages after it wait, not crowding it"
+        );
+        let (second, two) = decoded(&files[1]);
+        let _decode = stage.page_ready(second, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(two), "it goes on");
+        assert!(
+            stage.pages.decoding(&files[3]),
+            "then the page on stage is decoded"
+        );
+    }
+
+    #[test]
     fn a_page_being_decoded_with_nothing_to_hold_is_not_drawn_from_its_file() {
         let (engine, mut stage, _, files) = picture_then_pdf();
         // A text slide, then the PDF shown again while its page is being

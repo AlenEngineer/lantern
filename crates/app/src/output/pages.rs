@@ -149,7 +149,8 @@ impl Pages {
     }
 
     /// Follows what is on: the picture, or the page once it's decoded.
-    /// While the page is being decoded, and only then, what was on stays
+    /// While the page is being decoded, or waits for pages turned past
+    /// to be, and only then, what was on stays
     /// on: of the same scene, or of any for a page laid out alone. With
     /// nothing to stay on, nothing is drawn meanwhile rather than its
     /// file, which iced would decode a second time, alongside the decode
@@ -167,7 +168,7 @@ impl Pages {
             } => match file(at) {
                 Some(file) => match self.pixels.get(file) {
                     Some(page) => Some(Face::of(*scene, page)),
-                    None if self.decoding.contains(file) => {
+                    None if self.decoding.contains(file) || self.passing() => {
                         holding = true;
                         if self
                             .passed
@@ -190,6 +191,13 @@ impl Pages {
         }
     }
 
+    /// Whether pages turned past are still decoding while the stage waits:
+    /// the page on stage waits for them to be decoded ([`Pages::ready`]),
+    /// and what was on stays on meanwhile, as while it is decoded itself.
+    fn passing(&self) -> bool {
+        !self.passed.is_empty() && !self.decoding.is_empty()
+    }
+
     /// Notes that the page in `file` was shown: the latest of those
     /// shown lately.
     fn seen(&mut self, file: &Path) {
@@ -207,9 +215,13 @@ impl Pages {
     /// stage, then, once it is decoded and with room in the memory
     /// budget, those either side of it and the first of each paged file
     /// in `next`, so the one the stage waits for never shares the
-    /// processor with them. Lets go of the pages no longer wanted, but
-    /// for the few shown lately. `room` says whether one more page fits
-    /// beside the memory the decoded pages take.
+    /// processor with them. Turned to while pages turned past are still
+    /// decoding, as holding a key down does, the page on stage waits for
+    /// the decode running: one at a time, each goes on as it decodes,
+    /// rather than all at once on a crowded processor, none in time
+    /// (#412's review). Lets go of the pages no longer wanted, but for the
+    /// few shown lately. `room` says whether one more page fits beside the
+    /// memory the decoded pages take.
     pub fn ready(
         &mut self,
         shown: &Shown,
@@ -230,11 +242,13 @@ impl Pages {
         let waiting = wanted
             .iter()
             .any(|(file, now)| *now && !self.pixels.contains_key(file));
+        let passing = self.passing();
         let mut tasks = Vec::new();
         for (file, now) in wanted {
             if self.pixels.contains_key(&file)
                 || self.decoding.contains(&file)
                 || !(now || (room && !waiting))
+                || (now && passing)
             {
                 continue;
             }
