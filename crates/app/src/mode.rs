@@ -98,6 +98,9 @@ pub(crate) struct Keeping {
     /// since (planned on, or another show's changes kept into it), it is
     /// not written over.
     pub(crate) under: Option<Plan>,
+    /// What became of an earlier ask this one took the place of, not
+    /// answered: said with this one, as long as it is asked.
+    pub(crate) set_aside: Option<String>,
 }
 
 /// The mode switch, the show's start and end, and the rehearsal.
@@ -334,6 +337,11 @@ fn note_card<'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+/// The name of a plan a show with no plan grew, kept: the day's.
+fn day_plan() -> String {
+    format!("Sesión {}", files::today())
 }
 
 /// The title of the plan saved at `path`, as written there.
@@ -656,7 +664,10 @@ impl App {
                     .and_then(|path| Plan::load(path).ok())
                     .is_some_and(|kept| kept.steps() == copy.steps())
             });
-        // An ask not answered yet stays, unless this show asks its own.
+        // An ask not answered yet stays, unless this show asks its own:
+        // then what it asked about is kept beside its plan, so nothing a
+        // show changed is let go without being asked, and the new ask
+        // says so.
         if let Some(copy) = copy.filter(|copy| edited && !copy.is_empty() && !kept) {
             let (file, under) = match grown {
                 true => {
@@ -668,14 +679,38 @@ impl App {
                     show.plan_ref().map(|plan| plan.plan.clone()),
                 ),
             };
+            let set_aside = self
+                .service
+                .keeping
+                .take()
+                .map(|before| self.set_aside(before));
             self.service.keeping = Some(Keeping {
                 copy,
                 file,
                 grown,
                 under,
+                set_aside,
             });
         }
         self.service.kept = None;
+    }
+
+    /// Keeps the changes of an ask not answered, `before`, that a new one
+    /// takes the place of, beside their plan; what became of them.
+    fn set_aside(&self, before: Keeping) -> String {
+        log("mode: an earlier show's changes, not answered, are kept beside");
+        let title = before
+            .under
+            .as_ref()
+            .map_or_else(|| before.copy.title.clone(), |plan| plan.title.clone());
+        match self.keep_beside(before.copy, &title) {
+            Ok(kept) => {
+                format!("The show before wasn't answered: its changes are kept as “{kept}”.")
+            }
+            Err(err) => {
+                format!("The show before wasn't answered, and its changes couldn't be kept: {err}")
+            }
+        }
     }
 
     /// Whether undo takes back the last thing shown ([`Engine::undo_take`])
@@ -916,12 +951,10 @@ impl App {
         };
         if let Some((title, since)) = since {
             log("mode: the plan changed since the show; its changes are kept beside it");
-            keeping.copy.title = format!("{title}, as shown");
-            self.service.kept = Some(match self.plan_files.plans.store().adopt(keeping.copy) {
-                Ok(path) => format!(
-                    "“{title}” {since}: its changes are kept as “{}”, beside it.",
-                    title_in(&path).unwrap_or_default()
-                ),
+            self.service.kept = Some(match self.keep_beside(keeping.copy, &title) {
+                Ok(kept) => {
+                    format!("“{title}” {since}: its changes are kept as “{kept}”, beside it.")
+                }
                 Err(err) => format!("The changes couldn't be kept: {err}"),
             });
             return Task::none();
@@ -960,6 +993,19 @@ impl App {
         Task::none()
     }
 
+    /// Keeps `copy`, a show's plan, as a plan of its own named for the
+    /// plan it was a copy of, `title` ("…, as shown"); a show with no plan
+    /// never kept, which has none, for the day. The name it was kept
+    /// under.
+    fn keep_beside(&self, mut copy: Plan, title: &str) -> std::io::Result<String> {
+        copy.title = match title.is_empty() {
+            true => format!("{}, as shown", day_plan()),
+            false => format!("{title}, as shown"),
+        };
+        let path = self.plan_files.plans.store().adopt(copy)?;
+        Ok(title_in(&path).unwrap_or_default())
+    }
+
     /// Keeps the plan a show with no plan grew, `plan`, as a plan of its
     /// own, named for the day: in the file it was kept in before during
     /// that show, `again`, so keeping it twice keeps one plan. Where it
@@ -979,7 +1025,7 @@ impl App {
                 store.rewrite(&path, &plan).map(|()| path)
             }
             None => {
-                plan.title = format!("Sesión {}", files::today());
+                plan.title = day_plan();
                 store.adopt(plan)
             }
         };
@@ -1265,7 +1311,13 @@ impl App {
                     "Let them go",
                 ),
             };
+            // What became of the ask this one took the place of.
+            let set_aside = keeping
+                .set_aside
+                .as_ref()
+                .map(|said| text(said.clone()).size(META).color(p.on_surface_variant));
             let card = column![
+                set_aside,
                 text(asked).size(META).color(p.on_surface),
                 row![
                     pill(
