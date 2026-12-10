@@ -763,12 +763,16 @@ impl App {
             return None;
         }
         Some(
-            container(pill(
-                p,
-                &keys::with_key("Back to now", Op::PickFirst),
-                Tone::Live,
-                look::PILL_SMALL,
-                Some(Message::Mode(ModeMsg::BackToNow)),
+            container(look::behind(
+                pill(
+                    p,
+                    &keys::with_key("Back to now", Op::PickFirst),
+                    Tone::Live,
+                    look::PILL_SMALL,
+                    Some(Message::Mode(ModeMsg::BackToNow)),
+                ),
+                look::PILL_SMALL / 2.0,
+                look::floating_glass(p),
             ))
             .align_right(Fill)
             .padding([8, 16])

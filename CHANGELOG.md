@@ -8,6 +8,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A lower third's band over a picture is liquid glass: it bends and blurs
+  the picture under it, and is tinted only as strongly as its words need
+  to read. Its colour is the theme's `primary_container` unless the look
+  sets one (**Band** in Settings and in a step's Look); a colour the words
+  can't read on turns black or white.
+- Every word on the stage has a faint halo, so it reads over any picture.
+- On the dashboard, the "Back to now" pill, popover cards, hints and the
+  label on a preview's still are glass: what passes under them shows,
+  blurred, at their edges.
+  A plan or config with a band colour set can't be opened by an older
+  Lantern.
 - Each show is kept as it happens, in
   `~/.local/share/lantern/shows`. After a crash Lantern comes back where
   the service was, now with the page of a PDF, a video or song paused

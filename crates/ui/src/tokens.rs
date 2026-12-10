@@ -70,6 +70,8 @@ pub const TIP_DELAY: Duration = Duration::from_millis(350);
 pub const TIP_GAP: f32 = 8.0;
 /// Maximum tooltip width before wrapping.
 pub const TIP_MAX_WIDTH: f32 = 260.0;
+/// Corner radius of a hint.
+pub const TIP_RADIUS: f32 = 8.0;
 
 /// Hover veil strength: `on_surface` at 12%.
 pub const VEIL: f32 = 0.12;
@@ -338,7 +340,7 @@ pub fn tip(p: Palette) -> impl Fn(&iced::Theme) -> container::Style {
         border: Border {
             color: p.outline_variant,
             width: 1.0,
-            radius: 8.0.into(),
+            radius: TIP_RADIUS.into(),
         },
         ..container::Style::default()
     }
@@ -401,6 +403,74 @@ pub fn theme(p: Palette) -> iced::Theme {
             danger: p.error,
         },
     )
+}
+
+/// Glass for a small control floating over content that scrolls under
+/// it: the surface's colour, thin enough for what passes under to show,
+/// thick enough for the control's words to read. No shadow, since the
+/// glass is cut at its own edge and a shadow would be clipped there.
+pub fn floating_glass(p: Palette) -> crate::widgets::glass::Style {
+    crate::widgets::glass::Style {
+        tint: Palette::tint(p.surface, 0.55),
+        refraction: 10.0,
+        bezel: 10.0,
+        dispersion: 0.08,
+        frost: 0.85,
+        blur: 3,
+        highlight: 0.45,
+        shadow: 0.0,
+        merge: 0.0,
+        ..crate::widgets::glass::Style::default()
+    }
+}
+
+/// Glass for a card that opens over the plan: the container's colour,
+/// thick enough that the card reads as one, with the rows under it a
+/// blur. The glass is cut at the card's edge, so it has no shadow.
+pub fn card_glass(p: Palette) -> crate::widgets::glass::Style {
+    crate::widgets::glass::Style {
+        tint: Palette::tint(p.surface_container, 0.78),
+        refraction: 14.0,
+        bezel: 14.0,
+        dispersion: 0.06,
+        frost: 1.0,
+        blur: 4,
+        highlight: 0.35,
+        ..floating_glass(p)
+    }
+}
+
+/// Glass for a hint over a control: the hint's colour, a little clearer
+/// than a card, since it is gone again in a moment.
+pub fn tip_glass(p: Palette) -> crate::widgets::glass::Style {
+    crate::widgets::glass::Style {
+        tint: Palette::tint(p.surface_container_highest, 0.72),
+        refraction: 6.0,
+        bezel: 6.0,
+        ..card_glass(p)
+    }
+}
+
+/// Glass for a few white words over a picture: dark enough under them to
+/// read on any picture, clear enough that the picture runs on through it.
+pub fn mark_glass(p: Palette) -> crate::widgets::glass::Style {
+    crate::widgets::glass::Style {
+        tint: Color::BLACK.scale_alpha(0.55),
+        refraction: 6.0,
+        bezel: 6.0,
+        dispersion: 0.1,
+        frost: 1.0,
+        highlight: 0.4,
+        ..floating_glass(p)
+    }
+}
+
+/// [`tip`], with nothing under its words: for a hint on [`tip_glass`].
+pub fn tip_on_glass(p: Palette) -> impl Fn(&iced::Theme) -> container::Style {
+    move |theme| container::Style {
+        background: None,
+        ..tip(p)(theme)
+    }
 }
 
 #[cfg(test)]

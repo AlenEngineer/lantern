@@ -20,6 +20,12 @@ use lantern_engine::{Look, Rgb, Scene, fit_stanzas, slide_labels};
 const MARGIN: f32 = 0.05;
 /// How close the size search gets, in pixels.
 const PRECISION: f32 = 0.5;
+/// How far a letter's halo reaches, as a share of the text's size.
+const HALO_REACH: f32 = 0.05;
+/// How many faint copies make each ring of the halo, and how strong each
+/// is: where they overlap, next to the letter, they add up to nearly solid.
+const HALO_STEPS: usize = 12;
+const HALO_ALPHA: f32 = 0.18;
 
 /// Slide text, as large as fits within `look`'s size range.
 pub struct FitText {
@@ -343,12 +349,21 @@ where
             paragraph.align_x(),
             paragraph.align_y(),
         );
-        renderer.fill_paragraph(
-            paragraph,
-            anchor,
-            color(self.look.text),
-            bounds.intersection(viewport).unwrap_or(bounds),
-        );
+        let clip = bounds.intersection(viewport).unwrap_or(bounds);
+        let text = color(self.look.text);
+        // A soft halo of the colour that stands out most from the text,
+        // so each letter reads wherever it lands on the picture: the text
+        // again, faint, all round it out to a fraction of its size.
+        let halo = lantern_ui::opposite(text).scale_alpha(HALO_ALPHA);
+        let reach = paragraph.size().0 * HALO_REACH;
+        for ring in [1.0, 0.5] {
+            for step in 0..HALO_STEPS {
+                let angle = std::f32::consts::TAU * step as f32 / HALO_STEPS as f32;
+                let offset = iced::Vector::new(angle.cos(), angle.sin()) * (reach * ring);
+                renderer.fill_paragraph(paragraph, anchor + offset, halo, clip);
+            }
+        }
+        renderer.fill_paragraph(paragraph, anchor, text, clip);
     }
 }
 

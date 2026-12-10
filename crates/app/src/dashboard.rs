@@ -2789,15 +2789,10 @@ impl App {
                         .wrapping(text::Wrapping::None),
                 ),
             )
-            .padding([3, 8])
-            .style(|_| container::Style {
-                background: Some(Color::BLACK.scale_alpha(0.7).into()),
-                border: iced::Border {
-                    radius: look::PILL_RADIUS.into(),
-                    ..iced::Border::default()
-                },
-                ..container::Style::default()
-            });
+            .padding([3, 8]);
+            // On dark glass: the still runs on through it, and the
+            // words read over any still.
+            let mark = look::behind(mark, look::PILL_RADIUS, look::mark_glass(p));
             framed_with(
                 stack![
                     thumb(still),

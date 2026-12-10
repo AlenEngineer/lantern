@@ -6,6 +6,7 @@ argument. Started by scripts/e2e.sh, which runs it until the end.
     move X Y WIDTH HEIGHT   to X Y of a layout WIDTH by HEIGHT
     press left|right
     release left|right
+    wheel up|down           one notch of the wheel
 
 A headless sway has no input devices, so its seat offers no pointer at
 all. This mouse is one, and what it does goes through sway as a hand's
@@ -82,6 +83,12 @@ def act(sock, words):
         send(sock, MOUSE, 1, struct.pack("<IIIII", now, x, y, width, height))
     elif len(words) == 2 and words[0] in ("press", "release") and words[1] in BUTTONS:
         send(sock, MOUSE, 2, struct.pack("<III", now, BUTTONS[words[1]], words[0] == "press"))
+    elif len(words) == 2 and words[0] == "wheel" and words[1] in ("up", "down"):
+        notch = 1 if words[1] == "down" else -1
+        # axis_source wheel, then axis_discrete on the vertical axis: a
+        # notch is 15 units of scroll, in 24.8 fixed point.
+        send(sock, MOUSE, 5, struct.pack("<I", 0))
+        send(sock, MOUSE, 7, struct.pack("<IIii", now, 0, notch * 15 * 256, notch))
     else:
         print(f"mouse.py: no such thing to do: {' '.join(words)}", flush=True)
         return

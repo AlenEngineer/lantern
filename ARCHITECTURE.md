@@ -535,6 +535,10 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   a second from the last turn (`output/still.rs`). In a layout, only a
   still of the same scene stays on. The dashboard's miniature of a layout
   draws its stills the same way, with nothing put on its card ahead.
+- Controls that float over moving content (the "Back to now" pill,
+  popovers, hints, a preview still's label) sit on glass that reads the
+  frame drawn under them (ADR 12); a lower third's band is glass over
+  the picture it is set on.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 - Show mode always runs a show, of a plan or of none, kept in
@@ -672,6 +676,24 @@ These are short ADRs. Add new ones at the end.
     expected plans are written again when a rule changes on purpose. Times
     are kept as finely as the platform's clock holds: Windows drops digits
     under 100 ns, which no fold notices.
+12. **Liquid glass reads the frame, through a patched iced renderer.** Glass
+    over the screen (`lantern-ui`'s `widgets/glass.rs`, `Glass::screen`)
+    copies the part of the frame already drawn under it, blurs it and
+    draws over it, in a shader primitive's `render`. iced_wgpu 0.14 makes
+    the window's surface with `RENDER_ATTACHMENT` only, so nothing can be
+    copied from it. `vendor/iced_wgpu` is iced_wgpu 0.14.0 with one marked
+    change in `src/window/compositor.rs`: the surface also asks for
+    `COPY_SRC` where the platform offers it. The root `Cargo.toml` puts it
+    in place of the published crate with `[patch.crates-io]`. Every iced
+    upgrade carries the patch to the new version, or drops it once iced
+    asks for `COPY_SRC` itself or gives primitives the frame to read; a
+    patch that no longer matches the version in use is only a cargo
+    warning, and the glass would then lay itself over its tint, solid,
+    everywhere. Where `COPY_SRC` isn't offered it does the same: what is
+    on the glass reads as on a card. The renderer iced falls back to
+    without a GPU (tiny-skia) draws no shader at all, so there the
+    controls on glass have nothing under them. Glass over a picture it is
+    handed (`Glass::new`, the stage's lower third) needs none of this.
 
 ## Writing a new source
 

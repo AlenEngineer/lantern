@@ -157,6 +157,7 @@ impl App {
         let p = self.palette;
         // Kept on the window and under the strip, as the ring is.
         let size = self.windows.dashboard_size;
+        const CARD: f32 = 12.0;
         let top = EDGE + STRIP + EDGE;
         let x = anchor.x.clamp(EDGE, (size.width - EDGE - wide).max(EDGE));
         let y = anchor.y.clamp(top, (size.height - EDGE - tall).max(top));
@@ -164,20 +165,17 @@ impl App {
             .width(wide)
             .padding(12)
             .style(move |_| container::Style {
-                background: Some(p.surface_container.into()),
                 text_color: Some(p.on_surface),
                 border: iced::Border {
                     color: Color::WHITE.scale_alpha(0.12),
                     width: 1.0,
-                    radius: 12.0.into(),
-                },
-                shadow: iced::Shadow {
-                    color: Color::BLACK.scale_alpha(0.5),
-                    offset: iced::Vector::new(0.0, 8.0),
-                    blur_radius: 24.0,
+                    radius: CARD.into(),
                 },
                 ..container::Style::default()
             });
+        // On glass: the rows under it run on through it, blurred. The
+        // shade around it parts it from them, as its shadow did.
+        let card = look::behind(card, CARD, look::card_glass(p));
         let shade = container(Space::new())
             .width(Fill)
             .height(Fill)

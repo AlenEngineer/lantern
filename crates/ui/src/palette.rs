@@ -26,6 +26,10 @@ pub struct Palette {
     /// Foreground drawn on solid `primary`.
     #[serde(deserialize_with = "hex")]
     pub on_primary: Color,
+    /// A ground for text in the brand's colour, such as a lower third's
+    /// band on the stage.
+    #[serde(deserialize_with = "hex")]
+    pub primary_container: Color,
     /// Foreground drawn on a `primary` container tint.
     #[serde(deserialize_with = "hex")]
     pub on_primary_container: Color,
@@ -103,6 +107,7 @@ impl Default for Palette {
         Palette {
             primary: rgb(0xD0BCFF),
             on_primary: rgb(0x381E72),
+            primary_container: rgb(0x4F378B),
             on_primary_container: rgb(0xEADDFF),
             tertiary: rgb(ON_STAGE[0].0),
             on_tertiary_container: rgb(0xFFD8E4),
@@ -193,6 +198,34 @@ impl Palette {
     pub fn section(self, slot: u8) -> Color {
         let colour = self.sections[usize::from(slot) % SECTION_SLOTS];
         crate::animate::blend(colour, self.surface, 0.68 * self.dim)
+    }
+}
+
+/// How bright `colour` looks, from 0 (black) to 1 (white): WCAG's
+/// relative luminance. Alpha is ignored.
+pub fn luminance(colour: Color) -> f32 {
+    let [r, g, b, _] = colour.into_linear();
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// How far apart two colours are in brightness, WCAG's contrast ratio:
+/// 1 for the same, 21 for black and white. Text wants 4.5 or more.
+pub fn contrast(a: Color, b: Color) -> f32 {
+    contrast_of(luminance(a), luminance(b))
+}
+
+/// [`contrast`] of two luminances.
+pub fn contrast_of(a: f32, b: f32) -> f32 {
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Black or white, whichever stands out more from `colour`: a halo or a
+/// ground for text of that colour.
+pub fn opposite(colour: Color) -> Color {
+    if contrast(colour, Color::BLACK) >= contrast(colour, Color::WHITE) {
+        Color::BLACK
+    } else {
+        Color::WHITE
     }
 }
 
@@ -322,11 +355,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn contrast_runs_from_one_for_the_same_to_21_for_black_and_white() {
+        assert!((contrast(Color::BLACK, Color::WHITE) - 21.0).abs() < 1e-3);
+        assert!((contrast(Color::WHITE, Color::BLACK) - 21.0).abs() < 1e-3);
+        assert!((contrast(rgb(0x777777), rgb(0x777777)) - 1.0).abs() < 1e-6);
+        // WCAG's own example: #777 on white is just under 4.5.
+        assert!((contrast(rgb(0x777777), Color::WHITE) - 4.48).abs() < 0.01);
+        assert_eq!(opposite(Color::WHITE), Color::BLACK);
+        assert_eq!(opposite(rgb(0x16306b)), Color::WHITE);
+    }
+
+    #[test]
     fn roles_come_from_the_file_and_missing_ones_from_the_default() {
         let palette =
-            Palette::parse(r##"{"primary": "#ffb2bf", "scrim": "#000000", "surface": "#191112"}"##)
+            Palette::parse(r##"{"primary": "#ffb2bf", "scrim": "#000000", "surface": "#191112", "primary_container": "#713341"}"##)
                 .unwrap();
         assert_eq!(palette.primary, Color::from_rgb8(0xff, 0xb2, 0xbf));
+        assert_eq!(
+            palette.primary_container,
+            Color::from_rgb8(0x71, 0x33, 0x41)
+        );
         assert_eq!(palette.surface, Color::from_rgb8(0x19, 0x11, 0x12));
         assert_eq!(palette.outline, Palette::default().outline);
     }
