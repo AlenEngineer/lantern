@@ -7,8 +7,8 @@
 //!   copied as the glass is drawn. Only what is drawn in an earlier layer is
 //!   under it: put the glass in a later child of a `stack!` than what it
 //!   should show. It needs a window whose frame can be copied, which
-//!   Lantern's patched `iced_wgpu` allows where the GPU does (see
-//!   `vendor/README.md`); elsewhere the glass is its tint over nothing.
+//!   Lantern's patched `iced_wgpu` allows where the GPU does (see ADR 12
+//!   in `ARCHITECTURE.md`); elsewhere the glass is its tint, solid.
 //! - [`Glass::new`]: a [`Backdrop`] picture it is given, which the app also
 //!   draws underneath, usually with an `image` widget over the same bounds.
 //!   It is uploaded and blurred once, and its colours can be read on the CPU
@@ -570,9 +570,9 @@ impl shader::Primitive for Primitive {
             || frame.format() != screen.copy.format()
         {
             let tint = self.0.style.tint;
-            let [r, g, b, _] = match screen.copy.format().is_srgb() {
-                true => tint.into_linear(),
-                false => [tint.r, tint.g, tint.b, 1.0],
+            let [r, g, b, _] = match pipeline.srgb_by_hand {
+                false => tint.into_linear(),
+                true => [tint.r, tint.g, tint.b, 1.0],
             };
             let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("lantern.glass.solid"),
@@ -937,7 +937,14 @@ impl Pipeline {
             size,
         );
         let sharp = sharp.create_view(&wgpu::TextureViewDescriptor::default());
-        let chain = self.chain(device, queue, &sharp, (size.width, size.height), passes);
+        let chain = self.chain(
+            device,
+            queue,
+            &sharp,
+            (size.width, size.height),
+            passes,
+            false,
+        );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("lantern.glass.blur"),
         });
@@ -964,6 +971,7 @@ impl Pipeline {
         source: &wgpu::TextureView,
         size: (u32, u32),
         passes: u32,
+        encoded: bool,
     ) -> Chain {
         let mut levels = vec![(source.clone(), size.0, size.1)];
         for level in 1..=passes {
@@ -992,7 +1000,8 @@ impl Pipeline {
         }
         let step = |down: bool, from: usize, to: usize| {
             let (source, width, height) = &levels[from];
-            let half_texel = [0.5 / *width as f32, 0.5 / *height as f32, 0.0, 0.0];
+            let decode = if encoded && from == 0 { 1.0 } else { 0.0 };
+            let half_texel = [0.5 / *width as f32, 0.5 / *height as f32, decode, 0.0];
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("lantern.glass.blur"),
                 size: 16,
@@ -1116,7 +1125,7 @@ impl Pipeline {
             view_formats: &[],
         });
         let sharp = copy.create_view(&wgpu::TextureViewDescriptor::default());
-        let chain = self.chain(device, queue, &sharp, size, passes);
+        let chain = self.chain(device, queue, &sharp, size, passes, self.srgb_by_hand);
         let bind_group = self.textures(device, &sharp, &chain.out);
         Screen {
             copy,

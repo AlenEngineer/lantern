@@ -22,21 +22,33 @@ fn vs_full(@builtin(vertex_index) index: u32) -> VertexOut {
 struct BlurUniforms {
     // Half a texel of the source texture, in uv.
     half_texel: vec2<f32>,
-    _pad: vec2<f32>,
+    // x: 1 when the source holds sRGB-encoded colour, decoded here so the
+    // blur adds light up (the first pass over a copy of a frame that
+    // isn't sRGB); y unused.
+    encoded: vec2<f32>,
 }
 
 @group(0) @binding(0) var blur_src: texture_2d<f32>;
 @group(0) @binding(1) var blur_sampler: sampler;
 @group(0) @binding(2) var<uniform> blur: BlurUniforms;
 
+// The source at `uv`, as light adds up.
+fn source(uv: vec2<f32>) -> vec4<f32> {
+    let c = textureSample(blur_src, blur_sampler, uv);
+    if blur.encoded.x > 0.5 {
+        return vec4<f32>(from_srgb(c.rgb), c.a);
+    }
+    return c;
+}
+
 @fragment
 fn fs_down(in: VertexOut) -> @location(0) vec4<f32> {
     let o = blur.half_texel;
-    var sum = textureSample(blur_src, blur_sampler, in.uv) * 4.0;
-    sum += textureSample(blur_src, blur_sampler, in.uv + vec2<f32>(-o.x, -o.y));
-    sum += textureSample(blur_src, blur_sampler, in.uv + vec2<f32>(o.x, -o.y));
-    sum += textureSample(blur_src, blur_sampler, in.uv + vec2<f32>(-o.x, o.y));
-    sum += textureSample(blur_src, blur_sampler, in.uv + vec2<f32>(o.x, o.y));
+    var sum = source(in.uv) * 4.0;
+    sum += source(in.uv + vec2<f32>(-o.x, -o.y));
+    sum += source(in.uv + vec2<f32>(o.x, -o.y));
+    sum += source(in.uv + vec2<f32>(-o.x, o.y));
+    sum += source(in.uv + vec2<f32>(o.x, o.y));
     return sum / 8.0;
 }
 
@@ -115,11 +127,11 @@ fn scene(p: vec2<f32>) -> f32 {
 fn backdrop(p: vec2<f32>) -> vec3<f32> {
     let uv = (p - glass.backdrop.xy) / glass.backdrop.zw;
     var clear = textureSampleLevel(sharp, glass_sampler, uv, 0.0).rgb;
-    var frost = textureSampleLevel(frosted, glass_sampler, uv, 0.0).rgb;
-    // A copy of a frame that isn't sRGB holds encoded colour.
+    let frost = textureSampleLevel(frosted, glass_sampler, uv, 0.0).rgb;
+    // A copy of a frame that isn't sRGB holds encoded colour; its blur
+    // was decoded as it was made.
     if glass.misc.w > 0.5 {
         clear = from_srgb(clear);
-        frost = from_srgb(frost);
     }
     let seen = mix(clear, frost, glass.lens.w);
     // How far past the edge, in pixels, softened over the blur's reach.
