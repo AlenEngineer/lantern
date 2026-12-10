@@ -253,8 +253,8 @@ to the plan" returns to (the last place on the plan before the current detour,
 frame and all; nothing once the plan is rejoined), when each step was first
 reached, the elapsed time, everything shown, and the service's own copy of its
 plan, which is the snapshot until the first `Edited`, then the plan the last
-`Edited` holds. Each edit keeps its `PlanCommand` to name it (for history and
-undo), and the plan it made, worked out by `Recording::edit`, the only way an
+`Edited` holds. Each edit keeps its `PlanCommand` to name it, and the plan it
+made, worked out by `Recording::edit`, the only way an
 edit is recorded; reading the log back takes that plan and never runs a command.
 Not in the log: how many times each loop has gone round and the seed drawn
 orders come from, which `Session` keeps, so a crash loses them (a loop picked
@@ -451,8 +451,9 @@ for the last, which is a reading of the format:
   its way back), the step left before it stands for it
   (`Plan::kept_before`, kept in `Run`). The rule is applied one edit
   command at a time, as the log has them, so a restart that reads the
-  plans the log's edits made finds the same step (`move_on`): what stood for it before a command
-  moves on when that command removes it too. The service is `Reached` there, or a detour goes back there,
+  plans the log's edits made finds the same step (`move_on`): what stood
+  for it before a command moves on when that command removes it too. The
+  service is `Reached` there, or a detour goes back there,
   shown fresh as the plan has it. With no step left before it, the walk
   is back before the start, and the next press shows the first step
   left. Outside a service the plan as prepared walks the same way.
@@ -627,10 +628,10 @@ These are short ADRs. Add new ones at the end.
     whatever changed on stage. A new method can't forget to record.
 11. **A service is a log, and its plan is a copy.** What happens during a
     service is appended to its `Show` as it happens, and the run is folded
-    from that log, never kept beside it (except loop rounds and the draw
-    seed, which `Session` keeps and a crash loses). Edits made during the
-    service change the show's copy of the plan, so the plan's file never
-    changes by being run. Each `Edited` holds its `PlanCommand` and the
+    from that log, never kept beside it (except loop rounds, the draw
+    seed and the undo of mid-service edits, which `Session` keeps and a
+    crash loses). Edits made during the service change the show's copy of
+    the plan, so the plan's file never changes by being run. Each `Edited` holds its `PlanCommand` and the
     whole copy the command made, and reading a log takes that copy without
     running the command. So what a log means never depends on what commands
     do (to spans, joins, drawn orders, sections): that can change without

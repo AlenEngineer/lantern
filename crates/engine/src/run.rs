@@ -389,21 +389,25 @@ impl Run {
     /// goes on in memory and says why ([`trouble`](Self::trouble)). An
     /// event the show refuses is not kept.
     pub(crate) fn record(&mut self, kind: EventKind) {
+        debug_assert!(
+            !matches!(kind, EventKind::Edited { .. }),
+            "an edit is recorded with record_edit"
+        );
         self.write(|show, at| show.record(at, kind.clone()).map(drop));
     }
 
-    /// Keeps what `write` writes in the show, now: in its file, or, where
+    /// Keeps what `keep` writes in the show, now: in its file, or, where
     /// that can't be written, in memory from then on.
-    fn write(&mut self, write: impl Fn(&mut Recording, SystemTime) -> Result<(), ShowError>) {
+    fn write(&mut self, keep: impl Fn(&mut Recording, SystemTime) -> Result<(), ShowError>) {
         let at = SystemTime::now();
         self.recorded = Instant::now();
-        match write(&mut self.show, at) {
+        match keep(&mut self.show, at) {
             Ok(()) | Err(ShowError::Refused(_)) => {}
             Err(error) => {
                 self.trouble = Some(error.to_string());
                 let kept = std::mem::replace(&mut self.show, idle());
                 self.show = kept.into_unkept();
-                let _ = write(&mut self.show, at);
+                let _ = keep(&mut self.show, at);
             }
         }
     }
