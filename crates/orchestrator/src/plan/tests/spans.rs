@@ -294,10 +294,28 @@ fn a_loop_or_join_left_with_one_step_goes_as_if_carried_out() {
     assert!(moved.is_ok(), "{moved:?}");
     assert_eq!(plan.steps()[1].id, e);
     assert_eq!(plan.span(looped), None, "{:?}", plan.spans());
-    // Moved past an empty section, the section leaves the loop's steps
-    // together as they were, so it stays as it was; so does a step moved
-    // past a heading to beside its loop's other step.
-    let (mut plan, _, [.., d, e]) = hymns();
+    // A loop left with two steps stays as it was, to the step before.
+    let (mut plan, _, [a, _, c, ..]) = hymns();
+    let looped = plan.loop_over(a, c).unwrap();
+    let flow = plan.flow_of(looped);
+    plan.remove(c);
+    assert_eq!(over(&plan, looped), ["A", "B"]);
+    assert_eq!(plan.flow_of(looped), flow);
+    // A drawn order left with two keeps its draw, so the removal isn't
+    // refused for ending it.
+    let (mut plan, _, [a, _, c, ..]) = hymns();
+    let drawn = plan.shuffle_over(a, c).unwrap();
+    let removed = plan.apply_command(PlanCommand::RemoveSteps { ids: vec![c] });
+    assert!(removed.is_ok(), "{removed:?}");
+    assert_eq!(over(&plan, drawn), ["A", "B"]);
+    assert!(plan.flow_of(drawn).unwrap().shuffle);
+}
+
+#[test]
+fn a_loop_whose_steps_lie_together_after_a_move_stays_as_it_was() {
+    // A loop across a heading, with an empty section after the heading's
+    // and a newer join beside it.
+    let (mut plan, _, [a, b, _, d, e]) = hymns();
     let sermon = plan.steps()[5].id;
     let notices = Step::new(
         "Notices",
@@ -325,12 +343,19 @@ fn a_loop_or_join_left_with_one_step_goes_as_if_carried_out() {
         ..Flow::default()
     };
     plan.set_flow(looped, flow).unwrap();
+    plan.join_over(a, b).unwrap();
     let before = plan.clone();
-    let moved = plan.apply_command(PlanCommand::MoveSection {
-        section: sermon,
-        to,
-    });
-    assert!(moved.is_ok(), "{moved:?}");
+    // The section moved past the empty one leaves the loop's steps
+    // together as they were: it stays as it was, and the plan is
+    // settled, nothing dropped on the way.
+    let moved = plan
+        .apply_command(PlanCommand::MoveSection {
+            section: sermon,
+            to,
+        })
+        .unwrap();
+    assert!(moved.settled.is_empty(), "{:?}", moved.settled);
+    assert!(moved.gone.is_empty(), "{:?}", moved.gone);
     let labels: Vec<&str> = plan.steps()[4..]
         .iter()
         .map(|step| step.label.as_str())
@@ -338,26 +363,16 @@ fn a_loop_or_join_left_with_one_step_goes_as_if_carried_out() {
     assert_eq!(labels, ["D", "Sermon", "E", "Notices"]);
     assert_eq!(plan.flow_of(looped), Some(flow));
     assert_eq!(over(&plan, looped), ["D", "E"]);
+    let (read, report) = Plan::from_json_reported(&plan.to_json()).unwrap();
+    assert!(report.is_empty(), "{report:?}");
+    assert_eq!(read, plan);
+    // A step moved past the heading to beside the loop's other step, the
+    // same.
     let mut plan = before;
     let at = pos(&plan, e) - 1;
     plan.move_steps(&[d], at);
     assert_eq!(pos(&plan, d) + 1, pos(&plan, e));
     assert_eq!(plan.flow_of(looped), Some(flow));
-    // A loop left with two steps stays as it was, to the step before.
-    let (mut plan, _, [a, _, c, ..]) = hymns();
-    let looped = plan.loop_over(a, c).unwrap();
-    let flow = plan.flow_of(looped);
-    plan.remove(c);
-    assert_eq!(over(&plan, looped), ["A", "B"]);
-    assert_eq!(plan.flow_of(looped), flow);
-    // A drawn order left with two keeps its draw, so the removal isn't
-    // refused for ending it.
-    let (mut plan, _, [a, _, c, ..]) = hymns();
-    let drawn = plan.shuffle_over(a, c).unwrap();
-    let removed = plan.apply_command(PlanCommand::RemoveSteps { ids: vec![c] });
-    assert!(removed.is_ok(), "{removed:?}");
-    assert_eq!(over(&plan, drawn), ["A", "B"]);
-    assert!(plan.flow_of(drawn).unwrap().shuffle);
 }
 
 #[test]

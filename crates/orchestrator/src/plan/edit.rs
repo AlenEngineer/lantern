@@ -222,15 +222,10 @@ impl Plan {
         if after == before {
             return !moving.is_empty();
         }
-        let before = self.clone();
-        self.let_go(ids);
-        self.end_before(ids);
-        let (moving, mut rest): (Vec<Step>, Vec<Step>) = std::mem::take(&mut self.steps)
-            .into_iter()
-            .partition(|step| ids.contains(&step.id));
-        rest.splice(at..at, moving);
-        self.steps = rest;
-        self.put_back(&before, ids);
+        let (mut next, moving) = self.without(ids);
+        next.steps.splice(at..at, moving);
+        next.put_back(self, ids);
+        *self = next;
         true
     }
 }

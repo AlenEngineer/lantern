@@ -887,8 +887,9 @@ impl Plan {
     /// but not all, that from the same first to the same last holds what
     /// it did, and nothing else, stays as it was, flow and all: an end of
     /// it carried to beside its other steps stays an end, though
-    /// [`let_go`](Plan::let_go) drew it shorter as they left. Returns
-    /// those spans.
+    /// [`let_go`](Plan::let_go) drew it shorter as they left. Run before
+    /// the plan settles, which would drop such a span. Returns those
+    /// spans.
     pub(super) fn put_back(&mut self, before: &Plan, moved: &[StepId]) -> Vec<SpanId> {
         let mut back = Vec::new();
         for span in &before.spans {
@@ -900,12 +901,10 @@ impl Plan {
             if moving == 0 || moving == held.len() || !self.holds_the_same(first, last, &held) {
                 continue;
             }
-            match self.spans.iter_mut().find(|kept| kept.id == span.id) {
-                Some(kept) => *kept = *span,
-                // Left with one step as it was lifted, it went.
-                None => self.spans.push(*span),
+            if let Some(kept) = self.spans.iter_mut().find(|kept| kept.id == span.id) {
+                *kept = *span;
+                back.push(span.id);
             }
-            back.push(span.id);
         }
         back
     }

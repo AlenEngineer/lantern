@@ -155,7 +155,7 @@ a section's heading: pulled there it turns red and nothing happens, as
 does a drawn order over fewer than three. They follow their steps: moved
 or removed, the last step hands the end to the one before. A loop or a
 join left round one step is gone, as is a group left with nothing to
-say, and a section dragged away from part of one turns red.
+say, and a section dragged so that one would be left so turns red.
 
 A section has a dot of its own, on the rail by its name: a click folds it
 away or opens it, as does the arrow beside its name. A double click on its

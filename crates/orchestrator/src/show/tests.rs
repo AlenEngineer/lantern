@@ -1101,12 +1101,13 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 /// - from [`spans_cut_down`]: a loop's last step removed from after a
 ///   heading; its first step and its last copied alone; a loop until a
 ///   time, ending sharp, cut down to one step by a removal of its last
-///   step, of its first, and by a section moved away with its last; a
-///   loop and a section's loop left half over each other by a heading; a
-///   loop with a heading among its steps carried stripped; drawn orders
-///   older and newer than a section's loop carried to where it begins
-///   and where it ends; a drawn order's last step removed, leaving two; a
-///   join's last step made a heading;
+///   step, of its first, and by a section moved away with its last, and
+///   kept whole by that section moved past an empty one; a loop and a
+///   section's loop left half over each other by a heading; a loop with a
+///   heading among its steps carried stripped; drawn orders older and
+///   newer than a section's loop carried to where it begins and where it
+///   ends; a drawn order's last step removed, leaving two; a join's last
+///   step made a heading;
 /// - from [`sections_three_deep`]: a section three deep; a heading
 ///   removed after sections at three depths that ran on to it; a section
 ///   copied with one of its steps, named first; a section put in with a
@@ -1696,8 +1697,9 @@ fn golden() -> Show {
 /// copy carried out, and its last step removed, leaving one. The
 /// original's is carried into the psalms, a step in it is made a heading
 /// that cuts the psalms short, and it is copied twice: one copy left with
-/// one step by its first step removed, the other by a section moved away
-/// with its last. Then its steps are carried out stripped. Then drawn
+/// one step by its first step removed; the other kept whole by a section
+/// holding its last moved past an empty one, then left with one step by
+/// that section moved away. Then its steps are carried out stripped. Then drawn
 /// orders older and newer than a looped section's loop are carried to its
 /// start and its end, and the newer's last step is removed, leaving two.
 /// Last, the copied join's last step is made a heading.

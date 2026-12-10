@@ -324,7 +324,7 @@ impl Plan {
                 }
                 let rows = self.fresh(steps);
                 let created = rows.iter().map(|step| step.id).collect();
-                self.lay_in(rows, at, &[])?;
+                self.lay_in(rows, at, &[], None)?;
                 Ok(PlanDelta {
                     created,
                     ..PlanDelta::default()
@@ -347,7 +347,7 @@ impl Plan {
                 );
                 heading.id = section;
                 let rows = std::iter::once(heading).chain(children).collect();
-                self.lay_in(rows, at, &[(section, last)])?;
+                self.lay_in(rows, at, &[(section, last)], None)?;
                 Ok(PlanDelta {
                     section: Some(section),
                     created,
@@ -376,8 +376,7 @@ impl Plan {
                     .filter(|(heading, _)| moved.contains(heading))
                     .collect();
                 let (mut next, rows) = self.without(&moved);
-                next.lay_in(rows, to, &kept)?;
-                next.put_back(self, &moved);
+                next.lay_in(rows, to, &kept, Some(self))?;
                 *self = next;
                 Ok(PlanDelta {
                     moved,
