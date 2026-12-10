@@ -243,7 +243,8 @@ A **`Show`** is a service as it was performed: an append-only log of
 `ShowEvent`s (took this from the plan, a search, the shelf or history; reached
 a step; moved to that frame or point; played, paused, played to the end; the
 stage found a timeline or its length; went black, cleared; back to the plan;
-edited the plan; ended), each with its time,
+edited the plan; ended; and the operator's answer about the copy's changes,
+kept or let go, the one kind taken after the end), each with its time,
 after a header naming when it started and a snapshot of the plan it ran. What
 the run needs is a pure fold of that log: where the service is (step, frame,
 media point, and playback: audio and video go on playing, as the stage plays
@@ -280,7 +281,9 @@ the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
 being written; `latest_unfinished` finds the newest show without an `Ended`
 to recover after a crash, and `resume` cuts a torn last line away before
-recording on.
+recording on. `waiting` lists the ended shows whose copy's changes aren't
+answered yet (`Show::waits_for_answer`), reading every show file in full,
+and `answer` appends an answer to one no recording holds.
 
 Two things the app shows are worked out here, with no screen in them:
 **`fill`** chooses, from lengths alone, the things that come to the time
@@ -385,8 +388,10 @@ kept in memory only, so rehearsing and looking at things leave no trace.
   `Plan::commands_to`'s: loops, drawn orders and joins, the look, the
   shelf, folders, Bibles, a note made) is refused and said once by
   `refused_edit`. The plan as prepared, and its file, stay as they were
-  before the service; `show_copy` is the copy, for a later "keep these
-  changes?". `plan_revision` counts the plan that runs; `prepared_revision`
+  before the service; whether to keep the copy's changes is the
+  operator's answer, recorded with `answer_show` (during the service for
+  a grown plan kept, else after its end, in its file), and `shows_waiting`
+  lists the shows still to ask about. `plan_revision` counts the plan that runs; `prepared_revision`
   and `plan_and_revision` the prepared one, which is what is saved.
 - Where it is, the way back, when each step was reached and the clock
   come from the show. A file that can't be written stops being written,

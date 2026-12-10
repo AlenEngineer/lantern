@@ -309,11 +309,6 @@ fn note_card<'a>(
         .into()
 }
 
-/// Whether `show` had no plan and grew one.
-fn grown(show: &lantern_engine::Show) -> bool {
-    show.plan_ref().is_some_and(|plan| plan.plan.is_empty())
-}
-
 /// The name of the plan `show` ran, as it was last settled.
 fn title_of(show: &lantern_engine::Show) -> String {
     show.settled()
@@ -765,10 +760,11 @@ impl App {
     }
 
     /// The answer to "keep the changes?" about the show `id`, which ended
-    /// with its copy of the plan changed: kept, written into its plan (see
-    /// [`keep_into`](Self::keep_into)), or let go. Either way the answer
-    /// goes in the show's log, and it no longer waits. A keep that can't
-    /// be done says why, and the show goes on waiting.
+    /// with its copy of the plan changed: kept, written into its plan and
+    /// recorded ([`keep_changes_of`](Self::keep_changes_of)), or let go,
+    /// recorded. The show's log alone then says whether it still waits: a keep that
+    /// can't be done, or an answer that can't be recorded, says why, and
+    /// the show goes on waiting.
     pub(crate) fn keep_changes(&mut self, id: lantern_engine::ShowId, keep: bool) -> Task<Message> {
         let Some(show) = self
             .service
@@ -779,51 +775,68 @@ impl App {
         else {
             return Task::none();
         };
-        let answer = match keep {
+        let said = match keep {
+            true => match self.keep_changes_of(&show) {
+                Ok(said) | Err(said) => Some(said),
+            },
             false => {
                 log("mode: a show's changes were let go");
-                lantern_engine::Answer::LetGo
+                let answer = lantern_engine::Answer::LetGo;
+                self.engine.0.answer_show(&id, answer).err().map(|err| {
+                    log(format!("mode: the answer about {id} wasn't kept: {err}"));
+                    format!("The answer couldn't be kept with the show: {err}")
+                })
             }
-            true => match self.keep_into(&show) {
-                Ok(path) => lantern_engine::Answer::Kept(path),
-                Err(why) => {
-                    self.service.kept = Some(why);
-                    return Task::none();
-                }
-            },
         };
-        if let Err(err) = self.engine.0.answer_show(&id, answer) {
-            log(format!("mode: the answer about {id} wasn't kept: {err}"));
-            self.service.kept = Some(format!("The answer couldn't be kept with the show: {err}"));
-            // Not asked again this time: it was answered.
-            self.service.waiting.retain(|show| *show.id() != id);
-        } else {
-            self.read_waiting();
-        }
-        if self.service.just_ended.as_ref() == Some(&id) {
-            self.service.just_ended = None;
-        }
+        self.service.kept = said;
+        self.read_waiting();
         Task::none()
+    }
+
+    /// Keeps the changes `show` made to its copy of the plan in its plan
+    /// ([`keep_into`](Self::keep_into)), and records that it did in the
+    /// show's log ([`lantern_engine::Answer::Kept`]): the one way a keep is
+    /// done, so no plan is written without its show saying so. What it
+    /// did, or why it couldn't.
+    fn keep_changes_of(&mut self, show: &lantern_engine::Show) -> Result<String, String> {
+        let (path, said) = self.keep_into(show)?;
+        let answer = lantern_engine::Answer::Kept(path);
+        match self.engine.0.answer_show(show.id(), answer) {
+            Ok(_) => Ok(said),
+            Err(err) => {
+                log(format!(
+                    "mode: the show's log doesn't say it was kept: {err}"
+                ));
+                Err(format!(
+                    "{said} The show couldn't note it, so it is asked again: {err}"
+                ))
+            }
+        }
     }
 
     /// Writes the copy of the plan `show` changed into its plan: for a show
     /// of a plan made, that plan's file; for a show with no plan, the plan
     /// it was kept as before, or, never kept, a new one named for the day.
     /// A plan open in Plan takes them and is saved, so its file has one
-    /// writer. The plan's file, or why it can't be.
+    /// writer. The plan's file and what was done, or why it can't be.
     ///
     /// The plan is written over only where it is as the show left it at
     /// its start or its last answer ([`lantern_engine::Show::settled`]),
     /// its name aside: one planned on since, or gone from where it was,
     /// would lose that work or come back, so it is left as it is, and
-    /// the show still waits. A name given since stays.
-    fn keep_into(&mut self, show: &lantern_engine::Show) -> Result<std::path::PathBuf, String> {
+    /// the show still waits. A plan that holds the copy already, as one
+    /// kept whose answer couldn't be recorded, is kept as it is. A name
+    /// given since stays.
+    fn keep_into(
+        &mut self,
+        show: &lantern_engine::Show,
+    ) -> Result<(std::path::PathBuf, String), String> {
         let couldnt = |err: &dyn std::fmt::Display| format!("The changes couldn't be kept: {err}");
         let mut copy = show
             .plan()
             .cloned()
             .ok_or_else(|| "The show ran no plan to keep.".to_string())?;
-        let grown = grown(show);
+        let grown = show.grows();
         let file = match grown {
             true => show.kept_into().map(std::path::Path::to_path_buf),
             false => show.plan_ref().and_then(|plan| plan.path.clone()),
@@ -837,8 +850,7 @@ impl App {
             let path = store.adopt(copy).map_err(|err| couldnt(&err))?;
             let title = title_in(&path).unwrap_or_default();
             log(format!("mode: a show's plan is kept as {}", path.display()));
-            self.service.kept = Some(format!("Kept as “{title}” in your plans."));
-            return Ok(path);
+            return Ok((path, format!("Kept as “{title}” in your plans.")));
         };
         let engine = self.engine.0.clone();
         let open = self.plan_files.plans.file() == Some(file.as_path());
@@ -852,6 +864,12 @@ impl App {
                 format!("{named} isn't where it was any more, so the changes can't go into it.")
             })?,
         };
+        let kept = format!("The changes are kept in “{}”.", now.title);
+        // Under the name it has now: a name given since the show stays.
+        copy.title.clone_from(&now.title);
+        if copy == now {
+            return Ok((file, kept));
+        }
         let mut was = show.settled().cloned().unwrap_or_default();
         was.title.clone_from(&now.title);
         if was != now {
@@ -861,7 +879,6 @@ impl App {
                 now.title
             ));
         }
-        copy.title.clone_from(&now.title);
         let written = match open {
             // The plan open in Plan is that plan: it takes them, and is
             // saved, so planning goes on from them.
@@ -875,8 +892,7 @@ impl App {
             false => store.rewrite(&file, &copy).map_err(|err| err.to_string()),
         };
         written.map_err(|err| couldnt(&err))?;
-        self.service.kept = Some(format!("The changes are kept in “{}”.", now.title));
-        Ok(file)
+        Ok((file, kept))
     }
 
     /// Unlocks the plan of the show running for a change to what is
@@ -906,17 +922,9 @@ impl App {
         if !show.plan().is_some_and(|plan| !plan.is_empty()) {
             return Task::none();
         }
-        match self.keep_into(&show) {
-            Ok(path) => {
-                let answer = lantern_engine::Answer::Kept(path);
-                if let Err(err) = self.engine.0.answer_show(show.id(), answer) {
-                    log(format!(
-                        "mode: the show's log doesn't say it was kept: {err}"
-                    ));
-                }
-            }
-            Err(why) => self.service.kept = Some(why),
-        }
+        self.service.kept = Some(match self.keep_changes_of(&show) {
+            Ok(said) | Err(said) => said,
+        });
         Task::none()
     }
 
@@ -1076,6 +1084,91 @@ impl App {
         switch.into()
     }
 
+    /// The card of answers about keeping: what keeping just did; the show
+    /// just ended, asked about ([`ModeState::just_ended`]); and in Plan,
+    /// every other show still waiting for its answer. `None` with none.
+    fn waiting_card(&self) -> Option<Element<'_, Message>> {
+        let p = self.palette;
+        let just = self.service.just_ended.as_ref();
+        let ended = self
+            .service
+            .waiting
+            .iter()
+            .find(|show| Some(show.id()) == just);
+        let older: Vec<_> = match self.service.mode {
+            Mode::Plan => self
+                .service
+                .waiting
+                .iter()
+                .filter(|show| Some(show.id()) != just)
+                .collect(),
+            Mode::Show => Vec::new(),
+        };
+        if self.service.kept.is_none() && ended.is_none() && older.is_empty() {
+            return None;
+        }
+        let answers = |id: &lantern_engine::ShowId, keep: &'static str, drop: &'static str| {
+            row![
+                pill(
+                    p,
+                    keep,
+                    Tone::Selected,
+                    PILL,
+                    Some(Message::Mode(ModeMsg::Keep(id.clone(), true)))
+                )
+                .width(Fill),
+                pill(
+                    p,
+                    drop,
+                    Tone::Plain,
+                    PILL,
+                    Some(Message::Mode(ModeMsg::Keep(id.clone(), false)))
+                )
+                .width(Fill),
+            ]
+            .spacing(6)
+        };
+        let mut card = column![].spacing(6);
+        if let Some(kept) = &self.service.kept {
+            card = card.push(text(kept.clone()).size(META).color(p.on_surface));
+        }
+        if let Some(show) = ended {
+            let grown = show.grows();
+            let asked = match (grown, show.plan().map_or(0, |plan| plan.steps().len())) {
+                (true, 1) => {
+                    "The show grew a plan of 1 thing shown. Keep it as a plan?".to_string()
+                }
+                (true, n) => {
+                    format!("The show grew a plan of {n} things shown. Keep it as a plan?")
+                }
+                (false, _) => format!(
+                    "The plan was changed during the show. Keep the changes in “{}”?",
+                    title_of(show)
+                ),
+            };
+            let (keep, drop) = match grown {
+                true => ("Keep it as a plan", "Let it go"),
+                false => ("Keep the changes", "Let them go"),
+            };
+            card = card
+                .push(text(asked).size(META).color(p.on_surface))
+                .push(answers(show.id(), keep, drop));
+        }
+        for show in older {
+            let day = chrono::DateTime::<chrono::Local>::from(show.started())
+                .format("%a %-d %b at %H:%M")
+                .to_string();
+            let said = match show.grows() {
+                true => format!("The plan grown in the show of {day}"),
+                false => format!("Changes to “{}” from the show of {day}", title_of(show)),
+            };
+            card = card
+                .push(text(said).size(META).color(p.on_surface_variant))
+                .push(answers(show.id(), "Keep", "Let go"));
+        }
+        Some(note_card(p, card))
+    }
+
     /// The line at the top of the pane. It has no standing words: it says
     /// why something was just refused, and in a show of a plan it holds
     /// Unlock. With
@@ -1128,84 +1221,8 @@ impl App {
                 })
                 .into();
         }
-        // What keeping just did; the show just ended, asked about; and in
-        // Plan, every other show still waiting for its answer.
-        let just = self.service.just_ended.as_ref();
-        let ended = self
-            .service
-            .waiting
-            .iter()
-            .find(|show| Some(show.id()) == just);
-        let older: Vec<_> = match self.service.mode {
-            Mode::Plan => self
-                .service
-                .waiting
-                .iter()
-                .filter(|show| Some(show.id()) != just)
-                .collect(),
-            Mode::Show => Vec::new(),
-        };
-        if self.service.kept.is_some() || ended.is_some() || !older.is_empty() {
-            let answers = |id: &lantern_engine::ShowId, keep: &'static str, drop: &'static str| {
-                row![
-                    pill(
-                        p,
-                        keep,
-                        Tone::Selected,
-                        PILL,
-                        Some(Message::Mode(ModeMsg::Keep(id.clone(), true)))
-                    )
-                    .width(Fill),
-                    pill(
-                        p,
-                        drop,
-                        Tone::Plain,
-                        PILL,
-                        Some(Message::Mode(ModeMsg::Keep(id.clone(), false)))
-                    )
-                    .width(Fill),
-                ]
-                .spacing(6)
-            };
-            let mut card = column![].spacing(6);
-            if let Some(kept) = &self.service.kept {
-                card = card.push(text(kept.clone()).size(META).color(p.on_surface));
-            }
-            if let Some(show) = ended {
-                let grown = grown(show);
-                let asked = match (grown, show.plan().map_or(0, |plan| plan.steps().len())) {
-                    (true, 1) => {
-                        "The show grew a plan of 1 thing shown. Keep it as a plan?".to_string()
-                    }
-                    (true, n) => {
-                        format!("The show grew a plan of {n} things shown. Keep it as a plan?")
-                    }
-                    (false, _) => format!(
-                        "The plan was changed during the show. Keep the changes in “{}”?",
-                        title_of(show)
-                    ),
-                };
-                let (keep, drop) = match grown {
-                    true => ("Keep it as a plan", "Let it go"),
-                    false => ("Keep the changes", "Let them go"),
-                };
-                card = card
-                    .push(text(asked).size(META).color(p.on_surface))
-                    .push(answers(show.id(), keep, drop));
-            }
-            for show in older {
-                let day = chrono::DateTime::<chrono::Local>::from(show.started())
-                    .format("%a %-d %b at %H:%M")
-                    .to_string();
-                let said = match grown(show) {
-                    true => format!("The plan grown in the show of {day}"),
-                    false => format!("Changes to “{}” from the show of {day}", title_of(show)),
-                };
-                card = card
-                    .push(text(said).size(META).color(p.on_surface_variant))
-                    .push(answers(show.id(), "Keep", "Let go"));
-            }
-            return note_card(p, card);
+        if let Some(card) = self.waiting_card() {
+            return card;
         }
         // A service waiting for the operator, with nothing on the projector:
         // cut short, where it was and the way back to it; just started, its

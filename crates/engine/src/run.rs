@@ -209,11 +209,7 @@ impl Run {
     /// Whether the service started with no steps, so each thing shown
     /// off a step becomes one.
     pub(crate) fn grows(&self) -> bool {
-        self.in_service()
-            && self
-                .show()
-                .plan_ref()
-                .is_some_and(|plan| plan.plan.is_empty())
+        self.in_service() && self.show().grows()
     }
 
     /// The step the service is at on its plan: where it is, or, on a
