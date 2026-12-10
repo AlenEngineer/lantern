@@ -389,23 +389,29 @@ impl Run {
     /// goes on in memory and says why ([`trouble`](Self::trouble)). An
     /// event the show refuses is not kept.
     pub(crate) fn record(&mut self, kind: EventKind) {
+        self.write(|show, at| show.record(at, kind.clone()).map(drop));
+    }
+
+    /// Keeps what `write` writes in the show, now: in its file, or, where
+    /// that can't be written, in memory from then on.
+    fn write(&mut self, write: impl Fn(&mut Recording, SystemTime) -> Result<(), ShowError>) {
         let at = SystemTime::now();
         self.recorded = Instant::now();
-        match self.show.record(at, kind.clone()) {
-            Ok(_) => {}
-            Err(ShowError::Refused(_)) => {}
+        match write(&mut self.show, at) {
+            Ok(()) | Err(ShowError::Refused(_)) => {}
             Err(error) => {
                 self.trouble = Some(error.to_string());
                 let kept = std::mem::replace(&mut self.show, idle());
                 self.show = kept.into_unkept();
-                let _ = self.show.record(at, kind);
+                let _ = write(&mut self.show, at);
             }
         }
     }
 
     /// Records an edit of the service's copy, and has its session follow.
+    /// One the copy refuses is not kept.
     fn record_edit(&mut self, command: PlanCommand) {
-        self.record(EventKind::Edited { command });
+        self.write(|show, at| show.edit(at, command.clone()).map(drop));
         let copy = self.show.show().plan().cloned();
         if let (Some(session), Some(copy)) = (self.copy.as_mut(), copy) {
             session.follow_plan(&copy);
@@ -464,9 +470,9 @@ impl Run {
     }
 
     /// After a crash: a way back to a step an edit removed before it is
-    /// found again from the log, its commands replayed one at a time with
-    /// the rule each edit followed when made ([`move_on`]). Once, so a
-    /// press never replays it.
+    /// found again from the log, through the plan each edit made, one at
+    /// a time, with the rule each edit followed when made ([`move_on`]).
+    /// Once, so a press never replays it.
     fn replay_removed(&mut self) {
         let show = self.show.show();
         let Some(step) = show
@@ -476,16 +482,14 @@ impl Run {
         else {
             return;
         };
-        let Some(mut walk) = show.plan_ref().map(|plan| plan.plan.clone()) else {
+        let Some(mut was) = show.plan_ref().map(|plan| &plan.plan) else {
             return;
         };
         let mut moved = HashMap::new();
         for event in show.events() {
-            if let EventKind::Edited { command } = &event.kind {
-                let was = walk.clone();
-                // The log's own commands, which the show applied already.
-                let _ = walk.apply_command(command.clone());
-                move_on(&mut moved, step, &was, &walk);
+            if let EventKind::Edited { plan, .. } = &event.kind {
+                move_on(&mut moved, step, was, plan);
+                was = plan;
             }
         }
         self.moved = moved;

@@ -1,0 +1,44 @@
+# A PDF's pages cut like pictures: the stage never shows black between two
+# pages, nor going into the PDF or out of it. Run with E2E_RECORD=1 to grab
+# the stage all through, and scripts/e2e/black-frames.sh says where it went
+# black: nowhere, after the first step goes on.
+add fixtures/image.png
+add fixtures/pages.pdf
+add fixtures/photo.jpg
+wait 1500
+# The service starts: the stage window opens, waiting at its first step.
+mode start
+wait 2500
+shot 0-start
+# The picture, then into the PDF: its first page was readied as the next step.
+next
+wait 1000
+next
+wait 1000
+shot 1-into-pdf
+# A page turn, and back: the pages either side were readied.
+next
+wait 1000
+shot 2-page-2
+prev
+wait 1000
+# Quickly through its pages.
+next
+wait 120
+next
+wait 1000
+shot 3-page-3
+# Out of the PDF, to a picture, and back in.
+next
+wait 1000
+shot 4-out-of-pdf
+prev
+wait 1000
+shot 5-back-in
+# A text slide, then the PDF shown again: its page shows at once.
+text "Words between"
+wait 1000
+show fixtures/pages.pdf
+wait 1000
+shot 6-shown-again
+quit

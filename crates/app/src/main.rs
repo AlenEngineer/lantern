@@ -676,6 +676,9 @@ impl App {
         self.sync_shelf();
         self.keep_show();
         self.sync_look();
+        // What the stage shows of its still follows what is on, however
+        // it changed: the page turned to once it's decoded.
+        self.media.sync_face(&self.stage);
         self.sync_blur();
         self.sync_remote();
         self.tell_remote();

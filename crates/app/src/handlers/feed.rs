@@ -17,6 +17,7 @@ use lantern_engine::{
 use crate::dashboard::SEARCH_BOX;
 use crate::keys::Op;
 use crate::media::{deck, yt_titles};
+use crate::output::pages::PageReady;
 use crate::plan::files;
 use crate::stage::Loaded;
 use crate::stage_view::frame_count;
@@ -29,6 +30,8 @@ pub(crate) enum FeedMsg {
     Start(Box<StageState>),
     Stage(Box<StageEvent>),
     Loaded(Arc<Loaded>),
+    /// A page the stage may show next was decoded.
+    Page(PageReady),
     /// The program's video reached its end.
     Ended(SceneId),
     /// The program's video stopped on an error, which this says.
@@ -64,9 +67,14 @@ impl App {
             }
             FeedMsg::Loaded(loaded) => {
                 let again = self.media.loaded(&loaded, &self.stage, &self.engine.0);
-                // The next of the plan's pictures to keep loaded.
-                return Task::batch([again, self.media.keep_more()])
+                // The next of the plan's pictures to keep loaded, and the
+                // pages of what loaded readied.
+                let loads = Task::batch([again, self.media.keep_more()])
                     .map(|loaded| Message::Feed(FeedMsg::Loaded(loaded)));
+                return Task::batch([loads, self.ready_pages()]);
+            }
+            FeedMsg::Page(page) => {
+                return pages(self.media.page_ready(page, &self.stage));
             }
             FeedMsg::Ended(scene) => {
                 self.media.ended(scene, &self.engine.0);
@@ -160,9 +168,10 @@ impl App {
             }
             StageEvent::Seek { position } => self.media.seek(*position, engine),
             // Another slide calls a fade out off.
-            StageEvent::FadingOut { .. } | StageEvent::Frame { .. } => {
-                self.media.sync_fades(&self.stage);
-            }
+            StageEvent::FadingOut { .. } => self.media.sync_fades(&self.stage),
+            // A page turned: it shows once decoded, and the ones either
+            // side of it are readied.
+            StageEvent::Frame { .. } => return pages(self.media.frame_changed(&self.stage)),
             StageEvent::Blackout { .. } => self.media.sync_web(&self.stage),
             // The look is followed after every message (`sync_look`), and
             // a layout only draws differently.
@@ -378,6 +387,11 @@ impl App {
         }
     }
 
+    /// Readies the pages the stage may show next ([`stage::Stage::ready_pages`]).
+    pub(crate) fn ready_pages(&mut self) -> Task<Message> {
+        pages(self.media.ready_pages(&self.stage))
+    }
+
     pub(crate) fn program_changed(&mut self) -> Task<Message> {
         self.follow_deck();
         // What goes on the projector in a service or in Live has been
@@ -579,4 +593,9 @@ pub(crate) fn stage_feed(engine: &Shared<Engine>) -> impl Stream<Item = Message>
             }
         }
     })
+}
+
+/// Decoding pages, as the app's messages.
+fn pages(decoding: Task<PageReady>) -> Task<Message> {
+    decoding.map(|page| Message::Feed(FeedMsg::Page(page)))
 }

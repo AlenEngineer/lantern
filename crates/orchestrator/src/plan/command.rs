@@ -16,8 +16,9 @@ use crate::timing::TimeOfDay;
 
 /// A change to a plan, as one command: it is made whole or not at all.
 ///
-/// It is saved as JSON in a show's log ([`crate::EventKind::Edited`]), so
-/// a service's copy of its plan can be made again by replaying it.
+/// It is saved as JSON in a show's log ([`crate::EventKind::Edited`]),
+/// beside the plan it made: the log keeps it to name the edit, and never
+/// runs it again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PlanCommand {

@@ -252,8 +252,11 @@ them, and change by the stage's own rules, `Timed::reported`, `play`, `pause`,
 to the plan" returns to (the last place on the plan before the current detour,
 frame and all; nothing once the plan is rejoined), when each step was first
 reached, the elapsed time, everything shown, and the service's own copy of its
-plan, which is the snapshot with every `Edited` command applied in order. Not
-in the log: how many times each loop has gone round and the seed drawn
+plan, which is the snapshot until the first `Edited`, then the plan the last
+`Edited` holds. Each edit keeps its `PlanCommand` to name it (for history and
+undo), and the plan it made, worked out by `Recording::edit`, the only way an
+edit is recorded; reading the log back takes that plan and never runs a command.
+Not in the log: how many times each loop has gone round and the seed drawn
 orders come from, which `Session` keeps, so a crash loses them (a loop picked
 up after one starts its rounds again), and the undo of edits made during the
 service, which a crash loses too. The three are kept apart:
@@ -447,8 +450,8 @@ for the last, which is a reading of the format:
   of the copy. Where an edit removes a step the show names (its place or
   its way back), the step left before it stands for it
   (`Plan::kept_before`, kept in `Run`). The rule is applied one edit
-  command at a time, as the log has them, so a restart that replays the
-  log finds the same step (`move_on`): what stood for it before a command
+  command at a time, as the log has them, so a restart that reads the
+  plans the log's edits made finds the same step (`move_on`): what stood for it before a command
   moves on when that command removes it too. The service is `Reached` there, or a detour goes back there,
   shown fresh as the plan has it. With no step left before it, the walk
   is back before the start, and the next press shows the first step
@@ -510,6 +513,14 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
 - The **stage** (`stage.rs`) subscribes to the engine's `StageFeed` and
   draws what is on program, then tells the engine what it learned with
   `report`. Drawing is its job and not the engine's, as in the non-goals.
+  What it cuts to is ready before the cut. The plan's pictures and the
+  next step are loaded ahead. A PDF's or a deck's pages are decoded
+  around the one on stage, and the first page of one coming up next
+  (`output/pages.rs`). The stage window puts the picture or page on
+  program, those pages and the pictures that may go on next on its
+  graphics card (`output/resident.rs`), so iced draws them in the frame
+  they are cut to; a layout's second picture isn't covered yet. Until a
+  page turned to is ready, what was on stays on.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 - Each run of a plan, and each stay in Live, is a service with its show
@@ -618,16 +629,27 @@ These are short ADRs. Add new ones at the end.
     service is appended to its `Show` as it happens, and the run is folded
     from that log, never kept beside it (except loop rounds and the draw
     seed, which `Session` keeps and a crash loses). Edits made during the
-    service are logged `PlanCommand`s applied to the show's copy of the plan,
-    so the plan's file never changes by being run. Old logs are replayed by
-    what their commands mean, so a change to how a `ShowEvent` or a
-    `PlanCommand` is written, or to what a command does, raises
+    service change the show's copy of the plan, so the plan's file never
+    changes by being run. Each `Edited` holds its `PlanCommand` and the
+    whole copy the command made, and reading a log takes that copy without
+    running the command. So what a log means never depends on what commands
+    do (to spans, joins, drawn orders, sections): that can change without
+    a new format, and an old log keeps the copies it made. A full plan per
+    edit is fine, as plans are small and mid-service edits rare. A change to
+    how a `ShowEvent` or a `PlanCommand` is written raises
     `SHOW_FORMAT_VERSION`. That includes the steps and resources they hold:
     those are written as the plan's file and the resource crate write them,
-    with no version of their own. A format 1 log with every kind of event
-    and edit (`show/v1.jsonl`) must go on reading as it did. Times are kept
-    as finely as the platform's clock holds: Windows drops digits under
-    100 ns, which no fold notices.
+    with no version of their own. The plans in a log (its header's and each
+    edit's) are read as a plan file is, upgraded by the plan's own
+    `schema_version` and settled, so a change to what settling keeps
+    changes old plan files and old logs alike. Format 1 may still change in
+    place until the first release whose app records shows (#396), and is
+    frozen from then on. A format 1 log with every kind of event
+    and edit (`show/v1.jsonl`) must go on reading as it did; what commands
+    do is pinned by the plan's own tests (`plan/tests/edit_run.rs`), whose
+    expected plans are written again when a rule changes on purpose. Times
+    are kept as finely as the platform's clock holds: Windows drops digits
+    under 100 ns, which no fold notices.
 
 ## Writing a new source
 

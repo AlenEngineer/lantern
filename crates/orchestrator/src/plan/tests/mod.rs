@@ -1,26 +1,18 @@
 mod brackets;
 mod carry;
 mod commands;
+pub(crate) mod edit_run;
 mod joins;
 mod persistence;
 mod sections;
 mod spans;
 
-use lantern_resource::{Kind, Location, ResourceId, SourceId};
+use lantern_resource::{Kind, Location};
 use lantern_showman::{FadeTime, LookChange};
 
 use super::types::next_color;
 use super::*;
-
-fn resource(title: &str) -> Resource {
-    let source = SourceId::new("test").unwrap();
-    Resource::new(
-        ResourceId::new(&source, title),
-        title,
-        Kind::Image,
-        Location::Url(title.into()),
-    )
-}
+use edit_run::resource;
 
 fn labels(plan: &Plan) -> Vec<&str> {
     plan.steps().iter().map(|s| s.label.as_str()).collect()
