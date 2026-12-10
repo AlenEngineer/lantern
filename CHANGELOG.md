@@ -706,7 +706,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   plan during the show in its file, and a show with no plan asks to keep
   what it showed as a plan (also **Keep it as a plan**, Ctrl+S, mid-show).
   **Undo take** names what it puts back. In a config, `live-mode` is read as
-  the new `show-mode` (Ctrl+2), and `run-mode` is let go.
+  the new `show-mode` (Ctrl+2), and `run-mode` is let go. Where Lantern
+  can't list the screens (Windows, X11), opening in Show leaves the stage
+  window closed until something is shown or a plan is played.
 - While the projector is black, Next and Back (PgDn, PgUp, a clicker) only
   lift the black, onto the same slide: they no longer move on behind it,
   and a video ending behind the black no longer takes the plan on.

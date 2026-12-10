@@ -274,16 +274,17 @@ impl App {
 
     /// Whether the stage window should be open, by the mode and the
     /// screens: on the preferred screen whenever that is connected; on
-    /// another screen with a service or in Live; and not at all with
-    /// nowhere to put it. Where the screens can't be listed, the mode
-    /// alone decides.
+    /// another screen in Show; and not at all with nowhere to put it.
+    /// Where the screens can't be listed, the stage may be the only
+    /// screen, so it opens for a plan played or once something is shown,
+    /// never just because Lantern opened in Show.
     pub(crate) fn stage_expected(&self) -> bool {
         let showing = self.service.mode != mode::Mode::Plan;
         match &self.windows.place {
             Some(outputs::Place::Preferred(_)) => true,
             Some(outputs::Place::Remembered(_) | outputs::Place::Spare(_)) => showing,
             Some(outputs::Place::Nowhere) => false,
-            None => showing,
+            None => self.plays_a_plan() || (showing && self.stage.program.is_some()),
         }
     }
 
