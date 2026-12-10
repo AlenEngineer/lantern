@@ -13,7 +13,8 @@
 //! may be cut to next to iced's upload thread, and keeps it on the card
 //! while it stays in the view. A [`Still`] draws the stage's picture or
 //! page once it is on the card, and, until then, the one it drew before:
-//! at once for one put there ahead, never black in between. Each window
+//! at once for one put there ahead, never black in between, and in the
+//! frame it lands for one that wasn't. Each window
 //! has its own card cache, so iced's `image::allocate`, which goes to the
 //! first window, can't do this.
 
@@ -278,11 +279,11 @@ where
     ) {
         let mut drawn = tree.state.downcast_ref::<RefCell<Drawn>>().borrow_mut();
         self.follow(&mut drawn, renderer);
-        if let Some(on) = &drawn.on {
+        let fit = |renderer: &mut Renderer, picture: &Handle| {
             iced::widget::image::draw(
                 renderer,
                 layout,
-                &on.picture,
+                picture,
                 None,
                 iced::border::Radius::default(),
                 ContentFit::Contain,
@@ -291,7 +292,28 @@ where
                 1.0,
                 1.0,
             );
+        };
+        if let Some(on) = &drawn.on {
+            fit(renderer, &on.picture);
         }
+        // Still on its way, it is drawn too, over what stands in for it:
+        // iced draws it in the frame it lands, and nothing until then. Not
+        // over a still of another size, which would show around it.
+        let covers = drawn.on.as_ref().is_none_or(|on| {
+            size(&self.picture)
+                .is_some_and(|size| renderer.measure_image(&on.picture) == Some(size))
+        });
+        if drawn.asked.is_some() && covers {
+            fit(renderer, &self.picture);
+        }
+    }
+}
+
+/// The size of a decoded picture, known without reading it.
+fn size(picture: &Handle) -> Option<Size<u32>> {
+    match picture {
+        Handle::Rgba { width, height, .. } => Some(Size::new(*width, *height)),
+        Handle::Path(..) | Handle::Bytes(..) => None,
     }
 }
 
