@@ -87,7 +87,8 @@ impl Drawn {
 struct On {
     picture: Handle,
     /// Never read: holding it keeps the still on the card. None for one
-    /// iced couldn't put there, which it draws as it can.
+    /// iced couldn't put there, which draws as nothing, and for one the
+    /// hold gave up on, which draws once iced's own upload lands.
     _on_card: Option<Allocation>,
     scene: SceneId,
 }
@@ -111,7 +112,7 @@ impl Asked {
     }
 
     /// The still, on: on the card, or, without an allocation, drawn as
-    /// iced can.
+    /// iced can (see [`On`]).
     fn on(self, on_card: Option<Allocation>) -> On {
         On {
             picture: self.picture,
@@ -162,7 +163,8 @@ impl Still {
         };
         // The one turned to ends the hold once iced answers, even that it
         // couldn't put it on the card, or once the hold gives up: it is
-        // what the stage shows now, drawn as iced can.
+        // what the stage shows now, even as nothing, for one iced
+        // couldn't put there.
         let answer = asked.answer();
         if answer.is_some() || asked.since.elapsed() >= HOLD_AT_MOST {
             drawn.on = Some(asked.on(answer.and_then(Result::ok)));
