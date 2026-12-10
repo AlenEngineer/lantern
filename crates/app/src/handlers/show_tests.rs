@@ -1189,3 +1189,66 @@ fn a_shows_changes_not_answered_are_kept_beside_when_the_next_show_asks_its_own(
         ["Welcome", "Other"]
     );
 }
+
+#[test]
+fn changes_set_aside_are_named_for_their_plan_as_it_is_now() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    app.plan_files.plans.edit_name(&app.engine.0);
+    app.plan_files.plans.type_name("Morning".into());
+    app.plan_files.plans.submit_name(&app.engine.0);
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    // Renamed before the next show of it, which asks its own.
+    app.plan_files.plans.edit_name(&app.engine.0);
+    app.plan_files.plans.type_name("Evening".into());
+    app.plan_files.plans.submit_name(&app.engine.0);
+    saved(&mut app);
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Other"));
+    end(&mut app);
+    let titles: Vec<String> = plans_in(file.parent().unwrap())
+        .into_iter()
+        .map(|(_, plan)| plan.title)
+        .collect();
+    assert!(
+        titles.contains(&"Evening, as shown".to_string()),
+        "{titles:?}"
+    );
+}
+
+#[test]
+fn a_grown_plan_set_aside_never_kept_is_named_for_the_day() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    end_the_show(&mut app);
+    assert!(app.service.keeping.is_some());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    end_the_show(&mut app);
+    let titles: Vec<String> = plans_in(&home.path().join("data").join("plans"))
+        .into_iter()
+        .map(|(_, plan)| plan.title)
+        .collect();
+    assert_eq!(titles.len(), 1, "{titles:?}");
+    assert!(
+        titles[0].starts_with("Sesión ") && !titles[0].contains("as shown"),
+        "{titles:?}"
+    );
+}

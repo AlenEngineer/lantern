@@ -699,10 +699,13 @@ impl App {
     /// takes the place of, beside their plan; what became of them.
     fn set_aside(&self, before: Keeping) -> String {
         log("mode: an earlier show's changes, not answered, are kept beside");
+        // Named for its plan as it is now: a name given since stays.
         let title = before
-            .under
-            .as_ref()
-            .map_or_else(|| before.copy.title.clone(), |plan| plan.title.clone());
+            .file
+            .as_deref()
+            .and_then(title_in)
+            .or_else(|| before.under.as_ref().map(|plan| plan.title.clone()))
+            .unwrap_or_else(|| before.copy.title.clone());
         match self.keep_beside(before.copy, &title) {
             Ok(kept) => {
                 format!("The show before wasn't answered: its changes are kept as “{kept}”.")
@@ -995,11 +998,11 @@ impl App {
 
     /// Keeps `copy`, a show's plan, as a plan of its own named for the
     /// plan it was a copy of, `title` ("…, as shown"); a show with no plan
-    /// never kept, which has none, for the day. The name it was kept
-    /// under.
+    /// never kept, which has none to sit beside, for the day. The name it
+    /// was kept under.
     fn keep_beside(&self, mut copy: Plan, title: &str) -> std::io::Result<String> {
         copy.title = match title.is_empty() {
-            true => format!("{}, as shown", day_plan()),
+            true => day_plan(),
             false => format!("{title}, as shown"),
         };
         let path = self.plan_files.plans.store().adopt(copy)?;
