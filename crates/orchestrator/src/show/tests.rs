@@ -1821,14 +1821,14 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
             ids: vec![next(show, chorus, 1)],
         },
     );
-    // Copied again, and a step put between the copies made a section shut
-    // at the copied chorus: moved away with it, the section leaves the copy
-    // one step, its first, so it goes too.
+    // Copied again, and a step put between the copied hymn and the copied
+    // chorus made a section shut at the chorus.
     edit(show, PlanCommand::DuplicateSteps { ids: ids.clone() });
     let copied = next(show, chorus, 2);
+    let lift = first_named(show, "Lift up your hearts");
     let to = Place {
         index: after(show, &[], next(show, chorus, 1)),
-        section: Some(first_named(show, "Lift up your hearts")),
+        section: Some(lift),
     };
     edit(
         show,
@@ -1856,10 +1856,43 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
             step: Box::new(gradual),
         },
     );
+    // An empty section put in before it, and it moved to before that:
+    // the copies lie together as they did, so the copy stays as it was.
+    let silence = Action::Section {
+        budget: None,
+        depth: 1,
+        last: None,
+        done_by: None,
+        color: None,
+    };
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Silence", silence)],
+            at: Place {
+                index: after(show, &[], next(show, chorus, 1)),
+                section: Some(lift),
+            },
+        },
+    );
+    let gradual = first_named(show, "Gradual");
+    let carried = show.plan().unwrap().carried(gradual);
     edit(
         show,
         PlanCommand::MoveSection {
-            section: first_named(show, "Gradual"),
+            section: gradual,
+            to: Place {
+                index: after(show, &carried, next(show, chorus, 1)),
+                section: Some(lift),
+            },
+        },
+    );
+    // Moved away with the copied chorus, the section leaves the copy one
+    // step, its first, so it goes too.
+    edit(
+        show,
+        PlanCommand::MoveSection {
+            section: gradual,
             to: place(0),
         },
     );

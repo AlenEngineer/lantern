@@ -178,7 +178,8 @@ impl Plan {
     ///
     /// A span is over what is between its two steps, so a step moved in
     /// between them is in it, and one moved out is not. A span whose
-    /// steps all move goes with them.
+    /// steps all move goes with them, and one whose steps lie together as
+    /// they did once moved stays as it was.
     pub fn move_steps(&mut self, ids: &[StepId], index: usize) -> bool {
         let moved = self.place(ids, index);
         self.settle();
@@ -221,6 +222,7 @@ impl Plan {
         if after == before {
             return !moving.is_empty();
         }
+        let before = self.clone();
         self.let_go(ids);
         self.end_before(ids);
         let (moving, mut rest): (Vec<Step>, Vec<Step>) = std::mem::take(&mut self.steps)
@@ -228,6 +230,7 @@ impl Plan {
             .partition(|step| ids.contains(&step.id));
         rest.splice(at..at, moving);
         self.steps = rest;
+        self.put_back(&before, ids);
         true
     }
 }

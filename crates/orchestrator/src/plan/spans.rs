@@ -262,7 +262,8 @@ impl Plan {
     ///
     /// The limits every span keeps to: a loop goes round two steps or
     /// more and a drawn order three, unless it is attached to a section
-    /// (a step removed from a drawn order may leave it fewer, #392);
+    /// (a step removed from a drawn order, or moved out of it other than
+    /// by carrying, may leave it fewer, #392);
     /// a drawn order has no heading among its steps; and two spans are
     /// apart, or one is wholly in the other.
     pub fn loop_over(&mut self, a: StepId, b: StepId) -> Result<SpanId, SpanError> {
@@ -881,10 +882,37 @@ impl Plan {
         between.len() == held.len() && between.iter().all(|id| held.contains(id))
     }
 
+    /// After the steps `moved` leave `before` and land in this plan, a
+    /// span of `before` from step to step, some of its steps among them
+    /// but not all, that from the same first to the same last holds what
+    /// it did, and nothing else, stays as it was, flow and all: an end of
+    /// it carried to beside its other steps stays an end, though
+    /// [`let_go`](Plan::let_go) drew it shorter as they left. Returns
+    /// those spans.
+    pub(super) fn put_back(&mut self, before: &Plan, moved: &[StepId]) -> Vec<SpanId> {
+        let mut back = Vec::new();
+        for span in &before.spans {
+            let Over::Steps { first, last } = span.over else {
+                continue;
+            };
+            let held = before.span_steps(span.id);
+            let moving = held.iter().filter(|id| moved.contains(id)).count();
+            if moving == 0 || moving == held.len() || !self.holds_the_same(first, last, &held) {
+                continue;
+            }
+            match self.spans.iter_mut().find(|kept| kept.id == span.id) {
+                Some(kept) => *kept = *span,
+                // Left with one step as it was lifted, it went.
+                None => self.spans.push(*span),
+            }
+            back.push(span.id);
+        }
+        back
+    }
+
     /// A drawn order from step to step left with two steps or fewer
-    /// draws no more. A loop or join left with one is one no more as its
-    /// steps are let go ([`let_go`](Plan::let_go)). One attached to a
-    /// section keeps what it does.
+    /// draws no more. One attached to a section keeps what it does. (A
+    /// loop or join left with one: see [`let_go`](Plan::let_go).)
     pub(super) fn too_few(&mut self, id: SpanId) {
         let count = self.span_steps(id).len();
         let Some(span) = self.spans.iter_mut().find(|span| span.id == id) else {

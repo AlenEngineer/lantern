@@ -294,6 +294,55 @@ fn a_loop_or_join_left_with_one_step_goes_as_if_carried_out() {
     assert!(moved.is_ok(), "{moved:?}");
     assert_eq!(plan.steps()[1].id, e);
     assert_eq!(plan.span(looped), None, "{:?}", plan.spans());
+    // Moved past an empty section, the section leaves the loop's steps
+    // together as they were, so it stays as it was; so does a step moved
+    // past a heading to beside its loop's other step.
+    let (mut plan, _, [.., d, e]) = hymns();
+    let sermon = plan.steps()[5].id;
+    let notices = Step::new(
+        "Notices",
+        Action::Section {
+            budget: None,
+            depth: 0,
+            last: None,
+            done_by: None,
+            color: None,
+        },
+    );
+    let to = Place {
+        index: 5,
+        section: None,
+    };
+    let put = plan.apply_command(PlanCommand::InsertSteps {
+        steps: vec![notices],
+        at: to,
+    });
+    assert!(put.is_ok(), "{put:?}");
+    let looped = plan.loop_over(d, e).unwrap();
+    let flow = Flow {
+        repeat: Repeat::Forever,
+        ends: Ending::Sharp,
+        ..Flow::default()
+    };
+    plan.set_flow(looped, flow).unwrap();
+    let before = plan.clone();
+    let moved = plan.apply_command(PlanCommand::MoveSection {
+        section: sermon,
+        to,
+    });
+    assert!(moved.is_ok(), "{moved:?}");
+    let labels: Vec<&str> = plan.steps()[4..]
+        .iter()
+        .map(|step| step.label.as_str())
+        .collect();
+    assert_eq!(labels, ["D", "Sermon", "E", "Notices"]);
+    assert_eq!(plan.flow_of(looped), Some(flow));
+    assert_eq!(over(&plan, looped), ["D", "E"]);
+    let mut plan = before;
+    let at = pos(&plan, e) - 1;
+    plan.move_steps(&[d], at);
+    assert_eq!(pos(&plan, d) + 1, pos(&plan, e));
+    assert_eq!(plan.flow_of(looped), Some(flow));
     // A loop left with two steps stays as it was, to the step before.
     let (mut plan, _, [a, _, c, ..]) = hymns();
     let looped = plan.loop_over(a, c).unwrap();

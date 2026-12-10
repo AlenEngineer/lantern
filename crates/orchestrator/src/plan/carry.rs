@@ -168,6 +168,7 @@ impl Plan {
             .collect();
         let (mut next, rows) = self.without(&carried);
         next.lay_in(rows, to, &[])?;
+        let back = next.put_back(self, &carried);
         // Each span's carried steps, and whether it is crossed.
         let mut crossed = Vec::new();
         let mut among = Vec::new();
@@ -186,17 +187,7 @@ impl Plan {
                 among.push(span.id);
                 continue;
             }
-            // Carried to beside its other steps, an end of it stays an
-            // end: from the same first to the same last it holds what it
-            // did, and nothing else, so it stays as it was.
-            if let Over::Steps { first, last } = span.over
-                && next.holds_the_same(first, last, &held)
-            {
-                match next.spans.iter_mut().find(|kept| kept.id == span.id) {
-                    Some(kept) => *kept = *span,
-                    // Left with one step as it was lifted, it went.
-                    None => next.spans.push(*span),
-                }
+            if back.contains(&span.id) {
                 continue;
             }
             let after = next.span_steps(span.id);

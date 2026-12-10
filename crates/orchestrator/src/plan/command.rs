@@ -58,7 +58,9 @@ pub enum PlanCommand {
     },
     /// Moves the section `section`, with all it holds, to `to`: it is
     /// in the section `to` names, and holds what it held there, sections
-    /// in it too, never the rows it lands before.
+    /// in it too, never the rows it lands before. A span it takes only
+    /// some steps of is drawn to the rest, as a removal draws it, unless
+    /// its steps lie together as they did once moved.
     MoveSection {
         /// The section's heading.
         section: StepId,
@@ -375,6 +377,7 @@ impl Plan {
                     .collect();
                 let (mut next, rows) = self.without(&moved);
                 next.lay_in(rows, to, &kept)?;
+                next.put_back(self, &moved);
                 *self = next;
                 Ok(PlanDelta {
                     moved,
