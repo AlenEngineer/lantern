@@ -1699,10 +1699,11 @@ fn golden() -> Show {
 /// that cuts the psalms short, and it is copied twice: one copy left with
 /// one step by its first step removed; the other kept whole by a section
 /// holding its last moved past an empty one, then left with one step by
-/// that section moved away. Then its steps are carried out stripped. Then drawn
-/// orders older and newer than a looped section's loop are carried to its
-/// start and its end, and the newer's last step is removed, leaving two.
-/// Last, the copied join's last step is made a heading.
+/// that section moved away. Then its steps are carried out stripped.
+/// Then drawn orders older and newer than a looped section's loop are
+/// carried to its start and its end, and the newer's last step is
+/// removed, leaving two. Last, the copied join's last step is made a
+/// heading.
 fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     let place = |index| Place {
         index,

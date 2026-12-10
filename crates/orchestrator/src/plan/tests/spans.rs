@@ -387,6 +387,25 @@ fn a_loop_whose_steps_lie_together_after_a_move_stays_as_it_was() {
         .unwrap();
     assert!(delta.settled.is_empty(), "{:?}", delta.settled);
     assert_eq!(carried.flow_of(looped), Some(flow));
+    // A drawn order's end carried whole to where it is: it stays as it
+    // was, and nothing changes.
+    let (mut plan, music, [a, _, c, ..]) = hymns();
+    let drawn = plan.shuffle_over(a, c).unwrap();
+    let still = plan.clone();
+    let to = Place {
+        index: 1,
+        section: Some(music),
+    };
+    let delta = plan
+        .apply_command(PlanCommand::MoveSteps {
+            ids: vec![a],
+            to,
+            how: Carry::Whole,
+        })
+        .unwrap();
+    assert!(delta.settled.is_empty(), "{:?}", delta.settled);
+    assert_eq!(plan, still);
+    assert!(plan.flow_of(drawn).unwrap().shuffle);
     // The section put back where it is: nothing changes.
     let mut plan = before.clone();
     let to = Place {

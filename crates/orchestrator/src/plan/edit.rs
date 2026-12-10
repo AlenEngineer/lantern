@@ -212,7 +212,7 @@ impl Plan {
 
     /// Puts `ids`, in their plan order, at `index` in the plan without
     /// them. Sections are left at whatever depth they have. Put where
-    /// they already are, nothing changes.
+    /// they already are, nothing changes. Nothing is settled.
     fn place(&mut self, ids: &[StepId], index: usize) -> bool {
         let before: Vec<StepId> = self.steps.iter().map(|step| step.id).collect();
         let (moving, mut after): (Vec<StepId>, Vec<StepId>) =
