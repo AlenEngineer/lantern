@@ -2130,7 +2130,8 @@ impl Stage {
 
     /// What the stage shows of `scene`, a picture or a paged file: its
     /// picture, the page it's at, or, while that is being decoded, what
-    /// was on before where it may stand in, and nothing where nothing may.
+    /// was on before, or a page turned past since, where it may stand in,
+    /// and nothing where nothing may.
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.pages.face(scene)
     }
@@ -2633,6 +2634,11 @@ mod tests {
     /// and loaded, the PDF's pages loaded ahead as the next step; the
     /// stage, the engine, and the picture's pixels and the PDF's page files.
     fn picture_then_pdf() -> (Engine, Stage, Handle, Vec<PathBuf>) {
+        picture_then_pdf_of(3)
+    }
+
+    /// [`picture_then_pdf`], with a PDF of `pages` pages.
+    fn picture_then_pdf_of(pages: usize) -> (Engine, Stage, Handle, Vec<PathBuf>) {
         let named = |name: &str, kind| {
             let source = SourceId::new("test").unwrap();
             Resource::new(
@@ -2659,7 +2665,7 @@ mod tests {
             &state,
             &engine,
         );
-        let files: Vec<PathBuf> = (1..=3)
+        let files: Vec<PathBuf> = (1..=pages)
             .map(|n| PathBuf::from(format!("/cache/pdf/b/page-{n}.png")))
             .collect();
         let pages = files.iter().map(Handle::from_path).collect();
@@ -2867,6 +2873,39 @@ mod tests {
         let (third, three) = decoded(&files[2]);
         let _decode = stage.page_ready(third, &engine.stage());
         assert_eq!(face(&mut stage, &engine), Some(three));
+    }
+
+    #[test]
+    fn a_page_turned_past_never_goes_on_after_one_turned_to_later() {
+        let (engine, mut stage, _, files) = picture_then_pdf_of(4);
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        let (first, one) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+
+        // A key held down, then the other way: pages 2, 3, 4, 3, 2.
+        for _ in 0..3 {
+            engine.next();
+            let _decode = stage.frame_changed(&engine.stage());
+            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+        }
+        for _ in 0..2 {
+            engine.prev();
+            let _decode = stage.frame_changed(&engine.stage());
+            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+        }
+        let (third, three) = decoded(&files[2]);
+        let _decode = stage.page_ready(third, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(three.clone()));
+        let (fourth, _) = decoded(&files[3]);
+        let _decode = stage.page_ready(fourth, &engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(three),
+            "page 4 was last turned to before page 3 was"
+        );
     }
 
     #[test]

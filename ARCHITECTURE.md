@@ -524,10 +524,11 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   Nothing is uploaded on the app's own thread, which would freeze every
   window. What was on stays on until a page turned to is decoded, or one
   turned to on the way there, as holding a key down turns pages faster
-  than they decode (`output/pages.rs`), then while a still goes onto the card, for at most
-  half a second from the last turn (`output/still.rs`); in a layout, only
-  a still of the same scene does. The dashboard's miniature of a layout draws its stills the
-  same way, with nothing put on its card ahead.
+  than they decode (`output/pages.rs`), then while a still goes onto the
+  card, for at most half a second from the last turn
+  (`output/still.rs`); in a layout, only a still of the same scene does.
+  The dashboard's miniature of a layout draws its stills the same way,
+  with nothing put on its card ahead.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 - Each run of a plan, and each stay in Live, is a service with its show

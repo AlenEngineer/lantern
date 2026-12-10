@@ -74,8 +74,11 @@ pub struct Pages {
     /// instead each that decodes goes on, never one turned to before it.
     passed: Vec<(PathBuf, SceneId)>,
     /// The still the stage shows: the picture or page on, or, while the
-    /// page turned to is still being decoded, the one that was on; nothing,
-    /// when nothing that was on may stand in for it ([`may_stand_in`]).
+    /// page turned to is still being decoded, the one that was on, or one
+    /// turned past since that has decoded; nothing, when nothing that was
+    /// on may stand in for it ([`may_stand_in`]). A page turned past may
+    /// no longer be wanted: it is kept here only, outside the memory
+    /// budget, one page at most.
     face: Option<Face>,
 }
 
@@ -151,8 +154,8 @@ impl Pages {
     /// nothing to stay on, nothing is drawn meanwhile rather than its
     /// file, which iced would decode a second time, alongside the decode
     /// running, and so later (#413). A page turned to meanwhile that
-    /// decodes stays on in its place ([`Pages::decoded`]). Gives the same
-    /// face however often it is called.
+    /// decodes goes on in its place ([`Pages::decoded`]) and stays on.
+    /// Gives the same face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
         let held = self.face.take();
         let mut holding = false;
@@ -240,8 +243,9 @@ impl Pages {
     /// A page was decoded: kept if it is still wanted. One that couldn't
     /// be is drawn from its file, as before: iced says why it can't. One
     /// turned to while what was on stayed on goes on, wanted or not, if
-    /// the stage still waits in its scene and nothing turned to later has
-    /// gone on. Then readies what waited for it ([`Pages::ready`], which
+    /// the stage still waits in its scene and nothing turned to after it
+    /// has gone on; for a page turned to more than once, after its last
+    /// turn. Then readies what waited for it ([`Pages::ready`], which
     /// `room` is for).
     pub fn decoded(
         &mut self,
@@ -263,19 +267,23 @@ impl Pages {
         {
             self.pixels.insert(page.file.clone(), pixels.clone());
         }
-        if let Some(at) = self.passed.iter().position(|(file, _)| *file == page.file)
-            && let Some((_, scene)) = self.passed.drain(..=at).next_back()
-            && ok
-            && matches!(shown, Shown::Page { scene: now, .. } if *now == scene)
+        if ok
+            && let Shown::Page { scene, .. } = shown
+            && let Some(at) = self
+                .passed
+                .iter()
+                .rposition(|(file, of)| *file == page.file && of == scene)
         {
-            self.face = Some(Face::of(scene, &pixels));
+            self.passed.drain(..=at);
+            self.face = Some(Face::of(*scene, &pixels));
         }
         self.ready(shown, next, room)
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
     /// picture, the page it's at, or, while that is being decoded, what
-    /// was on before where it may stand in, and nothing where it may not.
+    /// was on before, or a page turned past since, where it may stand in,
+    /// and nothing where it may not.
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.face
             .as_ref()
