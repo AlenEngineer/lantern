@@ -632,7 +632,14 @@ These are short ADRs. Add new ones at the end.
     from that log, never kept beside it (except loop rounds, the draw
     seed and the undo of mid-service edits, which `Session` keeps and a
     crash loses). Edits made during the service change the show's copy of
-    the plan, so the plan's file never changes by being run. Each `Edited` holds its `PlanCommand` and the
+    the plan, so the plan's file never changes by being run. Whether to
+    keep the copy's changes is the operator's answer, and it is in the log
+    too: `Kept { into }` (the plan file it was written to) or `LetGo`, the
+    one kind a show takes after `Ended`. A show waits for an answer while
+    it has ended and its copy differs from what the last answer, or the
+    start, left (`Show::waits_for_answer`), so `ShowStore::waiting` lists
+    every show still to ask about, through crashes and restarts, and the
+    app keeps no ask of its own. Each `Edited` holds its `PlanCommand` and the
     whole copy the command made, and reading a log takes that copy without
     running the command. So what a log means never depends on what commands
     do (to spans, joins, drawn orders, sections): that can change without
@@ -646,7 +653,7 @@ These are short ADRs. Add new ones at the end.
     `schema_version` and settled, so a change to what settling keeps
     changes old plan files and old logs alike. Format 1 may still change in
     place until the first release whose app records shows (#396), and is
-    frozen from then on. A format 1 log with every kind of event
+    frozen from then on; the answers were added to it that way. A format 1 log with every kind of event
     and edit (`show/v1.jsonl`) must go on reading as it did; what commands
     do is pinned by the plan's own tests (`plan/tests/edit_run.rs`), whose
     expected plans are written again when a rule changes on purpose. Times

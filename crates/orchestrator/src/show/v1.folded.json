@@ -3,6 +3,7 @@
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -114,11 +115,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 1,
@@ -230,11 +233,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 1,
@@ -346,11 +351,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 2,
@@ -470,11 +477,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -600,11 +609,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -730,11 +741,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -860,11 +873,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -990,11 +1005,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -1120,11 +1137,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -1250,11 +1269,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -1380,11 +1401,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -1510,11 +1533,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -1634,11 +1659,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 1,
@@ -1750,11 +1777,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -1866,11 +1895,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -1982,11 +2013,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -2106,11 +2139,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -2222,11 +2257,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -2341,11 +2378,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -2463,11 +2502,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -2593,11 +2634,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -2723,11 +2766,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -2845,11 +2890,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -2967,11 +3014,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -3089,11 +3138,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -3211,11 +3262,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -3333,11 +3386,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -3452,11 +3507,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -3571,11 +3628,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -3701,11 +3760,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -3834,11 +3895,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -3967,11 +4030,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -4100,11 +4165,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 500000000,
@@ -4233,277 +4300,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
-      "place": {
-        "duration": {
-          "nanos": 0,
-          "secs": 60
-        },
-        "frame": 0,
-        "from": "search",
-        "media_at": {
-          "nanos": 500000000,
-          "secs": 1
-        },
-        "playback": "paused",
-        "resource": "test:audio",
-        "step": null
-      },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "rows": [
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          2,
-          "Reading"
-        ],
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ],
-        [
-          5,
-          "Hymn"
-        ],
-        [
-          6,
-          "Chorus"
-        ],
-        [
-          7,
-          "Music"
-        ],
-        [
-          8,
-          "Gathering"
-        ],
-        [
-          9,
-          "Praise"
-        ],
-        [
-          10,
-          "Readings"
-        ],
-        [
-          11,
-          "First lesson"
-        ],
-        [
-          12,
-          "Second lesson"
-        ],
-        [
-          13,
-          "Psalms"
-        ],
-        [
-          14,
-          "Psalm 23"
-        ],
-        [
-          15,
-          "Psalm 100"
-        ],
-        [
-          16,
-          "Lord's Prayer"
-        ],
-        [
-          17,
-          "Gloria"
-        ],
-        [
-          18,
-          "Doxology"
-        ],
-        [
-          19,
-          "Kyrie"
-        ],
-        [
-          20,
-          "Sanctus"
-        ],
-        [
-          21,
-          "Agnus Dei"
-        ],
-        [
-          22,
-          "Blessing"
-        ],
-        [
-          23,
-          "Recessional"
-        ],
-        [
-          24,
-          "Postlude"
-        ]
-      ]
-    },
-    {
-      "black": true,
-      "ended": null,
-      "place": {
-        "duration": {
-          "nanos": 500000000,
-          "secs": 0
-        },
-        "frame": 0,
-        "from": "search",
-        "media_at": {
-          "nanos": 500000000,
-          "secs": 0
-        },
-        "playback": "paused",
-        "resource": "test:audio",
-        "step": null
-      },
-      "return_point": {
-        "duration": null,
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 10
-        },
-        "playback": "paused",
-        "resource": "test:video",
-        "step": 2
-      },
-      "rows": [
-        [
-          0,
-          "Song"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          2,
-          "Reading"
-        ],
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ],
-        [
-          5,
-          "Hymn"
-        ],
-        [
-          6,
-          "Chorus"
-        ],
-        [
-          7,
-          "Music"
-        ],
-        [
-          8,
-          "Gathering"
-        ],
-        [
-          9,
-          "Praise"
-        ],
-        [
-          10,
-          "Readings"
-        ],
-        [
-          11,
-          "First lesson"
-        ],
-        [
-          12,
-          "Second lesson"
-        ],
-        [
-          13,
-          "Psalms"
-        ],
-        [
-          14,
-          "Psalm 23"
-        ],
-        [
-          15,
-          "Psalm 100"
-        ],
-        [
-          16,
-          "Lord's Prayer"
-        ],
-        [
-          17,
-          "Gloria"
-        ],
-        [
-          18,
-          "Doxology"
-        ],
-        [
-          19,
-          "Kyrie"
-        ],
-        [
-          20,
-          "Sanctus"
-        ],
-        [
-          21,
-          "Agnus Dei"
-        ],
-        [
-          22,
-          "Blessing"
-        ],
-        [
-          23,
-          "Recessional"
-        ],
-        [
-          24,
-          "Postlude"
-        ]
-      ]
-    },
-    {
-      "black": true,
-      "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -4513,6 +4316,141 @@
         "from": "search",
         "media_at": {
           "nanos": 500000000,
+          "secs": 1
+        },
+        "playback": "paused",
+        "resource": "test:audio",
+        "step": null
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          7,
+          "Music"
+        ],
+        [
+          8,
+          "Gathering"
+        ],
+        [
+          9,
+          "Praise"
+        ],
+        [
+          10,
+          "Readings"
+        ],
+        [
+          11,
+          "First lesson"
+        ],
+        [
+          12,
+          "Second lesson"
+        ],
+        [
+          13,
+          "Psalms"
+        ],
+        [
+          14,
+          "Psalm 23"
+        ],
+        [
+          15,
+          "Psalm 100"
+        ],
+        [
+          16,
+          "Lord's Prayer"
+        ],
+        [
+          17,
+          "Gloria"
+        ],
+        [
+          18,
+          "Doxology"
+        ],
+        [
+          19,
+          "Kyrie"
+        ],
+        [
+          20,
+          "Sanctus"
+        ],
+        [
+          21,
+          "Agnus Dei"
+        ],
+        [
+          22,
+          "Blessing"
+        ],
+        [
+          23,
+          "Recessional"
+        ],
+        [
+          24,
+          "Postlude"
+        ]
+      ],
+      "waits_for_answer": false
+    },
+    {
+      "black": true,
+      "ended": null,
+      "kept_into": null,
+      "place": {
+        "duration": {
+          "nanos": 500000000,
+          "secs": 0
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
           "secs": 0
         },
         "playback": "paused",
@@ -4632,11 +4570,148 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
+    },
+    {
+      "black": true,
+      "ended": null,
+      "kept_into": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 60
+        },
+        "frame": 0,
+        "from": "search",
+        "media_at": {
+          "nanos": 500000000,
+          "secs": 0
+        },
+        "playback": "paused",
+        "resource": "test:audio",
+        "step": null
+      },
+      "return_point": {
+        "duration": null,
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 10
+        },
+        "playback": "paused",
+        "resource": "test:video",
+        "step": 2
+      },
+      "rows": [
+        [
+          0,
+          "Song"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          7,
+          "Music"
+        ],
+        [
+          8,
+          "Gathering"
+        ],
+        [
+          9,
+          "Praise"
+        ],
+        [
+          10,
+          "Readings"
+        ],
+        [
+          11,
+          "First lesson"
+        ],
+        [
+          12,
+          "Second lesson"
+        ],
+        [
+          13,
+          "Psalms"
+        ],
+        [
+          14,
+          "Psalm 23"
+        ],
+        [
+          15,
+          "Psalm 100"
+        ],
+        [
+          16,
+          "Lord's Prayer"
+        ],
+        [
+          17,
+          "Gloria"
+        ],
+        [
+          18,
+          "Doxology"
+        ],
+        [
+          19,
+          "Kyrie"
+        ],
+        [
+          20,
+          "Sanctus"
+        ],
+        [
+          21,
+          "Agnus Dei"
+        ],
+        [
+          22,
+          "Blessing"
+        ],
+        [
+          23,
+          "Recessional"
+        ],
+        [
+          24,
+          "Postlude"
+        ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -4765,11 +4840,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -4881,11 +4958,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -5005,11 +5084,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -5129,11 +5210,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -5253,11 +5336,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 1,
@@ -5377,11 +5462,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -5501,11 +5588,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 2,
@@ -5625,11 +5714,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 1,
@@ -5749,11 +5840,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -5873,11 +5966,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -5997,11 +6092,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -6116,11 +6213,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -6238,11 +6337,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -6360,11 +6461,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": true,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -6482,11 +6585,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -6604,11 +6709,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -6726,11 +6833,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -6848,11 +6957,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -6981,11 +7092,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -7114,11 +7227,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": null,
         "frame": 0,
@@ -7247,11 +7362,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -7369,11 +7486,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -7491,11 +7610,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -7613,11 +7734,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -7735,145 +7858,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
-      "place": {
-        "duration": {
-          "nanos": 0,
-          "secs": 120
-        },
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 100
-        },
-        "playback": "ended",
-        "resource": "test:video",
-        "step": 2
-      },
-      "return_point": null,
-      "rows": [
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          25,
-          "Offering"
-        ],
-        [
-          26,
-          "Notices"
-        ],
-        [
-          27,
-          "Anthem"
-        ],
-        [
-          0,
-          "Song"
-        ],
-        [
-          2,
-          "Reading"
-        ],
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ],
-        [
-          5,
-          "Hymn"
-        ],
-        [
-          6,
-          "Chorus"
-        ],
-        [
-          7,
-          "Music"
-        ],
-        [
-          8,
-          "Gathering"
-        ],
-        [
-          9,
-          "Praise"
-        ],
-        [
-          10,
-          "Readings"
-        ],
-        [
-          11,
-          "First lesson"
-        ],
-        [
-          12,
-          "Second lesson"
-        ],
-        [
-          13,
-          "Psalms"
-        ],
-        [
-          14,
-          "Psalm 23"
-        ],
-        [
-          15,
-          "Psalm 100"
-        ],
-        [
-          16,
-          "Lord's Prayer"
-        ],
-        [
-          17,
-          "Gloria"
-        ],
-        [
-          18,
-          "Doxology"
-        ],
-        [
-          19,
-          "Kyrie"
-        ],
-        [
-          20,
-          "Sanctus"
-        ],
-        [
-          21,
-          "Agnus Dei"
-        ],
-        [
-          22,
-          "Blessing"
-        ],
-        [
-          23,
-          "Recessional"
-        ],
-        [
-          24,
-          "Postlude"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -8002,6 +7993,142 @@
         [
           24,
           "Postlude"
+        ]
+      ],
+      "waits_for_answer": false
+    },
+    {
+      "black": false,
+      "ended": null,
+      "kept_into": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "return_point": null,
+      "rows": [
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          25,
+          "Offering"
+        ],
+        [
+          26,
+          "Notices"
+        ],
+        [
+          27,
+          "Anthem"
+        ],
+        [
+          0,
+          "Song"
+        ],
+        [
+          2,
+          "Reading"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          7,
+          "Music"
+        ],
+        [
+          8,
+          "Gathering"
+        ],
+        [
+          9,
+          "Praise"
+        ],
+        [
+          10,
+          "Readings"
+        ],
+        [
+          11,
+          "First lesson"
+        ],
+        [
+          12,
+          "Second lesson"
+        ],
+        [
+          13,
+          "Psalms"
+        ],
+        [
+          14,
+          "Psalm 23"
+        ],
+        [
+          15,
+          "Psalm 100"
+        ],
+        [
+          16,
+          "Lord's Prayer"
+        ],
+        [
+          17,
+          "Gloria"
+        ],
+        [
+          18,
+          "Doxology"
+        ],
+        [
+          19,
+          "Kyrie"
+        ],
+        [
+          20,
+          "Sanctus"
+        ],
+        [
+          21,
+          "Agnus Dei"
+        ],
+        [
+          22,
+          "Blessing"
+        ],
+        [
+          23,
+          "Recessional"
+        ],
+        [
+          24,
+          "Postlude"
         ],
         [
           28,
@@ -8011,11 +8138,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -8153,11 +8282,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -8295,11 +8426,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -8437,11 +8570,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -8575,11 +8710,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -8717,11 +8854,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -8867,161 +9006,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
-      "place": {
-        "duration": {
-          "nanos": 0,
-          "secs": 120
-        },
-        "frame": 0,
-        "from": "plan",
-        "media_at": {
-          "nanos": 0,
-          "secs": 100
-        },
-        "playback": "ended",
-        "resource": "test:video",
-        "step": 2
-      },
-      "return_point": null,
-      "rows": [
-        [
-          3,
-          "Prayer"
-        ],
-        [
-          4,
-          "Amen"
-        ],
-        [
-          1,
-          "Welcome"
-        ],
-        [
-          25,
-          "Offering"
-        ],
-        [
-          5,
-          "Hymn"
-        ],
-        [
-          6,
-          "Chorus"
-        ],
-        [
-          31,
-          "Hymn"
-        ],
-        [
-          32,
-          "Chorus"
-        ],
-        [
-          26,
-          "Notices"
-        ],
-        [
-          27,
-          "Anthem"
-        ],
-        [
-          0,
-          "Opening song"
-        ],
-        [
-          30,
-          "Song"
-        ],
-        [
-          7,
-          "Music"
-        ],
-        [
-          8,
-          "Gathering"
-        ],
-        [
-          9,
-          "Praise"
-        ],
-        [
-          10,
-          "Readings"
-        ],
-        [
-          11,
-          "First lesson"
-        ],
-        [
-          12,
-          "Second lesson"
-        ],
-        [
-          13,
-          "Psalms"
-        ],
-        [
-          14,
-          "Psalm 23"
-        ],
-        [
-          15,
-          "Psalm 100"
-        ],
-        [
-          16,
-          "Lord's Prayer"
-        ],
-        [
-          17,
-          "Gloria"
-        ],
-        [
-          18,
-          "Doxology"
-        ],
-        [
-          19,
-          "Kyrie"
-        ],
-        [
-          20,
-          "Sanctus"
-        ],
-        [
-          21,
-          "Agnus Dei"
-        ],
-        [
-          22,
-          "Blessing"
-        ],
-        [
-          23,
-          "Recessional"
-        ],
-        [
-          24,
-          "Postlude"
-        ],
-        [
-          28,
-          "Word"
-        ],
-        [
-          29,
-          "Sermon"
-        ]
-      ]
-    },
-    {
-      "black": false,
-      "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -9167,11 +9158,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -9317,11 +9310,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -9467,11 +9462,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -9617,11 +9614,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -9767,11 +9766,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -9917,11 +9918,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -10067,11 +10070,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -10217,11 +10222,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -10367,11 +10374,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -10517,11 +10526,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -10667,11 +10678,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -10817,11 +10830,13 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -10967,11 +10982,165 @@
           29,
           "Sermon"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "return_point": null,
+      "rows": [
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          25,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          31,
+          "Hymn"
+        ],
+        [
+          32,
+          "Chorus"
+        ],
+        [
+          26,
+          "Notices"
+        ],
+        [
+          27,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          30,
+          "Song"
+        ],
+        [
+          7,
+          "Music"
+        ],
+        [
+          8,
+          "Gathering"
+        ],
+        [
+          9,
+          "Praise"
+        ],
+        [
+          10,
+          "Readings"
+        ],
+        [
+          11,
+          "First lesson"
+        ],
+        [
+          12,
+          "Second lesson"
+        ],
+        [
+          13,
+          "Psalms"
+        ],
+        [
+          14,
+          "Psalm 23"
+        ],
+        [
+          15,
+          "Psalm 100"
+        ],
+        [
+          16,
+          "Lord's Prayer"
+        ],
+        [
+          17,
+          "Gloria"
+        ],
+        [
+          18,
+          "Doxology"
+        ],
+        [
+          19,
+          "Kyrie"
+        ],
+        [
+          20,
+          "Sanctus"
+        ],
+        [
+          21,
+          "Agnus Dei"
+        ],
+        [
+          22,
+          "Blessing"
+        ],
+        [
+          23,
+          "Recessional"
+        ],
+        [
+          24,
+          "Postlude"
+        ],
+        [
+          28,
+          "Word"
+        ],
+        [
+          29,
+          "Sermon"
+        ]
+      ],
+      "waits_for_answer": false
+    },
+    {
+      "black": false,
+      "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -11117,11 +11286,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -11267,11 +11438,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -11417,11 +11590,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -11567,11 +11742,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -11717,11 +11894,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -11883,11 +12062,13 @@
           24,
           "Postlude"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
       "ended": null,
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -12053,7 +12234,8 @@
           37,
           "Bread"
         ]
-      ]
+      ],
+      "waits_for_answer": false
     },
     {
       "black": false,
@@ -12061,6 +12243,7 @@
         "nanos_since_epoch": 7000,
         "secs_since_epoch": 1796812292
       },
+      "kept_into": null,
       "place": {
         "duration": {
           "nanos": 0,
@@ -12226,7 +12409,358 @@
           37,
           "Bread"
         ]
-      ]
+      ],
+      "waits_for_answer": true
+    },
+    {
+      "black": false,
+      "ended": {
+        "nanos_since_epoch": 7000,
+        "secs_since_epoch": 1796812292
+      },
+      "kept_into": null,
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "return_point": null,
+      "rows": [
+        [
+          28,
+          "Word"
+        ],
+        [
+          29,
+          "Sermon"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          25,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          31,
+          "Hymn"
+        ],
+        [
+          32,
+          "Chorus"
+        ],
+        [
+          26,
+          "Notices"
+        ],
+        [
+          27,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          30,
+          "Song"
+        ],
+        [
+          7,
+          "Music"
+        ],
+        [
+          8,
+          "Gathering"
+        ],
+        [
+          9,
+          "Praise"
+        ],
+        [
+          10,
+          "Readings"
+        ],
+        [
+          11,
+          "First lesson"
+        ],
+        [
+          12,
+          "Second lesson"
+        ],
+        [
+          13,
+          "Psalms"
+        ],
+        [
+          14,
+          "Psalm 23"
+        ],
+        [
+          15,
+          "Psalm 100"
+        ],
+        [
+          33,
+          "Psalm 150"
+        ],
+        [
+          34,
+          "Response"
+        ],
+        [
+          35,
+          "Silence"
+        ],
+        [
+          36,
+          "Antiphon"
+        ],
+        [
+          17,
+          "Gloria"
+        ],
+        [
+          16,
+          "Lord's Prayer"
+        ],
+        [
+          18,
+          "Doxology"
+        ],
+        [
+          22,
+          "Blessing"
+        ],
+        [
+          19,
+          "Kyrie"
+        ],
+        [
+          20,
+          "Sanctus"
+        ],
+        [
+          21,
+          "Agnus Dei"
+        ],
+        [
+          23,
+          "Recessional"
+        ],
+        [
+          24,
+          "Postlude"
+        ],
+        [
+          37,
+          "Bread"
+        ]
+      ],
+      "waits_for_answer": false
+    },
+    {
+      "black": false,
+      "ended": {
+        "nanos_since_epoch": 7000,
+        "secs_since_epoch": 1796812292
+      },
+      "kept_into": "sunday.json",
+      "place": {
+        "duration": {
+          "nanos": 0,
+          "secs": 120
+        },
+        "frame": 0,
+        "from": "plan",
+        "media_at": {
+          "nanos": 0,
+          "secs": 100
+        },
+        "playback": "ended",
+        "resource": "test:video",
+        "step": 2
+      },
+      "return_point": null,
+      "rows": [
+        [
+          28,
+          "Word"
+        ],
+        [
+          29,
+          "Sermon"
+        ],
+        [
+          3,
+          "Prayer"
+        ],
+        [
+          4,
+          "Amen"
+        ],
+        [
+          1,
+          "Welcome"
+        ],
+        [
+          25,
+          "Offering"
+        ],
+        [
+          5,
+          "Hymn"
+        ],
+        [
+          6,
+          "Chorus"
+        ],
+        [
+          31,
+          "Hymn"
+        ],
+        [
+          32,
+          "Chorus"
+        ],
+        [
+          26,
+          "Notices"
+        ],
+        [
+          27,
+          "Anthem"
+        ],
+        [
+          0,
+          "Opening song"
+        ],
+        [
+          30,
+          "Song"
+        ],
+        [
+          7,
+          "Music"
+        ],
+        [
+          8,
+          "Gathering"
+        ],
+        [
+          9,
+          "Praise"
+        ],
+        [
+          10,
+          "Readings"
+        ],
+        [
+          11,
+          "First lesson"
+        ],
+        [
+          12,
+          "Second lesson"
+        ],
+        [
+          13,
+          "Psalms"
+        ],
+        [
+          14,
+          "Psalm 23"
+        ],
+        [
+          15,
+          "Psalm 100"
+        ],
+        [
+          33,
+          "Psalm 150"
+        ],
+        [
+          34,
+          "Response"
+        ],
+        [
+          35,
+          "Silence"
+        ],
+        [
+          36,
+          "Antiphon"
+        ],
+        [
+          17,
+          "Gloria"
+        ],
+        [
+          16,
+          "Lord's Prayer"
+        ],
+        [
+          18,
+          "Doxology"
+        ],
+        [
+          22,
+          "Blessing"
+        ],
+        [
+          19,
+          "Kyrie"
+        ],
+        [
+          20,
+          "Sanctus"
+        ],
+        [
+          21,
+          "Agnus Dei"
+        ],
+        [
+          23,
+          "Recessional"
+        ],
+        [
+          24,
+          "Postlude"
+        ],
+        [
+          37,
+          "Bread"
+        ]
+      ],
+      "waits_for_answer": false
     }
   ],
   "id": "20261209-103000-000",

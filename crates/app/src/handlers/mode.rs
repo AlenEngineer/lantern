@@ -17,7 +17,7 @@ impl App {
             ModeMsg::Start => return self.ask_to_start(),
             ModeMsg::StartAnyway => return self.start_service(),
             ModeMsg::End => return self.end_service(crate::mode::Mode::Show),
-            ModeMsg::Keep(keep) => return self.keep_changes(keep),
+            ModeMsg::Keep(id, keep) => return self.keep_changes(id, keep),
             ModeMsg::NotYet => self.service.starting = None,
             ModeMsg::SaveSession => return self.save_session(),
             ModeMsg::BackToNow => return self.back_to_now(),

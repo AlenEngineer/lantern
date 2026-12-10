@@ -317,13 +317,14 @@ Ctrl+1 is Plan, Ctrl+2 is Show. Lantern opens in **Show**.
   with no plan; the stage window stays open and empty until you close it.
   If the show's plan was changed during it, it asks whether to keep the
   changes in the plan's file (**Keep the changes** or **Let them go**); a
-  show with no plan asks whether to keep what it grew as a plan. The ask
-  stays at the top of the pane until it is answered; if another show ends
-  with an ask of its own first, the earlier changes are kept as a plan
-  beside theirs ("…, as shown"), so none are lost. If you plan on in that
-  plan before answering, or its file is moved or deleted, it is never
-  written over: the show's changes are kept as a plan of their own beside
-  it ("…, as shown"). A new name given to the plan in the meantime stays.
+  show with no plan asks whether to keep what it grew as a plan. The
+  answer is kept with the show, so a show not answered yet goes on being
+  asked about, through a restart too: in Plan, each one is listed at the
+  top of the pane ("Changes to “Sunday” from the show of Sun 7 Dec at
+  10:30") with **Keep** and **Let go**. If you plan on in that plan before
+  answering, or its file is moved or deleted, **Keep** never writes over
+  it: it says so, and the show waits for you to let its changes go. A new
+  name given to the plan in the meantime stays.
 
 While planning, the plan pane is an outline: the plan's sections and their
 steps (‹ in the strip goes back to the list of plans). A section is one

@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::PlanCommand;
 
-use super::{EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId};
+use super::{
+    Answer, EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId,
+};
 
 /// The extension of a show's file.
 const EXTENSION: &str = "jsonl";
@@ -58,7 +60,7 @@ pub struct BadLine {
 pub struct ReadReport {
     /// Lines that are not an event this show can take: garbled (an edit
     /// whose plan doesn't read included), or refused (an event after the
-    /// end, an edit in a show that runs no plan).
+    /// end other than an answer, an edit in a show that runs no plan).
     pub bad: Vec<BadLine>,
     /// Whether the file ended partway through a line, as a crash while
     /// writing leaves it. That part is passed over.
@@ -230,7 +232,7 @@ impl Recording {
     /// Records that `kind` happened at `at`: writes it to the end of the
     /// file, flushes it to the disk, and then folds it into the show, as
     /// its line reads back. Refused, with [`ShowError::Refused`], once the
-    /// show has ended, for an edit (recorded with [`edit`](Self::edit)
+    /// show has ended (but for an answer), for an edit (recorded with [`edit`](Self::edit)
     /// instead), and for what can't be written (a time before 1970). Where
     /// the write fails, the file is cut back to how it was and the show is
     /// unchanged.
@@ -467,6 +469,29 @@ impl ShowStore {
                     ended: show.ended(),
                 })
             })
+            .collect())
+    }
+
+    /// Records the operator's `answer` about the changes the show `id`
+    /// made to its copy of the plan, at `at`, at the end of its file: for
+    /// a show no recording holds, as one that has ended. The show, with
+    /// it. Refused while another recording has it.
+    pub fn answer(&self, id: &ShowId, at: SystemTime, answer: Answer) -> Result<Show, ShowError> {
+        let (mut recording, _) = self.resume(id)?;
+        recording.record(at, answer.into())?;
+        Ok(recording.show)
+    }
+
+    /// The shows that ended with changes to their copy of the plan not
+    /// answered yet ([`Show::waits_for_answer`]), newest first. A file
+    /// that can't be read as a show is passed over.
+    pub fn waiting(&self) -> Result<Vec<Show>, ShowError> {
+        Ok(self
+            .ids()?
+            .iter()
+            .filter_map(|id| self.open(id).ok())
+            .map(|(show, _)| show)
+            .filter(Show::waits_for_answer)
             .collect())
     }
 

@@ -85,6 +85,37 @@ fn end_the_show(app: &mut App) {
     assert!(app.unplanned());
 }
 
+/// The show just ended, waiting for its answer on the End card.
+fn asked(app: &App) -> Option<&lantern_engine::Show> {
+    let id = app.service.just_ended.as_ref()?;
+    app.service.waiting.iter().find(|show| show.id() == id)
+}
+
+/// The ids of the shows waiting for an answer, newest first.
+fn waiting(app: &App) -> Vec<lantern_engine::ShowId> {
+    app.service
+        .waiting
+        .iter()
+        .map(|show| show.id().clone())
+        .collect()
+}
+
+/// Answers the show `id`: keep its changes, or let them go.
+fn answer(app: &mut App, id: &lantern_engine::ShowId, keep: bool) {
+    let _ = app.update(Message::Mode(ModeMsg::Keep(id.clone(), keep)));
+}
+
+/// Answers the show just ended.
+fn answer_ended(app: &mut App, keep: bool) {
+    let id = asked(app).expect("asked").id().clone();
+    answer(app, &id, keep);
+}
+
+/// What keeping just said.
+fn said(app: &App) -> String {
+    app.service.kept.clone().unwrap_or_default()
+}
+
 /// The shows kept for the app booted in `home`.
 fn shows(home: &Path) -> std::path::PathBuf {
     home.join("data").join("shows")
@@ -171,10 +202,7 @@ fn edits_in_a_service_never_reach_the_plan_file() {
     saved(&mut app);
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert_eq!(app.engine.0.plan().steps().len(), 2, "the plan as it was");
-    assert!(
-        app.service.keeping.is_some(),
-        "whether to keep them is asked"
-    );
+    assert!(asked(&app).is_some(), "whether to keep them is asked");
 }
 
 #[test]
@@ -284,7 +312,11 @@ fn keeping_a_show_with_no_plan_keeps_the_plan_it_grew_once() {
     let home = tempfile::tempdir().unwrap();
     let mut app = booted(home.path());
     key(&mut app, Op::Save);
-    assert_eq!(app.service.kept_as, None, "nothing shown, nothing to keep");
+    assert_eq!(
+        app.engine.0.show().kept_into(),
+        None,
+        "nothing shown, nothing to keep"
+    );
     for title in ["Welcome", "Verse", "Verse", "Closing"] {
         app.engine
             .0
@@ -297,7 +329,7 @@ fn keeping_a_show_with_no_plan_keeps_the_plan_it_grew_once() {
     );
     key(&mut app, Op::Save);
     assert!(app.unplanned(), "the show goes on");
-    let path = app.service.kept_as.clone().expect("kept");
+    let path = kept_into(&app);
     let plan = lantern_engine::Plan::load(&path).unwrap();
     assert_eq!(labels(&plan), ["Welcome", "Verse", "Closing"]);
     assert!(plan.title.starts_with("Sesión "), "{}", plan.title);
@@ -307,11 +339,16 @@ fn keeping_a_show_with_no_plan_keeps_the_plan_it_grew_once() {
         .0
         .show_now(std::sync::Arc::new(still(home.path(), "Blessing")));
     key(&mut app, Op::Save);
-    assert_eq!(app.service.kept_as.as_ref(), Some(&path));
+    assert_eq!(kept_into(&app), path);
     let plan = lantern_engine::Plan::load(&path).unwrap();
     assert_eq!(labels(&plan), ["Welcome", "Verse", "Closing", "Blessing"]);
     let plans = app.plan_files.plans.store().list().unwrap();
     assert_eq!(plans.len(), 1, "one plan kept");
+}
+
+/// Where the show running was kept as a plan, by its log.
+fn kept_into(app: &App) -> std::path::PathBuf {
+    app.engine.0.show().kept_into().expect("kept").to_path_buf()
 }
 
 fn labels(plan: &lantern_engine::Plan) -> Vec<String> {
@@ -335,22 +372,14 @@ fn plans_in(dir: &Path) -> Vec<(std::path::PathBuf, lantern_engine::Plan)> {
     plans
 }
 
-/// The steps of each plan saved beside `file`.
-fn beside(file: &Path) -> Vec<Vec<String>> {
-    plans_in(file.parent().unwrap())
-        .into_iter()
-        .filter(|(path, _)| path != file)
-        .map(|(_, plan)| labels(&plan))
-        .collect()
-}
-
 #[test]
 fn ending_a_show_with_no_plan_asks_to_keep_what_it_grew() {
     let home = tempfile::tempdir().unwrap();
     let mut app = booted(home.path());
     // Nothing shown, nothing to ask.
     end_the_show(&mut app);
-    assert!(app.service.keeping.is_none());
+    assert!(asked(&app).is_none());
+    assert_eq!(waiting(&app), []);
 
     for title in ["Welcome", "Verse"] {
         app.engine
@@ -362,16 +391,17 @@ fn ending_a_show_with_no_plan_asks_to_keep_what_it_grew() {
         app.engine.0.stage().program.is_none(),
         "the projector is emptied"
     );
-    let keeping = app.service.keeping.clone().expect("asked");
-    assert!(keeping.grown);
-    assert_eq!(labels(&keeping.copy), ["Welcome", "Verse"]);
+    let show = asked(&app).expect("asked");
+    assert!(show.plan_ref().unwrap().plan.is_empty(), "it grew its plan");
+    assert_eq!(labels(show.plan().unwrap()), ["Welcome", "Verse"]);
     assert!(
         app.engine.0.plan().is_empty(),
         "a new show, with nothing yet"
     );
 
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    assert!(app.service.keeping.is_none(), "answered");
+    answer_ended(&mut app, true);
+    assert!(asked(&app).is_none(), "answered");
+    assert_eq!(waiting(&app), []);
     let plans = app.plan_files.plans.store().list().unwrap();
     assert_eq!(plans.len(), 1, "kept as a plan");
 }
@@ -394,7 +424,7 @@ fn ending_a_show_whose_plan_was_changed_asks_and_keeps_the_changes_in_its_file()
         start(&mut app);
         key(&mut app, Op::Next);
         end_the_show(&mut app);
-        assert!(app.service.keeping.is_none(), "nothing changed");
+        assert!(asked(&app).is_none(), "nothing changed");
 
         let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
         start(&mut app);
@@ -402,18 +432,20 @@ fn ending_a_show_whose_plan_was_changed_asks_and_keeps_the_changes_in_its_file()
         key(&mut app, Op::Unlock);
         app.engine.0.add_resource(None, &still(home.path(), "Late"));
         end_the_show(&mut app);
-        let keeping = app.service.keeping.clone().expect("asked");
-        assert!(!keeping.grown);
-        assert_eq!(keeping.file.as_deref(), Some(file.as_path()));
+        let show = asked(&app).expect("asked");
+        assert_eq!(
+            show.plan_ref().and_then(|plan| plan.path.as_deref()),
+            Some(file.as_path())
+        );
 
-        let _ = app.update(Message::Mode(ModeMsg::Keep(keep)));
+        answer_ended(&mut app, keep);
         let plan = lantern_engine::Plan::load(&file).unwrap();
         let want: &[&str] = match keep {
             true => &["Welcome", "Late", "Cross"],
             false => &["Welcome", "Cross"],
         };
         assert_eq!(labels(&plan), want, "kept: {keep}");
-        assert!(app.service.keeping.is_none());
+        assert_eq!(waiting(&app), [], "answered, in its log");
     }
 }
 
@@ -573,7 +605,7 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
         .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
     key(&mut app, Op::Save);
     end_the_show(&mut app);
-    assert!(app.service.keeping.is_none(), "kept as it was");
+    assert!(asked(&app).is_none(), "kept as it was");
 
     app.engine
         .0
@@ -583,10 +615,11 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
         .0
         .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
     end_the_show(&mut app);
-    assert!(app.service.keeping.is_some(), "the verse isn't kept yet");
-    // Not answered, it stays through a show that asks nothing.
+    let id = asked(&app).expect("the verse isn't kept yet").id().clone();
+    // Not answered, it is still asked through a show that asks nothing.
     end_the_show(&mut app);
-    assert!(app.service.keeping.is_some());
+    assert_eq!(asked(&app).map(|show| show.id()), Some(&id));
+    assert_eq!(waiting(&app), std::slice::from_ref(&id));
 
     // Kept, it writes over the plan kept during that show: one plan, with
     // the verse.
@@ -597,7 +630,7 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
             .collect::<Vec<_>>()
     };
     let before = plans();
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    answer(&mut app, &id, true);
     assert_eq!(plans(), before, "the same plan, written over");
     let kept: Vec<Vec<String>> = before
         .iter()
@@ -607,8 +640,279 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
         kept.contains(&vec!["Welcome".to_string(), "Verse".to_string()]),
         "{kept:?}"
     );
+    assert_eq!(waiting(&app), []);
     // The show running now keeps a plan of its own.
-    assert!(app.service.kept_as.is_none());
+    assert!(app.engine.0.show().kept_into().is_none());
+}
+
+#[test]
+fn a_grown_plan_kept_at_the_end_while_open_in_plan_is_kept_through_it() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    key(&mut app, Op::Save);
+    let path = kept_into(&app);
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    end(&mut app);
+    assert!(asked(&app).is_some(), "the verse is asked about");
+
+    // Opened in Plan and renamed before the answer.
+    let _ = app.switch_plan(crate::plan::files::Switch::Open(path.clone()));
+    app.plan_files.plans.edit_name(&app.engine.0);
+    app.plan_files.plans.type_name("Morning".into());
+    app.plan_files.plans.submit_name(&app.engine.0);
+
+    answer_ended(&mut app, true);
+    // The plan open takes the verse, keeps its name, and its file says
+    // the same: one writer.
+    let open = app.engine.0.plan();
+    assert_eq!(labels(&open), ["Welcome", "Verse"]);
+    assert_eq!(open.title, "Morning");
+    assert_eq!(app.plan_files.plans.file(), Some(path.as_path()));
+    let file = lantern_engine::Plan::load(&path).unwrap();
+    assert_eq!(labels(&file), ["Welcome", "Verse"]);
+    assert_eq!(file.title, "Morning");
+}
+
+#[test]
+fn a_grown_plan_kept_before_a_crash_is_kept_again_in_the_same_plan() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    key(&mut app, Op::Save);
+    let path = kept_into(&app);
+
+    // Lantern stops here, as in a crash; another start takes the show up
+    // again from a copy of its file, and its log knows where it was kept.
+    let after = tempfile::tempdir().unwrap();
+    let dir = shows(after.path());
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = app.engine.0.show_file().unwrap();
+    std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    let mut app = booted(after.path());
+    assert!(app.unplanned(), "back in the show with no plan");
+    assert_eq!(kept_into(&app), path);
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    key(&mut app, Op::Save);
+    let plans = plans_in(path.parent().unwrap());
+    assert_eq!(plans.len(), 1, "one plan, kept again");
+    assert_eq!(labels(&plans[0].1), ["Welcome", "Verse"]);
+}
+
+#[test]
+fn every_show_not_answered_waits_through_a_restart_and_is_answered_on_its_own() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+
+    // Show A adds a step and ends, its ask left unanswered; show B of the
+    // same plan adds its own and ends. Both wait, and B is asked on the
+    // End card; nothing is kept that nobody asked for.
+    let mut shows = Vec::new();
+    for added in ["Late", "Other"] {
+        start(&mut app);
+        key(&mut app, Op::Next);
+        key(&mut app, Op::Unlock);
+        app.engine.0.add_resource(None, &still(home.path(), added));
+        end(&mut app);
+        shows.push(asked(&app).expect("asked").id().clone());
+    }
+    let (a, b) = (shows[0].clone(), shows[1].clone());
+    assert_eq!(waiting(&app), [b.clone(), a.clone()]);
+    assert_eq!(plans_in(file.parent().unwrap()).len(), 1, "no copies");
+
+    // Lantern starts again: both still wait, read from their logs.
+    let mut app = booted(home.path());
+    assert_eq!(waiting(&app), [b.clone(), a.clone()]);
+    assert!(asked(&app).is_none(), "no show just ended");
+
+    // B's are kept in the plan. A's would undo them: refused, A waits.
+    answer(&mut app, &b, true);
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Other"]
+    );
+    answer(&mut app, &a, true);
+    assert!(
+        said(&app).contains("changed since the show"),
+        "{}",
+        said(&app)
+    );
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Other"]
+    );
+    assert_eq!(waiting(&app), std::slice::from_ref(&a));
+    answer(&mut app, &a, false);
+    assert_eq!(waiting(&app), []);
+    assert_eq!(waiting(&booted(home.path())), [], "answered, in the logs");
+}
+
+#[test]
+fn keeping_a_shows_changes_never_writes_over_planning_done_since() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    assert!(asked(&app).is_some(), "the edit is asked about");
+
+    // Planning goes on before the answer.
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Photo"));
+    saved(&mut app);
+    answer_ended(&mut app, true);
+    assert_eq!(
+        labels(&app.engine.0.plan()),
+        ["Welcome", "Photo"],
+        "the planning stays"
+    );
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Photo"]
+    );
+    assert_eq!(plans_in(file.parent().unwrap()).len(), 1, "no copy beside");
+    assert!(
+        said(&app).contains("changed since the show"),
+        "{}",
+        said(&app)
+    );
+    assert!(asked(&app).is_some(), "still asked");
+}
+
+#[test]
+fn keeping_a_shows_changes_never_undoes_a_start_time_set_since() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    assert!(asked(&app).is_some());
+
+    // Only the plan's start time changes in Plan before the answer.
+    let starts = lantern_engine::TimeOfDay::parse("10:30");
+    let _ = app
+        .engine
+        .0
+        .apply_command(lantern_engine::PlanCommand::SetStarts { starts });
+    saved(&mut app);
+    answer_ended(&mut app, true);
+    let open = app.engine.0.read_prepared(Clone::clone);
+    assert_eq!(open.starts, starts, "the start time stays");
+    assert_eq!(
+        labels(&open),
+        ["Welcome"],
+        "and the plan open isn't written over"
+    );
+    assert_eq!(lantern_engine::Plan::load(&file).unwrap().starts, starts);
+}
+
+/// A plan named, shown with an edit, then renamed and closed in Plan
+/// before the keep is answered; the answer comes after `rename`.
+fn shown_then_renamed(home: &std::path::Path, name: Option<&str>) -> (App, std::path::PathBuf) {
+    let mut app = app(home);
+    app.engine.0.add_resource(None, &still(home, "Welcome"));
+    if let Some(name) = name {
+        app.plan_files.plans.edit_name(&app.engine.0);
+        app.plan_files.plans.type_name(name.into());
+        app.plan_files.plans.submit_name(&app.engine.0);
+    }
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home, "Late"));
+    end(&mut app);
+    assert!(asked(&app).is_some());
+    app.plan_files.plans.edit_name(&app.engine.0);
+    app.plan_files.plans.type_name("Morning".into());
+    app.plan_files.plans.submit_name(&app.engine.0);
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    answer_ended(&mut app, true);
+    (app, file)
+}
+
+#[test]
+fn keeping_a_shows_changes_keeps_a_name_given_since_in_a_plan_not_open() {
+    let home = tempfile::tempdir().unwrap();
+    let (app, file) = shown_then_renamed(home.path(), Some("Evening"));
+    let kept = lantern_engine::Plan::load(&file).unwrap();
+    assert_eq!(kept.title, "Morning", "the name given since stays");
+    assert_eq!(labels(&kept), ["Welcome", "Late"]);
+    assert_eq!(waiting(&app), []);
+}
+
+#[test]
+fn keeping_a_shows_changes_never_brings_back_a_plan_moved_since() {
+    let home = tempfile::tempdir().unwrap();
+    // An untitled plan's file moves when it is named.
+    let (app, file) = shown_then_renamed(home.path(), None);
+    assert!(!file.exists(), "the old file doesn't come back");
+    let plans: Vec<(String, Vec<String>)> = plans_in(file.parent().unwrap())
+        .into_iter()
+        .map(|(_, plan)| (plan.title.clone(), labels(&plan)))
+        .collect();
+    assert_eq!(plans, [("Morning".into(), vec!["Welcome".into()])]);
+    assert!(said(&app).contains("isn't where it was"), "{}", said(&app));
+    assert!(asked(&app).is_some(), "still asked");
+}
+
+#[test]
+fn a_grown_plan_put_away_before_the_answer_never_comes_back() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    key(&mut app, Op::Save);
+    let path = kept_into(&app);
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    end(&mut app);
+    assert!(asked(&app).is_some());
+
+    // The plan it was kept as is deleted before the answer.
+    std::fs::remove_file(&path).unwrap();
+    answer_ended(&mut app, true);
+    assert!(!path.exists(), "it doesn't come back");
+    assert_eq!(plans_in(path.parent().unwrap()).len(), 0, "nor a copy");
+    assert!(
+        said(&app).starts_with("The plan it was kept as isn't where it was"),
+        "{}",
+        said(&app)
+    );
+    answer_ended(&mut app, false);
+    assert_eq!(waiting(&app), []);
 }
 
 #[test]
@@ -713,131 +1017,6 @@ fn opening_in_show_with_no_plans_saved_keeps_the_search_not_the_list() {
 }
 
 #[test]
-fn a_grown_plan_kept_at_the_end_while_open_in_plan_is_kept_through_it() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = booted(home.path());
-    app.engine
-        .0
-        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
-    key(&mut app, Op::Save);
-    let path = app.service.kept_as.clone().expect("kept mid-show");
-    app.engine
-        .0
-        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
-    end(&mut app);
-    assert!(app.service.keeping.is_some(), "the verse is asked about");
-    assert!(app.service.kept_as.is_none(), "it went with its show");
-
-    // Opened in Plan and renamed before the answer.
-    let _ = app.switch_plan(crate::plan::files::Switch::Open(path.clone()));
-    app.plan_files.plans.edit_name(&app.engine.0);
-    app.plan_files.plans.type_name("Morning".into());
-    app.plan_files.plans.submit_name(&app.engine.0);
-
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    // The plan open takes the verse, keeps its name, and its file says
-    // the same: one writer.
-    let open = app.engine.0.plan();
-    assert_eq!(labels(&open), ["Welcome", "Verse"]);
-    assert_eq!(open.title, "Morning");
-    assert_eq!(app.plan_files.plans.file(), Some(path.as_path()));
-    let file = lantern_engine::Plan::load(&path).unwrap();
-    assert_eq!(labels(&file), ["Welcome", "Verse"]);
-    assert_eq!(file.title, "Morning");
-}
-
-#[test]
-fn keeping_one_shows_changes_during_the_next_is_never_undone_by_keeping_its_own() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Welcome"));
-    saved(&mut app);
-    let file = app.plan_files.plans.file().expect("written").to_path_buf();
-
-    // Show A adds a step and ends, the ask left unanswered.
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine.0.add_resource(None, &still(home.path(), "Late"));
-    end(&mut app);
-    assert!(app.service.keeping.is_some());
-
-    // Show B of the same plan; A's changes are kept during it.
-    start(&mut app);
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    assert_eq!(
-        labels(&lantern_engine::Plan::load(&file).unwrap()),
-        ["Welcome", "Late"]
-    );
-    // B adds its own, and they are kept at its end.
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Other"));
-    end(&mut app);
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    assert_eq!(
-        labels(&lantern_engine::Plan::load(&file).unwrap()),
-        ["Welcome", "Late"],
-        "A's changes stay in the plan"
-    );
-    let beside = beside(&file);
-    assert_eq!(
-        beside,
-        [vec!["Welcome".to_string(), "Other".to_string()]],
-        "B's are kept beside it"
-    );
-}
-
-#[test]
-fn keeping_a_shows_changes_never_writes_over_planning_done_since() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Welcome"));
-    saved(&mut app);
-    let file = app.plan_files.plans.file().expect("written").to_path_buf();
-
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine.0.add_resource(None, &still(home.path(), "Late"));
-    end(&mut app);
-    assert!(app.service.keeping.is_some(), "the edit is asked about");
-
-    // Planning goes on before the answer.
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Photo"));
-    saved(&mut app);
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    assert_eq!(
-        labels(&app.engine.0.plan()),
-        ["Welcome", "Photo"],
-        "the planning stays"
-    );
-    assert_eq!(
-        labels(&lantern_engine::Plan::load(&file).unwrap()),
-        ["Welcome", "Photo"]
-    );
-    // The show's changes are a plan beside it.
-    let beside = beside(&file);
-    assert_eq!(beside, [vec!["Welcome".to_string(), "Late".to_string()]]);
-    assert!(
-        app.service
-            .kept
-            .as_deref()
-            .is_some_and(|said| said.contains("changed since the show")),
-        "{:?}",
-        app.service.kept
-    );
-}
-
-#[test]
 fn playing_the_plan_keeps_its_name_still_being_typed() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
@@ -855,146 +1034,6 @@ fn playing_the_plan_keeps_its_name_still_being_typed() {
     assert_eq!(
         app.engine.0.read_prepared(|plan| plan.title.clone()),
         "Evening"
-    );
-}
-
-#[test]
-fn keeping_a_shows_changes_never_undoes_a_start_time_set_since() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Welcome"));
-    saved(&mut app);
-    let file = app.plan_files.plans.file().expect("written").to_path_buf();
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine.0.add_resource(None, &still(home.path(), "Late"));
-    end(&mut app);
-    assert!(app.service.keeping.is_some());
-
-    // Only the plan's start time changes in Plan before the answer.
-    let starts = lantern_engine::TimeOfDay::parse("10:30");
-    let _ = app
-        .engine
-        .0
-        .apply_command(lantern_engine::PlanCommand::SetStarts { starts });
-    saved(&mut app);
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    let open = app.engine.0.read_prepared(Clone::clone);
-    assert_eq!(open.starts, starts, "the start time stays");
-    assert_eq!(
-        labels(&open),
-        ["Welcome"],
-        "and the plan open isn't written over"
-    );
-    assert_eq!(lantern_engine::Plan::load(&file).unwrap().starts, starts);
-}
-
-/// A plan named, shown with an edit, then renamed and closed in Plan
-/// before the keep is answered; the answer comes after `rename`.
-fn shown_then_renamed(home: &std::path::Path, name: Option<&str>) -> (App, std::path::PathBuf) {
-    let mut app = app(home);
-    app.engine.0.add_resource(None, &still(home, "Welcome"));
-    if let Some(name) = name {
-        app.plan_files.plans.edit_name(&app.engine.0);
-        app.plan_files.plans.type_name(name.into());
-        app.plan_files.plans.submit_name(&app.engine.0);
-    }
-    saved(&mut app);
-    let file = app.plan_files.plans.file().expect("written").to_path_buf();
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine.0.add_resource(None, &still(home, "Late"));
-    end(&mut app);
-    assert!(app.service.keeping.is_some());
-    app.plan_files.plans.edit_name(&app.engine.0);
-    app.plan_files.plans.type_name("Morning".into());
-    app.plan_files.plans.submit_name(&app.engine.0);
-    let _ = app.switch_plan(crate::plan::files::Switch::New);
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    (app, file)
-}
-
-#[test]
-fn keeping_a_shows_changes_keeps_a_name_given_since_in_a_plan_not_open() {
-    let home = tempfile::tempdir().unwrap();
-    let (_app, file) = shown_then_renamed(home.path(), Some("Evening"));
-    let kept = lantern_engine::Plan::load(&file).unwrap();
-    assert_eq!(kept.title, "Morning", "the name given since stays");
-    assert_eq!(labels(&kept), ["Welcome", "Late"]);
-}
-
-#[test]
-fn keeping_a_shows_changes_never_brings_back_a_plan_moved_since() {
-    let home = tempfile::tempdir().unwrap();
-    // An untitled plan's file moves when it is named.
-    let (app, file) = shown_then_renamed(home.path(), None);
-    assert!(!file.exists(), "the old file doesn't come back");
-    let plans: Vec<(String, Vec<String>)> = plans_in(file.parent().unwrap())
-        .into_iter()
-        .map(|(_, plan)| (plan.title.clone(), labels(&plan)))
-        .collect();
-    assert!(
-        plans.contains(&("Morning".into(), vec!["Welcome".into()])),
-        "{plans:?}"
-    );
-    assert!(
-        plans
-            .iter()
-            .any(|(title, steps)| title.ends_with(", as shown") && steps == &["Welcome", "Late"]),
-        "the changes are kept beside it: {plans:?}"
-    );
-    assert!(
-        app.service
-            .kept
-            .as_deref()
-            .is_some_and(|said| said.contains("isn't where it was")),
-        "{:?}",
-        app.service.kept
-    );
-}
-
-#[test]
-fn a_grown_plan_put_away_before_the_answer_is_kept_beside_under_its_name() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = booted(home.path());
-    app.engine
-        .0
-        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
-    key(&mut app, Op::Save);
-    let path = app.service.kept_as.clone().expect("kept mid-show");
-    let title = lantern_engine::Plan::load(&path).unwrap().title;
-    app.engine
-        .0
-        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
-    end(&mut app);
-    assert!(app.service.keeping.is_some());
-
-    // The plan it was kept as is deleted before the answer.
-    std::fs::remove_file(&path).unwrap();
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    assert!(!path.exists(), "it doesn't come back");
-    let plans: Vec<(String, Vec<String>)> = plans_in(path.parent().unwrap())
-        .into_iter()
-        .map(|(_, plan)| (plan.title.clone(), labels(&plan)))
-        .collect();
-    assert_eq!(
-        plans,
-        [(
-            format!("{title}, as shown"),
-            vec!["Welcome".into(), "Verse".into()]
-        )]
-    );
-    assert!(
-        app.service
-            .kept
-            .as_deref()
-            .is_some_and(|said| said.starts_with(&format!("“{title}” isn't where it was"))),
-        "{:?}",
-        app.service.kept
     );
 }
 
@@ -1139,116 +1178,4 @@ fn with_no_plan_the_search_and_the_list_of_plans_take_turns() {
     key(&mut app, Op::ClearSearch);
     key(&mut app, Op::Open);
     assert!(app.plans_listed().is_some(), "Ctrl+O lists them again");
-}
-
-#[test]
-fn a_shows_changes_not_answered_are_kept_beside_when_the_next_show_asks_its_own() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Welcome"));
-    saved(&mut app);
-    let file = app.plan_files.plans.file().expect("written").to_path_buf();
-    let title = app.engine.0.read_prepared(|plan| plan.title.clone());
-
-    // Show A adds a step and ends, its ask left unanswered.
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine.0.add_resource(None, &still(home.path(), "Late"));
-    end(&mut app);
-    // Show B of the same plan adds its own and ends: its ask takes the
-    // place of A's, and A's changes are kept beside, not let go.
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Other"));
-    end(&mut app);
-    assert_eq!(
-        beside(&file),
-        [vec!["Welcome".to_string(), "Late".to_string()]]
-    );
-    // The new ask says so, for as long as it is asked.
-    let said = app
-        .service
-        .keeping
-        .as_ref()
-        .and_then(|keeping| keeping.set_aside.clone())
-        .unwrap_or_default();
-    assert!(
-        said.contains("wasn't answered") && said.contains(&format!("{title}, as shown")),
-        "{said}"
-    );
-    // B's are asked about, and kept in the plan.
-    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
-    assert_eq!(
-        labels(&lantern_engine::Plan::load(&file).unwrap()),
-        ["Welcome", "Other"]
-    );
-}
-
-#[test]
-fn changes_set_aside_are_named_for_their_plan_as_it_is_now() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Welcome"));
-    app.plan_files.plans.edit_name(&app.engine.0);
-    app.plan_files.plans.type_name("Morning".into());
-    app.plan_files.plans.submit_name(&app.engine.0);
-    saved(&mut app);
-    let file = app.plan_files.plans.file().expect("written").to_path_buf();
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine.0.add_resource(None, &still(home.path(), "Late"));
-    end(&mut app);
-    // Renamed before the next show of it, which asks its own.
-    app.plan_files.plans.edit_name(&app.engine.0);
-    app.plan_files.plans.type_name("Evening".into());
-    app.plan_files.plans.submit_name(&app.engine.0);
-    saved(&mut app);
-    start(&mut app);
-    key(&mut app, Op::Next);
-    key(&mut app, Op::Unlock);
-    app.engine
-        .0
-        .add_resource(None, &still(home.path(), "Other"));
-    end(&mut app);
-    let titles: Vec<String> = plans_in(file.parent().unwrap())
-        .into_iter()
-        .map(|(_, plan)| plan.title)
-        .collect();
-    assert!(
-        titles.contains(&"Evening, as shown".to_string()),
-        "{titles:?}"
-    );
-}
-
-#[test]
-fn a_grown_plan_set_aside_never_kept_is_named_for_the_day() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = booted(home.path());
-    app.engine
-        .0
-        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
-    end_the_show(&mut app);
-    assert!(app.service.keeping.is_some());
-    app.engine
-        .0
-        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
-    end_the_show(&mut app);
-    let titles: Vec<String> = plans_in(&home.path().join("data").join("plans"))
-        .into_iter()
-        .map(|(_, plan)| plan.title)
-        .collect();
-    assert_eq!(titles.len(), 1, "{titles:?}");
-    assert!(
-        titles[0].starts_with("Sesión ") && !titles[0].contains("as shown"),
-        "{titles:?}"
-    );
 }

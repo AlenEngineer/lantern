@@ -521,6 +521,8 @@ impl App {
         app.check_palette();
         app.palette = app.bright;
         app.find_unfinished();
+        // The shows over whose changes to their plan aren't answered yet.
+        app.read_waiting();
         // Lantern opens in Show: with no show to pick up, one with no plan,
         // ready to show what is looked up.
         if app.engine.0.show_id().is_none() {
