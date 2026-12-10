@@ -906,9 +906,15 @@ fn a_shows_changes_not_answered_are_kept_beside_when_the_next_show_asks_its_own(
         beside(&file),
         [vec!["Welcome".to_string(), "Late".to_string()]]
     );
-    let said = app.service.kept.clone().unwrap_or_default();
+    // The new ask says so, for as long as it is asked.
+    let said = app
+        .service
+        .keeping
+        .as_ref()
+        .and_then(|keeping| keeping.set_aside.clone())
+        .unwrap_or_default();
     assert!(
-        said.contains("weren't answered") && said.contains(&format!("{title}, as shown")),
+        said.contains("wasn't answered") && said.contains(&format!("{title}, as shown")),
         "{said}"
     );
     // B's are asked about, and kept in the plan.
