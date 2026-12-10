@@ -406,7 +406,7 @@ be added, removed, moved, renamed and changed; joining steps to go on by
 themselves, loops and drawn orders, the look, a new note, standby, folders and Bibles
 wait until the service ends ("that can't change while the service runs"). With the
 plan locked, Ctrl+Z puts back what was on before the last thing shown,
-held as it was ("page 1 of Sermon Notes"); pressed again, it puts the other
+held as it was (page 1 of Sermon Notes, say); pressed again, it puts the other
 back. Once the projector is emptied, by Ctrl+Z or anything else, there is
 nothing to put back until something is shown again.
 
