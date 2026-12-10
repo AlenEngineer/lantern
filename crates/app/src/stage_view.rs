@@ -129,9 +129,17 @@ impl App {
         // YouTube's player can't be laid out with something else yet: it
         // fills the stage.
         let official = self.media.official() == Some(scene.id);
+        // A still's own pixels, for glass laid over it to see.
+        let under = match (over, self.media.content(scene.id)) {
+            (Over::Media, Some(Content::Image(_) | Content::Pages(_))) => self
+                .media
+                .face(scene.id)
+                .and_then(lantern_ui::Backdrop::from_handle),
+            _ => None,
+        };
         match official {
             true => (content, over),
-            false => self.laid_out(look, content, over, &scene.layout),
+            false => self.laid_out(look, content, over, &scene.layout, under),
         }
     }
 
@@ -140,10 +148,11 @@ impl App {
     /// its own, its reference too; a picture, as kept with the plan.
     pub(crate) fn laid_out<'a>(
         &'a self,
-        look: &Look,
+        look: &'a Look,
         content: Element<'a, Message>,
         over: Over,
-        layout: &lantern_engine::Layout,
+        layout: &'a lantern_engine::Layout,
+        under: Option<lantern_ui::Backdrop>,
     ) -> (Element<'a, Message>, Over) {
         use iced::Length::FillPortion;
         use lantern_engine::Layout;
@@ -180,34 +189,45 @@ impl App {
                 (iced::widget::row![half(content), half(second)].into(), over)
             }
             Layout::LowerThird(_) => {
-                let band: Element<'a, Message> = match &text {
-                    Some(body) => {
-                        let small = Look {
-                            min_size: 240,
-                            max_size: 900,
-                            ..look.clone()
-                        };
-                        let words = match self.slide_kind(second, usize::MAX) {
-                            Slide::Passage(reference) => format!("{reference}\n{body}"),
-                            _ => body.clone(),
-                        };
-                        fit::fit_text(words, &small).into()
+                let band = move || -> Element<'a, Message> {
+                    match &text {
+                        Some(body) => {
+                            let small = Look {
+                                min_size: 240,
+                                max_size: 900,
+                                ..look.clone()
+                            };
+                            let words = match self.slide_kind(second, usize::MAX) {
+                                Slide::Passage(reference) => format!("{reference}\n{body}"),
+                                _ => body.clone(),
+                            };
+                            fit::fit_text(words, &small).into()
+                        }
+                        None => picture(),
                     }
-                    None => picture(),
                 };
-                let band = container(band)
-                    .width(Fill)
-                    .height(FillPortion(1))
-                    .padding([8, 24])
-                    .style(|_| {
-                        container::Style::default()
-                            .background(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.65))
-                    });
-                let laid = stack![
-                    container(content).center(Fill),
-                    iced::widget::column![Space::new().height(FillPortion(3)), band],
-                ];
-                (laid.into(), over)
+                let content = container(content).center(Fill);
+                let tint = band_colour(look, self.palette.primary_container);
+                // Over a still, the band is a pane of glass over it;
+                // over anything else, a strip of its colour.
+                let Some(under) = under else {
+                    let band = container(band())
+                        .width(Fill)
+                        .height(FillPortion(1))
+                        .padding([8, 24])
+                        .style(move |_| {
+                            container::Style::default().background(tint.scale_alpha(look.dimming()))
+                        });
+                    let laid = stack![
+                        content,
+                        iced::widget::column![Space::new().height(FillPortion(3)), band],
+                    ];
+                    return (laid.into(), over);
+                };
+                let glass = iced::widget::responsive(move |size| {
+                    glass_band(&under, look, tint, size, band())
+                });
+                (stack![content, glass].into(), over)
             }
         }
     }
@@ -256,6 +276,167 @@ impl App {
             resource.meta.get("translation").map(String::as_str),
         ))
     }
+}
+
+/// The contrast a lower third's text keeps over its band: WCAG's for
+/// large text at its best (AAA), so it reads on a washed-out projector.
+const BAND_CONTRAST: f32 = 4.5;
+
+/// The colour a lower third's band is tinted: the look's own, else
+/// `theme`, the desktop theme's `primary_container`. One that couldn't make the
+/// look's text read even solid gives way to black or white, whichever
+/// stands out from the text.
+fn band_colour(look: &Look, theme: Color) -> Color {
+    let text = fit::color(look.text);
+    let chosen = look.band.map_or(Color { a: 1.0, ..theme }, fit::color);
+    match lantern_ui::contrast(text, chosen) >= BAND_CONTRAST {
+        true => chosen,
+        false => lantern_ui::opposite(text),
+    }
+}
+
+/// How much of `tint` text of colour `text` needs over a ground of
+/// luminance `under` to keep [`BAND_CONTRAST`], from 0 to 1. The glass
+/// mixes its tint over the picture as light adds up, so the luminance
+/// of the mix is the mix of the luminances.
+fn tint_needed(under: f32, tint: Color, text: Color) -> f32 {
+    let (tint, text) = (lantern_ui::luminance(tint), lantern_ui::luminance(text));
+    let share = if tint < text {
+        // A darker band: the mix may be at most this bright.
+        let most = (text + 0.05) / BAND_CONTRAST - 0.05;
+        if under <= most {
+            return 0.0;
+        }
+        (under - most) / (under - tint)
+    } else {
+        // A lighter band: at least this bright.
+        let least = BAND_CONTRAST * (text + 0.05) - 0.05;
+        if under >= least {
+            return 0.0;
+        }
+        (least - under) / (tint - under)
+    };
+    if share.is_finite() {
+        share.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// How much of `tint` the glass `pane` needs so `text` reads over every
+/// part of what is under it: `picture`, the still `under` fit there, and
+/// `ground` around it. Both rectangles are in the same coordinates.
+fn band_strength(
+    under: &lantern_ui::Backdrop,
+    picture: iced::Rectangle,
+    ground: Color,
+    pane: iced::Rectangle,
+    tint: Color,
+    text: Color,
+) -> f32 {
+    // About a cell to each patch the blur smooths together.
+    const ACROSS: usize = 16;
+    const DOWN: usize = 4;
+    let mut needed: f32 = 0.0;
+    for row in 0..DOWN {
+        for column in 0..ACROSS {
+            let cell = iced::Rectangle {
+                x: pane.x + pane.width * column as f32 / ACROSS as f32,
+                y: pane.y + pane.height * row as f32 / DOWN as f32,
+                width: pane.width / ACROSS as f32,
+                height: pane.height / DOWN as f32,
+            };
+            let area = iced::Rectangle {
+                x: (cell.x - picture.x) / picture.width,
+                y: (cell.y - picture.y) / picture.height,
+                width: cell.width / picture.width,
+                height: cell.height / picture.height,
+            };
+            let mut grounds = Vec::with_capacity(2);
+            grounds.extend(under.average(area));
+            // A cell that isn't wholly on the picture also shows the ground.
+            let wholly = area.x >= 0.0
+                && area.y >= 0.0
+                && area.x + area.width <= 1.0
+                && area.y + area.height <= 1.0;
+            if !wholly {
+                grounds.push(ground);
+            }
+            for colour in grounds {
+                needed = needed.max(tint_needed(lantern_ui::luminance(colour), tint, text));
+            }
+        }
+    }
+    needed
+}
+
+/// A lower third's band as a pane of glass over `under`, the still the
+/// stage fits whole in `size`, with `band` on it. It is tinted with
+/// `tint` ([`band_colour`]) as strongly as the look dims a picture under
+/// text, or more where the picture under it is too close to the text's
+/// colour; the look's background shows past the picture's edges.
+fn glass_band<'a>(
+    under: &lantern_ui::Backdrop,
+    look: &Look,
+    tint: Color,
+    size: iced::Size,
+    band: Element<'a, Message>,
+) -> Element<'a, Message> {
+    use iced::Rectangle;
+    use lantern_ui::widgets::glass::{Glass, Style, glass};
+
+    let (width, height) = under.size();
+    let fit = (size.width / width as f32).min(size.height / height as f32);
+    let picture = Rectangle {
+        x: (size.width - width as f32 * fit) / 2.0,
+        y: (size.height - height as f32 * fit) / 2.0,
+        width: width as f32 * fit,
+        height: height as f32 * fit,
+    };
+    // The band's quarter of the stage, inset so the glass floats.
+    let margin = size.height * 0.03;
+    let pane = Rectangle {
+        x: margin,
+        y: size.height * 0.75,
+        width: size.width - 2.0 * margin,
+        height: size.height * 0.25 - margin,
+    };
+    // Lengths for a 1080-line stage, scaled to this one.
+    let scale = size.height / 1080.0;
+    let ground = fit::color(look.background);
+    let strength = band_strength(under, picture, ground, pane, tint, fit::color(look.text))
+        .max(look.dimming());
+    let style = Style {
+        tint: tint.scale_alpha(strength),
+        refraction: 40.0 * scale,
+        bezel: 34.0 * scale,
+        dispersion: 0.1,
+        frost: 1.0,
+        // Halvings for a blur about a sixteenth of the picture wide.
+        blur: ((width as f32 / 120.0).log2().round() as u32).clamp(2, 6),
+        highlight: 0.45,
+        shadow: 0.6,
+        merge: 0.0,
+        ..Style::default()
+    };
+    let panes = Glass::new(under.clone())
+        .backdrop_bounds(picture)
+        .outside(ground)
+        .shape(pane, (pane.height * 0.3).min(48.0 * scale))
+        .style(style);
+    let words = container(band)
+        .width(pane.width)
+        .height(pane.height)
+        .padding([8.0 * scale, 32.0 * scale]);
+    stack![
+        glass(panes),
+        container(words).padding(iced::Padding {
+            top: pane.y,
+            left: pane.x,
+            ..iced::Padding::ZERO
+        }),
+    ]
+    .into()
 }
 
 /// What a backdrop is behind, which decides how much of it shows.
@@ -428,7 +609,62 @@ pub(crate) fn frame_count(scene: &lantern_engine::Scene) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::reference;
+    use super::{BAND_CONTRAST, Look, band_colour, reference, tint_needed};
+    use iced::Color;
+    use lantern_engine::Rgb;
+
+    // The e2e theme's `primary_container`, #713341.
+    const THEME: Color = Color::from_rgb(0.443, 0.2, 0.255);
+
+    #[test]
+    fn the_band_takes_the_looks_colour_else_the_themes() {
+        let theme = band_colour(&Look::default(), THEME);
+        assert_eq!(theme, THEME, "white text reads on it");
+        let navy = Look {
+            band: Some(Rgb([0x16, 0x30, 0x6b])),
+            ..Look::default()
+        };
+        assert_eq!(
+            band_colour(&navy, THEME),
+            Color::from_rgb8(0x16, 0x30, 0x6b)
+        );
+    }
+
+    #[test]
+    fn a_band_the_text_wouldnt_read_on_turns_black_or_white() {
+        let pale = Look {
+            band: Some(Rgb([0xee, 0xee, 0xdd])),
+            ..Look::default()
+        };
+        assert_eq!(band_colour(&pale, THEME), Color::BLACK, "under white text");
+        let dark_text = Look {
+            text: Rgb([0x10, 0x10, 0x10]),
+            ..Look::default()
+        };
+        assert_eq!(
+            band_colour(&dark_text, THEME),
+            Color::WHITE,
+            "under dark text"
+        );
+    }
+
+    #[test]
+    fn the_tint_is_as_strong_as_the_ground_needs_for_the_text_to_read() {
+        let white = Color::WHITE;
+        let navy = Color::from_rgb8(0x16, 0x30, 0x6b);
+        assert_eq!(tint_needed(0.0, navy, white), 0.0, "black needs none");
+        assert_eq!(tint_needed(0.1, navy, white), 0.0, "nor does a dark ground");
+        assert_eq!(tint_needed(1.0, Color::WHITE, Color::BLACK), 0.0);
+        let sky = tint_needed(0.8, navy, white);
+        assert!(sky > 0.6 && sky < 1.0, "a bright sky needs most: {sky}");
+        // Mixed that much, the band keeps the contrast, and only just.
+        let mixed = 0.8 * (1.0 - sky) + lantern_ui::luminance(navy) * sky;
+        let kept = lantern_ui::contrast_of(mixed, 1.0);
+        assert!((kept - BAND_CONTRAST).abs() < 1e-3, "{kept}");
+        // Dark text on a white band over a dark picture.
+        let lift = tint_needed(0.02, Color::WHITE, Color::BLACK);
+        assert!(lift > 0.0 && lift < 1.0, "{lift}");
+    }
 
     #[test]
     fn the_corner_says_the_verse_the_passage_is_at() {

@@ -234,6 +234,9 @@ pub enum Pointer {
     /// `drag-at X1 Y1 X2 Y2`: pressed at the first place, carried to the
     /// second, and let go.
     Drag(At, At),
+    /// `scroll-at X Y N`: moves there and turns the wheel N notches,
+    /// down when N is above 0 and up below it.
+    Scroll(At, i16),
 }
 
 /// A place on the dashboard, in its logical pixels.
@@ -342,6 +345,9 @@ impl Pointer {
             ("drag-at", [x1, y1, x2, y2]) => at(x1, y1)
                 .zip(at(x2, y2))
                 .map(|(from, to)| Pointer::Drag(from, to)),
+            ("scroll-at", [x, y, n]) => at(x, y)
+                .zip(n.parse().ok().filter(|n| *n != 0))
+                .map(|(at, n)| Pointer::Scroll(at, n)),
             _ => None,
         };
         let usage = match word {
@@ -351,6 +357,7 @@ impl Pointer {
             "pointer-press" => "left or right, ctrl or shift",
             "click-at" => "X Y, then left or right, ctrl or shift",
             "drag-at" => "X1 Y1 X2 Y2",
+            "scroll-at" => "X Y and notches, above 0 down and below it up",
             _ => "left or right",
         };
         parsed.ok_or_else(|| format!("{word} needs {usage}, got {rest:?}"))
@@ -582,7 +589,7 @@ impl Command {
             "shot" => return Err(format!("shot needs a plain name, got {rest:?}")),
             "quit" => Command::Quit,
             "pointer" | "pointer-at-row" | "pointer-at" | "pointer-press" | "pointer-release"
-            | "click-at" | "drag-at" => Command::Pointer(Pointer::parse(word, rest)?),
+            | "click-at" | "drag-at" | "scroll-at" => Command::Pointer(Pointer::parse(word, rest)?),
             other => return Err(format!("unknown command {other:?}")),
         };
         let takes_argument = matches!(
@@ -993,6 +1000,18 @@ impl Hand {
                 self.glide(to.x.into(), to.y.into())?;
                 std::thread::sleep(CLICK);
                 self.tell("release left")
+            }
+            Pointer::Scroll(at, notches) => {
+                self.glide(at.x.into(), at.y.into())?;
+                for _ in 0..notches.unsigned_abs() {
+                    self.tell(if notches > 0 {
+                        "wheel down"
+                    } else {
+                        "wheel up"
+                    })?;
+                    std::thread::sleep(STEP);
+                }
+                Ok(())
             }
         }
     }
@@ -1515,6 +1534,11 @@ mod tests {
         assert!(read("pointer-press up").is_err());
         assert!(read("pointer-release ctrl").is_err());
         assert!(read("drag-at 1 2 3").is_err());
+        assert_eq!(
+            read("scroll-at 300 400 -6"),
+            pointer(Pointer::Scroll(at(300, 400), -6))
+        );
+        assert!(read("scroll-at 300 400 0").is_err(), "a turn of no notches");
         assert!(
             Script::parse("pointer 1 2", Path::new(""), None)
                 .unwrap()

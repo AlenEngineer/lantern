@@ -173,6 +173,8 @@ struct Stage {
     dim: String,
     /// Say which verse a passage is at, in the stage's lower corner.
     reference: bool,
+    /// A lower third's band colour; empty follows the theme.
+    band: String,
 }
 
 impl Stage {
@@ -186,6 +188,7 @@ impl Stage {
             min_size: look.min_size.to_string(),
             dim: look.dim.to_string(),
             reference: !look.no_reference,
+            band: look.band.map(|band| band.to_string()).unwrap_or_default(),
         }
     }
 
@@ -223,6 +226,9 @@ impl Stage {
                     )
                 })?,
             no_reference: !self.reference,
+            band: optional(&self.band)
+                .map(|band| colour(&band, "band colour"))
+                .transpose()?,
         })
     }
 }
@@ -334,6 +340,8 @@ pub enum Edit {
     MaxSize(String),
     MinSize(String),
     Dim(String),
+    /// A lower third's band colour; empty follows the theme.
+    Band(String),
     /// Say which verse a passage is at, on stage, or don't.
     Reference(bool),
     /// A suggestion was chosen for a path field.
@@ -632,6 +640,7 @@ impl Draft {
             Edit::MaxSize(text) => self.stage_mut().max_size = text,
             Edit::MinSize(text) => self.stage_mut().min_size = text,
             Edit::Dim(text) => self.stage_mut().dim = text,
+            Edit::Band(text) => self.stage_mut().band = text,
             Edit::Reference(on) => self.stage_mut().reference = on,
             Edit::SeeThrough(percent) => {
                 self.see_through = percent.min(config::MOST_SEE_THROUGH);
@@ -1263,6 +1272,13 @@ impl App {
                 ])
                 .into(),
                 line(row![
+                    label("Band"),
+                    small("theme", &draft.stage().band, Edit::Band),
+                    swatch(&draft.stage().band),
+                    note("a lower third's band; empty follows the theme"),
+                ])
+                .into(),
+                line(row![
                     label("Verse"),
                     widgets::toggle(
                         p,
@@ -1725,6 +1741,7 @@ impl App {
                 .filter(|dim| *dim <= 100)
                 .unwrap_or(saved.dim),
             no_reference: !draft.stage().reference,
+            band: draft.stage().band.parse().ok(),
         };
         let sample = crate::stage_view::backdrop(
             &look,

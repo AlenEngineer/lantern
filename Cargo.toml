@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "sources/*"]
+# Patched copies of upstream crates (see vendor/README.md): not ours to lint.
+exclude = ["vendor/*"]
 
 [workspace.package]
 version = "0.7.0"
@@ -80,3 +82,9 @@ all = { level = "warn", priority = -1 }
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# iced's wgpu renderer, patched so a window's frame can be copied while it
+# is drawn, which the liquid glass needs to see what is under it. See
+# vendor/README.md.
+[patch.crates-io]
+iced_wgpu = { path = "vendor/iced_wgpu" }

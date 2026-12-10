@@ -33,6 +33,10 @@ puts all of that in one place:
 - **Two windows.** The operator's dashboard and the audience's stage are
   separate. The stage shows only what you *take* to it. A preview lets you
   check a search result before anyone sees it.
+- **Words that read on any picture.** A lower third's band over a picture
+  is liquid glass, tinted only as much as its words need, in your theme's
+  colour unless the look picks one; every word on the stage has a faint
+  halo.
 - **Native and fast.** No server, no browser required, no account.
 
 ## Repository layout

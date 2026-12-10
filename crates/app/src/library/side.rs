@@ -240,10 +240,12 @@ pub enum Field {
     Smallest,
     Dim,
     Reference,
+    /// The colour a lower third's band is tinted.
+    Band,
 }
 
 impl Field {
-    pub const ALL: [Field; 8] = [
+    pub const ALL: [Field; 9] = [
         Field::Background,
         Field::Picture,
         Field::Text,
@@ -252,6 +254,7 @@ impl Field {
         Field::Smallest,
         Field::Dim,
         Field::Reference,
+        Field::Band,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -264,6 +267,15 @@ impl Field {
             Field::Smallest => "Smallest text",
             Field::Dim => "Picture dimmed",
             Field::Reference => "Reference line",
+            Field::Band => "Band colour",
+        }
+    }
+
+    /// What its empty box says.
+    pub(crate) fn placeholder(self) -> &'static str {
+        match self {
+            Field::Band => "the theme's",
+            _ => self.name(),
         }
     }
 
@@ -285,6 +297,7 @@ impl Field {
                 true => "hidden".into(),
                 false => "shown".into(),
             },
+            Field::Band => look.band.map(|band| band.to_string()).unwrap_or_default(),
         }
     }
 
@@ -293,6 +306,7 @@ impl Field {
         match self {
             Field::Background => Some(look.background),
             Field::Text => Some(look.text),
+            Field::Band => look.band,
             _ => None,
         }
     }
@@ -308,6 +322,7 @@ impl Field {
             Field::Smallest => change.min_size.is_some(),
             Field::Dim => change.dim.is_some(),
             Field::Reference => change.reference.is_some(),
+            Field::Band => change.band.is_some() || change.theme_band,
         }
     }
 
@@ -356,6 +371,19 @@ impl Field {
                 change.reference = Some(typed == "shown");
                 true
             }
+            // Empty gives the band the theme's colour again.
+            Field::Band if typed.is_empty() => {
+                change.band = None;
+                change.theme_band = true;
+                true
+            }
+            Field::Band => typed
+                .parse()
+                .map(|colour| {
+                    change.band = Some(colour);
+                    change.theme_band = false;
+                })
+                .is_ok(),
         }
     }
 
@@ -373,6 +401,10 @@ impl Field {
             Field::Smallest => change.min_size = None,
             Field::Dim => change.dim = None,
             Field::Reference => change.reference = None,
+            Field::Band => {
+                change.band = None;
+                change.theme_band = false;
+            }
         }
     }
 
@@ -387,6 +419,7 @@ impl Field {
             Field::Smallest => to.min_size = from.min_size,
             Field::Dim => to.dim = from.dim,
             Field::Reference => to.no_reference = from.no_reference,
+            Field::Band => to.band = from.band,
         }
     }
 }
@@ -471,19 +504,22 @@ pub(crate) fn look_control<'a>(
             ))
             .into();
     }
-    let input = text_input(field.name(), typed)
+    let input = text_input(field.placeholder(), typed)
         .on_input(move |typed| Message::SidePanel(SidePanelMsg::LookEdit(field, typed)))
         .size(META)
         .padding([4, 6])
         .style(look::input(p));
-    match field.colour(look) {
-        Some(Rgb([r, g, b])) => row![
-            widgets::swatch(iced::Color::from_rgb8(r, g, b), 16.0, 4.0, p.outline),
-            input
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .into(),
+    // The band left to the theme shows the theme's colour.
+    let colour = match (field, field.colour(look)) {
+        (_, Some(Rgb([r, g, b]))) => Some(iced::Color::from_rgb8(r, g, b)),
+        (Field::Band, None) => Some(p.primary_container),
+        _ => None,
+    };
+    match colour {
+        Some(colour) => row![widgets::swatch(colour, 16.0, 4.0, p.outline), input]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into(),
         None => input.into(),
     }
 }
@@ -1122,6 +1158,19 @@ mod tests {
         assert!(change.image.is_none() && change.no_image);
         assert!(Field::Picture.set_in(&change));
         Field::Picture.clear(&mut change);
+        assert!(change.is_empty(), "back to what the level above gives");
+    }
+
+    #[test]
+    fn a_band_takes_a_colour_or_empty_for_the_theme() {
+        let mut change = LookChange::default();
+        assert!(!Field::Band.put(&mut change, "navy"));
+        assert!(Field::Band.put(&mut change, "#16306b"));
+        assert_eq!(change.band, Some(Rgb([0x16, 0x30, 0x6b])));
+        assert!(Field::Band.put(&mut change, ""));
+        assert_eq!(change.band, None);
+        assert!(change.theme_band && Field::Band.set_in(&change));
+        Field::Band.clear(&mut change);
         assert!(change.is_empty(), "back to what the level above gives");
     }
 }

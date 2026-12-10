@@ -19,6 +19,7 @@ names a hex value outside `ui/palette.rs`.
 | `outline_variant` | dividers |
 | `surface_container` | the search field |
 | `surface_container_highest` | a thumbnail's frame, an off switch's ground |
+| `primary_container` | a lower third's band on the stage, unless the look sets its own |
 | `primary` | headings, the keyboard focus ring, what is selected or comes next |
 | `on_primary` | the play button's icon, the call to action's label |
 | `tertiary` | what is on stage now |
@@ -189,6 +190,18 @@ side. They are panes of one card, with a line under the strip.
   from the strip's underside into its sides, like a drop leaving the water
   it hangs from. It's as tall as what's in it, up to the window's foot;
   past that its list scrolls.
+- What floats over content that moves or has colour under it is liquid
+  glass (`widgets::glass`): the "Back to now" pill over the spine, a
+  popover card over the plan, a hint, the words on a preview's still. It
+  bends and blurs what is under it at its rim and is tinted with its own
+  role, so its words read whatever passes under. Each look is a token
+  (`floating_glass`, `card_glass`, `tip_glass`, `mark_glass`). Glass over
+  a flat ground shows nothing, so the strip and the cards are not glass.
+- On the stage a lower third's band over a picture is glass too, tinted
+  only as strongly as its text needs to read at 4.5:1 on what is under it;
+  a band colour the text can't read on turns black or white. Every word on
+  the stage has a faint halo of the opposite of its colour, so it reads
+  over any picture.
 - Rows and monitors have 12px corners. Buttons and chips are pills.
 - A setting that is on or off is a switch (`widgets::toggle`). A choice
   of three or more is one segmented pill, the choice in use solid

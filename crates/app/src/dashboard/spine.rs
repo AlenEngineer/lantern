@@ -763,12 +763,17 @@ impl App {
             return None;
         }
         Some(
-            container(pill(
-                p,
-                &keys::with_key("Back to now", Op::PickFirst),
-                Tone::Live,
-                look::PILL_SMALL,
-                Some(Message::Mode(ModeMsg::BackToNow)),
+            container(lantern_ui::widgets::glass::behind(
+                pill(
+                    p,
+                    &keys::with_key("Back to now", Op::PickFirst),
+                    Tone::Live,
+                    look::PILL_SMALL,
+                    Some(Message::Mode(ModeMsg::BackToNow)),
+                ),
+                lantern_ui::Glass::screen()
+                    .filling(look::PILL_SMALL / 2.0)
+                    .style(look::floating_glass(p)),
             ))
             .align_right(Fill)
             .padding([8, 16])

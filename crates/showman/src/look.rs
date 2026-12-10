@@ -35,6 +35,11 @@ pub struct Look {
     /// a passage is at.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_reference: bool,
+    /// The colour a lower third's band is tinted. `None` takes the
+    /// desktop theme's primary container colour, so the band follows the
+    /// dashboard's colours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub band: Option<Rgb>,
 }
 
 impl Default for Look {
@@ -48,6 +53,7 @@ impl Default for Look {
             min_size: 40,
             dim: Look::DIM,
             no_reference: false,
+            band: None,
         }
     }
 }
@@ -116,6 +122,13 @@ pub struct LookChange {
     /// Whether a passage says which verse it is at.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<bool>,
+    /// The colour a lower third's band is tinted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub band: Option<Rgb>,
+    /// Give the band the theme's colour again, whatever the levels above
+    /// give. `band` here wins.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub theme_band: bool,
 }
 
 impl LookChange {
@@ -152,6 +165,12 @@ impl LookChange {
         }
         if let Some(reference) = self.reference {
             look.no_reference = !reference;
+        }
+        if self.theme_band {
+            look.band = None;
+        }
+        if let Some(band) = self.band {
+            look.band = Some(band);
         }
     }
 }
@@ -268,5 +287,21 @@ mod tests {
         assert_eq!(look.image, None);
         assert!(LookChange::default().is_empty());
         assert_eq!(serde_json::to_string(&LookChange::default()).unwrap(), "{}");
+    }
+
+    #[test]
+    fn a_band_colour_is_set_and_given_back_to_the_theme() {
+        let mut look = Look::default();
+        let navy: LookChange = serde_json::from_str(r##"{"band": "#16306b"}"##).unwrap();
+        navy.apply(&mut look);
+        assert_eq!(look.band, Some(Rgb([0x16, 0x30, 0x6b])));
+        assert!(
+            serde_json::to_string(&look)
+                .unwrap()
+                .contains(r##""band":"#16306b""##)
+        );
+        let theme: LookChange = serde_json::from_str(r#"{"theme_band": true}"#).unwrap();
+        theme.apply(&mut look);
+        assert_eq!(look.band, None, "the theme's colour again");
     }
 }
