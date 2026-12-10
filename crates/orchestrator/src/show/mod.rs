@@ -20,8 +20,9 @@ pub use file::{BadLine, ReadReport, Recording, ShowEntry, ShowError, ShowStore};
 /// it reads. A change to how an event or a [`PlanCommand`] is written, the
 /// steps and resources they hold included, makes it a new one. A change to
 /// what a command does to a plan doesn't: an edit's line holds the plan it
-/// made, and reading it back never runs the command again. See ADR 11 in
-/// `ARCHITECTURE.md`.
+/// made, and reading it back never runs the command again. Each plan in a
+/// log is read as a plan file is, upgraded and settled, under the plan's
+/// own `schema_version`. See ADR 11 in `ARCHITECTURE.md`.
 pub const SHOW_FORMAT_VERSION: u32 = 1;
 
 /// The last moment a [`ShowId`] can name: 9999-12-31 23:59:59 UTC.
@@ -280,7 +281,7 @@ pub enum EventKind {
     /// The operator went back from a detour to the place on the plan it
     /// left ([`Show::return_point`]).
     BackToPlan,
-    /// The service's copy of the plan was changed. Made with
+    /// The service's copy of the plan was changed. Recorded only with
     /// [`Recording::edit`], which works out `plan` from the command.
     Edited {
         /// The change, kept for the show's history and to name it, as for
@@ -446,10 +447,10 @@ pub enum Refused {
     /// An edit the service's copy of the plan refuses.
     #[error(transparent)]
     Edit(#[from] PlanCommandError),
-    /// An edit whose plan is not what its command makes of the service's
-    /// copy.
-    #[error("the edit's plan is not what its command makes of the copy")]
-    Unmade,
+    /// An edit passed to [`Recording::record`]: edits are recorded with
+    /// [`Recording::edit`], which works out the plan they make.
+    #[error("an edit is recorded with `edit`, which works out its plan")]
+    EditByHand,
     /// It can't be written to the show's file, as a time before 1970
     /// can't.
     #[error("it can't be written: {0}")]
@@ -463,12 +464,11 @@ impl Refused {
     }
 }
 
-/// An event made ready to keep: its line in the file, the event as that
-/// line reads back, and the plan's copy after it, if it changes that.
+/// An event made ready to keep: its line in the file, and the event as
+/// that line reads back.
 struct Prepared {
     line: Vec<u8>,
     event: ShowEvent,
-    copy: Option<Plan>,
 }
 
 /// A service as it was performed.
@@ -573,8 +573,8 @@ impl Show {
         at: SystemTime,
         kind: EventKind,
     ) -> Result<&ShowEvent, Refused> {
-        let Prepared { event, copy, .. } = self.prepare(ShowEvent { at, kind })?;
-        Ok(self.commit(event, copy))
+        let Prepared { event, .. } = self.prepare(ShowEvent { at, kind })?;
+        Ok(self.commit(event))
     }
 
     /// Records that `command` changed the copy at `at`, in memory only, as
@@ -585,70 +585,70 @@ impl Show {
         at: SystemTime,
         command: PlanCommand,
     ) -> Result<&ShowEvent, Refused> {
-        let kind = self.edited(command)?;
-        self.record(at, kind)
+        let Prepared { event, .. } = self.prepare_edit(at, command)?;
+        Ok(self.commit(event))
     }
 
-    /// The [`EventKind::Edited`] for `command`: the command, and what it
-    /// makes of the copy. Refused where the show runs no plan or the copy
-    /// refuses the command. Changes nothing.
-    fn edited(&self, command: PlanCommand) -> Result<EventKind, Refused> {
+    /// `event` made ready to keep, or why it can't be: never an edit,
+    /// which [`prepare_edit`](Self::prepare_edit) makes. Changes nothing.
+    fn prepare(&self, event: ShowEvent) -> Result<Prepared, Refused> {
+        if let EventKind::Edited { .. } = event.kind {
+            return Err(Refused::EditByHand);
+        }
+        self.ready(event)
+    }
+
+    /// The edit `command` makes at `at`, made ready to keep, or why it
+    /// can't be: the show has ended, runs no plan, or its copy refuses the
+    /// command. The event holds the command and the copy it makes. Changes
+    /// nothing.
+    fn prepare_edit(&self, at: SystemTime, command: PlanCommand) -> Result<Prepared, Refused> {
+        if self.ended.is_some() {
+            return Err(Refused::Ended);
+        }
         let mut plan = self.copy.clone().ok_or(Refused::NoPlan)?;
         plan.apply_command(command.clone())?;
-        Ok(EventKind::Edited {
-            command,
-            plan: Box::new(plan),
+        let plan = Box::new(plan);
+        self.ready(ShowEvent {
+            at,
+            kind: EventKind::Edited { command, plan },
         })
     }
 
-    /// `event` made ready to keep, or why it can't be. An edit is checked
-    /// against the copy: its command must be one the copy takes, and its
-    /// plan what that makes. Changes nothing.
-    fn prepare(&self, event: ShowEvent) -> Result<Prepared, Refused> {
-        if self.ended.is_some() {
-            return Err(Refused::Ended);
-        }
-        if let EventKind::Edited { command, plan } = &event.kind
-            && let EventKind::Edited { plan: made, .. } = self.edited(command.clone())?
-            && made != *plan
-        {
-            return Err(Refused::Unmade);
-        }
+    /// `event` as its line, and as that line reads back, if the show can
+    /// take it. Changes nothing.
+    fn ready(&self, event: ShowEvent) -> Result<Prepared, Refused> {
         let line = file::line(&event).map_err(Refused::unwritable)?;
         let event = serde_json::from_slice(&line).map_err(Refused::unwritable)?;
-        let copy = self.check(&event)?;
-        Ok(Prepared { line, event, copy })
+        self.check(&event)?;
+        Ok(Prepared { line, event })
     }
 
-    /// Whether the show can take `event`, and the plan's copy after it,
-    /// if it changes that: an edit's own plan. No command is run, so what
-    /// an edit made reads back the same whatever commands do now. Changes
-    /// nothing.
-    fn check(&self, event: &ShowEvent) -> Result<Option<Plan>, Refused> {
+    /// Whether the show can take `event`. An edit is taken as the plan it
+    /// holds: no command is run, so what an edit made reads back the same
+    /// whatever commands do now. Changes nothing.
+    fn check(&self, event: &ShowEvent) -> Result<(), Refused> {
         if self.ended.is_some() {
             return Err(Refused::Ended);
         }
-        match &event.kind {
-            EventKind::Edited { plan, .. } => {
-                if self.copy.is_none() {
-                    return Err(Refused::NoPlan);
-                }
-                Ok(Some(Plan::clone(plan)))
-            }
-            _ => Ok(None),
+        if let EventKind::Edited { .. } = event.kind
+            && self.copy.is_none()
+        {
+            return Err(Refused::NoPlan);
         }
+        Ok(())
     }
 
     /// Checks `event` and, if the show can take it, folds it in: how a
     /// show read from its file takes each line.
     fn apply(&mut self, event: ShowEvent) -> Result<(), Refused> {
-        let copy = self.check(&event)?;
-        self.commit(event, copy);
+        self.check(&event)?;
+        self.commit(event);
         Ok(())
     }
 
     /// Folds `event` into what the show knows, then keeps it.
-    fn commit(&mut self, event: ShowEvent, copy: Option<Plan>) -> &ShowEvent {
+    fn commit(&mut self, event: ShowEvent) -> &ShowEvent {
         let at = event.at;
         let here = &mut self.here;
         match &event.kind {
@@ -705,11 +705,8 @@ impl Show {
                     *here = back.resumed(at);
                 }
             }
-            EventKind::Edited { .. } => {}
+            EventKind::Edited { plan, .. } => self.copy = Some(Plan::clone(plan)),
             EventKind::Ended => self.ended = Some(at),
-        }
-        if copy.is_some() {
-            self.copy = copy;
         }
         self.events.push(event);
         self.events.last().expect("an event was just kept")

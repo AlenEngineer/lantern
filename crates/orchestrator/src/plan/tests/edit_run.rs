@@ -856,9 +856,8 @@ fn spans_cut_down(plan: &mut Plan, edit: &impl Fn(&mut Plan, PlanCommand)) {
     // Both its steps copied, beside the chorus, with a copy of the loop
     // over them; the copied hymn removed, the copy is left with one step,
     // its last, and goes.
-    let next = |plan: &Plan, row: StepId, by: usize| {
-        plan.steps()[plan.position(row).unwrap() + by].id
-    };
+    let next =
+        |plan: &Plan, row: StepId, by: usize| plan.steps()[plan.position(row).unwrap() + by].id;
     edit(plan, PlanCommand::DuplicateSteps { ids: ids.clone() });
     edit(
         plan,

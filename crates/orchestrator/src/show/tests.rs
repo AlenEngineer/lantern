@@ -415,17 +415,8 @@ fn edits_change_the_service_copy_only_and_refused_ones_are_not_kept() {
     };
     let refused = show.edit(at(4), gone.clone());
     assert!(matches!(refused, Err(Refused::Edit(_))), "{refused:?}");
-    // Recorded as an event, it is refused just the same, whatever plan it
-    // comes with.
-    let refused = show.record(
-        at(4),
-        EventKind::Edited {
-            command: gone,
-            plan: Box::new(show.plan().unwrap().clone()),
-        },
-    );
-    assert!(matches!(refused, Err(Refused::Edit(_))), "{refused:?}");
-    // And an edit whose plan is not what its command makes is refused.
+    // An edit made by hand is never recorded as an event, whatever plan
+    // it comes with: only `edit` works out the plan.
     let mut other = show.plan().unwrap().clone();
     other.title = "Not what a rename makes".into();
     let refused = show.record(
@@ -435,8 +426,11 @@ fn edits_change_the_service_copy_only_and_refused_ones_are_not_kept() {
             plan: Box::new(other),
         },
     );
-    assert_eq!(refused.unwrap_err(), Refused::Unmade);
+    assert_eq!(refused.unwrap_err(), Refused::EditByHand);
     assert_eq!(show.events().len(), before);
+    // Once the show has ended, that is why, whatever the command.
+    show.record(at(6), EventKind::Ended).unwrap();
+    assert_eq!(show.edit(at(7), gone).unwrap_err(), Refused::Ended);
 
     let mut bare = Show::new(at(0), None).unwrap();
     let refused = bare.edit(at(1), PlanCommand::SetTitle { title: "x".into() });
@@ -1019,14 +1013,36 @@ impl Lcg {
     }
 }
 
-/// A show of `len` random events, edits among them: one the plan refuses
-/// is a play or a pause instead.
+/// A show of `len` random events, some of them edits the plan refuses,
+/// which are not kept.
 fn random_show(rng: &mut Lcg, len: usize) -> Show {
     let (mut show, ids) = show();
     let mut steps = ids.to_vec();
     for n in 0..len {
         let step = steps[rng.below(steps.len() as u64) as usize];
-        let kind = match rng.below(12) {
+        let at = at(n as u64 * 3);
+        let roll = rng.below(12);
+        if roll >= 10 {
+            let command = if roll == 10 {
+                PlanCommand::InsertSteps {
+                    steps: vec![Step::new(format!("added {n}"), Action::Note)],
+                    at: Place {
+                        index: rng.below(6) as usize,
+                        section: None,
+                    },
+                }
+            } else {
+                PlanCommand::RemoveSteps { ids: vec![step] }
+            };
+            if show.edit(at, command).is_ok()
+                && let Some(plan) = show.plan()
+            {
+                steps = plan.steps().iter().map(|s| s.id).collect();
+                steps.extend(ids);
+            }
+            continue;
+        }
+        let kind = match roll {
             0 | 1 => took("planned", Some(step), Origin::Plan, rng.below(4) as usize),
             2 => took("found", None, Origin::Search, 0),
             3 if rng.below(2) == 0 => EventKind::Cleared,
@@ -1041,32 +1057,9 @@ fn random_show(rng: &mut Lcg, len: usize) -> Show {
                 on: rng.below(2) == 0,
             },
             8 => EventKind::BackToPlan,
-            9 => EventKind::Reached { step },
-            10 => {
-                let command = PlanCommand::InsertSteps {
-                    steps: vec![Step::new(format!("added {n}"), Action::Note)],
-                    at: Place {
-                        index: rng.below(6) as usize,
-                        section: None,
-                    },
-                };
-                show.edited(command).unwrap_or(EventKind::Played)
-            }
-            _ => show
-                .edited(PlanCommand::RemoveSteps { ids: vec![step] })
-                .unwrap_or(EventKind::Paused),
+            _ => EventKind::Reached { step },
         };
-        let edited = matches!(
-            show.record(at(n as u64 * 3), kind),
-            Ok(ShowEvent {
-                kind: EventKind::Edited { .. },
-                ..
-            })
-        );
-        if edited && let Some(plan) = show.plan() {
-            steps = plan.steps().iter().map(|s| s.id).collect();
-            steps.extend(ids);
-        }
+        show.record(at, kind).ok();
     }
     show
 }
