@@ -439,7 +439,8 @@ impl App {
                     _ => Task::none(),
                 };
                 if let Some(entries) = self.plans_listed() {
-                    let order = self.plans_in_order(entries);
+                    // As the list draws them: on the spine, the plan open first.
+                    let order = self.plan_files.plans.listed(entries, self.unplanned());
                     let at = self
                         .plan_files
                         .list_pick

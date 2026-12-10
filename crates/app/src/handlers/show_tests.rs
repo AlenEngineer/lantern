@@ -1239,7 +1239,7 @@ fn the_plan_open_plays_from_a_show_with_no_plan_whatever_that_show_grew() {
 }
 
 #[test]
-fn the_reading_line_is_no_longer_asked_for_with_nothing_on_or_no_spine() {
+fn the_reading_line_lets_go_with_nothing_on_and_waits_while_no_road_is_drawn() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
     app.engine
@@ -1252,10 +1252,66 @@ fn the_reading_line_is_no_longer_asked_for_with_nothing_on_or_no_spine() {
     let _ = app.update(Message::Feed(crate::FeedMsg::Frame));
     assert!(!app.service.reading, "nothing on to bring to the line");
 
-    // On, with the settings over the panes: no spine is drawn.
+    // On, with the settings over the panes: no road is drawn, so the ask
+    // waits, with no frames asked for, until it is again.
     key(&mut app, Op::Next);
     assert!(app.service.reading, "moving on asks for the line");
     key(&mut app, Op::Settings);
+    assert!(!app.road_drawn());
     let _ = app.update(Message::Feed(crate::FeedMsg::Frame));
-    assert!(!app.service.reading, "no spine drawn");
+    assert!(app.service.reading, "it waits for the road");
+    key(&mut app, Op::Settings);
+    assert!(app.road_drawn(), "the settings closed");
+    assert!(app.service.reading);
+
+    // Drawn again after the plan was unlocked and locked again, the road
+    // asks for the line itself.
+    app.service.reading = false;
+    key(&mut app, Op::Unlock);
+    assert!(!app.road_drawn());
+    key(&mut app, Op::Unlock);
+    assert!(app.service.reading, "locked again: back to the line");
+}
+
+#[test]
+fn an_open_template_is_listed_once_on_the_spine_and_the_arrows_go_past_it() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let alpha = app.plan_files.plans.file().expect("written").to_path_buf();
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Cross"));
+    let _ = app
+        .engine
+        .0
+        .apply_command(lantern_engine::PlanCommand::SetTemplate { template: true });
+    saved(&mut app);
+    let gamma = app.plan_files.plans.file().expect("written").to_path_buf();
+    key(&mut app, Op::Mode(Mode::Show));
+    key(&mut app, Op::Open);
+    let entries = app.plans_listed().expect("listed");
+    let order: Vec<_> = app
+        .plan_files
+        .plans
+        .listed(entries, true)
+        .into_iter()
+        .map(|entry| entry.path.clone())
+        .collect();
+    assert_eq!(
+        order,
+        [gamma, alpha.clone()],
+        "the open template once, first"
+    );
+    // The arrows reach the plan after it.
+    let mut picked = Vec::new();
+    for _ in 0..3 {
+        key(&mut app, Op::PickNext);
+        picked.extend(app.plan_files.list_pick.clone());
+    }
+    assert!(picked.contains(&alpha), "{picked:?}");
 }

@@ -579,6 +579,7 @@ impl App {
         let edits = self.engine.0.plan_edits();
         let round = self.engine.0.follows_back();
         let was_at = self.engine.0.current_step().map(|step| step.id);
+        let was_drawn = self.road_drawn();
         let (was_selected, was_cued) = (self.selected, self.cued_resource());
         // Under an open popover its own keys are its messages.
         let routed = match &message {
@@ -635,6 +636,11 @@ impl App {
             }
             self.motion.went_on(was_at);
             self.service.road_rows.went_on();
+            self.service.reading = true;
+        }
+        // The road drawn again (the settings closed, the plan locked
+        // again) is laid out from its top: what is on goes back to the line.
+        if self.road_drawn() && !was_drawn {
             self.service.reading = true;
         }
         // Whatever put it there: something new on the projector rings.
@@ -853,8 +859,9 @@ impl App {
         // What moves is drawn every frame, and only while it moves; what
         // shows for a while is looked at often enough to come down on time.
         // The spine's reading line waits for a frame that has laid out
-        // what is on, whether or not anything moves.
-        if self.motion.moving() || self.service.reading {
+        // what is on, whether or not anything moves, while its road is
+        // drawn.
+        if self.motion.moving() || (self.service.reading && self.road_drawn()) {
             subscriptions.push(window::frames().map(|_| Message::Feed(FeedMsg::Frame)));
         } else if self.motion.showing() {
             subscriptions.push(

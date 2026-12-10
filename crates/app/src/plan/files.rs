@@ -572,14 +572,20 @@ impl Plans {
     }
 
     /// The saved plans in the order the list shows them: templates, then
-    /// the rest, without the plan that's open (it has its own row).
-    pub fn listed<'a>(&self, entries: &'a [Entry]) -> Vec<&'a Entry> {
+    /// the rest, without the plan that's open (it has its own row). With
+    /// `open_first`, as the spine of a show with no plan lists them to
+    /// play, the plan open comes first, a template or not, and once.
+    pub fn listed<'a>(&self, entries: &'a [Entry], open_first: bool) -> Vec<&'a Entry> {
         let template = |entry: &&Entry| entry.summary.as_ref().is_ok_and(|s| s.template);
-        let templates = entries.iter().filter(template);
+        let open = |entry: &&Entry| Some(entry.path.as_path()) == self.file();
+        let first = entries.iter().filter(|entry| open_first && open(entry));
+        let templates = entries
+            .iter()
+            .filter(|entry| template(entry) && !(open_first && open(entry)));
         let plans = entries
             .iter()
-            .filter(|entry| !template(entry) && Some(entry.path.as_path()) != self.file());
-        templates.chain(plans).collect()
+            .filter(|entry| !template(entry) && !open(entry));
+        first.chain(templates).chain(plans).collect()
     }
 
     /// The open plan's file, once it has one.

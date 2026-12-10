@@ -194,21 +194,6 @@ impl App {
         }
     }
 
-    /// The plans listed, `entries`, in the order they are drawn, for the
-    /// arrows to go through: on the spine of a show with no plan, the one
-    /// open in Plan first, as it plays too; in Plan, the others only.
-    pub(crate) fn plans_in_order<'a>(
-        &self,
-        entries: &'a [crate::plan::files::Entry],
-    ) -> Vec<&'a crate::plan::files::Entry> {
-        let plans = &self.plan_files.plans;
-        let open = plans.file();
-        let first = entries
-            .iter()
-            .filter(|entry| self.unplanned() && Some(entry.path.as_path()) == open);
-        first.chain(plans.listed(entries)).collect()
-    }
-
     /// On each tick of a running service: moves a still step that goes on
     /// by itself once its time is up.
     /// Takes in what the picker said: a video picked, or that it's done.

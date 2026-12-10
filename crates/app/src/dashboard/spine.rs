@@ -717,22 +717,23 @@ impl App {
     }
 
     /// Scrolls what is on to the spine's reading line, once it is laid
-    /// out after the show moved on: until then it is asked again each
-    /// frame, which the app's `subscription` sends while
-    /// it is asked, motion or none. With nothing on, or no spine drawn
-    /// (Plan, the plan unlocked, the settings over the panes), there is
-    /// nothing to bring to the line, and it is no longer asked: the next
-    /// step reached asks again.
+    /// out after the show moved on or its road was drawn again: until
+    /// then it is asked again each frame, which the app's `subscription`
+    /// sends while it is asked and the road is drawn
+    /// ([`road_drawn`](Self::road_drawn)), motion or none. While the
+    /// road isn't drawn (the plan unlocked, the settings over the panes)
+    /// the ask waits, with no frames, for it to be. Outside a show of a
+    /// plan, or with nothing on, there is nothing to bring to the line,
+    /// and it is no longer asked: the next step reached asks again.
     pub(crate) fn keep_reading_line(&mut self) -> Task<Message> {
         if !self.service.reading {
             return Task::none();
         }
-        let drawn = self.plays_a_plan() && self.spine_shown() && self.settings.is_none();
-        if !drawn || self.engine.0.current_step().is_none() {
+        if !self.plays_a_plan() || self.engine.0.current_step().is_none() {
             self.service.reading = false;
             return Task::none();
         }
-        if self.reading_offset().is_none() {
+        if !self.road_drawn() || self.reading_offset().is_none() {
             return Task::none();
         }
         self.service.reading = false;
@@ -1166,7 +1167,7 @@ impl App {
     fn spine_plans<'a>(&'a self, entries: &'a [crate::plan::files::Entry]) -> Element<'a, Message> {
         let p = self.palette;
         let mut list = column![].spacing(2);
-        for entry in self.plans_in_order(entries) {
+        for entry in self.plan_files.plans.listed(entries, true) {
             let picked = self.plan_files.list_pick.as_ref() == Some(&entry.path);
             let (title, about, readable) = match &entry.summary {
                 Ok(summary) => (

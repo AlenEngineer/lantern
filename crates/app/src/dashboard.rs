@@ -399,6 +399,13 @@ impl App {
         self.service.mode == crate::mode::Mode::Show && !self.can_edit()
     }
 
+    /// Whether the road of a show of a plan is drawn now: the spine is
+    /// shown, and the settings aren't over the panes. What the reading
+    /// line waits for ([`keep_reading_line`](Self::keep_reading_line)).
+    pub(crate) fn road_drawn(&self) -> bool {
+        self.plays_a_plan() && self.spine_shown() && self.settings.is_none()
+    }
+
     /// The search panel's left and right edges, clear of the strip's
     /// round end.
     fn search_span(&self) -> (f32, f32) {
