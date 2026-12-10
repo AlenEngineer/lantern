@@ -1179,3 +1179,83 @@ fn with_no_plan_the_search_and_the_list_of_plans_take_turns() {
     key(&mut app, Op::Open);
     assert!(app.plans_listed().is_some(), "Ctrl+O lists them again");
 }
+
+#[test]
+fn the_plan_open_plays_from_a_show_with_no_plan_whatever_that_show_grew() {
+    // Something to show, and the show with no plan has grown nothing:
+    // it plays.
+    let home = tempfile::tempdir().unwrap();
+    let mut first = app(home.path());
+    first
+        .engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut first);
+    let file = first
+        .plan_files
+        .plans
+        .file()
+        .expect("written")
+        .to_path_buf();
+    key(&mut first, Op::Mode(Mode::Show));
+    assert!(first.unplanned());
+    pick_plan(&mut first, &file);
+    key(&mut first, Op::Enter);
+    if first.service.starting.is_some() {
+        let _ = first.update(Message::Mode(ModeMsg::StartAnyway));
+    }
+    assert!(first.plays_a_plan(), "{:?}", first.motion.why());
+
+    // Only a section, while the show with no plan has grown a step: it
+    // is refused, and says so.
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let _ = app
+        .engine
+        .0
+        .apply_command(lantern_engine::PlanCommand::CreateSectionWithSteps {
+            name: "Worship".into(),
+            steps: Vec::new(),
+            at: lantern_engine::Place {
+                index: 0,
+                section: None,
+            },
+        });
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    key(&mut app, Op::Mode(Mode::Show));
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    pick_plan(&mut app, &file);
+    key(&mut app, Op::Enter);
+    assert!(app.unplanned(), "the show with no plan goes on");
+    let why = app.motion.why().map(|(why, _)| why.to_string());
+    assert!(
+        why.as_deref()
+            .is_some_and(|why| why.contains("nothing to show")),
+        "{why:?}"
+    );
+}
+
+#[test]
+fn the_reading_line_is_no_longer_asked_for_with_nothing_on_or_no_spine() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    start(&mut app);
+    // Waiting at the start, nothing is on: a frame lets the ask go.
+    app.service.reading = true;
+    let _ = app.update(Message::Feed(crate::FeedMsg::Frame));
+    assert!(!app.service.reading, "nothing on to bring to the line");
+
+    // On, with the settings over the panes: no spine is drawn.
+    key(&mut app, Op::Next);
+    assert!(app.service.reading, "moving on asks for the line");
+    key(&mut app, Op::Settings);
+    let _ = app.update(Message::Feed(crate::FeedMsg::Frame));
+    assert!(!app.service.reading, "no spine drawn");
+}

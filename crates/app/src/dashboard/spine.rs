@@ -718,12 +718,17 @@ impl App {
 
     /// Scrolls what is on to the spine's reading line, once it is laid
     /// out after the show moved on: until then it is asked again each
-    /// frame.
+    /// frame, which the app's `subscription` sends while
+    /// it is asked, motion or none. With nothing on, or no spine drawn
+    /// (Plan, the plan unlocked, the settings over the panes), there is
+    /// nothing to bring to the line, and it is no longer asked: the next
+    /// step reached asks again.
     pub(crate) fn keep_reading_line(&mut self) -> Task<Message> {
         if !self.service.reading {
             return Task::none();
         }
-        if !(self.plays_a_plan() && self.spine_shown()) {
+        let drawn = self.plays_a_plan() && self.spine_shown() && self.settings.is_none();
+        if !drawn || self.engine.0.current_step().is_none() {
             self.service.reading = false;
             return Task::none();
         }
@@ -1160,13 +1165,8 @@ impl App {
     /// stays until then.
     fn spine_plans<'a>(&'a self, entries: &'a [crate::plan::files::Entry]) -> Element<'a, Message> {
         let p = self.palette;
-        let plans = &self.plan_files.plans;
-        let open = plans.file();
-        let first = entries
-            .iter()
-            .filter(|entry| Some(entry.path.as_path()) == open);
         let mut list = column![].spacing(2);
-        for entry in first.chain(plans.listed(entries)) {
+        for entry in self.plans_in_order(entries) {
             let picked = self.plan_files.list_pick.as_ref() == Some(&entry.path);
             let (title, about, readable) = match &entry.summary {
                 Ok(summary) => (

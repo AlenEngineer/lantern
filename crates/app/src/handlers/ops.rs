@@ -439,7 +439,7 @@ impl App {
                     _ => Task::none(),
                 };
                 if let Some(entries) = self.plans_listed() {
-                    let order = self.plan_files.plans.listed(entries);
+                    let order = self.plans_in_order(entries);
                     let at = self
                         .plan_files
                         .list_pick

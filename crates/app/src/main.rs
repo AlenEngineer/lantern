@@ -852,7 +852,9 @@ impl App {
         }
         // What moves is drawn every frame, and only while it moves; what
         // shows for a while is looked at often enough to come down on time.
-        if self.motion.moving() {
+        // The spine's reading line waits for a frame that has laid out
+        // what is on, whether or not anything moves.
+        if self.motion.moving() || self.service.reading {
             subscriptions.push(window::frames().map(|_| Message::Feed(FeedMsg::Frame)));
         } else if self.motion.showing() {
             subscriptions.push(

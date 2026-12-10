@@ -315,6 +315,11 @@ fn note_card<'a>(
         .into()
 }
 
+/// Whether `plan` has a step to show: one that isn't a section.
+fn playable(plan: &Plan) -> bool {
+    plan.steps().iter().any(|step| !step.is_section())
+}
+
 /// Whether `show` had no plan and grew one.
 fn grown(show: &lantern_engine::Show) -> bool {
     show.plan_ref().is_some_and(|plan| plan.plan.is_empty())
@@ -588,11 +593,10 @@ impl App {
         Task::none()
     }
 
-    /// Whether the plan open has a step to show.
+    /// Whether the plan open has a step to show: the plan as prepared,
+    /// never the one a show with no plan grows.
     pub(crate) fn has_steps(&self) -> bool {
-        self.engine
-            .0
-            .read_plan(|plan| plan.steps().iter().any(|step| !step.is_section()))
+        self.engine.0.read_prepared(playable)
     }
 
     /// Starts recording a show: of the plan as prepared, whose file is
@@ -690,7 +694,7 @@ impl App {
         // The plan as prepared: in a show with no plan, `plan()` is the
         // one the show grows.
         let plan = self.engine.0.read_prepared(Clone::clone);
-        if self.plays_a_plan() || !plan.steps().iter().any(|step| !step.is_section()) {
+        if self.plays_a_plan() || !playable(&plan) {
             return Task::none();
         }
         // The pane shows the plan's steps, whatever it was showing: what
@@ -785,9 +789,9 @@ impl App {
             files::Switch::Open(path) => self.plan_files.plans.file() == Some(path.as_path()),
             _ => false,
         };
-        // Nothing to show: said here, and the show goes on.
-        let playable = |plan: &Plan| plan.steps().iter().any(|step| !step.is_section());
-        let (playable, title) = match &to {
+        // Nothing to show: said here, and the show goes on. A plan that
+        // doesn't read is let through, for its switch to say why.
+        let (shows, title) = match &to {
             _ if open => (
                 self.has_steps(),
                 self.engine.0.read_prepared(|plan| plan.title.clone()),
@@ -798,9 +802,10 @@ impl App {
                     Err(_) => (true, String::new()),
                 }
             }
+            // A new plan has nothing to show.
             files::Switch::New => (false, String::new()),
         };
-        if !playable {
+        if !shows {
             self.refuse(match title.is_empty() {
                 true => "the plan has nothing to show yet".to_string(),
                 false => format!("“{title}” has nothing to show yet"),
