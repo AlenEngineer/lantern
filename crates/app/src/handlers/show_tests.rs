@@ -561,4 +561,28 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
     // Not answered, it stays through a show that asks nothing.
     end_the_show(&mut app);
     assert!(app.service.keeping.is_some());
+
+    // Kept, it writes over the plan kept during that show: one plan, with
+    // the verse.
+    let plans = || {
+        std::fs::read_dir(home.path().join("data").join("plans"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .map(|entry| entry.path())
+            .collect::<Vec<_>>()
+    };
+    let before = plans();
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    assert_eq!(plans(), before, "the same plan, written over");
+    let kept: Vec<Vec<String>> = before
+        .iter()
+        .map(|path| labels(&lantern_engine::Plan::load(path).unwrap()))
+        .collect();
+    assert!(
+        kept.contains(&vec!["Welcome".to_string(), "Verse".to_string()]),
+        "{kept:?}"
+    );
+    // The show running now keeps a plan of its own.
+    assert!(app.service.kept_as.is_none());
 }

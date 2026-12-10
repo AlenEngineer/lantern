@@ -14,6 +14,7 @@ use crate::library::shelf;
 use crate::mode::ShowMsg;
 use crate::plan::files::Switch;
 use crate::plan::{edit, files, pane};
+use crate::press::NextPress;
 use crate::{App, Message, keys, log, mode, settings};
 
 impl App {
@@ -45,6 +46,68 @@ impl App {
             self.rows_changed(&before, &after);
         }
         task
+    }
+
+    /// The clicker's next press (PgDn, Space, →): what
+    /// [`next_press`](Self::next_press) says it does, the same that the
+    /// button, the preview and the phone say. Off the plan (a show with
+    /// none, or a detour) it goes through what was shown, as the operator
+    /// works the stage: its slides, the black lifted, then back to
+    /// exactly where the plan was left. On the plan it is the plan's
+    /// press: its slides, the black lifted, Begin, the next step.
+    pub(crate) fn press_next(&mut self) -> Task<Message> {
+        let engine = self.engine.0.clone();
+        match self.next_press() {
+            // A service cut short is picked up where it was: what was on
+            // goes back on, at its slide, a video paused where it was.
+            NextPress::PickUp => {
+                engine.pick_up();
+                self.searching.stepping = true;
+                Task::batch([self.preload(), self.arrive()])
+            }
+            // From what a slide played, back to the slides: on to the one
+            // after, or back to the one it was on.
+            NextPress::BackToSlides { .. } => {
+                self.update(Message::Show(ShowMsg::BackToSlides { next: true }))
+            }
+            // With no plan, the slides of what is on and no more. The
+            // arrows are the stage's even at the last slide.
+            _ if self.unplanned() => {
+                if engine.next_frame() || self.stage.picture().is_some() {
+                    self.searching.stepping = true;
+                }
+                Task::none()
+            }
+            // Never on to the plan's next step from a detour.
+            _ if self.on_a_detour() => {
+                if !engine.next_frame() {
+                    engine.back_to_plan();
+                }
+                self.searching.stepping = true;
+                Task::batch([self.preload(), self.arrive()])
+            }
+            _ => {
+                let moved = engine.next();
+                self.moved_on(moved)
+            }
+        }
+    }
+
+    /// After the plan was moved by a press: the step that was being
+    /// looked at lets go if the plan went on, or began to as the step
+    /// fades out, so the row on stage is the only one lit and Up next
+    /// shows what follows. A step going on by itself leaves the selection
+    /// alone: it may be mid-edit.
+    fn moved_on(&mut self, moved: lantern_engine::Moved) -> Task<Message> {
+        if matches!(
+            moved,
+            lantern_engine::Moved::Step(_) | lantern_engine::Moved::FadingOut(_)
+        ) && self.selected.take().is_some()
+            && self.searching.search.picked().is_none()
+        {
+            self.engine.0.clear_preview();
+        }
+        Task::batch([self.preload(), self.arrive()])
     }
 
     /// The rows that went from `before` to `after` close up where they
@@ -152,24 +215,12 @@ impl App {
                     return self.update(Message::PlanEdit(PlanEditMsg::Select(*above)));
                 }
             }
-            // A service cut short is picked up where it was: what was on
-            // goes back on, at its slide, a video paused where it was.
-            Op::Next if engine.waits_to_pick_up() => {
-                engine.pick_up();
-                self.searching.stepping = true;
-                return Task::batch([self.preload(), self.arrive()]);
-            }
+            // What the next press does is decided once, by what says it.
+            Op::Next => return self.press_next(),
             // In a show with no plan there is no plan to step through:
-            // Next and Prev turn the slides of what is on stage, and no
-            // more.
-            Op::Next | Op::Prev if self.unplanned() && !self.left_for_program() => {
-                let turned = match op {
-                    Op::Next => engine.next_frame(),
-                    _ => engine.prev_frame(),
-                };
-                // Next takes the arrows for the stage even at the last
-                // slide; Prev only when it turned one back.
-                if turned || (op == Op::Next && self.stage.picture().is_some()) {
+            // Prev turns back the slides of what is on stage, and no more.
+            Op::Prev if self.unplanned() && !self.left_for_program() => {
+                if engine.prev_frame() {
                     self.searching.stepping = true;
                 }
             }
@@ -319,48 +370,23 @@ impl App {
                     return self.preload();
                 }
             }
-            // From what a slide played, Next and Prev go back to the
-            // slides: on to the one after, or back to the one it was on.
-            Op::Next | Op::Prev if self.left_for_program() => {
-                return self.update(Message::Show(ShowMsg::BackToSlides {
-                    next: op == Op::Next,
-                }));
+            // From what a slide played, Prev goes back to the slide it was
+            // on.
+            Op::Prev if self.left_for_program() => {
+                return self.update(Message::Show(ShowMsg::BackToSlides { next: false }));
             }
-            // Off the plan, the clicker goes through what was shown on the
-            // fly, and then back to exactly where the plan was left: the
-            // step, its slide, a video paused where it was. Never on to
-            // the plan's next step from there. Black, it only lifts.
-            Op::Next | Op::Prev if self.on_a_detour() => {
-                let turned = match op {
-                    Op::Next => engine.next_frame(),
-                    _ => engine.prev_frame(),
-                };
-                if !turned {
+            // Off the plan, Prev goes back through what was shown on the
+            // fly, and then back to exactly where the plan was left.
+            Op::Prev if self.on_a_detour() => {
+                if !engine.prev_frame() {
                     engine.back_to_plan();
                 }
                 self.searching.stepping = true;
                 return Task::batch([self.preload(), self.arrive()]);
             }
-            Op::Next | Op::Prev => {
-                let moved = if op == Op::Next {
-                    engine.next()
-                } else {
-                    engine.prev()
-                };
-                // The operator moved the plan on, or began to as the step
-                // fades out: the step that was being looked at lets go, so
-                // the row on stage is the only one lit and Up next shows
-                // what follows. A step going on by itself leaves the
-                // selection alone: it may be mid-edit.
-                if matches!(
-                    moved,
-                    lantern_engine::Moved::Step(_) | lantern_engine::Moved::FadingOut(_)
-                ) && self.selected.take().is_some()
-                    && self.searching.search.picked().is_none()
-                {
-                    engine.clear_preview();
-                }
-                return Task::batch([self.preload(), self.arrive()]);
+            Op::Prev => {
+                let moved = engine.prev();
+                return self.moved_on(moved);
             }
             Op::PlayPause => {
                 engine.toggle_playback();
