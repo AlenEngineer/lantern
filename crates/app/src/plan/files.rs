@@ -817,7 +817,7 @@ impl Plans {
     /// Deletes the open plan, file and all, and goes to the list of plans
     /// with an empty plan open. Returns whether it's gone.
     pub fn delete(&mut self, engine: &Engine) -> bool {
-        let gone = engine.plan();
+        let gone = engine.read_prepared(Plan::clone);
         let title = gone.title.clone();
         let file = self.file().map(Path::to_path_buf);
         if let Some(path) = &file {
@@ -848,7 +848,7 @@ impl Plans {
     /// undone back to nothing goes with the file it was saved to.
     pub fn undelete(&mut self, engine: &Engine) -> bool {
         // Only over a plan with nothing in it: never one being made.
-        if !engine.plan_is_empty() {
+        if !engine.read_prepared(Plan::is_empty) {
             return false;
         }
         let Some((path, plan)) = self.deleted.take() else {
@@ -916,7 +916,7 @@ impl Plans {
     }
 
     pub fn edit_name(&mut self, engine: &Engine) {
-        self.mode = Mode::Renaming(engine.plan().title);
+        self.mode = Mode::Renaming(engine.read_prepared(|plan| plan.title.clone()));
     }
 
     pub fn type_name(&mut self, text: String) {

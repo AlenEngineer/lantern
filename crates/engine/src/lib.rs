@@ -866,27 +866,21 @@ impl Engine {
     /// paused there, for the operator to play on. Where the stage had
     /// been cleared before the detour, it comes back cleared. With no
     /// detour, the step that is on is shown again as the plan has it,
-    /// from its start. Returns the step, or `None` before the plan has
-    /// started, with nothing changed.
+    /// from its start; so is the step left before the detour's own, where
+    /// an edit removed that. Returns the step, or `None` before the plan
+    /// has started, with nothing changed.
     pub fn back_to_plan(&self) -> Option<StepId> {
-        // The step the detour left was removed since: back to the nearest
-        // one left, shown as the plan has it.
-        let gone = {
-            let run = lock(&self.run);
-            run.show()
-                .return_point()
-                .and_then(|back| back.step)
-                .filter(|step| run.plan().get(*step).is_none())
-                .map(|step| run.kept_step(step))
-        };
-        if let Some(kept) = gone {
-            let step = kept?;
-            return self.go_to(step).ok().map(|()| step);
-        }
         self.operate(Doing::Back, |act, stage| {
-            let Some(back) = act.show.return_point().cloned() else {
-                // No detour: the step that is on, shown again as the plan
-                // has it now, as after its words were changed.
+            let back = act.show.return_point().cloned();
+            // The session stands at the step that stands for the way back.
+            let gone = back
+                .as_ref()
+                .and_then(|back| back.step)
+                .is_some_and(|step| act.session.plan().get(step).is_none());
+            let Some(back) = back.filter(|_| !gone) else {
+                // No detour, or its step is gone: the step that is on,
+                // shown again as the plan has it now, as after its words
+                // were changed.
                 let step = act.session.current().cloned()?;
                 self.perform(act.session, stage, &step);
                 return Some(step.id);
@@ -909,12 +903,12 @@ impl Engine {
     /// black if it was. Nothing new goes in the log: it says so already.
     /// Returns whether anything was put back.
     pub fn pick_up(&self) -> bool {
-        // Only once, before anything else is done: after that the stage
-        // is the operator's, and the log says what it shows.
-        if !self.waits_to_pick_up() {
-            return false;
-        }
         self.operate(Doing::PickUp, |act, stage| {
+            // Only once, before anything else is done: after that the
+            // stage is the operator's, and the log says what it shows.
+            if !act.held {
+                return false;
+            }
             let place = act.show.place().clone();
             let black = act.show.is_black();
             let Some(resource) = &place.resource else {
@@ -934,7 +928,9 @@ impl Engine {
     /// Undoes the latest take: puts back what was on stage before it,
     /// held as it was then, at its frame, audio or video paused where it
     /// was ([`Show::before_last_take`]). It is a take itself, from what
-    /// was shown earlier, so undoing again puts back what it took off.
+    /// was shown earlier, so undoing again puts back what it took off;
+    /// but putting back an empty stage clears it, which is no take, and
+    /// leaves nothing more to undo.
     /// Returns what it put back, as [`undo_take_label`](Self::undo_take_label)
     /// said; `None` with nothing taken yet.
     pub fn undo_take(&self) -> Option<String> {
@@ -1205,12 +1201,19 @@ impl Engine {
     fn operate<R>(&self, doing: Doing, f: impl FnOnce(&mut Act<'_>, &mut Showman) -> R) -> R {
         let mut run = lock(&self.run);
         let mut stage = lock(&self.stage);
-        run.held = false;
+        let held = std::mem::take(&mut run.held);
         let before = Seen::of(&stage);
         let was_at = run.at();
         let program = stage.program().map(|scene| scene.id);
         let (session, show) = run.walker_and_show();
-        let result = f(&mut Act { session, show }, &mut stage);
+        let result = f(
+            &mut Act {
+                session,
+                show,
+                held,
+            },
+            &mut stage,
+        );
         let fresh = stage.program().map(|scene| scene.id) != program;
         run.derive(doing, &before, was_at, &stage);
         let walker = run.walker();
@@ -1338,6 +1341,8 @@ impl Engine {
 struct Act<'a> {
     session: &'a mut Session,
     show: &'a Show,
+    /// The service was taken up again and waited to be picked up.
+    held: bool,
 }
 
 /// Something taken onto the stage during the show, with the step it was

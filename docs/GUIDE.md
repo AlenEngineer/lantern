@@ -403,7 +403,7 @@ Edits while the service runs (**Unlock to edit**) change this service's
 copy of the plan only: the plan's file stays as it was prepared. With the
 plan locked, Ctrl+Z puts back what was on before the last thing shown,
 held as it was ("page 1 of Sermon Notes"); pressed again, it puts the other
-back.
+back (unless what it put back was an empty projector).
 
 A step can go on by itself: click under its dot on the rail to join it to the next. A
 video then moves the plan when it ends; an image, PDF, passage or black

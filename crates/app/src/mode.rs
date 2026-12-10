@@ -698,8 +698,9 @@ impl App {
         };
     }
 
-    /// Makes a plan of what was shown this session, in the order it was
-    /// shown, and opens it for planning.
+    /// Makes a plan of what was shown this session and opens it for
+    /// planning: the one Live's show grew, a step for each thing shown
+    /// (shown again at once, the same step), in the plan's order.
     pub(crate) fn save_session(&mut self) -> Task<Message> {
         if self.service.mode != Mode::Live {
             return Task::none();

@@ -2,6 +2,7 @@
 //! whose log the place, the way back and the service's copy of the plan
 //! are all folded.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
@@ -42,6 +43,10 @@ pub(crate) struct Run {
     pub(crate) held: bool,
     /// Why the latest edit was refused during a service, until asked.
     pub(crate) refused: Option<&'static str>,
+    /// Steps edits removed that the show still names (its place, its way
+    /// back), and the step left that stands for each
+    /// ([`Plan::kept_before`]): `None` for back before the start.
+    moved: HashMap<StepId, Option<StepId>>,
 }
 
 /// An idle show: in memory, running no plan of its own.
@@ -69,7 +74,7 @@ pub(crate) enum Doing {
 }
 
 /// What is on stage, as far as a show's log cares: the scene on program,
-/// the frame of what is seen, the program's timeline, and blackout.
+/// the program's frame, its timeline, and blackout.
 #[derive(Debug, Clone)]
 pub(crate) struct Seen {
     program: Option<SceneId>,
@@ -108,6 +113,7 @@ impl Run {
             trouble: None,
             held: false,
             refused: None,
+            moved: HashMap::new(),
         }
     }
 
@@ -169,9 +175,46 @@ impl Run {
             .place()
             .step
             .or_else(|| show.return_point().and_then(|back| back.step))?;
-        // A detour's way back to a step since removed stands at the
-        // nearest one left.
-        self.kept_step(at)
+        self.stand_in(at)
+    }
+
+    /// The step of the plan that runs standing for `step`, which the
+    /// show names: itself while the plan has it; for one an edit removed,
+    /// the step left before it, or `None`, back before the start.
+    pub(crate) fn stand_in(&self, mut step: StepId) -> Option<StepId> {
+        let plan = self.plan();
+        // Each edit maps a step to one the plan had after it, so the
+        // chain is no longer than the edits made.
+        for _ in 0..=self.moved.len() {
+            if plan.get(step).is_some() {
+                return Some(step);
+            }
+            step = (*self.moved.get(&step)?)?;
+        }
+        None
+    }
+
+    /// After an edit from `before`: which steps the show names that the
+    /// plan lost, and what stands for each. Where the place's own step
+    /// went, the show is at its stand-in from now on.
+    fn note_removed(&mut self, before: &Plan) {
+        let show = self.show();
+        let named = [
+            show.place().step,
+            show.return_point().and_then(|back| back.step),
+        ];
+        for step in named.into_iter().flatten() {
+            if self.plan().get(step).is_none() && !self.moved.contains_key(&step) {
+                let kept = before.kept_before(step, self.plan());
+                self.moved.insert(step, kept);
+            }
+        }
+        if let Some(step) = self.show().place().step
+            && self.plan().get(step).is_none()
+            && let Some(kept) = self.stand_in(step)
+        {
+            self.record(EventKind::Reached { step: kept });
+        }
     }
 
     /// The step the service is at, from the plan that runs.
@@ -240,6 +283,7 @@ impl Run {
         self.end();
         self.begin(recording);
         self.held = true;
+        self.replay_removed();
         let show = self.show();
         let last = show
             .events()
@@ -271,6 +315,7 @@ impl Run {
         self.copy = Some(session);
         self.trouble = None;
         self.held = false;
+        self.moved.clear();
         self.base += 1;
     }
 
@@ -293,6 +338,7 @@ impl Run {
         if !self.in_service() {
             self.show = idle();
             self.prepared.reset();
+            self.moved.clear();
         }
     }
 
@@ -333,7 +379,12 @@ impl Run {
         if !self.in_service() {
             let session = &mut self.prepared;
             session.stand_at(at);
-            return f(session);
+            let before = session.plan().clone();
+            let result = f(session);
+            if *self.prepared.plan() != before {
+                self.note_removed(&before);
+            }
+            return result;
         }
         let Some(copy) = &self.copy else {
             unreachable!("in service");
@@ -354,51 +405,39 @@ impl Run {
         for command in commands {
             self.record_edit(command);
         }
-        // The step the service is at was removed: it is at the nearest
-        // one left, so its log never names a step its copy hasn't.
-        if let Some(step) = self.show().place().step
-            && self.plan().get(step).is_none()
-            && let Some(kept) = self.kept_step(step)
-        {
-            self.record(EventKind::Reached { step: kept });
-        }
+        // The step the service is at was removed: it is at the one left
+        // before it, so its log never names a step its copy hasn't.
+        self.note_removed(&before);
         result
     }
 
-    /// The step of the copy that stands for `step`: itself while the copy
-    /// has it; for one an edit removed, the nearest step left before it,
-    /// else after it, as the copy stood when it still had it. `None`
-    /// where no step is left.
-    pub(crate) fn kept_step(&self, step: StepId) -> Option<StepId> {
-        let plan = self.plan();
-        if plan.get(step).is_some() {
-            return Some(step);
-        }
-        // The copy as it last stood with the step in it, replayed from
-        // the log.
+    /// After a crash: a way back to a step an edit removed before it is
+    /// found again from the log, the copy replayed to where it last had
+    /// the step. Once, so a press never replays it.
+    fn replay_removed(&mut self) {
         let show = self.show();
-        let mut walk = show.plan_ref()?.plan.clone();
-        let mut last = walk.get(step).is_some().then(|| walk.clone());
+        let Some(step) = show
+            .return_point()
+            .and_then(|back| back.step)
+            .filter(|step| self.plan().get(*step).is_none())
+        else {
+            return;
+        };
+        let Some(mut walk) = show.plan_ref().map(|plan| plan.plan.clone()) else {
+            return;
+        };
+        let mut last = walk.position(step).is_some().then(|| walk.clone());
         for event in show.events() {
             if let EventKind::Edited { command } = &event.kind {
-                if walk.apply_command(command.clone()).is_err() {
-                    break;
-                }
-                if walk.get(step).is_some() {
+                // The log's own commands, which the show applied already.
+                let _ = walk.apply_command(command.clone());
+                if walk.position(step).is_some() {
                     last = Some(walk.clone());
                 }
             }
         }
-        let last = last?;
-        let at = last.position(step)?;
-        let steps = last.steps();
-        let left = |candidate: &&Step| !candidate.is_section() && plan.get(candidate.id).is_some();
-        steps[..at]
-            .iter()
-            .rev()
-            .find(left)
-            .or_else(|| steps[at + 1..].iter().find(left))
-            .map(|step| step.id)
+        let kept = last.and_then(|last| last.kept_before(step, self.plan()));
+        self.moved.insert(step, kept);
     }
 
     /// Tells both plans' walks the time of day.
@@ -426,7 +465,16 @@ impl Run {
         }
         // With no detour to go back from, going back is going to the step.
         let doing = match doing {
-            Doing::Back if self.show().return_point().is_none() => Doing::Plan,
+            // Nowhere to go back to, or a way back to a step since
+            // removed: going back is going to the step that stands for it.
+            Doing::Back
+                if self.show().return_point().is_none_or(|back| {
+                    back.step
+                        .is_some_and(|step| self.plan().get(step).is_none())
+                }) =>
+            {
+                Doing::Plan
+            }
             doing => doing,
         };
         let now_at = self.session().current().map(|step| step.id);

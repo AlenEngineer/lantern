@@ -416,9 +416,10 @@ for the last, which is a reading of the format:
   own clock is recorded (`Moved`), so the way back holds the stage's point.
 - **Undo a take** (`undo_take`, `undo_take_label`) puts back what was on
   before the latest take, as it was then (`Show::before_last_take`), and
-  is itself a take, from the history (or, putting back an empty stage,
-  `Cleared`): undoing again puts back what it took off. Put back for a
-  step an edit removed since, it is off the plan. There is no second history: the show's takes are it. The plan's
+  is itself a take, from the history: undoing again puts back what it
+  took off. Putting back an empty stage is `Cleared`, not a take, so
+  after it there is nothing more to undo. Put back for a step an edit
+  removed since, it is off the plan. There is no second history: the show's takes are it. The plan's
   own undo is apart.
 - **Enter on a search result** (`on_enter`): shown at once where no plan
   someone made runs, or the step is a slot for searching
@@ -428,16 +429,21 @@ for the last, which is a reading of the format:
   taken off a step is recorded as an `Edited` command inserting a step for
   it after the current one, then a `Took` for that step (taken again
   while its step is current, it is the same step). So the copy is a real
-  plan, walked and saved as any other. `Show::new` with no plan at all
+  plan, walked and saved as any other; a service started with
+  `start_show` on an empty prepared plan grows the same way. `Show::new`
+  with no plan at all
   stays for an idle show and for format 1, and refuses edits
   (`Refused::NoPlan`); a service always has one.
 - **Steps in the copy.** The fold doesn't check that a `Reached` or a
   `Took` names a step of the copy: a format 1 log may name a step an edit
   later removed, and must go on reading. The engine only ever names a step
-  of the copy, and where an edit removes the step the service is at, it
-  records `Reached` for the step before it that is left, else the one
-  after (`Run::kept_step`); a detour whose way back was removed goes back
-  to that step too.
+  of the copy. Where an edit removes a step the show names (its place or
+  its way back), the step left before it stands for it
+  (`Plan::kept_before`, kept in `Run`, found again from the log after a
+  crash): the service is `Reached` there, or a detour goes back there,
+  shown fresh as the plan has it. With no step left before it, the walk
+  is back before the start, and the next press shows the first step
+  left. Outside a service the plan as prepared walks the same way.
 - **A picture under a sound.** The show's place is what is on program:
   with a sound playing over a picture, the sound. Slides turned on the
   picture under it are not in the log, so a pick-up after a crash puts the

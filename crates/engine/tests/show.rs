@@ -497,7 +497,7 @@ fn a_detour_whose_step_was_removed_goes_back_to_the_nearest_step_left() {
 }
 
 #[test]
-fn the_step_on_removed_first_in_the_plan_goes_on_to_the_next_left() {
+fn the_step_on_removed_first_in_the_plan_goes_back_before_the_start() {
     let engine = Engine::new();
     let mut plan = Plan::new("Sunday");
     let welcome = plan.show(image("Welcome"));
@@ -506,8 +506,56 @@ fn the_step_on_removed_first_in_the_plan_goes_on_to_the_next_left() {
     engine.start_show(None).unwrap();
     engine.next();
     engine.edit_plan(|plan| plan.remove(welcome));
-    assert_eq!(engine.show().place().step, Some(closing));
-    assert_eq!(current(&engine), Some(closing));
+    assert_eq!(current(&engine), None, "nothing left before it");
+    assert_eq!(
+        engine.next(),
+        Moved::Step(closing),
+        "next is the first left"
+    );
+}
+
+#[test]
+fn outside_a_service_the_step_on_removed_leaves_the_walk_at_the_one_before() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(image("Welcome"));
+    let notes = plan.show(image("Notes"));
+    let closing = plan.show(image("Closing"));
+    engine.load_plan(plan);
+    engine.next();
+    engine.next();
+    engine.edit_plan(|plan| plan.remove(notes));
+    assert_eq!(current(&engine), Some(welcome));
+    assert_eq!(engine.next(), Moved::Step(closing));
+}
+
+#[test]
+fn after_a_crash_a_way_back_to_a_removed_step_goes_to_the_one_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    let welcome = {
+        let engine = Engine::new();
+        engine.keep_shows(store.clone());
+        let mut plan = Plan::new("Sunday");
+        let welcome = plan.show(image("Welcome"));
+        let notes = plan.show(image("Notes"));
+        plan.show(image("Closing"));
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        engine.next();
+        engine.next();
+        engine.show_now(Arc::new(image("A verse")));
+        engine.edit_plan(|plan| plan.remove(notes));
+        welcome
+    };
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    assert_eq!(current(&engine), Some(welcome));
+    assert!(engine.pick_up());
+    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(title(&engine).as_deref(), Some("Welcome"));
 }
 
 #[test]
