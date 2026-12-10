@@ -22,6 +22,7 @@ use crate::keys::{self, Op};
 use crate::output::outputs;
 use crate::plan::files::{self, PlanFilesMsg};
 use crate::plan::rail;
+use crate::press::NextPress;
 use crate::run::road;
 use crate::ui::look::{self, BODY, BOLD, MEDIUM, META, PILL, Tone};
 use crate::ui::widgets::{hinted, pill};
@@ -83,7 +84,10 @@ pub(crate) struct ModeState {
 pub(crate) struct Keeping {
     /// The copy, with every edit made during the show.
     pub(crate) copy: Plan,
-    /// The plan's file, for a show of a plan someone made.
+    /// The plan's file: for a show of a plan someone made, its own; for
+    /// a show with no plan, where it was kept during the show
+    /// ([`ModeState::kept_as`]), so keeping it at the end writes that
+    /// plan again rather than another.
     pub(crate) file: Option<std::path::PathBuf>,
     /// The show had no plan: its copy grew a step for each thing shown,
     /// and is kept as a new plan.
@@ -646,11 +650,11 @@ impl App {
             });
         // An ask not answered yet stays, unless this show asks its own.
         if let Some(copy) = copy.filter(|copy| edited && !copy.is_empty() && !kept) {
-            self.service.keeping = Some(Keeping {
-                copy,
-                file: show.plan_ref().and_then(|plan| plan.path.clone()),
-                grown,
-            });
+            let file = match grown {
+                true => self.service.kept_as.clone(),
+                false => show.plan_ref().and_then(|plan| plan.path.clone()),
+            };
+            self.service.keeping = Some(Keeping { copy, file, grown });
         }
         self.service.kept = None;
     }
@@ -831,7 +835,9 @@ impl App {
             return Task::none();
         }
         if keeping.grown {
-            return self.keep_grown(keeping.copy, None);
+            // The show that grew it is over: the next one keeps its own.
+            self.keep_grown(keeping.copy, keeping.file);
+            return Task::none();
         }
         let engine = self.engine.0.clone();
         let title = keeping.copy.title.clone();
@@ -864,10 +870,15 @@ impl App {
 
     /// Keeps the plan a show with no plan grew, `plan`, as a plan of its
     /// own, named for the day: in the file it was kept in before during
-    /// this show, `again`, so keeping it twice keeps one plan.
-    fn keep_grown(&mut self, mut plan: Plan, again: Option<std::path::PathBuf>) -> Task<Message> {
+    /// that show, `again`, so keeping it twice keeps one plan. Where it
+    /// was kept, if it was.
+    fn keep_grown(
+        &mut self,
+        mut plan: Plan,
+        again: Option<std::path::PathBuf>,
+    ) -> Option<std::path::PathBuf> {
         if plan.is_empty() {
-            return Task::none();
+            return None;
         }
         let store = self.plan_files.plans.store();
         let written = match again.filter(|path| path.exists()) {
@@ -887,14 +898,14 @@ impl App {
                     "mode: the show's plan is kept as {}",
                     path.display()
                 ));
-                self.service.kept_as = Some(path);
                 self.service.kept = Some(format!("Kept as “{title}” in your plans."));
+                Some(path)
             }
             Err(err) => {
                 self.service.kept = Some(format!("Couldn't keep it: {err}"));
+                None
             }
         }
-        Task::none()
     }
 
     /// Unlocks the plan of the show running for a change to what is
@@ -924,7 +935,10 @@ impl App {
             return Task::none();
         };
         let again = self.service.kept_as.clone();
-        self.keep_grown(plan, again)
+        if let Some(path) = self.keep_grown(plan, again) {
+            self.service.kept_as = Some(path);
+        }
+        Task::none()
     }
 
     /// About how wide [`mode_switch`](App::mode_switch) is.
@@ -1215,7 +1229,7 @@ impl App {
                 Some((
                     format!("The service was at “{at}”{slide}."),
                     "Nothing is on the projector until you pick it up.",
-                    Some("Pick up there"),
+                    Some(NextPress::PickUp.words()),
                 ))
             }
             None if self.waiting_to_begin() => {
@@ -1226,7 +1240,7 @@ impl App {
                         None => "Ready.".to_string(),
                     },
                     "Nothing is on the projector, and nothing plays, until you begin.",
-                    self.next_previews().then_some("Begin"),
+                    self.next_previews().then(|| NextPress::Begin.words()),
                 ))
             }
             None => None,
@@ -1241,7 +1255,7 @@ impl App {
                 card = card.push(
                     pill(
                         p,
-                        &keys::with_key(act, Op::Next),
+                        &keys::with_key(&act, Op::Next),
                         Tone::Live,
                         PILL,
                         Some(Message::Key {

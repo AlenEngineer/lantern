@@ -2595,9 +2595,6 @@ impl App {
         Some(all.into())
     }
 
-    /// What PgDn does now, for its button, and whether it does anything:
-    /// the next slide or page of what's on stage while it has one, and
-    /// only then the plan's next step.
     /// What Enter on a search result does in a show, as the search says
     /// it, and whether it goes straight on the projector: the engine
     /// decides ([`lantern_engine::Engine::on_enter`]). With no plan, or in

@@ -235,7 +235,7 @@ behaviour and look stay aligned across every screen:
   then closes the topmost open surface. Inline edits and modal overlays block
   library key routing and row-drag arming.
 - **Two-press confirmation:** high-stakes acts (ending a show, closing the
-  stage during a show, playing a plan from the mode switch) share
+  stage during a show, **Play the plan**) share
   `lantern_ui::ConfirmState` and show visible confirmation state.
 - **Layout stability:** scroll areas (`lantern_ui::scroll_area`) permanently
   reserve their scrollbar gutter so overflow never shifts right-aligned

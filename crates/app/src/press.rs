@@ -1,6 +1,7 @@
 //! What the next press of the clicker does (PgDn, Space, →), worked out
-//! in one place, so every label that says it says the same: the Next
-//! button, the phone, and the rundown's mark for the next press.
+//! in one place: the press itself acts on it
+//! ([`App::press_next`](crate::App::press_next)), and the dashboard's
+//! words for it (the Next button, the call to action, the hint) say it.
 
 use crate::App;
 use crate::dashboard::unit;
