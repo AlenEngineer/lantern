@@ -705,8 +705,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   was. **End the show** (asked twice) asks to keep changes made to the
   plan during the show in its file, and a show with no plan asks to keep
   what it showed as a plan (also **Keep it as a plan**, Ctrl+S, mid-show).
-  **Undo take** names what it puts back. In a config, `live-mode` is read as
-  the new `show-mode` (Ctrl+2), and `run-mode` is let go. Where Lantern
+  **Undo take** names what it puts back. In a config, `live-mode`, or else
+  `run-mode`, is read as the new `show-mode` (Ctrl+2). Where Lantern
   can't list the screens (Windows, X11), opening in Show leaves the stage
   window closed until something is shown or a plan is played.
 - While the projector is black, Next and Back (PgDn, PgUp, a clicker) only
