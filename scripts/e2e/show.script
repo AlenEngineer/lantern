@@ -1,0 +1,57 @@
+# Show, the mode Lantern opens in. With no plan, Enter on a result shows
+# it at once. A plan played from Plan is the rundown: Enter on a result
+# lines it up, Space stays on the plan, a second Enter shows it, and the
+# next press after it goes back to exactly where the plan was left.
+wait 3000
+shot 1-opens-in-show
+type juan 3:16
+wait 2500
+press enter
+wait 1500
+shot 2-no-plan-shown-at-once
+press escape
+press escape
+# A plan of a picture, a PDF of three pages and a photo, played: Begin,
+# then on to page 2 of the PDF, as a clicker would.
+mode plan
+add fixtures/image.png
+add fixtures/pages.pdf
+add fixtures/photo.jpg
+wait 1500
+mode start
+wait 1000
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 1000
+shot 3-plan-page-2
+type juan 3:16
+wait 2500
+press enter
+wait 800
+shot 4-lined-up
+# Space follows the plan: page 3, and the verse stays lined up.
+press pagedown
+wait 1000
+shot 5-space-stays-on-the-plan
+press enter
+wait 1200
+shot 6-off-the-plan
+press escape
+press escape
+press ctrl+b
+wait 2000
+shot 7-blackout
+press ctrl+b
+wait 1500
+# Back to the plan, at page 3 where it was left: the clicker's key, as
+# the app has it (the script's own `next` is the engine's, and goes on).
+press pagedown
+wait 1200
+shot 8-back-to-the-plan
+mode end
+wait 1500
+shot 9-ended
+quit

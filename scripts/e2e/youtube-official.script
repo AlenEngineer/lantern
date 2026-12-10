@@ -3,6 +3,8 @@
 # it fades in, plays, blacks out and back, pauses and plays on, and the
 # plan goes on to the picture when it ends. Needs the network. It plays
 # sound: run it with PULSE_SINK set to a null sink to keep it quiet.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 add https://www.youtube.com/watch?v=jNQXAC9IVRw
 add fixtures/image.png
 go-on 1

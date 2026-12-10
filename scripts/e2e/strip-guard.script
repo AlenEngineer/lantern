@@ -1,5 +1,7 @@
 # The strip in a run on a 1280x720 dashboard: whole parts only, the time
 # of day always there, and the stage window closed only on a second F7.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 starts 20:48
 section 0:20 Alabanza
 add fixtures/video.mp4

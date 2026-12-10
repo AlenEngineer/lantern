@@ -309,7 +309,7 @@ impl App {
                 // Only a step the mode lets change is picked up: in a run,
                 // one still ahead, once the plan is unlocked. A section, by
                 // its header, only while planning.
-                let running = self.service.mode == mode::Mode::Run;
+                let running = self.plays_a_plan();
                 let section = |step: StepId| plan.get(step).is_some_and(Step::is_section);
                 // Not from the rail: a dot pressed there is its own thing.
                 // With Shift held a press on a row begins a box, not a

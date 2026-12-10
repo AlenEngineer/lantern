@@ -205,6 +205,7 @@ struct Demo {
     listed: bool,
     filter: String,
     mode: Mode,
+    planned: bool,
     at: usize,
     blackout: bool,
     playing: bool,
@@ -215,6 +216,7 @@ struct Demo {
 fn snapshot(demo: &Demo) -> Snapshot {
     let Demo {
         mode,
+        planned,
         at,
         blackout,
         playing,
@@ -248,6 +250,7 @@ fn snapshot(demo: &Demo) -> Snapshot {
     let next = shown[(at + 1) % shown.len()];
     Snapshot {
         mode,
+        planned,
         starts: Some(Starts {
             at: "10:30".into(),
             in_seconds: Some(24 * 60 + 13),
@@ -404,10 +407,10 @@ fn main() -> std::io::Result<()> {
     let (sent, commands) = mpsc::channel();
     let mut args = std::env::args().skip(1);
     let port = args.next().and_then(|port| port.parse().ok());
-    let mode = match args.next().as_deref() {
-        Some("plan") => Mode::Plan,
-        Some("live") => Mode::Live,
-        _ => Mode::Run,
+    let (mode, planned) = match args.next().as_deref() {
+        Some("plan") => (Mode::Plan, false),
+        Some("live") => (Mode::Show, false),
+        _ => (Mode::Show, true),
     };
     let server = Server::start(port.unwrap_or(7700), "demo", move |command| {
         let _ = sent.send(command);
@@ -417,6 +420,7 @@ fn main() -> std::io::Result<()> {
         listed: false,
         filter: String::new(),
         mode,
+        planned,
         at: 0,
         blackout: false,
         playing: true,

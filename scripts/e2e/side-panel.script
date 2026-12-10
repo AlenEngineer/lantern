@@ -5,6 +5,8 @@
 # folders; the selected row keeps its name under the pointer; and the
 # search open leaves the plan its rows. A fresh data folder opens on the
 # plans list. Run it again with E2E_DASHBOARD_SCALE=2 for a narrow window.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 press ctrl+n
 wait 800

@@ -1,6 +1,8 @@
 # A folder with its own bang: the empty box lists !fx beside !f, !fx
 # searches only that folder, and Settings shows the bang by its folder.
 # Run with LANTERN_CONFIG=scripts/e2e/folder-bang.toml.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 shot 1-bangs-listed
 type !fx image

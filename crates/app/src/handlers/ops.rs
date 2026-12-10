@@ -95,13 +95,7 @@ impl App {
         match op {
             // Behind the settings nothing of the switch is in sight.
             Op::Mode(_) if self.settings.is_some() => {}
-            Op::Mode(to) => {
-                return match (self.service.mode, to) {
-                    (mode::Mode::Plan, mode::Mode::Run) => self.ask_to_start(),
-                    (mode::Mode::Run, mode::Mode::Plan) => self.end_service(),
-                    (_, to) => self.set_mode(to),
-                };
-            }
+            Op::Mode(to) => return self.set_mode(to),
             Op::Unlock => self.toggle_unlock(),
             Op::Stage => self.toggle_stage(),
             Op::Pane => return self.switch_pane(),
@@ -165,11 +159,10 @@ impl App {
                 self.searching.stepping = true;
                 return Task::batch([self.preload(), self.arrive()]);
             }
-            // In Live there is no plan to step through: Next and Prev
-            // turn the slides of what is on stage, and no more.
-            Op::Next | Op::Prev
-                if self.service.mode == mode::Mode::Live && !self.left_for_program() =>
-            {
+            // In a show with no plan there is no plan to step through:
+            // Next and Prev turn the slides of what is on stage, and no
+            // more.
+            Op::Next | Op::Prev if self.unplanned() && !self.left_for_program() => {
                 let turned = match op {
                     Op::Next => engine.next_frame(),
                     _ => engine.prev_frame(),
@@ -333,6 +326,21 @@ impl App {
                     next: op == Op::Next,
                 }));
             }
+            // Off the plan, the clicker goes through what was shown on the
+            // fly, and then back to exactly where the plan was left: the
+            // step, its slide, a video paused where it was. Never on to
+            // the plan's next step from there. Black, it only lifts.
+            Op::Next | Op::Prev if self.on_a_detour() => {
+                let turned = match op {
+                    Op::Next => engine.next_frame(),
+                    _ => engine.prev_frame(),
+                };
+                if !turned {
+                    engine.back_to_plan();
+                }
+                self.searching.stepping = true;
+                return Task::batch([self.preload(), self.arrive()]);
+            }
             Op::Next | Op::Prev => {
                 let moved = if op == Op::Next {
                     engine.next()
@@ -445,6 +453,8 @@ impl App {
             // Escape closes the topmost of what is open, and only that.
             Op::ClearSearch => return self.escape(),
             Op::Save if self.settings.is_some() => self.save_settings(),
+            // A show with no plan keeps the plan it grew.
+            Op::Save if self.unplanned() => return self.save_session(),
             // Closing with changes unsaved asks once: the first press says
             // so, the second discards them.
             Op::Settings
@@ -740,29 +750,21 @@ mod tests {
     }
 
     #[test]
-    fn in_a_run_or_live_the_stage_closes_only_on_the_second_press() {
-        for mode in [Mode::Run, Mode::Live] {
-            let (_home, mut app) = opened(mode);
-            press(&mut app);
-            assert!(
-                app.windows.stage.is_some(),
-                "{mode:?}: the first press arms"
-            );
-            assert!(
-                app.service.closing_stage.is_armed(Instant::now()),
-                "{mode:?}: it says so"
-            );
-            press(&mut app);
-            assert!(app.windows.stage.is_none(), "{mode:?}: the second closes");
-            assert!(
-                !app.windows.stage_lost,
-                "{mode:?}: closed by hand, no alarm"
-            );
-            assert!(
-                !app.service.closing_stage.is_armed(Instant::now()),
-                "{mode:?}: disarmed"
-            );
-        }
+    fn in_a_show_the_stage_closes_only_on_the_second_press() {
+        let (_home, mut app) = opened(Mode::Show);
+        press(&mut app);
+        assert!(app.windows.stage.is_some(), "the first press arms");
+        assert!(
+            app.service.closing_stage.is_armed(Instant::now()),
+            "it says so"
+        );
+        press(&mut app);
+        assert!(app.windows.stage.is_none(), "the second closes");
+        assert!(!app.windows.stage_lost, "closed by hand, no alarm");
+        assert!(
+            !app.service.closing_stage.is_armed(Instant::now()),
+            "disarmed"
+        );
     }
 
     #[test]
@@ -774,7 +776,7 @@ mod tests {
 
     #[test]
     fn the_stage_opens_on_one_press_in_every_mode() {
-        for mode in [Mode::Plan, Mode::Run, Mode::Live] {
+        for mode in Mode::ALL {
             let (_home, mut app) = opened(mode);
             app.windows.stage = None;
             app.windows.stage_wish = Some(false);
@@ -785,7 +787,7 @@ mod tests {
 
     #[test]
     fn a_first_press_to_close_the_stage_is_forgotten_after_a_while() {
-        let (_home, mut app) = opened(Mode::Run);
+        let (_home, mut app) = opened(Mode::Show);
         let long_ago = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
         app.service.closing_stage.arm(long_ago);
         press(&mut app);

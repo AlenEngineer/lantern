@@ -1,4 +1,4 @@
-//! The mode switch, the service's start and end, the rehearsal, and the
+//! The mode switch, the show's start and end, the rehearsal, and the
 //! moves through what is on stage.
 
 use std::sync::Arc;
@@ -16,7 +16,8 @@ impl App {
             ModeMsg::Set(to) => return self.set_mode(to),
             ModeMsg::Start => return self.ask_to_start(),
             ModeMsg::StartAnyway => return self.start_service(),
-            ModeMsg::End => return self.end_service(),
+            ModeMsg::End => return self.end_service(crate::mode::Mode::Show),
+            ModeMsg::Keep(keep) => return self.keep_changes(keep),
             ModeMsg::NotYet => self.service.starting = None,
             ModeMsg::SaveSession => return self.save_session(),
             ModeMsg::Rehearse(of) => return self.rehearse(of),

@@ -183,7 +183,8 @@ pub enum Command {
     FromTemplate(String),
     /// `drop`: let go of what `drag` holds, moving it to where it's over.
     Drop,
-    /// Changes mode: `plan`, `live`, or `start` and `end` for a run.
+    /// Changes mode: `plan`, `show` (a show with no plan), `start` (Plan's
+    /// Play the plan, asked twice) or `end` (End the show, asked twice).
     Mode(String),
     /// `press KEY`: a dashboard key, as if pressed with the search box empty
     /// (see [`keys::op_named`] for the names). `press ctrl+s` saves
@@ -489,10 +490,10 @@ impl Command {
                 _ => return Err(format!("drag needs N M above|below, got {rest:?}")),
             },
             "drop" => Command::Drop,
-            "mode" if ["plan", "live", "start", "end"].contains(&rest) => {
+            "mode" if ["plan", "show", "start", "end"].contains(&rest) => {
                 Command::Mode(rest.to_string())
             }
-            "mode" => return Err(format!("mode needs plan, live, start or end, got {rest:?}")),
+            "mode" => return Err(format!("mode needs plan, show, start or end, got {rest:?}")),
             "template" if !rest.is_empty() => Command::Template(rest.to_string()),
             "from-template" if !rest.is_empty() => Command::FromTemplate(rest.to_string()),
             "template" | "from-template" => return Err(format!("{word} needs a plan's name")),
@@ -636,6 +637,27 @@ impl Command {
     }
 }
 
+/// Waits, up to half a minute (a first frame can be slow), for a switch of mode handed to the
+/// dashboard to reach the engine, so the engine commands after it land
+/// in the mode the script asked for: in Plan no show runs, in Show one
+/// does, of the plan after `start` and of none after `end`.
+fn landed(engine: &Engine, to: &str) {
+    let done = || match to {
+        "plan" => engine.show_id().is_none(),
+        "show" => engine.show_id().is_some(),
+        "start" => engine.runs_a_plan(),
+        _ => engine.show_id().is_some() && !engine.runs_a_plan(),
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while !done() {
+        if std::time::Instant::now() > until {
+            log(format!("script: mode {to}: still not there after 30s"));
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// A script command for the dashboard, which only the app's event loop
 /// can carry out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -645,7 +667,8 @@ pub enum Ui {
     Click(usize),
     Drag(usize, usize, Half),
     Drop,
-    /// Changes mode: `plan`, `live`, or `start` and `end` for a run.
+    /// Changes mode: `plan`, `show` (a show with no plan), `start` (Plan's
+    /// Play the plan, asked twice) or `end` (End the show, asked twice).
     Mode(String),
     Length(usize, String),
     GoOn(usize),
@@ -744,7 +767,10 @@ impl Script {
                 Command::Click(n) => ui(Ui::Click(*n)),
                 Command::Drag(from, to, half) => ui(Ui::Drag(*from, *to, *half)),
                 Command::Drop => ui(Ui::Drop),
-                Command::Mode(to) => ui(Ui::Mode(to.clone())),
+                Command::Mode(to) => {
+                    ui(Ui::Mode(to.clone()));
+                    landed(engine, to);
+                }
                 Command::Slide(n) => ui(Ui::Slide(*n)),
                 Command::Film(n) => ui(Ui::Film(*n)),
                 Command::Template(name) => ui(Ui::Template(name.clone())),

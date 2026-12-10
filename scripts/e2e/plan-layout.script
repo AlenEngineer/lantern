@@ -3,6 +3,8 @@
 # Lecturas [a live slot], Anuncios [nothing], Cierre [video]. The video
 # is picked, so the preview shows it. A fresh data folder opens on the
 # plans list, so ctrl+o goes back to the plan. Then Alabanza is folded.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 section 5 Bienvenida
 add fixtures/image.png

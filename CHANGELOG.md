@@ -8,12 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- Each service, and each stay in Live, is kept as it happens, in
+- Each show is kept as it happens, in
   `~/.local/share/lantern/shows`. After a crash Lantern comes back where
   the service was, now with the page of a PDF, a video or song paused
   within a few seconds of the point it had reached, and the service's
   clock running from when it started; **Pick up there** puts it back on the projector.
-- In a run with the plan locked, and in Live, Ctrl+Z puts back what was on
+- In Show, unless the plan is unlocked, Ctrl+Z puts back what was on
   before the last thing shown, held as it was; again, it puts the other
   back. The plan's own undo is still Ctrl+Z while it is unlocked.
 
@@ -695,6 +695,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Run and Live are one mode, **Show**, and the switch is **Plan | Show**
+  (Ctrl+1, Ctrl+2). Lantern opens in Show, ready to look something up and
+  show it. From Plan, **Play the plan** (asked twice) shows the open plan.
+  The search box says what Enter does: **Enter shows it** with no plan or
+  in a plan's live slot, **Enter lines it up** in a plan, where a second
+  Enter shows it and Space keeps following the plan. After a detour the
+  next press says **Back to the plan** and goes back to where the plan
+  was. **End the show** (asked twice) asks to keep changes made to the
+  plan during the show in its file, and a show with no plan asks to keep
+  what it showed as a plan (also **Keep it as a plan**, Ctrl+S, mid-show).
+  **Undo take** names what it puts back. In a config, `live-mode` is read as
+  the new `show-mode` (Ctrl+2), and `run-mode` is let go.
 - While the projector is black, Next and Back (PgDn, PgUp, a clicker) only
   lift the black, onto the same slide: they no longer move on behind it,
   and a video ending behind the black no longer takes the plan on.

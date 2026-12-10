@@ -3,6 +3,8 @@
 # plays only when chosen (youtube-official.script is the usual way). Needs the network. The
 # cache starts empty, so the take comes before the download: the stage stays black
 # until the file arrives and then plays.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 add https://www.youtube.com/watch?v=jNQXAC9IVRw
 next
 play

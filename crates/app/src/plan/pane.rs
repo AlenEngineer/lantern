@@ -110,7 +110,7 @@ impl Rows {
     fn of(mode: crate::mode::Mode) -> Rows {
         match mode {
             crate::mode::Mode::Plan => Rows::Tall,
-            crate::mode::Mode::Run | crate::mode::Mode::Live => Rows::Line,
+            crate::mode::Mode::Show => Rows::Line,
         }
     }
 
@@ -2037,15 +2037,11 @@ impl App {
         // While planning, the pane is a tree: the plan's sections and
         // their steps.
         let tree = self.service.mode == crate::mode::Mode::Plan;
-        let running = self.service.mode == crate::mode::Mode::Run;
+        let running = self.plays_a_plan();
         let can = self.can_edit();
         // Its head is over its rows while planning, and in a service where
         // it can change.
-        let headed = matches!(
-            self.service.mode,
-            crate::mode::Mode::Plan | crate::mode::Mode::Run
-        ) && can
-            && !plan.is_empty();
+        let headed = (tree || running) && can && !plan.is_empty();
         // While planning, where the plan can change, a section's head and
         // foot are pulled to start or end it somewhere else.
         let feet = tree && can;
@@ -3250,7 +3246,7 @@ impl App {
         let has_length = !matches!(step.action, Action::Live { .. });
         // In a service the step that is on says what there is to say under
         // its name, so its name keeps the row's width.
-        let on_now = place == Place::Current && self.service.mode == crate::mode::Mode::Run;
+        let on_now = place == Place::Current && self.plays_a_plan();
         let end: Element<'_, Message> = if self.editing(step.id, Part::Length) {
             self.step_length_field(step)
         } else if on_now && said.is_some() {
@@ -3909,7 +3905,7 @@ impl App {
             .align_y(Alignment::Center);
             // In a service, a number of times says which one this is.
             let words = match flow.repeat {
-                Repeat::Times(times) if self.service.mode == crate::mode::Mode::Run => {
+                Repeat::Times(times) if self.plays_a_plan() => {
                     let round = self.engine.0.round_of(of).saturating_add(1).min(times);
                     Some(format!("{round} / {times}"))
                 }
@@ -4076,7 +4072,7 @@ impl App {
         // "Next" is the service's word: while planning, a step is only
         // one that goes on or one that waits.
         let place = match place {
-            Place::Next if self.service.mode != crate::mode::Mode::Run => Place::Later,
+            Place::Next if !self.plays_a_plan() => Place::Later,
             place => place,
         };
         // A dot held down and pulled to another step's shows what letting
@@ -4168,7 +4164,7 @@ impl App {
         let can_change = |step: &Step| {
             self.can_edit()
                 && goes_on_when(step).is_some()
-                && (self.service.mode != crate::mode::Mode::Run || self.ahead(plan, step.id))
+                && (!self.plays_a_plan() || self.ahead(plan, step.id))
         };
         let pressed = |part: Element<'a, Message>, of: &Step, goes: bool| -> Element<'a, Message> {
             hinted(
@@ -4332,7 +4328,7 @@ impl App {
             Phase::Done { took } => (took.unwrap_or_default(), took.unwrap_or_default()),
         };
         let empty = plan.group_end(index) == index + 1;
-        let running = self.service.mode == crate::mode::Mode::Run;
+        let running = self.plays_a_plan();
         let words = time_words(
             taken,
             matches!(phase, Phase::Coming { .. }) && self.section_guessed(plan, id),
@@ -4587,7 +4583,7 @@ impl App {
 
     /// A section over in a service, by the clock of its run.
     pub(crate) fn over(&self, timing: &Timing, id: StepId) -> bool {
-        self.service.mode == crate::mode::Mode::Run
+        self.plays_a_plan()
             && timing
                 .sections
                 .iter()
@@ -4891,8 +4887,7 @@ impl App {
             && !self.is_gesture_active()
             && self.plan_edit.editing.is_none()
             && self.can_edit()
-            && (self.service.mode != crate::mode::Mode::Run
-                || self.ahead(&self.engine.0.plan(), id))
+            && (!self.plays_a_plan() || self.ahead(&self.engine.0.plan(), id))
     }
 
     /// What the row under the pointer offers: Replace, when something
@@ -5843,7 +5838,8 @@ mod tests {
     fn in_a_run_the_plans_name_gives_way_to_where_the_service_is() {
         let home = tempfile::tempdir().unwrap();
         let mut app = sunday(home.path());
-        app.service.mode = crate::mode::Mode::Run;
+        let _ = app.start_service();
+        assert!(app.plays_a_plan());
         app.engine.0.next();
         // The name, "1 of 3", Save.
         let header = |room: f32| {
@@ -5989,7 +5985,8 @@ mod tests {
         assert_eq!(plays.1, ["Waits", "Repeat", "Shuffle"]);
         assert_eq!(planning.last().unwrap().0, "Rehearse");
         // In a service there is nothing to rehearse.
-        app.service.mode = crate::mode::Mode::Run;
+        let _ = app.start_service();
+        assert!(app.plays_a_plan());
         assert!(rows(&app).iter().all(|(name, _)| *name != "Rehearse"));
     }
 

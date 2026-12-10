@@ -1,5 +1,7 @@
 # Sources from scripts/e2e/config.toml: the fixtures folder and the sample
 # Bible. `search` waits for the background index first.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 search juan 3:16-17
 show-hit 1
 wait 500

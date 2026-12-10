@@ -434,7 +434,7 @@ for the last, which is a reading of the format:
 - **Enter on a search result** (`on_enter`): shown at once where no plan
   someone made runs, or the step is a slot for searching
   (`Action::Live`); lined up for a second Enter while a made plan runs.
-- **A service with no plan** (`start_show_without_plan`, Live in the app)
+- **A service with no plan** (`start_show_without_plan`, Show with no plan in the app)
   grows one: its show starts with an empty, unnamed plan, and each thing
   taken off a step is recorded as an `Edited` command inserting a step for
   it after the current one, then a `Took` for that step (taken again
@@ -524,9 +524,10 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   page turned to is ready, what was on stays on.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
-- Each run of a plan, and each stay in Live, is a service with its show
-  kept in `<data>/lantern/shows/`. At start, the newest that never ended
-  is taken up again, in Run or Live, waiting to be picked up. What has
+- Show mode always runs a show, of a plan or of none, kept in
+  `<data>/lantern/shows/`; Lantern opens in Show. At start, the newest that
+  never ended is taken up again, waiting to be picked up, and otherwise a
+  show with no plan begins. What has
   been used, for the fill, is read from the shows (and from the `usage`
   file older versions wrote, which is no longer written).
 

@@ -1,13 +1,13 @@
-//! The service as a show, through the app: what a crash leaves, how
-//! Live and a run start and end their shows, and what the operator's
-//! keys do to what is on.
+//! The show, through the app: what a crash leaves, how a show of a plan
+//! and one with none start and end, what Enter and the next press do in
+//! each, and what is asked at the end.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId};
 
-use super::tests::app;
+use super::tests::{app, booted};
 use crate::keys::Op;
 use crate::library::search::SearchMsg;
 use crate::mode::{Mode, ModeMsg};
@@ -65,14 +65,24 @@ fn start(app: &mut App) {
     if app.service.starting.is_some() {
         let _ = app.update(Message::Mode(ModeMsg::StartAnyway));
     }
-    assert_eq!(app.service.mode, Mode::Run);
+    assert!(app.plays_a_plan());
 }
 
+/// Ends the show and goes back to planning: Ctrl+1, twice.
 fn end(app: &mut App) {
+    for _ in 0..2 {
+        key(app, Op::Mode(Mode::Plan));
+    }
+    assert_eq!(app.service.mode, Mode::Plan);
+}
+
+/// **End the show**, twice: Lantern stays in Show, with no plan.
+fn end_the_show(app: &mut App) {
     for _ in 0..2 {
         let _ = app.update(Message::Mode(ModeMsg::End));
     }
-    assert_eq!(app.service.mode, Mode::Plan);
+    app.stage = app.engine.0.stage();
+    assert!(app.unplanned());
 }
 
 /// The shows kept for the app booted in `home`.
@@ -105,9 +115,9 @@ fn a_service_cut_short_comes_back_waiting_at_its_slide_with_its_clock() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = app.engine.0.show_file().unwrap();
     std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
-    let mut app = super::tests::app(after.path());
+    let mut app = booted(after.path());
 
-    assert_eq!(app.service.mode, Mode::Run, "back in the service");
+    assert!(app.plays_a_plan(), "back in the show");
     assert!(app.engine.0.waits_to_pick_up());
     assert!(!app.waiting_to_begin(), "not at its start");
     assert!(app.engine.0.stage().program.is_none(), "nothing on yet");
@@ -130,8 +140,9 @@ fn a_service_cut_short_comes_back_waiting_at_its_slide_with_its_clock() {
     // Ended, it is not offered again.
     end(&mut app);
     assert!(app.engine.0.unfinished_show().is_none());
-    let again = super::tests::app(after.path());
-    assert_eq!(again.service.mode, Mode::Plan);
+    let again = booted(after.path());
+    assert!(again.unplanned(), "a show with no plan, as Lantern opens");
+    assert!(!again.engine.0.waits_to_pick_up());
 }
 
 #[test]
@@ -160,13 +171,18 @@ fn edits_in_a_service_never_reach_the_plan_file() {
     saved(&mut app);
     assert_eq!(std::fs::read(&file).unwrap(), before);
     assert_eq!(app.engine.0.plan().steps().len(), 2, "the plan as it was");
+    assert!(
+        app.service.keeping.is_some(),
+        "whether to keep them is asked"
+    );
 }
 
 #[test]
-fn live_is_a_show_of_its_own_from_entering_it_to_leaving_it() {
+fn a_show_with_no_plan_is_a_show_of_its_own_from_entering_it_to_leaving_it() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
-    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+    let kept = std::fs::read_dir(shows(home.path())).unwrap().count();
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Show)));
     assert!(app.engine.0.show_id().is_some());
     app.engine
         .0
@@ -183,7 +199,13 @@ fn live_is_a_show_of_its_own_from_entering_it_to_leaving_it() {
     let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
     assert!(app.engine.0.show_id().is_none());
     assert!(app.engine.0.unfinished_show().is_none(), "it ended");
-    assert_eq!(std::fs::read_dir(shows(home.path())).unwrap().count(), 2);
+    let names = |home: &Path| -> Vec<String> {
+        std::fs::read_dir(shows(home))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
+    };
+    assert!(names(home.path()).len() > kept, "{:?}", names(home.path()));
 }
 
 /// A YouTube video in the search's results, not picked.
@@ -195,13 +217,17 @@ fn listed(app: &mut App) {
 }
 
 #[test]
-fn enter_on_a_result_shows_it_in_live_and_lines_it_up_in_a_run() {
+fn enter_on_a_result_shows_it_with_no_plan_and_lines_it_up_in_a_plan() {
     let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+    let mut app = booted(home.path());
+    assert!(app.unplanned(), "Lantern opens in Show, with no plan");
+    assert_eq!(app.enter_hint(), Some(("Enter shows it".into(), true)));
     listed(&mut app);
     key(&mut app, Op::Enter);
-    assert!(app.engine.0.stage().program.is_some(), "on at once in Live");
+    assert!(
+        app.engine.0.stage().program.is_some(),
+        "on at once with no plan"
+    );
     let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
 
     let home = tempfile::tempdir().unwrap();
@@ -211,11 +237,16 @@ fn enter_on_a_result_shows_it_in_live_and_lines_it_up_in_a_run() {
         .add_resource(None, &still(home.path(), "Welcome"));
     start(&mut app);
     key(&mut app, Op::Next);
+    assert_eq!(app.enter_hint(), Some(("Enter lines it up".into(), false)));
     listed(&mut app);
     key(&mut app, Op::Enter);
     let stage = app.engine.0.stage();
     assert_eq!(on(&app).map(|(title, _)| title).as_deref(), Some("Welcome"));
     assert!(stage.preview.is_some(), "lined up, for a second Enter");
+    assert_eq!(
+        app.enter_hint(),
+        Some(("Enter again shows it".into(), false))
+    );
     key(&mut app, Op::Enter);
     assert_ne!(on(&app).map(|(title, _)| title).as_deref(), Some("Welcome"));
 }
@@ -249,24 +280,285 @@ fn in_a_run_next_while_black_lifts_it_and_undo_takes_back_a_take() {
 }
 
 #[test]
-fn saving_what_live_showed_saves_the_plan_its_show_grew() {
+fn keeping_a_show_with_no_plan_keeps_the_plan_it_grew_once() {
     let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+    let mut app = booted(home.path());
+    key(&mut app, Op::Save);
+    assert_eq!(app.service.kept_as, None, "nothing shown, nothing to keep");
     for title in ["Welcome", "Verse", "Verse", "Closing"] {
         app.engine
             .0
             .show_now(std::sync::Arc::new(still(home.path(), title)));
     }
-    let _ = app.update(Message::Mode(ModeMsg::SaveSession));
-    assert_eq!(app.service.mode, Mode::Plan);
-    let plan = app.engine.0.plan();
-    let labels: Vec<_> = plan
-        .steps()
-        .iter()
-        .map(|step| step.label.as_str())
-        .collect();
-    assert_eq!(labels, ["Welcome", "Verse", "Closing"]);
+    // What was shown grew the show's own plan, a row each.
+    assert_eq!(
+        labels(&app.engine.0.plan()),
+        ["Welcome", "Verse", "Closing"]
+    );
+    key(&mut app, Op::Save);
+    assert!(app.unplanned(), "the show goes on");
+    let path = app.service.kept_as.clone().expect("kept");
+    let plan = lantern_engine::Plan::load(&path).unwrap();
+    assert_eq!(labels(&plan), ["Welcome", "Verse", "Closing"]);
     assert!(plan.title.starts_with("Sesión "), "{}", plan.title);
-    assert!(app.plan_files.plans.file().is_some(), "saved");
+
+    // Kept again, the same plan is written over: no second one.
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Blessing")));
+    key(&mut app, Op::Save);
+    assert_eq!(app.service.kept_as.as_ref(), Some(&path));
+    let plan = lantern_engine::Plan::load(&path).unwrap();
+    assert_eq!(labels(&plan), ["Welcome", "Verse", "Closing", "Blessing"]);
+    let plans = app.plan_files.plans.store().list().unwrap();
+    assert_eq!(plans.len(), 1, "one plan kept");
+}
+
+fn labels(plan: &lantern_engine::Plan) -> Vec<String> {
+    plan.steps().iter().map(|step| step.label.clone()).collect()
+}
+
+#[test]
+fn ending_a_show_with_no_plan_asks_to_keep_what_it_grew() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    // Nothing shown, nothing to ask.
+    end_the_show(&mut app);
+    assert!(app.service.keeping.is_none());
+
+    for title in ["Welcome", "Verse"] {
+        app.engine
+            .0
+            .show_now(std::sync::Arc::new(still(home.path(), title)));
+    }
+    end_the_show(&mut app);
+    assert!(
+        app.engine.0.stage().program.is_none(),
+        "the projector is emptied"
+    );
+    let keeping = app.service.keeping.clone().expect("asked");
+    assert!(keeping.grown);
+    assert_eq!(labels(&keeping.copy), ["Welcome", "Verse"]);
+    assert!(
+        app.engine.0.plan().is_empty(),
+        "a new show, with nothing yet"
+    );
+
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    assert!(app.service.keeping.is_none(), "answered");
+    let plans = app.plan_files.plans.store().list().unwrap();
+    assert_eq!(plans.len(), 1, "kept as a plan");
+}
+
+#[test]
+fn ending_a_show_whose_plan_was_changed_asks_and_keeps_the_changes_in_its_file() {
+    for keep in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        app.engine
+            .0
+            .add_resource(None, &still(home.path(), "Welcome"));
+        app.engine
+            .0
+            .add_resource(None, &still(home.path(), "Cross"));
+        saved(&mut app);
+        let file = app.plan_files.plans.file().unwrap().to_path_buf();
+
+        // A show with no edit asks nothing.
+        start(&mut app);
+        key(&mut app, Op::Next);
+        end_the_show(&mut app);
+        assert!(app.service.keeping.is_none(), "nothing changed");
+
+        let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
+        start(&mut app);
+        key(&mut app, Op::Next);
+        key(&mut app, Op::Unlock);
+        app.engine.0.add_resource(None, &still(home.path(), "Late"));
+        end_the_show(&mut app);
+        let keeping = app.service.keeping.clone().expect("asked");
+        assert!(!keeping.grown);
+        assert_eq!(keeping.file.as_deref(), Some(file.as_path()));
+
+        let _ = app.update(Message::Mode(ModeMsg::Keep(keep)));
+        let plan = lantern_engine::Plan::load(&file).unwrap();
+        let want: &[&str] = match keep {
+            true => &["Welcome", "Late", "Cross"],
+            false => &["Welcome", "Cross"],
+        };
+        assert_eq!(labels(&plan), want, "kept: {keep}");
+        assert!(app.service.keeping.is_none());
+    }
+}
+
+/// Words of three slides, as a passage of three verses is.
+fn passage(title: &str) -> Resource {
+    hymn(title)
+}
+
+#[test]
+fn after_a_detour_the_next_press_goes_back_to_exactly_where_the_plan_was() {
+    use crate::press::NextPress;
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add_resource(None, &hymn("Santo"));
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Cross"));
+    start(&mut app);
+    assert_eq!(app.next_press(), NextPress::Begin);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Santo".into(), 1)));
+    assert_eq!(
+        app.next_press(),
+        NextPress::Frame {
+            unit: "slide",
+            number: 3
+        }
+    );
+
+    // Off the plan: a passage of three verses, shown on the fly.
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(passage("Salmo 23")));
+    app.stage = app.engine.0.stage();
+    assert!(app.on_a_detour());
+    assert!(matches!(app.next_press(), NextPress::Frame { .. }));
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Salmo 23".into(), 2)), "through the detour");
+    assert_eq!(app.next_press(), NextPress::BackToPlan("Santo".into()));
+    assert_eq!(app.next_label().0, "Back to the plan · Space");
+
+    // Back to the slide the plan was left at, not on to its next step.
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Santo".into(), 1)), "exactly where it was");
+    assert!(!app.on_a_detour());
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Santo".into(), 2)), "and on from there");
+}
+
+#[test]
+fn black_the_next_press_only_lifts_it_and_says_so() {
+    use crate::press::NextPress;
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add_resource(None, &hymn("Santo"));
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Blackout);
+    assert_eq!(app.next_press(), NextPress::Lift);
+    assert_eq!(app.next_press().words(), "Lift the black");
+    key(&mut app, Op::Next);
+    assert_eq!(
+        on(&app),
+        Some(("Santo".into(), 0)),
+        "nothing moved behind it"
+    );
+}
+
+#[test]
+fn with_no_plan_the_next_press_turns_slides_and_then_does_nothing() {
+    use crate::press::NextPress;
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    assert_eq!(app.next_press(), NextPress::Nothing);
+    app.engine.0.show_now(std::sync::Arc::new(hymn("Santo")));
+    app.stage = app.engine.0.stage();
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Santo".into(), 2)));
+    assert_eq!(app.next_press(), NextPress::Nothing);
+    assert!(!app.next_press().moves());
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Santo".into(), 2)), "it stays");
+}
+
+#[test]
+fn a_result_lined_up_waits_for_enter_while_the_clicker_follows_the_plan() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add_resource(None, &hymn("Santo"));
+    start(&mut app);
+    key(&mut app, Op::Next);
+    listed(&mut app);
+    key(&mut app, Op::Enter);
+    assert!(app.engine.0.stage().preview.is_some(), "lined up");
+    key(&mut app, Op::Next);
+    assert_eq!(
+        on(&app),
+        Some(("Santo".into(), 1)),
+        "Space stays on the plan"
+    );
+    assert!(
+        app.engine.0.stage().preview.is_some(),
+        "and the result is still lined up"
+    );
+}
+
+#[test]
+fn in_a_slot_for_searching_enter_shows_it_at_once() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add(
+        None,
+        "Song request",
+        lantern_engine::Action::Live {
+            hint: Some(lantern_engine::Query::new("!yt")),
+            shown: Vec::new(),
+        },
+    );
+    start(&mut app);
+    key(&mut app, Op::Next);
+    assert_eq!(app.enter_hint(), Some(("Enter shows it".into(), true)));
+    listed(&mut app);
+    key(&mut app, Op::Enter);
+    assert!(app.engine.0.stage().program.is_some(), "on at once");
+}
+
+#[test]
+fn undo_says_what_it_puts_back() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add_resource(None, &hymn("Santo"));
+    start(&mut app);
+    assert_eq!(app.undo_take_words(), None, "nothing taken yet");
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Next);
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Oops")));
+    assert_eq!(
+        app.undo_take_words().as_deref(),
+        Some("Undo take · put back slide 2 of Santo · Ctrl+Z")
+    );
+    // Unlocked, undo is of edits: the pill is gone.
+    key(&mut app, Op::Unlock);
+    assert_eq!(app.undo_take_words(), None);
+}
+
+#[test]
+fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    key(&mut app, Op::Save);
+    end_the_show(&mut app);
+    assert!(app.service.keeping.is_none(), "kept as it was");
+
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    key(&mut app, Op::Save);
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    end_the_show(&mut app);
+    assert!(app.service.keeping.is_some(), "the verse isn't kept yet");
+    // Not answered, it stays through a show that asks nothing.
+    end_the_show(&mut app);
+    assert!(app.service.keeping.is_some());
 }

@@ -3,6 +3,8 @@
 # filmstrip under the preview for a step with several slides, the
 # library's soft warning on a small image (fixtures/image.png is 800x450),
 # and the plan's title line at the top, unscrolled.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 section 5 Bienvenida
 add fixtures/photo.jpg

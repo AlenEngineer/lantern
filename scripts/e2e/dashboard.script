@@ -1,5 +1,7 @@
 # The dashboard driven the way an operator would: typing into the search
 # box, picking results and pressing keys. Sources from scripts/e2e/config.toml.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 type pa
 wait 800
 shot 1-results

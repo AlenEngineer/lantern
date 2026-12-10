@@ -4,6 +4,8 @@
 # key"), and with a copy of that config holding a real key ("Works"). Run
 # it with E2E_DASHBOARD_SCALE=1 so the whole section shows. Needs the
 # network; a check spends 1 unit of the key's quota.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 1500
 check-key
 wait 5000

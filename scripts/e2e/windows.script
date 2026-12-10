@@ -1,9 +1,7 @@
 # The Windows download, tried in CI with nothing else installed (see
 # .github/actions/windows-package): a video plays, a PDF's pages show.
-# Live opens the stage window, on the only screen there is.
-mode live
-# The switch lands a moment later, with the stage empty: shown before
-# that, the video would be cleared.
+# Lantern opens in Show, with the stage window on the only screen there is.
+# The window lands a moment later: give it that.
 wait 4000
 show fixtures/video.mp4
 play

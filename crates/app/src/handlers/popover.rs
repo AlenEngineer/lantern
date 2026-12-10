@@ -15,7 +15,7 @@ use crate::popover::{
     Popover, PopoverMsg, SOUND_FIELD, SoundPicker, TEXT_FIELD, TextDraft, TextGoes, sound_hits,
     written_text,
 };
-use crate::{App, Message, library, mode};
+use crate::{App, Message, library};
 
 impl App {
     pub(crate) fn handle_popover(&mut self, message: PopoverMsg) -> Task<Message> {
@@ -165,7 +165,7 @@ impl App {
     /// Whether the mode lets the step `id` change: in a run, once it is
     /// unlocked, and only while the step is still ahead.
     fn step_changes(&self, id: StepId) -> bool {
-        let running = self.service.mode == mode::Mode::Run;
+        let running = self.plays_a_plan();
         self.can_edit() && (!running || self.ahead(&self.engine.0.plan(), id))
     }
 

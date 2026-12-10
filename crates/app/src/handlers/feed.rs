@@ -345,10 +345,7 @@ impl App {
             log(format!("mode: the service cut short can't go on: {err}"));
             return;
         }
-        self.service.mode = match self.engine.0.runs_a_plan() {
-            true => mode::Mode::Run,
-            false => mode::Mode::Live,
-        };
+        self.service.mode = mode::Mode::Show;
         self.selected = self.engine.0.current_step().map(|step| step.id);
         log(format!("mode: a service was running: {}", show.id()));
     }
@@ -502,7 +499,7 @@ impl App {
         self.mark_shown();
         // What comes again until a time and ends there and then is cut
         // off when the time comes.
-        let cut = self.service.mode == mode::Mode::Run && self.engine.0.cut_now();
+        let cut = self.plays_a_plan() && self.engine.0.cut_now();
         if cut || self.goes_on_in().is_some_and(|left| left.is_zero()) {
             return self.op(Op::Next);
         }

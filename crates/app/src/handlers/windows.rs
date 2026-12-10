@@ -32,11 +32,7 @@ impl App {
             // on the projector and changes to the plan that couldn't be
             // saved: with either, it is asked twice.
             WindowMsg::CloseAsked(window) if self.windows.role(window) == Role::Dashboard => {
-                let showing = match self.service.mode {
-                    mode::Mode::Run => true,
-                    mode::Mode::Live => self.stage.program.is_some(),
-                    mode::Mode::Plan => false,
-                };
+                let showing = self.plays_a_plan() || self.stage.program.is_some();
                 let sure = self
                     .windows
                     .quitting
@@ -180,7 +176,7 @@ impl App {
         if self.windows.leaving {
             return;
         }
-        let running = self.service.mode == mode::Mode::Run;
+        let running = self.plays_a_plan();
         self.windows
             .desktop
             .keep_awake(!self.config.no_keep_awake && (running || self.stage.program.is_some()));

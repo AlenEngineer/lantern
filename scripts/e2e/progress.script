@@ -1,5 +1,7 @@
 # Progress in the plan: the step on stage says how far in it is ("1:22 /
 # 4:26", "page 2 of 3") with a thin bar under its row.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 add fixtures/video.mp4
 add fixtures/pages.pdf
 wait 1500

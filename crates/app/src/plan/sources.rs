@@ -157,15 +157,14 @@ impl App {
         }
         let (id, at) = match self.service.mode {
             Mode::Plan => (self.side_panel.look_and_timing?, CardAt::Preview),
-            Mode::Run => (self.selected?, CardAt::Row),
-            Mode::Live => return None,
+            Mode::Show => (self.selected?, CardAt::Row),
         };
         let plan = self.engine.0.plan();
         let shows = plan
             .get(id)
             .is_some_and(|step| matches!(step.action, Action::Show { .. }));
         // In a run, only a step still ahead can change.
-        let changes = self.service.mode != Mode::Run || self.ahead(&plan, id);
+        let changes = !self.plays_a_plan() || self.ahead(&plan, id);
         (shows && changes).then_some((id, at))
     }
 

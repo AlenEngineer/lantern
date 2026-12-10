@@ -42,7 +42,10 @@ function veil(title, text) {
   $("veil-text").textContent = text || "";
 }
 function link(up) { $("link").classList.toggle("up", up); }
-const mode = () => (state && state.mode) || "plan";
+// The phone's view of the computer: "plan" while it plans; in Show, "run"
+// where a plan plays (the phone is its clicker) and "live" where none does
+// (the phone looks things up and shows them).
+const mode = () => !state || state.mode !== "show" ? "plan" : state.planned ? "run" : "live";
 
 /* Where a playing video is now: the page counts on from what it was told. */
 function position() {
@@ -85,8 +88,8 @@ function draw() {
   document.body.classList.toggle("in-live", m === "live");
   if (planning) { closeMenu(); closeVol(); }
 
-  $("mode").textContent = m === "run" ? "Run" : m === "live" ? "Live" : "Plan";
-  $("mode").className = "chip " + (m === "run" ? "live" : m === "live" ? "danger" : "plain");
+  $("mode").textContent = planning ? "Plan" : "Show";
+  $("mode").className = "chip " + (planning ? "plain" : "live");
   $("plan-name").textContent = s.plan ? s.plan.name || "Untitled plan" : "Lantern";
   $("planning").hidden = !planning;
   $("plan-plan").textContent = s.plan ? s.plan.name || "Untitled plan" : "";

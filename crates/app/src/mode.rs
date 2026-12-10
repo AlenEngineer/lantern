@@ -1,10 +1,10 @@
-//! The three things Lantern is used for, kept apart.
+//! The two things Lantern is used for, kept apart.
 //!
 //! - **Plan**: making and managing plans. Nothing reaches the projector.
-//! - **Run**: a plan in front of people. The plan is locked, unless it is
-//!   unlocked for a change to what is still ahead.
-//! - **Live**: no plan. What is picked is shown, and what was shown can be
-//!   saved as a plan afterwards.
+//! - **Show**: in front of people, where Lantern opens. A show always
+//!   runs: of a plan someone made, which is locked unless it is unlocked
+//!   for a change to what is still ahead; or of none, where an unnamed
+//!   plan grows a step for each thing shown, and can be kept as a plan.
 //!
 //! The limits are enforced where messages and key operations come in
 //! ([`App::refused`], [`App::op_in_mode`]), not by hiding buttons: a key, a
@@ -20,7 +20,7 @@ use lantern_engine::{FlowOf, Plan, SceneId, StepId};
 use crate::handlers::{PlanEditMsg, RemoteMsg, SidePanelMsg};
 use crate::keys::{self, Op};
 use crate::output::outputs;
-use crate::plan::files::{self, Notice, PlanFilesMsg};
+use crate::plan::files::{self, PlanFilesMsg};
 use crate::plan::rail;
 use crate::run::road;
 use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, PILL, Tone};
@@ -28,21 +28,19 @@ use crate::ui::widgets::{chip, hinted, pill, single_line};
 use crate::{App, Message, log};
 
 /// What the mode in force holds: which it is, the service's place and
-/// its lock, what Live has shown, and the rehearsal under way.
+/// its lock, the ask at its end, and the rehearsal under way.
 pub(crate) struct ModeState {
-    /// What Lantern is being used for: planning, running a plan, or
-    /// showing with none.
+    /// What Lantern is being used for: planning, or showing.
     pub(crate) mode: Mode,
     /// The running plan is unlocked for a change, and the step the service
     /// was at when it was: it locks again when the service moves on.
     pub(crate) unlocked: Option<Option<StepId>>,
     /// "End the service" was pressed once, awaiting confirmation.
     pub(crate) ending: lantern_ui::ConfirmState,
-    /// The service was asked to start once (the switch's Run, the strip's
-    /// Start or their key), awaiting the second ask, so one stray click or
-    /// key never starts a service.
+    /// The plan was asked to play once (Plan's **Play the plan**),
+    /// awaiting the second ask, so one stray click never starts a show.
     pub(crate) arming_start: lantern_ui::ConfirmState,
-    /// The stage window was asked to close once in a run or Live, awaiting
+    /// The stage window was asked to close once in a show, awaiting
     /// confirmation.
     pub(crate) closing_stage: lantern_ui::ConfirmState,
     /// What the look round found as the service was asked to start: it
@@ -66,24 +64,48 @@ pub(crate) struct ModeState {
     pub(crate) rehearsal: Option<lantern_engine::Rehearsal>,
     /// The rehearsal just over: of what, and how long it took.
     pub(crate) rehearsed: Option<(Option<StepId>, Duration)>,
+    /// A show just ended with its copy of the plan changed: whether to
+    /// keep the changes is asked until answered.
+    pub(crate) keeping: Option<Keeping>,
+    /// Where the unnamed plan of the show running was kept, so keeping it
+    /// again writes the same plan, not another.
+    pub(crate) kept_as: Option<std::path::PathBuf>,
+    /// What keeping a plan just did, said until the next show starts.
+    pub(crate) kept: Option<String>,
 }
 
-/// The mode switch, the service's start and end, and the rehearsal.
+/// The copy of a plan a show ended with, changed during it: what
+/// [`ModeMsg::Keep`] keeps.
+#[derive(Debug, Clone)]
+pub(crate) struct Keeping {
+    /// The copy, with every edit made during the show.
+    pub(crate) copy: Plan,
+    /// The plan's file, for a show of a plan someone made.
+    pub(crate) file: Option<std::path::PathBuf>,
+    /// The show had no plan: its copy grew a step for each thing shown,
+    /// and is kept as a new plan.
+    pub(crate) grown: bool,
+}
+
+/// The mode switch, the show's start and end, and the rehearsal.
 #[derive(Debug, Clone)]
 pub(crate) enum ModeMsg {
-    /// The Plan or Live button of the mode switch.
+    /// The Plan or Show button of the mode switch.
     Set(Mode),
-    /// Every way into a service: the switch's Run, the strip's Start and
-    /// their key. The first ask arms it; a second, while armed, starts it.
+    /// Plan's **Play the plan**: the plan open plays in Show. The first
+    /// ask arms it; a second, while armed, starts it.
     Start,
     /// "Start anyway", once the look round has said what it found: the
     /// start was asked for twice already.
     StartAnyway,
-    /// The look round said something, and the service is not started.
+    /// The look round said something, and the show is not started.
     NotYet,
-    /// From running back to planning: asked twice.
+    /// **End the show**: asked twice. Lantern stays in Show, with no plan.
     End,
-    /// Makes a plan of what was shown in Live.
+    /// Keeps the changes a show just ended made to its plan (`true`), or
+    /// lets them go.
+    Keep(bool),
+    /// Keeps the plan a show with no plan grew as a plan of its own.
     SaveSession,
     /// Rehearse a section, or the plan (`None`), in the preview; or stop.
     Rehearse(Option<StepId>),
@@ -120,7 +142,7 @@ pub(crate) enum ShowMsg {
 impl ModeState {
     pub(crate) fn new(last_sound: outputs::Memory) -> Self {
         ModeState {
-            mode: Mode::Plan,
+            mode: Mode::Show,
             unlocked: None,
             ending: lantern_ui::ConfirmState::default(),
             arming_start: lantern_ui::ConfirmState::default(),
@@ -134,6 +156,9 @@ impl ModeState {
             road_rows: road::Rows::default(),
             rehearsal: None,
             rehearsed: None,
+            keeping: None,
+            kept_as: None,
+            kept: None,
         }
     }
 }
@@ -142,18 +167,16 @@ impl ModeState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mode {
     Plan,
-    Run,
-    Live,
+    Show,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 3] = [Mode::Plan, Mode::Run, Mode::Live];
+    pub const ALL: [Mode; 2] = [Mode::Plan, Mode::Show];
 
     pub fn name(self) -> &'static str {
         match self {
             Mode::Plan => "Plan",
-            Mode::Run => "Run",
-            Mode::Live => "Live",
+            Mode::Show => "Show",
         }
     }
 
@@ -164,14 +187,12 @@ impl Mode {
             .find(|mode| mode.name().eq_ignore_ascii_case(name.trim()))
     }
 
-    /// Its colour on the switch: the plan's own, the stage's, and the
-    /// plan's tint for showing with no plan. Never blackout's red: being in
-    /// Live is no alarm.
+    /// Its colour on the switch: the plan's own, and the stage's. Never
+    /// blackout's red: being in front of people is no alarm.
     fn tone(self) -> Tone {
         match self {
             Mode::Plan => Tone::Solid,
-            Mode::Run => Tone::Live,
-            Mode::Live => Tone::Selected,
+            Mode::Show => Tone::Live,
         }
     }
 }
@@ -181,14 +202,9 @@ impl Mode {
 /// from one to the next.
 const PILL_WIDE: f32 = 62.0;
 const PILL_GAP: f32 = 2.0;
-/// The way out of a run, and the same armed by a first press.
-const END: &str = "End the service";
+/// The way out of a show, and the same armed by a first press.
+const END: &str = "End the show";
 const AGAIN_TO_END: &str = "Again to end it";
-/// What the Run pill's hint says of starting a service, and once it is
-/// armed. The strip's own Start button is labelled apart, in the
-/// dashboard, where it must fit.
-const START_HINT: &str = "Start the service (click twice to confirm)";
-const AGAIN_TO_START_HINT: &str = "Click again to start the service";
 /// How wide the switch is with every mode on it.
 pub(crate) const SWITCH: f32 = Mode::ALL.len() as f32 * (PILL_WIDE + PILL_GAP) - PILL_GAP;
 
@@ -281,17 +297,32 @@ fn does(message: &Message) -> Does {
     }
 }
 
-/// What the switch's Run pill says of a start asked for from the mode
-/// `from`, and whether a press may ask: a service starts only from Plan,
-/// with a step to run. Unpressable, it says why, so no press is refused
-/// under its own hint.
-fn start_from(from: Mode, has_steps: bool, armed: bool) -> (bool, &'static str) {
-    match from {
-        Mode::Live => (false, "Switch to Plan to start a service"),
-        _ if !has_steps => (false, "Add a step to the plan before running"),
-        _ if armed => (true, AGAIN_TO_START_HINT),
-        _ => (true, START_HINT),
-    }
+/// Why something that changes a plan can't be done in a show with no
+/// plan.
+const NO_PLAN: &str = "this show has no plan: keep it as a plan to change it";
+
+/// A card at the top of the pane, for something said or asked there.
+fn note_card<'a>(
+    p: crate::ui::palette::Palette,
+    card: iced::widget::Column<'a, Message>,
+) -> Element<'a, Message> {
+    container(card)
+        .padding([8, 10])
+        .width(Fill)
+        .style(move |_| container::Style {
+            background: Some(p.surface_container_highest.into()),
+            border: iced::Border {
+                radius: 12.0.into(),
+                ..iced::Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The title of the plan saved at `path`, as written there.
+fn title_in(path: &std::path::Path) -> Option<String> {
+    Plan::load(path).ok().map(|plan| plan.title)
 }
 
 /// A refusal's reason as a sentence starts: "The plan is locked…".
@@ -304,13 +335,24 @@ fn capitalised(why: &str) -> String {
 }
 
 impl App {
+    /// Whether a show of a plan someone made is running: the plan is the
+    /// rundown, locked unless unlocked, and the clicker follows it.
+    pub(crate) fn plays_a_plan(&self) -> bool {
+        self.service.mode == Mode::Show && self.engine.0.runs_a_plan()
+    }
+
+    /// Whether a show with no plan is running: what is picked is shown,
+    /// and the unnamed plan it grows is the rundown.
+    pub(crate) fn unplanned(&self) -> bool {
+        self.service.mode == Mode::Show && !self.engine.0.runs_a_plan()
+    }
+
     /// Whether the plan can be changed now: always while planning, and in
-    /// a run only once it is unlocked.
+    /// a show of a plan only once it is unlocked.
     pub(crate) fn can_edit(&self) -> bool {
         match self.service.mode {
             Mode::Plan => true,
-            Mode::Run => self.service.unlocked.is_some(),
-            Mode::Live => false,
+            Mode::Show => self.plays_a_plan() && self.service.unlocked.is_some(),
         }
     }
 
@@ -338,20 +380,21 @@ impl App {
                 lantern_remote::Command::Hello | lantern_remote::Command::Search { .. }
             );
             return (self.service.mode == Mode::Plan && !harmless)
-                .then_some("the phone waits until the service starts");
+                .then_some("the phone waits until the show");
         }
+        let planned = self.plays_a_plan();
         match (self.service.mode, does(message)) {
             (_, Does::Neither) => None,
             (Mode::Plan, Does::Shows) => Some("nothing reaches the projector while planning"),
             (Mode::Plan, _) => None,
-            (Mode::Run | Mode::Live, Does::Shows) => None,
-            (Mode::Run, Does::ManagesPlans) => Some("end the service first"),
-            (Mode::Run, Does::EditsPlan) if self.service.unlocked.is_some() => None,
-            (Mode::Run, Does::EditsStep(id)) if self.service.unlocked.is_some() => (!self
+            (Mode::Show, Does::Shows) => None,
+            (Mode::Show, _) if !planned => Some(NO_PLAN),
+            (Mode::Show, Does::ManagesPlans) => Some("end the show first"),
+            (Mode::Show, Does::EditsPlan) if self.service.unlocked.is_some() => None,
+            (Mode::Show, Does::EditsStep(id)) if self.service.unlocked.is_some() => (!self
                 .ahead(&self.engine.0.plan(), id))
             .then_some("only what is still ahead can change"),
-            (Mode::Run, _) => Some("the plan is locked while it runs"),
-            (Mode::Live, _) => Some("there is no plan in Live"),
+            (Mode::Show, _) => Some("the plan is locked while it runs"),
         }
     }
 
@@ -382,34 +425,24 @@ impl App {
         // → and ← are a tree's keys only where nothing they could move
         // is on the projector.
         let op = match (self.service.mode, op) {
-            (Mode::Run | Mode::Live, Op::In) => Op::Next,
-            (Mode::Run | Mode::Live, Op::Out) => Op::Prev,
-            (Mode::Run | Mode::Live, Op::Pane) => {
+            (Mode::Show, Op::In) => Op::Next,
+            (Mode::Show, Op::Out) => Op::Prev,
+            (Mode::Show, Op::Pane) => {
                 return Err("the library is beside the plan while planning");
             }
             (_, op) => op,
         };
         // The switch, from a key: the same ways in and out as its buttons.
-        if let Op::Mode(to) = op {
-            let runs = self
-                .engine
-                .0
-                .plan()
-                .steps()
-                .iter()
-                .any(|step| !step.is_section());
-            return match (self.service.mode, to) {
-                (Mode::Run, Mode::Live) => Err("end the service first"),
-                (Mode::Live, Mode::Run) => Err("a service starts from Plan"),
-                (Mode::Plan, Mode::Run) if !runs => Err("the plan has nothing to run yet"),
-                _ => Ok(op),
-            };
+        // Out of a show of a plan to planning ends it, asked twice.
+        if let Op::Mode(_) = op {
+            return Ok(op);
         }
-        // In a service whose plan is locked, undo takes back what was
-        // last shown, not an edit.
+        // In a show whose plan is locked, undo takes back what was last
+        // shown, not an edit.
         if op == Op::Undo && self.undoes_takes() {
             return Ok(op);
         }
+        let planned = self.plays_a_plan();
         match self.service.mode {
             Mode::Plan
                 if op == Op::Take
@@ -420,11 +453,15 @@ impl App {
             Mode::Plan if shows => Err("nothing reaches the projector while planning"),
             Mode::Plan if op == Op::Unlock => Err("nothing is locked while planning"),
             Mode::Plan => Ok(op),
-            Mode::Run if manages => Err("end the service first"),
-            Mode::Run if edits && self.service.unlocked.is_none() => {
+            // The plan a show with no plan grew is kept with Save.
+            Mode::Show if !planned && op == Op::Save => Ok(op),
+            Mode::Show if !planned && (edits || manages || op == Op::Unlock) => Err(NO_PLAN),
+            Mode::Show if !planned => Ok(op),
+            Mode::Show if manages => Err("end the show first"),
+            Mode::Show if edits && self.service.unlocked.is_none() => {
                 Err("the plan is locked while it runs")
             }
-            Mode::Run
+            Mode::Show
                 if matches!(
                     op,
                     Op::MoveUp
@@ -441,11 +478,7 @@ impl App {
                     _ => Err("only what is still ahead can change"),
                 }
             }
-            Mode::Run => Ok(op),
-            Mode::Live if edits || manages || matches!(op, Op::Save | Op::Unlock) => {
-                Err("there is no plan in Live")
-            }
-            Mode::Live => Ok(op),
+            Mode::Show => Ok(op),
         }
     }
 
@@ -454,12 +487,12 @@ impl App {
     /// of the service.
     pub(crate) fn sync_lock(&mut self) {
         let now = self.engine.0.current_step().map(|step| step.id);
-        if self.service.unlocked.is_some_and(|at| at != now) || self.service.mode != Mode::Run {
+        if self.service.unlocked.is_some_and(|at| at != now) || !self.plays_a_plan() {
             self.service.unlocked = None;
         }
         let moment = Instant::now();
         self.service.ending.sync(moment);
-        if self.service.mode == Mode::Run {
+        if self.service.mode == Mode::Show {
             self.service.arming_start.disarm();
         } else {
             self.service.arming_start.sync(moment);
@@ -471,7 +504,7 @@ impl App {
         }
     }
 
-    /// Opens the stage window, or closes it. In a run or Live closing it
+    /// Opens the stage window, or closes it. In a show closing it
     /// is asked twice: the first press only arms it, so one stray F7
     /// doesn't take the picture from in front of everyone. By hand, the
     /// wish holds until the mode changes.
@@ -487,8 +520,9 @@ impl App {
         self.windows.stage_wish = Some(!open);
     }
 
-    /// The Plan or Live button of the switch. Run is entered by starting
-    /// the service and left by ending it.
+    /// The Plan or Show button of the switch. Out of a show of a plan,
+    /// to planning, is ending it ([`end_service`](Self::end_service));
+    /// into Show from Plan starts a show with no plan.
     pub(crate) fn set_mode(&mut self, to: Mode) -> Task<Message> {
         self.service.starting = None;
         // A start asked for once was asked of the mode that is left.
@@ -501,19 +535,18 @@ impl App {
         self.side_panel.plan_typed = None;
         match (self.service.mode, to) {
             (from, to) if from == to => {}
-            (Mode::Run, _) | (_, Mode::Run) => {}
-            (from, to) => {
+            (Mode::Show, Mode::Plan) if self.plays_a_plan() => return self.end_service(Mode::Plan),
+            (_, to) => {
                 // Whatever was on the projector goes with the mode that
-                // put it there.
-                self.engine.0.clear();
-                self.engine.0.clear_preview();
-                // Live is a service with no plan: one show from entering
-                // it to leaving it, a step for each thing shown.
-                if from == Mode::Live {
-                    self.engine.0.end_show();
+                // put it there, and a show with no plan ends with it.
+                if self.service.mode == Mode::Show {
+                    self.finish_show();
+                } else {
+                    self.engine.0.clear();
+                    self.engine.0.clear_preview();
+                    self.engine.0.rewind();
                 }
-                self.engine.0.rewind();
-                if to == Mode::Live {
+                if to == Mode::Show {
                     self.begin_show(None);
                 }
                 self.selected = None;
@@ -524,61 +557,106 @@ impl App {
         self.preload()
     }
 
-    /// Every way into a service comes here: the switch's Run, the strip's
-    /// Start, their key and a script. The first ask only arms the start;
-    /// asked again while armed, the service starts
+    /// Plan's **Play the plan**, and a script's start. The first ask only
+    /// arms it; asked again while armed, the plan plays in Show
     /// ([`start_service`](Self::start_service)).
     pub(crate) fn ask_to_start(&mut self) -> Task<Message> {
-        if let Err(why) = self.op_in_mode(Op::Mode(Mode::Run)) {
-            self.refuse(why);
+        if self.service.mode != Mode::Plan {
             return Task::none();
         }
-        if self.service.mode != Mode::Plan {
+        if !self.has_steps() {
+            self.refuse("the plan has nothing to show yet");
             return Task::none();
         }
         if self.service.arming_start.press(Instant::now()) {
             return self.start_service();
         }
-        log("mode: asked to start the service; asked again, it starts");
+        log("mode: asked to play the plan; asked again, it plays");
         Task::none()
     }
 
-    /// Starts recording a service: of the plan as prepared, whose file is
+    /// Whether the plan open has a step to show.
+    pub(crate) fn has_steps(&self) -> bool {
+        self.engine
+            .0
+            .read_plan(|plan| plan.steps().iter().any(|step| !step.is_section()))
+    }
+
+    /// Starts recording a show: of the plan as prepared, whose file is
     /// `Some(file)`, or with `None` one with no plan, that grows one.
-    fn begin_show(&mut self, file: Option<Option<std::path::PathBuf>>) {
+    pub(crate) fn begin_show(&mut self, file: Option<Option<std::path::PathBuf>>) {
         let started = match file {
             Some(file) => self.engine.0.start_show(file),
             None => self.engine.0.start_show_without_plan(),
         };
         self.service.told_trouble = false;
+        self.service.kept_as = None;
         if let Err(err) = started {
-            log(format!("mode: the service's show didn't start: {err}"));
+            log(format!("mode: the show didn't start: {err}"));
         }
     }
 
+    /// Ends the show running: the projector is emptied, `Ended` goes in
+    /// its log, and the plan as prepared runs again. Where its copy of the
+    /// plan was changed during it, whether to keep the changes is asked
+    /// ([`ModeState::keeping`]): a show of a plan made, edits to it; a
+    /// show with no plan, the plan it grew, unless it was kept already
+    /// as it is.
+    fn finish_show(&mut self) {
+        let engine = &self.engine.0;
+        let copy = engine.show_copy();
+        let show = engine.show();
+        let grown = !engine.runs_a_plan();
+        let edited = show
+            .events()
+            .iter()
+            .any(|event| matches!(event.kind, lantern_engine::EventKind::Edited { .. }));
+        engine.clear();
+        engine.clear_preview();
+        engine.end_show();
+        engine.rewind();
+        // Kept already, as it is now: nothing more to keep.
+        let kept = grown
+            && copy.as_ref().is_some_and(|copy| {
+                self.service
+                    .kept_as
+                    .as_ref()
+                    .and_then(|path| Plan::load(path).ok())
+                    .is_some_and(|kept| kept.steps() == copy.steps())
+            });
+        // An ask not answered yet stays, unless this show asks its own.
+        if let Some(copy) = copy.filter(|copy| edited && !copy.is_empty() && !kept) {
+            self.service.keeping = Some(Keeping {
+                copy,
+                file: show.plan_ref().and_then(|plan| plan.path.clone()),
+                grown,
+            });
+        }
+        self.service.kept = None;
+    }
+
     /// Whether undo takes back the last thing shown ([`Engine::undo_take`])
-    /// rather than the last edit: in Live, and in a run while its plan is
-    /// locked.
+    /// rather than the last edit: in a show with no plan, and in a show of
+    /// a plan while its plan is locked.
     ///
     /// [`Engine::undo_take`]: lantern_engine::Engine::undo_take
     pub(crate) fn undoes_takes(&self) -> bool {
         match self.service.mode {
-            Mode::Live => true,
-            Mode::Run => self.service.unlocked.is_none(),
+            Mode::Show => !self.plays_a_plan() || self.service.unlocked.is_none(),
             Mode::Plan => false,
         }
     }
 
-    /// Whether the service has started and waits at its first step for
-    /// the operator's Go: nothing is on the projector, and nothing plays,
-    /// until then.
+    /// Whether a show of a plan has started and waits at its first step
+    /// for the operator's Go: nothing is on the projector, and nothing
+    /// plays, until then.
     pub(crate) fn waiting_to_begin(&self) -> bool {
-        self.service.mode == Mode::Run
+        self.plays_a_plan()
             && !self.engine.0.waits_to_pick_up()
             && self.engine.0.current_step().is_none()
     }
 
-    /// From planning to running, once the start was asked for twice
+    /// From planning to showing the plan open, once it was asked for twice
     /// ([`ask_to_start`](Self::ask_to_start)). The plan waits at its first
     /// step, lined up as Up next: nothing reaches the projector, and no
     /// sound plays, until the operator says Go.
@@ -651,42 +729,121 @@ impl App {
             .file()
             .map(std::path::Path::to_path_buf);
         self.begin_show(Some(file));
-        self.service.mode = Mode::Run;
+        self.service.mode = Mode::Show;
         self.service.opened.clear();
         self.service.unlocked = None;
         self.service.ending.disarm();
         self.service.arming_start.disarm();
-        log("mode: the service starts, waiting at its first step for Go");
+        log("mode: the plan plays, waiting at its first step for Go");
         self.preload()
     }
 
-    /// From running back to planning. Asked twice: the first press only
-    /// arms it, so one stray click doesn't empty the projector.
-    pub(crate) fn end_service(&mut self) -> Task<Message> {
-        if self.service.mode != Mode::Run {
+    /// **End the show**, asked twice: the first press only arms it, so
+    /// one stray click doesn't empty the projector. The projector is
+    /// emptied, and Lantern goes on in `then`: Show, with a show of no
+    /// plan, or Plan. Where the show's copy of the plan was changed,
+    /// whether to keep the changes is asked ([`ModeState::keeping`]).
+    pub(crate) fn end_service(&mut self, then: Mode) -> Task<Message> {
+        if self.service.mode != Mode::Show {
             return Task::none();
         }
         if !self.service.ending.press(Instant::now()) {
             return Task::none();
         }
-        self.engine.0.clear();
-        self.engine.0.clear_preview();
-        // Its log says it ended. Edits made during it stay in its copy
-        // (`Engine::show_copy`), for a later ask whether to keep them; the
-        // plan is as it was before the service.
-        self.engine.0.end_show();
-        self.engine.0.rewind();
+        self.finish_show();
         self.selected = None;
         self.service.unlocked = None;
-        self.service.mode = Mode::Plan;
-        log("mode: the service ended");
+        self.searching.search.unpick();
+        if then == Mode::Show {
+            self.begin_show(None);
+        }
+        self.service.mode = then;
+        log("mode: the show ended");
         self.preload()
     }
 
-    /// Unlocks the running plan for a change to what is ahead, or locks
-    /// it again.
+    /// The answer to "keep the changes?" at a show's end: a show of a
+    /// plan has its edits written into the plan's file; a show with no
+    /// plan has the plan it grew kept as a new one.
+    pub(crate) fn keep_changes(&mut self, keep: bool) -> Task<Message> {
+        let Some(keeping) = self.service.keeping.take() else {
+            return Task::none();
+        };
+        if !keep {
+            log("mode: the show's changes were let go");
+            return Task::none();
+        }
+        if keeping.grown {
+            return self.keep_grown(keeping.copy, None);
+        }
+        let engine = self.engine.0.clone();
+        let title = keeping.copy.title.clone();
+        let open =
+            keeping.file.is_none() || self.plan_files.plans.file() == keeping.file.as_deref();
+        let written = match (&keeping.file, open) {
+            // The plan open in Plan is that plan: it takes them, and is
+            // saved, so planning goes on from them.
+            (_, true) => {
+                engine.load_plan(keeping.copy);
+                match self.plan_files.plans.save(&engine) {
+                    true => Ok(()),
+                    false => Err("it couldn't be saved".to_string()),
+                }
+            }
+            (Some(file), false) => self
+                .plan_files
+                .plans
+                .store()
+                .rewrite(file, &keeping.copy)
+                .map_err(|err| err.to_string()),
+            (None, false) => unreachable!("a plan with no file is the one open"),
+        };
+        self.service.kept = Some(match written {
+            Ok(()) => format!("The changes are kept in “{title}”."),
+            Err(err) => format!("The changes couldn't be kept: {err}"),
+        });
+        Task::none()
+    }
+
+    /// Keeps the plan a show with no plan grew, `plan`, as a plan of its
+    /// own, named for the day: in the file it was kept in before during
+    /// this show, `again`, so keeping it twice keeps one plan.
+    fn keep_grown(&mut self, mut plan: Plan, again: Option<std::path::PathBuf>) -> Task<Message> {
+        if plan.is_empty() {
+            return Task::none();
+        }
+        let store = self.plan_files.plans.store();
+        let written = match again.filter(|path| path.exists()) {
+            Some(path) => {
+                plan.title = title_in(&path).unwrap_or_else(|| plan.title.clone());
+                store.rewrite(&path, &plan).map(|()| path)
+            }
+            None => {
+                plan.title = format!("Sesión {}", files::today());
+                store.adopt(plan)
+            }
+        };
+        match written {
+            Ok(path) => {
+                let title = title_in(&path).unwrap_or_default();
+                log(format!(
+                    "mode: the show's plan is kept as {}",
+                    path.display()
+                ));
+                self.service.kept_as = Some(path);
+                self.service.kept = Some(format!("Kept as “{title}” in your plans."));
+            }
+            Err(err) => {
+                self.service.kept = Some(format!("Couldn't keep it: {err}"));
+            }
+        }
+        Task::none()
+    }
+
+    /// Unlocks the plan of the show running for a change to what is
+    /// ahead, or locks it again.
     pub(crate) fn toggle_unlock(&mut self) {
-        if self.service.mode != Mode::Run {
+        if !self.plays_a_plan() {
             return;
         }
         self.service.unlocked = match self.service.unlocked {
@@ -698,42 +855,25 @@ impl App {
         };
     }
 
-    /// Makes a plan of what was shown this session and opens it for
-    /// planning: the one Live's show grew, a step for each thing shown
-    /// (shown again at once, the same step), in the plan's order.
+    /// **Keep it as a plan**: the plan a show with no plan grew as things
+    /// were shown, a step each (shown again at once, the same step), in
+    /// its order, kept among the plans. The show goes on; kept again, the
+    /// same plan is written over.
     pub(crate) fn save_session(&mut self) -> Task<Message> {
-        if self.service.mode != Mode::Live {
+        if !self.unplanned() {
             return Task::none();
         }
-        // Live's show grew a plan as things were shown, a step each.
-        let Some(mut plan) = self.engine.0.show_copy() else {
+        let Some(plan) = self.engine.0.show_copy().filter(|plan| !plan.is_empty()) else {
             return Task::none();
         };
-        plan.title = format!("Sesión {}", files::today());
-        if plan.is_empty() {
-            return Task::none();
-        }
-        match self.plan_files.plans.store().adopt(plan) {
-            Ok(path) => {
-                let _ = self.set_mode(Mode::Plan);
-                let replaced = self
-                    .plan_files
-                    .plans
-                    .switch(&self.engine.0, files::Switch::Open(path));
-                self.switched(replaced)
-            }
-            Err(err) => {
-                self.plan_files.plans.notice =
-                    Some(Notice::Failed(format!("Couldn't save it: {err}")));
-                Task::none()
-            }
-        }
+        let again = self.service.kept_as.clone();
+        self.keep_grown(plan, again)
     }
 
     /// About how wide [`mode_switch`](App::mode_switch) is.
     pub(crate) fn switch_wide(&self) -> f32 {
         match self.service.mode {
-            Mode::Run => {
+            Mode::Show => {
                 let end = if self.service.ending.is_armed(Instant::now()) {
                     AGAIN_TO_END
                 } else {
@@ -741,18 +881,18 @@ impl App {
                 };
                 SWITCH + 8.0 + crate::ui::widgets::steady(end, BODY) + 28.0
             }
-            Mode::Plan | Mode::Live => SWITCH,
+            Mode::Plan => SWITCH,
         }
     }
 
-    /// The switch between the modes, and in a run the way out of it.
+    /// The switch between the modes, and in a show the way to end it.
     pub(crate) fn mode_switch(&self) -> Element<'_, Message> {
         let p = self.palette;
         // Every mode keeps its place in every mode, so nothing moves when
-        // a run starts or ends. In a run the others are reached by ending
-        // it: they show, dimmed and unpressable.
+        // a show starts or ends. In a show of a plan, Plan is reached by
+        // ending it: it shows, unpressable.
         let shown = Mode::ALL;
-        let running = self.service.mode == Mode::Run;
+        let running = self.plays_a_plan();
         const TALL: f32 = 32.0;
         let place = |mode: Mode| {
             let at = shown.iter().position(|shown| *shown == mode).unwrap_or(0);
@@ -809,60 +949,39 @@ impl App {
         ]
         .width(shown.len() as f32 * (PILL_WIDE + PILL_GAP) - PILL_GAP)
         .height(TALL);
-        let plan_has_steps = self
-            .engine
-            .0
-            .plan()
-            .steps()
-            .iter()
-            .any(|step| !step.is_section());
         let buttons = shown.iter().map(|&mode| {
             let on = mode == self.service.mode;
-            // Run is reached by starting the service: pressed, it starts
-            // it, as Start the service does. The mode it is in is
-            // pressable too, to no effect: unpressable, it would look
-            // switched off.
-            let starts = !on && mode == Mode::Run;
-            let armed_run = starts && self.service.arming_start.is_armed(Instant::now());
-            let (can_start, start_says) = start_from(self.service.mode, plan_has_steps, armed_run);
+            // The mode it is in is pressable too, to no effect:
+            // unpressable, it would look switched off.
             let label = container(
-                text(if armed_run { "Start?" } else { mode.name() })
+                text(mode.name())
                     .size(BODY)
-                    .font(if on || armed_run { BOLD } else { MEDIUM })
+                    .font(if on { BOLD } else { MEDIUM })
                     .wrapping(text::Wrapping::None),
             )
             .center_x(Fill)
             .center_y(Fill);
-            // In a run, the others wait for its end.
+            // In a show of a plan, planning waits for its end.
             let shut = running && !on;
             let pill = button(label)
                 .width(PILL_WIDE)
                 .height(TALL)
                 .padding(0)
-                .on_press_maybe(match (shut, starts) {
-                    (true, _) => None,
-                    (false, true) => can_start.then_some(Message::Mode(ModeMsg::Start)),
-                    (false, false) => Some(Message::Mode(ModeMsg::Set(mode))),
-                });
+                .on_press_maybe((!shut).then_some(Message::Mode(ModeMsg::Set(mode))));
             // The others are flat on the switch's ground: one switch,
-            // not three buttons.
-            let pill: Element<'_, Message> = match (on, armed_run) {
-                (true, _) => pill.style(look::pill_clear(ink)).into(),
-                (false, true) => pill.style(look::pill(p, Tone::Live)).into(),
-                (false, false) => pill.style(look::strip_item(p, Tone::Plain)).into(),
+            // not two buttons.
+            let pill: Element<'_, Message> = match on {
+                true => pill.style(look::pill_clear(ink)).into(),
+                false => pill.style(look::strip_item(p, Tone::Plain)).into(),
             };
             let does = match mode {
-                Mode::Plan if shut => "End the service to plan",
-                Mode::Live if shut => "End the service to show with no plan",
+                Mode::Plan if shut => "End the show to plan",
                 Mode::Plan => "Make and manage plans",
-                Mode::Run if starts => start_says,
-                Mode::Run => START_HINT,
-                Mode::Live => "Show with no plan",
+                Mode::Show => "Show: play a plan, or show what you look up",
             };
-            let hint = if starts && !can_start {
-                does.to_string()
-            } else {
-                keys::with_key(does, Op::Mode(mode))
+            let hint = match shut {
+                true => does.to_string(),
+                false => keys::with_key(does, Op::Mode(mode)),
             };
             hinted(p, pill, hint, tooltip::Position::Bottom)
         });
@@ -885,7 +1004,7 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center);
         match self.service.mode {
-            Mode::Run => {
+            Mode::Show => {
                 switch = switch.push(hinted(
                     p,
                     lantern_ui::confirm_button(
@@ -898,17 +1017,18 @@ impl App {
                         lantern_ui::ControlSize::Md,
                         Message::Mode(ModeMsg::End),
                     ),
-                    keys::with_key("Back to planning", Op::Mode(Mode::Plan)),
+                    "Asked twice: the projector is emptied, and the show is over".to_string(),
                     tooltip::Position::Bottom,
                 ));
             }
-            Mode::Plan | Mode::Live => {}
+            Mode::Plan => {}
         }
         switch.into()
     }
 
     /// The line at the top of the pane. It has no standing words: it says
-    /// why something was just refused, and in a run it holds Unlock. With
+    /// why something was just refused, and in a show of a plan it holds
+    /// Unlock. With
     /// neither, it takes no room, but it is always there, so the pane's
     /// other children keep their places.
     pub(crate) fn mode_note(&self) -> Element<'_, Message> {
@@ -958,6 +1078,61 @@ impl App {
                 })
                 .into();
         }
+        // A show just ended with its plan changed: keep the changes?
+        if let Some(keeping) = &self.service.keeping {
+            let (asked, keep, drop) = match keeping.grown {
+                true => (
+                    match keeping.copy.steps().len() {
+                        1 => {
+                            "The show grew a plan of 1 thing shown. Keep it as a plan?".to_string()
+                        }
+                        n => {
+                            format!("The show grew a plan of {n} things shown. Keep it as a plan?")
+                        }
+                    },
+                    "Keep it as a plan",
+                    "Let it go",
+                ),
+                false => (
+                    format!(
+                        "The plan was changed during the show. Keep the changes in “{}”?",
+                        keeping.copy.title
+                    ),
+                    "Keep the changes",
+                    "Let them go",
+                ),
+            };
+            let card = column![
+                text(asked).size(META).color(p.on_surface),
+                row![
+                    pill(
+                        p,
+                        keep,
+                        Tone::Selected,
+                        PILL,
+                        Some(Message::Mode(ModeMsg::Keep(true)))
+                    )
+                    .width(Fill),
+                    pill(
+                        p,
+                        drop,
+                        Tone::Plain,
+                        PILL,
+                        Some(Message::Mode(ModeMsg::Keep(false)))
+                    )
+                    .width(Fill),
+                ]
+                .spacing(6),
+            ]
+            .spacing(6);
+            return note_card(p, card);
+        }
+        if let Some(kept) = &self.service.kept {
+            return note_card(
+                p,
+                column![text(kept.clone()).size(META).color(p.on_surface)],
+            );
+        }
         // A service waiting for the operator, with nothing on the projector:
         // cut short, where it was and the way back to it; just started, its
         // first step. Show Begin on this card only when the Next pane is
@@ -967,7 +1142,7 @@ impl App {
             plan.get(step)
                 .map_or_else(String::new, |step| step.label.clone())
         };
-        let held = (self.service.mode == Mode::Run && self.engine.0.waits_to_pick_up())
+        let held = (self.service.mode == Mode::Show && self.engine.0.waits_to_pick_up())
             .then(|| self.engine.0.place());
         let waiting = match held {
             Some(place) => {
@@ -1034,27 +1209,28 @@ impl App {
         }
         // Something was just refused: the note says why, lit, and shakes
         // its head once. A refusal with nothing to see reads as a fault.
-        // Outside a run it has no room of its own: a refusal is said
-        // over the pane ([`Self::refusal_over`]), so nothing under it moves.
-        if self.service.mode != Mode::Run {
+        // Outside a show of a plan it has no room of its own: a refusal is
+        // said over the pane ([`Self::refusal_over`]), so nothing under it
+        // moves.
+        if !self.plays_a_plan() {
             return Space::new().height(0).into();
         }
         self.note_line(false)
     }
 
     /// Why something was just refused, laid over the top of the pane
-    /// outside a run. In the pane it pushed every row down as it came and
-    /// let them back up as it went. Nothing, in a run or with nothing
-    /// refused.
+    /// outside a show of a plan. In the pane it pushed every row down as
+    /// it came and let them back up as it went. Nothing, in a show of a
+    /// plan or with nothing refused.
     pub(crate) fn refusal_over(&self) -> Element<'_, Message> {
-        if self.service.mode == Mode::Run || self.motion.why().is_none() {
+        if self.plays_a_plan() || self.motion.why().is_none() {
             return Space::new().height(0).into();
         }
         container(self.note_line(true)).padding([10, 12]).into()
     }
 
     /// The note's line: why something was refused, lit, shaking its head
-    /// once, and Unlock in a run. `over` what is under it, its ground
+    /// once, and Unlock in a show of a plan. `over` what is under it, its ground
     /// hides that; in its own room it is clear at rest.
     fn note_line(&self, over: bool) -> Element<'_, Message> {
         let p = self.palette;
@@ -1093,7 +1269,7 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        if self.service.mode == Mode::Run {
+        if self.plays_a_plan() {
             let (label, does, tone) = match self.service.unlocked {
                 Some(_) => ("Done", "Lock the plan again", Tone::Solid),
                 None => (
@@ -1139,9 +1315,9 @@ impl App {
             .into()
     }
 
-    /// The pane in Live, where the plan would be: what was shown this
-    /// session, newest last, and the way to make a plan of it. When nothing
-    /// has been shown yet, it explains how to show something live.
+    /// The pane in a show with no plan, where the plan would be: what was
+    /// shown this show, newest last, and the way to keep it as a plan.
+    /// When nothing has been shown yet, it says how to show something.
     pub(crate) fn session_pane(&self) -> Element<'_, Message> {
         let p = self.palette;
         let shown = self.engine.0.takes();
@@ -1180,7 +1356,7 @@ impl App {
                     text("Nothing shown yet")
                         .size(BODY)
                         .color(p.on_surface_variant),
-                    text("Pick something from the library or the search to show it live.")
+                    text("Look something up and press Enter: it goes straight on.")
                         .size(META)
                         .color(p.on_surface_variant)
                         .center(),
@@ -1198,7 +1374,7 @@ impl App {
         let pane = column![
             self.mode_note(),
             row![
-                text("Shown this session")
+                text("Shown this show")
                     .size(META)
                     .font(BOLD)
                     .color(p.on_surface_variant),
@@ -1210,7 +1386,7 @@ impl App {
             container(body).height(Fill),
             pill(
                 p,
-                "Save these as a plan",
+                &keys::with_key("Keep it as a plan", Op::Save),
                 Tone::Selected,
                 PILL,
                 (count > 0).then_some(Message::Mode(ModeMsg::SaveSession)),
@@ -1234,7 +1410,7 @@ mod tests {
 
     use lantern_engine::{Action, FlowOf, Plan, Repeat};
 
-    use super::{AGAIN_TO_START_HINT, Does, Mode, ModeMsg, START_HINT, ShowMsg, does, start_from};
+    use super::{Does, Mode, ModeMsg, ShowMsg, does};
     use crate::Message;
     use crate::handlers::tests::app;
     use crate::library::search::SearchMsg;
@@ -1252,33 +1428,16 @@ mod tests {
         assert_eq!(app.service.mode, Mode::Plan, "asked once, it only arms");
         assert!(app.service.arming_start.is_armed(Instant::now()));
 
-        let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
-        assert_eq!(app.service.mode, Mode::Live);
+        let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Show)));
+        assert_eq!(app.service.mode, Mode::Show);
         assert!(
             !app.service.arming_start.is_armed(Instant::now()),
-            "Live doesn't show Start? for what was asked of Plan"
+            "Show doesn't keep a start asked for in Plan"
         );
         // Back in Plan, the next ask is a first ask again.
         let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
         let _ = app.update(Message::Mode(ModeMsg::Start));
         assert_eq!(app.service.mode, Mode::Plan);
-    }
-
-    #[test]
-    fn the_run_pill_is_pressed_only_where_a_service_can_start() {
-        assert_eq!(start_from(Mode::Plan, true, false), (true, START_HINT));
-        assert_eq!(
-            start_from(Mode::Plan, true, true),
-            (true, AGAIN_TO_START_HINT)
-        );
-        let (pressed, says) = start_from(Mode::Plan, false, false);
-        assert!(!pressed && says.contains("Add a step"), "{says}");
-        // From Live it is never pressed, armed or not, with steps or not:
-        // it says where a service starts instead of refusing the press.
-        for (has_steps, armed) in [(true, false), (true, true), (false, false)] {
-            let (pressed, says) = start_from(Mode::Live, has_steps, armed);
-            assert!(!pressed && says.contains("Switch to Plan"), "{says}");
-        }
     }
 
     #[test]
@@ -1368,7 +1527,8 @@ mod tests {
     #[test]
     fn the_switch_the_search_the_library_and_the_windows_are_free_in_every_mode() {
         for message in [
-            Message::Mode(ModeMsg::Set(Mode::Live)),
+            Message::Mode(ModeMsg::Set(Mode::Show)),
+            Message::Mode(ModeMsg::Keep(true)),
             Message::Mode(ModeMsg::Start),
             Message::Mode(ModeMsg::StartAnyway),
             Message::Mode(ModeMsg::End),

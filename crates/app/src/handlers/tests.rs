@@ -28,7 +28,17 @@ use crate::{App, Clicked, Message, Shared, config};
 
 /// An app booted against the empty home `home`, for the tests of what
 /// is drawn of it as well as of what its handlers do.
+/// An app with its home in `home`, planning: most tests make a plan.
 pub(crate) fn app(home: &Path) -> App {
+    let mut app = booted(home);
+    let _ = app.update(Message::Mode(crate::mode::ModeMsg::Set(
+        crate::mode::Mode::Plan,
+    )));
+    app
+}
+
+/// An app with its home in `home`, as it opens: in Show, with no plan.
+pub(crate) fn booted(home: &Path) -> App {
     let env = |key: &str| (key == "HOME").then(|| home.display().to_string());
     let (config, status) = config::load(env);
     let engine = Shared(Arc::new(Engine::new()));
@@ -110,12 +120,16 @@ fn settle(app: &mut App) {
     let _ = app.update(Message::Mods(iced::keyboard::Modifiers::default()));
 }
 
-/// Asks for the service's end twice, as the button is pressed.
+/// Ends the show and goes back to planning: Ctrl+1 twice, as a hand
+/// would.
 fn end(app: &mut App) {
     for _ in 0..2 {
-        let _ = app.update(Message::Mode(ModeMsg::End));
+        let _ = app.update(Message::Key {
+            op: Op::Mode(Mode::Plan),
+            only_if_empty: false,
+        });
     }
-    assert_eq!(app.service.mode, Mode::Plan, "the service ended");
+    assert_eq!(app.service.mode, Mode::Plan, "the show ended");
 }
 
 /// Starts a service on a plan of one step, through every check.
@@ -127,7 +141,7 @@ fn started(app: &mut App) {
     if app.service.starting.is_some() {
         let _ = app.update(Message::Mode(ModeMsg::StartAnyway));
     }
-    assert_eq!(app.service.mode, Mode::Run);
+    assert!(app.plays_a_plan());
 }
 
 #[test]
@@ -158,11 +172,11 @@ fn the_stage_stays_open_after_the_service_until_it_is_closed_by_hand() {
 }
 
 #[test]
-fn the_stage_stays_open_leaving_live_for_planning() {
+fn the_stage_stays_open_leaving_a_show_with_no_plan_for_planning() {
     let home = tempfile::tempdir().unwrap();
     let mut app = with_projector(home.path());
-    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
-    let stage = app.windows.stage.expect("Live opens the stage");
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Show)));
+    let stage = app.windows.stage.expect("Show opens the stage");
     let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
     assert_eq!(app.windows.stage, Some(stage));
 }
@@ -634,16 +648,9 @@ fn hymn(home: &Path) -> Resource {
 }
 
 #[test]
-fn every_way_into_a_service_is_asked_twice_and_waits_at_the_first_step() {
+fn playing_the_plan_is_asked_twice_and_waits_at_the_first_step() {
     type Ask = fn() -> Message;
-    let ways: [(&str, Ask); 2] = [
-        // The switch's Run pill and the strip's Start send the same ask.
-        ("the Run pill and Start", || Message::Mode(ModeMsg::Start)),
-        ("the key", || Message::Key {
-            op: Op::Mode(Mode::Run),
-            only_if_empty: false,
-        }),
-    ];
+    let ways: [(&str, Ask); 1] = [("Play the plan", || Message::Mode(ModeMsg::Start))];
     for (way, ask) in ways {
         let home = tempfile::tempdir().unwrap();
         let mut app = app(home.path());
@@ -658,7 +665,7 @@ fn every_way_into_a_service_is_asked_twice_and_waits_at_the_first_step() {
         if app.service.starting.is_some() {
             let _ = app.update(Message::Mode(ModeMsg::StartAnyway));
         }
-        assert_eq!(app.service.mode, Mode::Run, "{way}: asked twice, it starts");
+        assert!(app.plays_a_plan(), "{way}: asked twice, it starts");
 
         // Waiting at the first step: nothing on the projector, no sound.
         feed(&mut app);
@@ -697,13 +704,13 @@ fn a_script_starts_the_service_as_a_hand_would_and_it_waits_too() {
     let mut app = app(home.path());
     app.engine.0.add_resource(None, &hymn(home.path()));
     let _ = app.update(Message::Script(crate::script::Ui::Mode("start".into())));
-    assert_eq!(app.service.mode, Mode::Run);
+    assert!(app.plays_a_plan());
     assert!(app.waiting_to_begin());
     assert!(app.engine.0.stage().program.is_none());
 }
 
 #[test]
-fn no_way_into_a_service_starts_from_live_or_an_empty_plan() {
+fn a_plan_plays_only_from_plan_and_with_a_step() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
     for _ in 0..2 {
@@ -711,14 +718,11 @@ fn no_way_into_a_service_starts_from_live_or_an_empty_plan() {
     }
     assert_eq!(app.service.mode, Mode::Plan, "nothing to run yet");
     app.engine.0.add(None, "Prayer", Action::Blank);
-    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Show)));
     for _ in 0..2 {
-        let _ = app.update(Message::Key {
-            op: Op::Mode(Mode::Run),
-            only_if_empty: false,
-        });
+        let _ = app.update(Message::Mode(ModeMsg::Start));
     }
-    assert_eq!(app.service.mode, Mode::Live, "a service starts from Plan");
+    assert!(app.unplanned(), "a plan is played from Plan");
 }
 
 #[test]
@@ -728,7 +732,7 @@ fn closing_the_search_in_a_run_brings_up_next_back() {
     app.engine.0.add(None, "Prayer", Action::Blank);
     app.engine.0.add(None, "Hymn", Action::Blank);
     let _ = app.start_service();
-    assert_eq!(app.service.mode, Mode::Run);
+    assert!(app.plays_a_plan());
     let _ = app.op(Op::Search);
     pick_a_result(&mut app);
     assert!(!app.next_previews(), "up next stays while searching");
@@ -820,7 +824,7 @@ fn a_step_removed_in_a_run_gives_up_next_back() {
         .0
         .add_resource(None, &still(home.path(), "Cross"));
     let _ = app.start_service();
-    assert_eq!(app.service.mode, Mode::Run);
+    assert!(app.plays_a_plan());
     key(&mut app, Op::Unlock);
     let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(cross)));
     feed(&mut app);
@@ -1459,10 +1463,12 @@ fn search_results_have_no_grip_in_a_run_where_the_search_covers_the_plan() {
     app.engine.0.add(None, "Prayer", Action::Blank);
     let id = hold_a_result(&mut app);
     assert!(app.held_payload(&Grip::Result(id.clone())).is_some());
-    app.service.mode = Mode::Run;
+    let _ = app.start_service();
+    assert!(app.plays_a_plan());
+    app.searching.open = true;
     assert!(app.held_payload(&Grip::Result(id.clone())).is_none());
     // Nor once the search is shut.
-    app.service.mode = Mode::Plan;
+    end(&mut app);
     app.searching.open = false;
     assert!(app.held_payload(&Grip::Result(id)).is_none());
 }

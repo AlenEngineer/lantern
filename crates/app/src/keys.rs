@@ -511,21 +511,14 @@ pub const ACTIONS: &[Action] = &[
         "ctrl+1",
         Op::Mode(Mode::Plan),
         When::Always,
-        "Plan mode; in a run, end the service (press twice)",
+        "Plan mode; in a show of a plan, end the show (press twice)",
     ),
     action(
-        "run-mode",
+        "show-mode",
         "ctrl+2",
-        Op::Mode(Mode::Run),
+        Op::Mode(Mode::Show),
         When::Always,
-        "Run mode: start the service",
-    ),
-    action(
-        "live-mode",
-        "ctrl+3",
-        Op::Mode(Mode::Live),
-        When::Always,
-        "Live mode",
+        "Show mode: play a plan, or show what you look up",
     ),
 ];
 
@@ -556,9 +549,19 @@ impl Keymap {
     /// config's `[keys]` table has them. Says what's wrong with the first
     /// entry that is: an unknown action, a key that doesn't read, or one
     /// two actions would share.
+    /// `live-mode` from before Run and Live became Show is read as
+    /// `show-mode`, and `run-mode`, which has no key now, is let go.
     pub fn with(changed: &BTreeMap<String, String>) -> Result<Keymap, String> {
         let mut map = Keymap::defaults();
-        for (name, key) in changed {
+        let renamed = changed
+            .iter()
+            .filter_map(|(name, key)| match name.as_str() {
+                "run-mode" => None,
+                "live-mode" if !changed.contains_key("show-mode") => Some(("show-mode", key)),
+                "live-mode" => None,
+                name => Some((name, key)),
+            });
+        for (name, key) in renamed {
             let at = ACTIONS
                 .iter()
                 .position(|action| action.name == name)
@@ -943,7 +946,8 @@ mod tests {
         assert_eq!(op_named("Ctrl+B"), Some(Op::Blackout));
         assert_eq!(op_named("ctrl+space"), Some(Op::PlayPause));
         assert_eq!(op_named("b"), None);
-        assert_eq!(op_named("ctrl+2"), Some(Op::Mode(Mode::Run)));
+        assert_eq!(op_named("ctrl+2"), Some(Op::Mode(Mode::Show)));
+        assert_eq!(op_named("ctrl+3"), None, "two modes, two keys");
         assert_eq!(op_named("ctrl+z"), Some(Op::Undo));
         assert_eq!(op_named("ctrl+shift+z"), Some(Op::Redo));
     }
@@ -1030,5 +1034,11 @@ mod tests {
         let n = |shift| map.lookup(&Key::Character("N".into()), true, false, shift);
         assert_eq!(n(true).map(|(op, _)| op), Some(Op::Open));
         assert_eq!(n(false).map(|(op, _)| op), Some(Op::New));
+        // A config from when Run and Live were modes still reads.
+        let map = with(&[("run-mode", "f2"), ("live-mode", "f3"), ("new", "ctrl+t")]).unwrap();
+        assert_eq!(map.label(Op::Mode(Mode::Show)), "F3");
+        assert_eq!(map.label(Op::New), "Ctrl+T");
+        let map = with(&[("live-mode", "f3"), ("show-mode", "f4")]).unwrap();
+        assert_eq!(map.label(Op::Mode(Mode::Show)), "F4", "the new name wins");
     }
 }

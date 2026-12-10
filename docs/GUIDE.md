@@ -61,13 +61,13 @@ fullscreen **stage** for the audience. Lantern starts with the dashboard
 alone. The stage opens when it has a screen and something can reach it (see
 *Putting the stage on the projector*); the screen button in the strip (F7)
 opens or closes it by hand, which holds until the mode or the screens
-change. Once open, the stage stays open when the service ends or you leave
-Live: the projector shows the empty stage, never your desktop, until you
+change. Once open, the stage stays open when a show ends or you go to
+Plan: the projector shows the empty stage, never your desktop, until you
 close it (F7 or the button) or quit Lantern. The mouse pointer is never
-drawn on the stage. Closing the stage never closes Lantern: with a service or Live
-going, its button turns red and the live picture says the stage is closed.
+drawn on the stage. Closing the stage never closes Lantern: in Show its
+button turns red and the live picture says the stage is closed.
 Closing the dashboard quits; while the projector is in use it has to be
-closed twice within a few seconds. In Run and Live the dashboard is three
+closed twice within a few seconds. In Show the dashboard is three
 cards on one ground. Across the top, a **strip**: the plan's name and its buttons, the
 running section's time and how the service stands against its schedule,
 the time of day, then Search, what isn't ready, the stage's window, Blackout
@@ -85,7 +85,7 @@ surface on the window's background: the **library** to its left (Lantern's
 own sources, then your folders) and the **preview** to its right (what is
 picked, its slides, where it is from and how it plays, and Look & timing).
 The strip floats over all three with the plan's name and its settings, and
-Start the service.
+**Play the plan**.
 
 There is one screen, the same before and during the service. The plan is
 edited where it is: the selected step's row carries small buttons to rename
@@ -106,8 +106,8 @@ indexed and kept in the data folder, so the next start shows them at once.
 
 While planning, a sound file, or a video, looked at in the preview has
 **Listen**: you hear it on this computer, apart from the projector, and
-pressed again it stops. It stops by itself when the service starts, Live
-is entered, or the stage plays a sound. A passage has a book instead, and its result says how it
+pressed again it stops. It stops by itself when Show is entered, or the
+stage plays a sound. A passage has a book instead, and its result says how it
 starts. While planning, a plan step's row has the time of day it comes
 (once the plan has a start time), its dot on the rail, a small picture
 with its length or page count in the corner and how far its download has
@@ -225,7 +225,7 @@ on a result or step only lines it up; a double click shows it at once.
 
 | Key | Does |
 | --- | --- |
-| Enter | look at the top result, press again to show it (in Live, or in a run's live slot, it shows at once); with the box empty, show the selected step |
+| Enter | look at the top result, in Show press again to show it (with no plan, or in a plan's live slot, it shows at once); with the box empty, show the selected step |
 | Tab | complete a half-typed bang |
 | ↑ ↓ | pick a result (previews it) |
 | ↑ ↓ with no search | move through the plan's steps, or your plans in the list; Enter shows the step or opens the plan |
@@ -248,12 +248,12 @@ on a result or step only lines it up; a double click shows it at once.
 | Backspace | in an empty box, take the bang chip away |
 | Alt+↑ ↓ | move the selected step (or drag it: the list opens a gap where it'll land; a section brings its steps; Esc lets go) |
 | Alt+→ ← | put the selected section inside the one before it, or move it out a level (three levels deep); dragging a section left or right does the same |
-| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in a run with the plan locked, and in Live, put back what was on before the last thing shown |
+| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in Show, unless the plan is unlocked, put back what was on before the last thing shown (the button says what) |
 | Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew |
-| Ctrl+S, Ctrl+O | save the plan, list your plans (Esc goes back) |
+| Ctrl+S, Ctrl+O | save the plan, list your plans (Esc goes back); in a show with no plan, Ctrl+S keeps it as a plan |
 | Ctrl+N | in the list of plans, a new plan; in a plan, **Add step**: ↑ ↓ choose the kind, Enter adds it |
-| Ctrl+E | in a run, unlock the plan for a change; again locks it |
-| Ctrl+1, Ctrl+2, Ctrl+3 | Plan mode, start the service, Live mode |
+| Ctrl+E | in a show of a plan, unlock the plan for a change; again locks it |
+| Ctrl+1, Ctrl+2 | Plan mode (in a show of a plan, pressed twice, ends it), Show mode |
 | F7 | open or close the stage window |
 | Ctrl+, | settings: folders, Bibles, image search key, colours |
 
@@ -272,35 +272,43 @@ new = "ctrl+t"
 blackout = "f9"
 ```
 
-### Plan, Run, Live
+### Plan and Show
 
-Lantern is always in one of three modes, switched at the top or by key:
-Ctrl+1 is Plan, Ctrl+2 starts the service, Ctrl+3 is Live. Starting is
-asked twice, by the Run pill, **Start the service** or Ctrl+2 alike, so a
-stray press never starts a service. In a run, Ctrl+1 pressed twice ends
-the service, as the button does.
-
-A service starts waiting at its first step: it is lined up as Up next,
-and nothing is on the projector, and nothing plays, until you press
-**Begin** (Next).
+Lantern is always in one of two modes, switched at the top or by key:
+Ctrl+1 is Plan, Ctrl+2 is Show. Lantern opens in **Show**.
 
 - **Plan**: making and managing plans. Nothing reaches the projector: a
   step or a search result is looked at on this screen only, and Enter adds
-  a result to the plan. **Start the service** is the way out to the
-  projector.
-- **Run**: a plan in front of people. The plan is locked: its steps can't
-  be renamed, moved, removed or added to, and no other plan can be opened.
-  Search still shows things on the fly. **Unlock to edit** (Ctrl+E) lets what is
-  still ahead be changed, for the hymn that is swapped at the last minute;
-  what the service has reached or passed stays as it was, the projector is
-  untouched meanwhile, and the plan locks again when the service moves to
-  its next step. **End the service**, pressed twice, empties the projector
-  and goes back to Plan; the stage window stays open and empty until you
-  close it.
-- **Live**: no plan. What is picked is shown, at once on Enter; PgDn and
-  PgUp turn its slides, and the pane lists what was shown this session.
-  **Save these as a plan** makes one of them and opens it in Plan. Ctrl+Z
-  puts back what was on before the last thing shown.
+  a result to the plan. **Play the plan**, pressed twice so a stray press
+  never starts it, shows the plan open in Show.
+- **Show**: in front of people. A show always runs, of a plan or of none.
+  - **With no plan** (as Lantern opens), what is looked up is shown at once
+    on Enter; PgDn and PgUp turn its slides, and the pane lists what was
+    shown this show. Each thing shown is a step of an unnamed plan the
+    show grows; **Keep it as a plan** (Ctrl+S) keeps it among your plans,
+    and the show goes on (kept again, the same plan is written over).
+  - **With a plan**, it starts waiting at its first step: it is lined up as
+    Up next, and nothing is on the projector, and nothing plays, until you
+    press **Begin** (Next). The plan is locked: its steps can't be renamed,
+    moved, removed or added to, and no other plan can be opened. Search
+    still shows things on the fly. **Unlock to edit** (Ctrl+E) lets what is
+    still ahead be changed, for the hymn that is swapped at the last minute;
+    what the show has reached or passed stays as it was, the projector is
+    untouched meanwhile, and the plan locks again when the show moves to its
+    next step. Plan is reached by ending the show: Ctrl+1 pressed twice.
+
+  The search box says what Enter does there: **Enter shows it** where it
+  goes straight on (no plan, or the plan's step is a live slot for
+  searching), **Enter lines it up** in a plan, where it goes in the preview
+  and a second Enter (**Enter again shows it**) puts it on. A result lined
+  up waits: PgDn and Space still follow the plan.
+
+  **End the show**, pressed twice, empties the projector and starts a show
+  with no plan; the stage window stays open and empty until you close it.
+  If the show's plan was changed during it, it asks whether to keep the
+  changes in the plan's file (**Keep the changes** or **Let them go**); a
+  show with no plan asks whether to keep what it grew as a plan. The ask
+  stays at the top of the pane until it is answered.
 
 While planning, the plan pane is an outline: the plan's sections and their
 steps (‹ in the strip goes back to the list of plans). A section is one
@@ -350,8 +358,8 @@ steps yet, each with how often it has been used, how long since, and its
 length. ● keeps one through a new draw, ✕ leaves one out, the crossed
 arrows draw again, and the tick adds them to the section. Pictures, which
 have no length, share what is left of the time. What you usually use is
-what you picked yourself and put on the projector, in a service or in
-Live: looked up in a search, or taken from the library. A step the fill
+what you picked yourself and put on the projector in Show: looked up in
+a search, or taken from the library. A step the fill
 put in the plan doesn't count when it is shown, so filling with whatever
 fits teaches it nothing; replace such a step with something you picked
 and it counts again. Files are measured in the background once the
@@ -373,7 +381,7 @@ place. The lines inside a step go to their slide: on the projector in a
 run, in the preview while planning.
 
 Lantern keeps each service as it goes, in `~/.local/share/lantern/shows`.
-If it is closed or crashes mid-service, it comes back in Run (or Live)
+If it is closed or crashes mid-show, it comes back in that show
 with the plan waiting where it was, and nothing on the projector until
 **Pick up there** (PgDn) puts back what was on: the same slide or page, a
 video or song paused where it was (within a few seconds, for one left
@@ -382,7 +390,7 @@ it started. Ending the service, even one picked up this way, ends it for
 good. A loop that was going round starts its rounds again.
 
 The limits hold for keys, scripts and the phone remote alike. The phone
-runs a service or shows in Live; it does nothing while planning.
+works in Show; it does nothing while planning.
 
 ### Running a plan
 
@@ -399,7 +407,8 @@ Something shown on the fly in the middle of the plan is a detour. **Back
 to the plan** returns to exactly where the plan was left: the same step,
 the same slide or page, and a video or song paused at the point it had
 reached, for you to play on. A detour from a detour still goes back to the
-plan. If the projector had been cleared before the detour, it comes back
+plan. The next press (PgDn, Space, a clicker) says **Back to the plan** and
+does it, once the detour has no slide left to turn. If the projector had been cleared before the detour, it comes back
 clear.
 
 Edits while the service runs (**Unlock to edit**) change this service's
@@ -407,7 +416,8 @@ copy of the plan only: the plan's file stays as it was prepared. Steps can
 be added, removed, moved, renamed and changed; joining steps to go on by
 themselves, loops and drawn orders, the look, a new note, standby, folders and Bibles
 wait until the service ends ("that can't change while the service runs"). With the
-plan locked, Ctrl+Z puts back what was on before the last thing shown,
+plan locked, Ctrl+Z (or **Undo take**, which names what it puts back) puts
+back what was on before the last thing shown,
 held as it was (page 1 of Sermon Notes, say); pressed again, it puts the other
 back. Once the projector is emptied, by Ctrl+Z or anything else, there is
 nothing to put back until something is shown again.
@@ -779,7 +789,7 @@ Where the stage goes depends on the screens connected:
    is the same screen on any plug. While it is connected the stage is open
    on it, from the moment it is plugged in and in every mode, showing its
    background until something is shown.
-2. **Otherwise, where you last moved it.** With a service or in Live the
+2. **Otherwise, where you last moved it.** In Show the
    stage opens on a screen the dashboard isn't on. Move it to another, and
    Lantern remembers that for the same set of screens (in `screens`, beside
    the saved plans).
@@ -789,8 +799,8 @@ Where the stage goes depends on the screens connected:
 If the stage's screen is unplugged mid-service the stage closes and the
 live picture says the projector is gone; plugged back, the stage returns.
 F7 still opens or closes the window by hand, until the mode or the screens
-change. A stage that is open stays open, empty, as the service ends or
-Live is left; with other screens plugged in by then, it goes where they
+change. A stage that is open stays open, empty, as a show ends or
+Plan is entered; with other screens plugged in by then, it goes where they
 say.
 
 This needs Hyprland for now: iced can't list monitors or fullscreen on a
@@ -800,7 +810,7 @@ app id is `lantern-stage`, the dashboard's `lantern-dashboard`.
 
 ### Before it starts
 
-**Start the service** looks round first, and says what it finds over the
+**Play the plan** looks round first, and says what it finds over the
 plan, with **Start anyway** and **Not yet**: a step that won't show or
 isn't downloaded, the sound muted or at 0, and sound going to a different
 output than as the last service started with the same screens connected
@@ -820,8 +830,8 @@ which hypridle, KDE and GNOME answer. Nothing is asked while planning,
 and it ends when Lantern does. Settings → Screens → **Keep the screens
 on** switches this off (`no_keep_awake = true`).
 
-For the length of a service, and whenever the stage window is open (in
-Live, and after a service until you close it), it also asks the
+For the length of a show of a plan, and whenever the stage window is open
+(in Show, and after it until you close it), it also asks the
 notification service to hold its popups, with the `Inhibit` that KDE
 added to `org.freedesktop.Notifications`: a popup over a fullscreen
 window is in front of everyone. Most other notification daemons have no
@@ -914,9 +924,8 @@ phone needs no app, only a browser.
   but what it shows and what it can do need the token, which is part of the
   address in the QR code. Share that address only with people you trust.
 
-The phone does what a key does: it runs a service or shows in Live. While
-planning it refuses stage actions (it says the phone waits until the service
-starts); it can still say hello and search. The design is in the `lantern-remote` crate
+The phone does what a key does in Show. While planning it refuses stage
+actions (it says the phone waits until the show); it can still say hello and search. The design is in the `lantern-remote` crate
 docs (`crates/remote/src/lib.rs`).
 
 ## Progress

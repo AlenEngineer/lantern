@@ -43,15 +43,15 @@ impl App {
         .any(|scene| stage::has_sound(&scene.resource))
     }
 
-    /// Stops the audition once it is no time for one: a service started,
-    /// Live was entered, or the stage took a sound of its own. Checks on
+    /// Stops the audition once it is no time for one: Show was entered,
+    /// or the stage took a sound of its own. Checks on
     /// what plays, too, so it lets go once it has ended.
     pub(crate) fn sync_audition(&mut self) {
         if self.audition.playing().is_none() {
             return;
         }
         let why = match (self.service.mode, self.stage_sounds()) {
-            (Mode::Run | Mode::Live, _) => Some("the mode is not planning"),
+            (Mode::Show, _) => Some("the mode is not planning"),
             (Mode::Plan, true) => Some("the stage plays a sound"),
             (Mode::Plan, false) => None,
         };
@@ -98,7 +98,7 @@ mod tests {
         if app.service.starting.is_some() {
             let _ = app.update(Message::Mode(ModeMsg::StartAnyway));
         }
-        assert_eq!(app.service.mode, Mode::Run);
+        assert!(app.plays_a_plan());
         assert_eq!(
             app.audition.playing(),
             None,
@@ -116,8 +116,8 @@ mod tests {
         let hymn = hymn(home.path());
         let path = crate::media::audition::auditionable(&hymn).unwrap();
         app.audition.pretend(&path);
-        let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
-        assert_eq!(app.audition.playing(), None, "Live is in front of people");
+        let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Show)));
+        assert_eq!(app.audition.playing(), None, "Show is in front of people");
 
         let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
         app.audition.pretend(&path);

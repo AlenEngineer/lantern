@@ -25,6 +25,9 @@ puts all of that in one place:
 - **Plans with live slots.** Build an ordered list of steps ahead of time,
   and leave *live slots* for the parts you can't plan. Showing something
   off-plan never loses your place.
+- **Two modes: Plan and Show.** It opens in Show, ready to look something
+  up and put it on: with no plan Enter shows it at once, and what you show
+  can be kept as a plan afterwards. Plan builds the plan you then play.
 - **Two windows.** The operator's dashboard and the audience's stage are
   separate. The stage shows only what you *take* to it. A preview lets you
   check a search result before anyone sees it.
