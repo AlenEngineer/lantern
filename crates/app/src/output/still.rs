@@ -90,36 +90,61 @@ struct On {
     scene: SceneId,
 }
 
-/// A still asked of iced's upload thread, and its allocation once landed.
+/// A still asked of iced's upload thread, and the scene it was asked for.
 struct Asked {
-    id: Id,
+    picture: Handle,
+    scene: SceneId,
     since: Instant,
-    landed: Arc<Mutex<Option<Result<Allocation, Error>>>>,
+    landed: Landing,
+}
+
+/// Where iced's upload thread leaves a still's allocation once it lands.
+type Landing = Arc<Mutex<Option<Result<Allocation, Error>>>>;
+
+impl Asked {
+    /// The still, on the card, if it has landed there.
+    fn landed(self) -> Option<On> {
+        match lock(&self.landed).take() {
+            Some(Ok(allocation)) => Some(On {
+                picture: self.picture,
+                _on_card: Some(allocation),
+                scene: self.scene,
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl Still {
     /// What to draw: this still once it is on the card, until then the
     /// one drawn before, where that may stand in for it. Asks for this
     /// one first, which lands at once if it is on the card already.
-    fn follow<Renderer>(&self, drawn: &mut Drawn, renderer: &mut Renderer)
-    where
-        Renderer: iced::advanced::image::Renderer<Handle = Handle>,
-    {
+    /// `ask` hands a still to iced's upload thread, which leaves it in
+    /// the landing once it is on the card.
+    fn follow(&self, drawn: &mut Drawn, ask: impl FnOnce(&Handle, Landing)) {
         let id = self.picture.id();
         if drawn.shows(id) {
             drawn.asked = None;
             return;
         }
-        if drawn.asked.as_ref().is_none_or(|asked| asked.id != id) {
-            let landed = Arc::new(Mutex::new(None));
-            let slot = landed.clone();
+        if drawn
+            .asked
+            .as_ref()
+            .is_none_or(|asked| asked.picture.id() != id)
+        {
+            // One asked for before that has landed was drawn the frame it
+            // did: it stays on, not the one before it, while this one goes
+            // onto the card.
+            if let Some(before) = drawn.asked.take().and_then(Asked::landed) {
+                drawn.on = Some(before);
+            }
+            let landed = Landing::default();
+            ask(&self.picture, landed.clone());
             drawn.asked = Some(Asked {
-                id,
+                picture: self.picture.clone(),
+                scene: self.scene,
                 since: Instant::now(),
                 landed,
-            });
-            renderer.allocate_image(&self.picture, move |allocation| {
-                *lock(&slot) = Some(allocation);
             });
         }
         let Some(asked) = &drawn.asked else {
@@ -204,7 +229,11 @@ where
         _viewport: &Rectangle,
     ) {
         let mut drawn = tree.state.downcast_ref::<RefCell<Drawn>>().borrow_mut();
-        self.follow(&mut drawn, renderer);
+        self.follow(&mut drawn, |picture, landing| {
+            renderer.allocate_image(picture, move |allocation| {
+                *lock(&landing) = Some(allocation);
+            });
+        });
         let fit = |renderer: &mut Renderer, picture: &Handle| {
             iced::widget::image::draw(
                 renderer,
@@ -240,5 +269,73 @@ fn size(picture: &Handle) -> Option<Size<u32>> {
     match picture {
         Handle::Rgba { width, height, .. } => Some(Size::new(*width, *height)),
         Handle::Path(..) | Handle::Bytes(..) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::advanced::image::Renderer as _;
+
+    use super::*;
+
+    fn page(n: u8) -> Handle {
+        Handle::from_rgba(1, 1, vec![n, 0, 0, 255])
+    }
+
+    fn scene() -> SceneId {
+        serde_json::from_str("7").expect("a scene id is a number")
+    }
+
+    /// The still of the scene, laid out alone.
+    fn still(picture: &Handle) -> Still {
+        Still {
+            picture: picture.clone(),
+            scene: scene(),
+            alone: true,
+        }
+    }
+
+    /// Follows `picture`, and returns the landing iced was handed, if any.
+    fn follow(drawn: &mut Drawn, picture: &Handle) -> Option<Landing> {
+        let mut asked = None;
+        still(picture).follow(drawn, |_, landing| asked = Some(landing));
+        asked
+    }
+
+    /// What iced's upload thread does: puts the still on the card.
+    fn land(landing: &Landing, picture: &Handle) {
+        *lock(landing) = Some(().load_image(picture));
+    }
+
+    #[test]
+    fn a_still_that_landed_stays_on_while_the_one_after_it_goes_onto_the_card() {
+        let (first, second, third) = (page(1), page(2), page(3));
+        let mut drawn = Drawn::default();
+        land(&follow(&mut drawn, &first).expect("asked"), &first);
+        follow(&mut drawn, &first);
+        assert!(drawn.shows(first.id()));
+
+        // The second lands, drawn over the first in that frame; the third
+        // is asked for before another frame takes the second.
+        land(&follow(&mut drawn, &second).expect("asked"), &second);
+        follow(&mut drawn, &third).expect("asked");
+
+        assert!(
+            drawn.shows(second.id()),
+            "the first came back between the second and the third"
+        );
+    }
+
+    #[test]
+    fn a_still_that_never_landed_leaves_the_one_before_it_on() {
+        let (first, second, third) = (page(1), page(2), page(3));
+        let mut drawn = Drawn::default();
+        land(&follow(&mut drawn, &first).expect("asked"), &first);
+        follow(&mut drawn, &first);
+
+        follow(&mut drawn, &second).expect("asked");
+        follow(&mut drawn, &third).expect("asked");
+
+        assert!(drawn.shows(first.id()));
     }
 }
