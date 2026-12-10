@@ -1100,7 +1100,7 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 ///   and removed;
 /// - from [`spans_cut_down`]: a loop's last step removed from after a
 ///   heading; its first step copied alone; a loop until a time, ending
-///   sharp, cut down to one step; a loop and a section's loop left half
+///   sharp, cut down to one step by a removal; a loop and a section's loop left half
 ///   over each other by a heading; a loop with a heading among its steps
 ///   carried stripped; a drawn order carried to where a section's loop
 ///   begins; a join's last step made a heading;
@@ -1689,12 +1689,12 @@ fn golden() -> Show {
 /// Edits to the end of [`golden`] that take spans apart. The hymn's
 /// loops both run until a time and end sharp. The copy's is grown to
 /// three steps and a heading, its last step removed from after the
-/// heading, its first step copied, and cut down to one step. The
-/// original's is carried into the psalms, a step in it is made a heading
-/// that cuts the psalms short, and its steps are carried out stripped.
-/// Then a drawn order is carried to the start of a looped section and a
-/// step put in before it, and the copied join's last step is made a
-/// heading.
+/// heading, its first step copied, the copy carried out, and its last
+/// step removed, leaving one. The original's is carried into the psalms,
+/// a step in it is made a heading that cuts the psalms short, and its
+/// steps are carried out stripped. Then a drawn order is carried to the
+/// start of a looped section and a step put in before it, and the
+/// copied join's last step is made a heading.
 fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     let place = |index| Place {
         index,
@@ -1744,18 +1744,21 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     // Its first step alone, copied: the copy lands inside it, and no
     // loop is made for the copy, as the loop's last step isn't copied.
     edit(show, PlanCommand::DuplicateSteps { ids: vec![hymn] });
-    // The copy and its last step, cut loose: left with one step, it
-    // comes once, so it ends as usual too, and goes.
+    // The copied hymn, cut loose: the loop holds two steps again.
     let plan = show.plan().unwrap();
     let copy = plan.steps()[plan.position(hymn).unwrap() + 1].id;
     edit(
         show,
         PlanCommand::MoveSteps {
-            ids: vec![copy, first_named(show, "Sursum corda")],
+            ids: vec![copy],
             to: place(0),
             how: Carry::CutLoose,
         },
     );
+    // Its last step removed again: left with one step, as when carried
+    // out, it comes once, so it ends as usual too, and goes.
+    let sursum = first_named(show, "Sursum corda");
+    edit(show, PlanCommand::RemoveSteps { ids: vec![sursum] });
     // The original's steps, whole into the psalms between two of
     // theirs: the loop goes with them, inside the psalms' own.
     // The hymn is the step before its chorus: the copy of the other

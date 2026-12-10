@@ -234,17 +234,66 @@ fn two_spans_are_apart_or_one_is_wholly_in_the_other() {
 }
 
 #[test]
+fn a_loop_or_join_whose_last_step_is_removed_goes_as_if_carried_out() {
+    // A loop until it is moved on, ending sharp, and a join, each left
+    // with one step once its last is gone.
+    for joins in [false, true] {
+        let (mut plan, _, [a, b, ..]) = hymns();
+        let sermon = plan.steps()[5].id;
+        let span = if joins {
+            plan.join_over(a, b).unwrap();
+            plan.spans()[0].id
+        } else {
+            let looped = plan.loop_over(a, b).unwrap();
+            let flow = Flow {
+                repeat: Repeat::Forever,
+                ends: Ending::Sharp,
+                ..Flow::default()
+            };
+            plan.set_flow(looped, flow).unwrap();
+            looped
+        };
+        // Carried out, cut loose, it goes...
+        let mut carried = plan.clone();
+        let end = Place {
+            index: carried.len() - 1,
+            section: Some(sermon),
+        };
+        carried.carry(&[b], end, Carry::CutLoose).unwrap();
+        assert_eq!(carried.span(span), None);
+        // ...and removed, the same.
+        let removed = plan.apply_command(PlanCommand::RemoveSteps { ids: vec![b] });
+        assert!(removed.is_ok(), "{removed:?}");
+        assert_eq!(plan.span(span), None, "{:?}", plan.spans());
+        assert_eq!(plan.spans(), carried.spans());
+    }
+    // A loop left with two steps stays as it was, to the step before.
+    let (mut plan, _, [a, _, c, ..]) = hymns();
+    let looped = plan.loop_over(a, c).unwrap();
+    let flow = plan.flow_of(looped);
+    plan.remove(c);
+    assert_eq!(over(&plan, looped), ["A", "B"]);
+    assert_eq!(plan.flow_of(looped), flow);
+    // A drawn order left with two keeps its draw, so the removal isn't
+    // refused for ending it.
+    let (mut plan, _, [a, _, c, ..]) = hymns();
+    let drawn = plan.shuffle_over(a, c).unwrap();
+    let removed = plan.apply_command(PlanCommand::RemoveSteps { ids: vec![c] });
+    assert!(removed.is_ok(), "{removed:?}");
+    assert_eq!(over(&plan, drawn), ["A", "B"]);
+    assert!(plan.flow_of(drawn).unwrap().shuffle);
+}
+
+#[test]
 fn a_span_follows_its_steps_as_they_come_and_go() {
     let (mut plan, _, [a, b, c, d, _]) = hymns();
     let looped = plan.loop_over(a, c).unwrap();
     // Its last step moved out: it ends at the one before.
     plan.move_steps(&[c], 99);
     assert_eq!(over(&plan, looped), ["A", "B"]);
-    // Its last step removed: the same.
+    // Its last step removed: it ends at the one before too, and left
+    // with one step, it is a loop no more, so it goes.
     plan.remove(b);
-    assert_eq!(over(&plan, looped), ["A"]);
-    // With nothing left in it, it is gone.
-    plan.remove(a);
     assert_eq!(plan.span(looped), None);
     // A step put between its steps is in it.
     let (mut plan, _, [a, b, c, ..]) = hymns();

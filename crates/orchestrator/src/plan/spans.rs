@@ -877,6 +877,12 @@ impl Plan {
     /// does: no loop or join of one step, and no drawn order of two. One
     /// attached to a section keeps what it does.
     pub(super) fn too_few(&mut self, id: SpanId) {
+        self.left_with(id, 3);
+    }
+
+    /// What [`too_few`](Plan::too_few) does, but a drawn order is one no
+    /// more only with fewer than `draws` steps.
+    pub(super) fn left_with(&mut self, id: SpanId, draws: usize) {
         let count = self.span_steps(id).len();
         let Some(span) = self.spans.iter_mut().find(|span| span.id == id) else {
             return;
@@ -884,7 +890,7 @@ impl Plan {
         if !matches!(span.over, Over::Steps { .. }) {
             return;
         }
-        if count < 3 {
+        if count < draws {
             span.flow.shuffle = false;
         }
         if count < 2 {

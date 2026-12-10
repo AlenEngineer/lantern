@@ -1085,6 +1085,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Removing a loop's last step, leaving one step, takes the loop away, as
+  moving that step out of it does: a step no longer comes again on its
+  own. A joined pair loses its join the same way.
 - A text slide keeps what Lantern knows about it when its words are
   edited: fixing a typo with "edit text" no longer makes it a different
   slide that was never used. A text's id is now short and no longer its
