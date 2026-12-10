@@ -808,23 +808,29 @@ impl App {
             (None, false) => None,
         };
         // Planned on since the show ended (its steps, its look, its
-        // times, anything but its name), that plan isn't written over:
-        // what was done since would go. The show's plan is kept beside it.
+        // times, anything but its name), or gone from where it was (put
+        // away, or moved when it was named), that plan isn't written
+        // over: what was done since would go, or what was put away would
+        // come back. The show's plan is kept beside it.
         let changed = match (&keeping.under, &now) {
             (Some(under), Some(now)) => {
                 let mut was = under.clone();
                 was.title.clone_from(&now.title);
                 was != *now
             }
-            _ => false,
+            (Some(_), None) => true,
+            (None, _) => false,
         };
         if changed {
             log("mode: the plan changed since the show; its changes are kept beside it");
-            let title = now.map_or_else(|| keeping.copy.title.clone(), |plan| plan.title);
+            let (title, since) = match now {
+                Some(plan) => (plan.title, "was changed since the show"),
+                None => (keeping.copy.title.clone(), "isn't where it was"),
+            };
             keeping.copy.title = format!("{title}, as shown");
             self.service.kept = Some(match self.plan_files.plans.store().adopt(keeping.copy) {
                 Ok(path) => format!(
-                    "“{title}” was changed since the show: its changes are kept as “{}”, beside it.",
+                    "“{title}” {since}: its changes are kept as “{}”, beside it.",
                     title_in(&path).unwrap_or_default()
                 ),
                 Err(err) => format!("The changes couldn't be kept: {err}"),
@@ -835,9 +841,9 @@ impl App {
             self.keep_grown(keeping.copy, keeping.file);
             return Task::none();
         }
-        // Open in Plan, under the name it has there.
-        if open {
-            keeping.copy.title = engine.read_prepared(|plan| plan.title.clone());
+        // Under the name it has now: a name given since the show stays.
+        if let Some(now) = &now {
+            keeping.copy.title.clone_from(&now.title);
         }
         let title = keeping.copy.title.clone();
         let written = match (&keeping.file, open) {
