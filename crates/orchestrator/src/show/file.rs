@@ -8,6 +8,8 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
+use crate::PlanCommand;
+
 use super::{EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId};
 
 /// The extension of a show's file.
@@ -54,8 +56,9 @@ pub struct BadLine {
 /// What reading a show's file passed over. Empty for a file written whole.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadReport {
-    /// Lines that are not an event this show can take: garbled, or
-    /// refused (an event after the end, an edit the plan refuses).
+    /// Lines that are not an event this show can take: garbled (an edit
+    /// whose plan doesn't read included), or refused (an event after the
+    /// end, an edit in a show that runs no plan).
     pub bad: Vec<BadLine>,
     /// Whether the file ended partway through a line, as a crash while
     /// writing leaves it. That part is passed over.
@@ -198,14 +201,31 @@ impl Recording {
     /// Records that `kind` happened at `at`: writes it to the end of the
     /// file, flushes it to the disk, and then folds it into the show, as
     /// its line reads back. Refused, with [`ShowError::Refused`], once the
-    /// show has ended, for an edit the service's copy of the plan refuses,
-    /// and for what can't be written (a time before 1970). Where the
-    /// write fails, the file is cut back to how it was and the show is
+    /// show has ended, for an edit (recorded with [`edit`](Self::edit)
+    /// instead), and for what can't be written (a time before 1970). Where
+    /// the write fails, the file is cut back to how it was and the show is
     /// unchanged.
     ///
     /// Events are kept in the order recorded, whatever their times say.
     pub fn record(&mut self, at: SystemTime, kind: EventKind) -> Result<&ShowEvent, ShowError> {
-        let Prepared { line, event, copy } = self.show.prepare(ShowEvent { at, kind })?;
+        let prepared = self.show.prepare(ShowEvent { at, kind })?;
+        self.keep(prepared)
+    }
+
+    /// Records that `command` changed the service's copy of the plan at
+    /// `at`: an [`EventKind::Edited`] holding the command and the copy it
+    /// makes, kept as [`record`](Self::record) keeps an event. Refused
+    /// once the show has ended, where it runs no plan, where the copy
+    /// refuses the command, and for what can't be written.
+    pub fn edit(&mut self, at: SystemTime, command: PlanCommand) -> Result<&ShowEvent, ShowError> {
+        let prepared = self.show.prepare_edit(at, command)?;
+        self.keep(prepared)
+    }
+
+    /// Writes `prepared`'s line to the end of the file, flushes it to the
+    /// disk, then folds its event into the show. Where the write fails, the
+    /// file is cut back to how it was and the show is unchanged.
+    fn keep(&mut self, Prepared { line, event }: Prepared) -> Result<&ShowEvent, ShowError> {
         let written = self
             .file
             .write_all(&line)
@@ -216,7 +236,7 @@ impl Recording {
             return Err(error.into());
         }
         self.len += line.len() as u64;
-        Ok(self.show.commit(event, copy))
+        Ok(self.show.commit(event))
     }
 }
 

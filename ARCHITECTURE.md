@@ -246,7 +246,10 @@ them, and change by the stage's own rules, `Timed::reported`, `play`, `pause`,
 to the plan" returns to (the last place on the plan before the current detour,
 frame and all; nothing once the plan is rejoined), when each step was first
 reached, the elapsed time, everything shown, and the service's own copy of its
-plan, which is the snapshot with every `Edited` command applied in order. Not
+plan, which is the snapshot until the first `Edited`, then the plan the last
+`Edited` holds. Each edit keeps its `PlanCommand` to name it (for history and
+undo), and the plan it made, worked out by `Recording::edit`, the only way an
+edit is recorded; reading the log back takes that plan and never runs a command. Not
 in the log yet: how many times each loop has gone round and the seed drawn
 orders come from, which `Session` still keeps. The three are kept apart:
 
@@ -506,16 +509,27 @@ These are short ADRs. Add new ones at the end.
     service is appended to its `Show` as it happens, and the run is folded
     from that log, never kept beside it (except, for now, loop rounds and the
     draw seed, which `Session` still keeps). Edits made during the
-    service are logged `PlanCommand`s applied to the show's copy of the plan,
-    so the plan's file never changes by being run. Old logs are replayed by
-    what their commands mean, so a change to how a `ShowEvent` or a
-    `PlanCommand` is written, or to what a command does, raises
+    service change the show's copy of the plan, so the plan's file never
+    changes by being run. Each `Edited` holds its `PlanCommand` and the
+    whole copy the command made, and reading a log takes that copy without
+    running the command. So what a log means never depends on what commands
+    do (to spans, joins, drawn orders, sections): that can change without
+    a new format, and an old log keeps the copies it made. A full plan per
+    edit is fine, as plans are small and mid-service edits rare. A change to
+    how a `ShowEvent` or a `PlanCommand` is written raises
     `SHOW_FORMAT_VERSION`. That includes the steps and resources they hold:
     those are written as the plan's file and the resource crate write them,
-    with no version of their own. A format 1 log with every kind of event
-    and edit (`show/v1.jsonl`) must go on reading as it did. Times are kept
-    as finely as the platform's clock holds: Windows drops digits under
-    100 ns, which no fold notices.
+    with no version of their own. The plans in a log (its header's and each
+    edit's) are read as a plan file is, upgraded by the plan's own
+    `schema_version` and settled, so a change to what settling keeps
+    changes old plan files and old logs alike. Format 1 may still change in
+    place until the first release whose app records shows (#396), and is
+    frozen from then on. A format 1 log with every kind of event
+    and edit (`show/v1.jsonl`) must go on reading as it did; what commands
+    do is pinned by the plan's own tests (`plan/tests/edit_run.rs`), whose
+    expected plans are written again when a rule changes on purpose. Times
+    are kept as finely as the platform's clock holds: Windows drops digits
+    under 100 ns, which no fold notices.
 
 ## Writing a new source
 
