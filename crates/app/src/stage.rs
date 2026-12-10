@@ -2886,6 +2886,30 @@ mod tests {
     }
 
     #[test]
+    fn turned_past_a_page_that_could_not_be_decoded_the_page_before_it_stays_on() {
+        let (engine, mut stage, files, one) = on_a_pdf(4);
+        turn(&engine, &mut stage, 1);
+        let broken = PageReady::of(&files[1], Err("not a PNG".into()));
+        let _decode = stage.page_ready(broken, &engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(Handle::from_path(&files[1])),
+            "on it, it is drawn from its file, as before"
+        );
+
+        turn(&engine, &mut stage, 1);
+        assert!(stage.pages.decoding(&files[2]));
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(one),
+            "not black while the key is held"
+        );
+        let (third, three) = decoded(&files[2]);
+        let _decode = stage.page_ready(third, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(three));
+    }
+
+    #[test]
     fn a_page_decoded_ahead_holds_up_no_page_turned_to() {
         let (engine, mut stage, files, _) = on_a_pdf(4);
         assert!(engine.goto_frame(3));

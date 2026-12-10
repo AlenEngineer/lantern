@@ -77,6 +77,10 @@ pub struct Pages {
     /// page turned to is still being decoded, the one that was on; nothing,
     /// when nothing that was on may stand in for it ([`may_stand_in`]).
     face: Option<Face>,
+    /// What stays on while a page is readied: the face, but for a page
+    /// that couldn't be decoded, which iced can't draw either. Turned past
+    /// such a page, the stage shows the one before it, not black.
+    stand_in: Option<Face>,
 }
 
 /// A still on the stage: its pixels, the scene it is shown for, and the
@@ -148,22 +152,29 @@ impl Pages {
     /// Follows what is on: the picture, or the page once it's decoded.
     /// While the page is being readied ([`Pages::readying`]), and only
     /// then, what was on stays on: of the same scene, or of any for a page
-    /// laid out alone. With
-    /// nothing to stay on, nothing is drawn meanwhile rather than its
-    /// file, which iced would decode a second time, alongside the decode
-    /// running, and so later (#413). Gives the same face however often it
-    /// is called.
+    /// laid out alone; never a page that couldn't be decoded
+    /// ([`Pages::stand_in`]). With nothing to stay on, nothing is drawn
+    /// meanwhile rather than its file, which iced would decode a second
+    /// time, alongside the decode running, and so later (#413). Gives the
+    /// same face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
-        let held = self.face.take();
-        self.face = match shown {
+        let mut broken = false;
+        let face = match shown {
             Shown::Nothing => None,
             Shown::Picture(scene, picture) => Some(Face::of(*scene, picture)),
             Shown::Page {
                 scene, at, alone, ..
             } => match file(at) {
                 Some(file) => match self.pixels.get(file) {
-                    Some(page) => Some(Face::of(*scene, page)),
-                    None if self.readying(file) => held
+                    Some(page) => {
+                        // Decoded pages are pixels; one that couldn't be is
+                        // its file.
+                        broken = matches!(page, Handle::Path(..));
+                        Some(Face::of(*scene, page))
+                    }
+                    None if self.readying(file) => self
+                        .stand_in
+                        .clone()
                         .filter(|held| may_stand_in(held.from, *scene, *alone))
                         .map(|held| Face { on: *scene, ..held }),
                     // Not being decoded: drawn from its file, as before.
@@ -172,6 +183,10 @@ impl Pages {
                 None => Some(Face::of(*scene, at)),
             },
         };
+        if !broken {
+            self.stand_in = face.clone();
+        }
+        self.face = face;
     }
 
     /// Whether the page in `file`, on stage and not decoded yet, will be:
