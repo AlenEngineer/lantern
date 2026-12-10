@@ -58,7 +58,9 @@ pub enum PlanCommand {
     },
     /// Moves the section `section`, with all it holds, to `to`: it is
     /// in the section `to` names, and holds what it held there, sections
-    /// in it too, never the rows it lands before.
+    /// in it too, never the rows it lands before. A span it takes only
+    /// some steps of is drawn to the rest, as a removal draws it, unless
+    /// its steps lie together as they did once moved.
     MoveSection {
         /// The section's heading.
         section: StepId,
@@ -439,7 +441,7 @@ impl Plan {
                 }
                 let rows = self.fresh(steps);
                 let created = rows.iter().map(|step| step.id).collect();
-                self.lay_in(rows, at, &[])?;
+                self.lay_in(rows, at, &[], None)?;
                 Ok(PlanDelta {
                     created,
                     ..PlanDelta::default()
@@ -462,7 +464,7 @@ impl Plan {
                 );
                 heading.id = section;
                 let rows = std::iter::once(heading).chain(children).collect();
-                self.lay_in(rows, at, &[(section, last)])?;
+                self.lay_in(rows, at, &[(section, last)], None)?;
                 Ok(PlanDelta {
                     section: Some(section),
                     created,
@@ -491,7 +493,7 @@ impl Plan {
                     .filter(|(heading, _)| moved.contains(heading))
                     .collect();
                 let (mut next, rows) = self.without(&moved);
-                next.lay_in(rows, to, &kept)?;
+                next.lay_in(rows, to, &kept, Some(self))?;
                 *self = next;
                 Ok(PlanDelta {
                     moved,

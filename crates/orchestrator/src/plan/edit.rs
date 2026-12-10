@@ -95,7 +95,12 @@ impl Plan {
     /// Removes a step. A section's own steps stay, in the section before
     /// it where that one ran on to its heading, and otherwise in what
     /// was around it; the sections it held move out one level, to where
-    /// it was. A span attached to it is gone.
+    /// it was. A span attached to it is gone. A span drawn from or to it
+    /// is drawn to the nearest of its steps that stays, and left with one,
+    /// is a loop or a join no more, as when that step is carried out. A
+    /// drawn order keeps its draw, however few steps it is left with:
+    /// [`apply_command`](Plan::apply_command) refuses an edit that ends
+    /// one (#392).
     pub fn remove(&mut self, id: StepId) -> Option<Step> {
         self.let_go(&[id]);
         self.end_before(&[id]);
@@ -173,7 +178,8 @@ impl Plan {
     ///
     /// A span is over what is between its two steps, so a step moved in
     /// between them is in it, and one moved out is not. A span whose
-    /// steps all move goes with them.
+    /// steps all move goes with them, and one whose steps lie together as
+    /// they did once moved stays as it was.
     pub fn move_steps(&mut self, ids: &[StepId], index: usize) -> bool {
         let moved = self.place(ids, index);
         self.settle();
@@ -206,7 +212,7 @@ impl Plan {
 
     /// Puts `ids`, in their plan order, at `index` in the plan without
     /// them. Sections are left at whatever depth they have. Put where
-    /// they already are, nothing changes.
+    /// they already are, nothing changes. Nothing is settled.
     fn place(&mut self, ids: &[StepId], index: usize) -> bool {
         let before: Vec<StepId> = self.steps.iter().map(|step| step.id).collect();
         let (moving, mut after): (Vec<StepId>, Vec<StepId>) =
@@ -216,13 +222,10 @@ impl Plan {
         if after == before {
             return !moving.is_empty();
         }
-        self.let_go(ids);
-        self.end_before(ids);
-        let (moving, mut rest): (Vec<Step>, Vec<Step>) = std::mem::take(&mut self.steps)
-            .into_iter()
-            .partition(|step| ids.contains(&step.id));
-        rest.splice(at..at, moving);
-        self.steps = rest;
+        let (mut next, moving) = self.without(ids);
+        next.steps.splice(at..at, moving);
+        next.put_back(self, ids);
+        *self = next;
         true
     }
 }

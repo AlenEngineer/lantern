@@ -261,7 +261,9 @@ impl Plan {
     /// again. Returns the span.
     ///
     /// The limits every span keeps to: a loop goes round two steps or
-    /// more and a drawn order three, unless it is attached to a section;
+    /// more and a drawn order three, unless it is attached to a section
+    /// (a step removed from a drawn order, or moved out of it other than
+    /// by carrying, may leave it fewer, #392);
     /// a drawn order has no heading among its steps; and two spans are
     /// apart, or one is wholly in the other.
     pub fn loop_over(&mut self, a: StepId, b: StepId) -> Result<SpanId, SpanError> {
@@ -788,7 +790,10 @@ impl Plan {
 
     /// When the steps `leaving` go from where they are, a span drawn
     /// from or to one of them is drawn to the nearest of its steps that
-    /// stays. With none that stays, it goes with them.
+    /// stays, and left with one, is a loop or a join no more: no step
+    /// comes again on its own. A drawn order keeps its draw (#392). With
+    /// none that stays, it is left as it is: it goes along with its steps
+    /// where they all move, and the plan drops it where they are removed.
     pub(super) fn let_go(&mut self, leaving: &[StepId]) {
         for at in 0..self.spans.len() {
             let Over::Steps { first, last } = self.spans[at].over else {
@@ -803,11 +808,16 @@ impl Plan {
             let mut staying = self.steps[from..=to]
                 .iter()
                 .filter(|step| !step.is_section() && !leaving.contains(&step.id));
-            if let Some(first) = staying.next() {
-                self.spans[at].over = Over::Steps {
-                    first: first.id,
-                    last: staying.next_back().unwrap_or(first).id,
-                };
+            let Some(first) = staying.next().map(|step| step.id) else {
+                continue;
+            };
+            let last = staying.next_back().map_or(first, |step| step.id);
+            let span = &mut self.spans[at];
+            span.over = Over::Steps { first, last };
+            if first == last {
+                span.flow.repeat = Repeat::Once;
+                span.flow.ends = Ending::default();
+                span.flow.joined = false;
             }
         }
     }
@@ -873,24 +883,43 @@ impl Plan {
         between.len() == held.len() && between.iter().all(|id| held.contains(id))
     }
 
-    /// A span from step to step left with too few steps for what it
-    /// does: no loop or join of one step, and no drawn order of two. One
-    /// attached to a section keeps what it does.
+    /// After the steps `moved` leave `before` and land in this plan, a
+    /// span of `before` from step to step, some of its steps among them
+    /// but not all, that from the same first to the same last holds what
+    /// it did, and nothing else, stays as it was, flow and all: an end of
+    /// it carried to beside its other steps stays an end, though
+    /// [`let_go`](Plan::let_go) drew it shorter as they left. Run before
+    /// the plan settles, which would drop such a span. Returns those
+    /// spans.
+    pub(super) fn put_back(&mut self, before: &Plan, moved: &[StepId]) -> Vec<SpanId> {
+        let mut back = Vec::new();
+        for span in &before.spans {
+            let Over::Steps { first, last } = span.over else {
+                continue;
+            };
+            let held = before.span_steps(span.id);
+            let moving = held.iter().filter(|id| moved.contains(id)).count();
+            if moving == 0 || moving == held.len() || !self.holds_the_same(first, last, &held) {
+                continue;
+            }
+            if let Some(kept) = self.spans.iter_mut().find(|kept| kept.id == span.id) {
+                *kept = *span;
+                back.push(span.id);
+            }
+        }
+        back
+    }
+
+    /// A drawn order from step to step left with two steps or fewer
+    /// draws no more. One attached to a section keeps what it does. (A
+    /// loop or join left with one: see [`let_go`](Plan::let_go).)
     pub(super) fn too_few(&mut self, id: SpanId) {
         let count = self.span_steps(id).len();
         let Some(span) = self.spans.iter_mut().find(|span| span.id == id) else {
             return;
         };
-        if !matches!(span.over, Over::Steps { .. }) {
-            return;
-        }
-        if count < 3 {
+        if matches!(span.over, Over::Steps { .. }) && count < 3 {
             span.flow.shuffle = false;
-        }
-        if count < 2 {
-            span.flow.repeat = Repeat::Once;
-            span.flow.ends = Ending::default();
-            span.flow.joined = false;
         }
     }
 }
