@@ -1085,6 +1085,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A PDF or a presentation turns its pages on the projector without black
+  between them: the page turned to was read from its file only as it was
+  drawn, which left the stage black for up to half a second at each turn,
+  going into a PDF or out of it, and longer when paging quickly. Now the
+  page on stage and those either side of it are made ready ahead, as is
+  the first page of a PDF or presentation coming up next, and the stage
+  shows what was on until the next page is ready. A big picture cut to no
+  longer flashes black for a frame or two either.
+
 - A loop of two steps goes when one of them is removed, or moved away with
   a section, as it does when that step is moved out of it: the other step
   no longer comes again on its own. A join of two steps goes the same

@@ -7,6 +7,7 @@ use lantern_engine::{Look, Media};
 
 use crate::handlers::FeedMsg;
 use crate::output::fit;
+use crate::output::resident::resident;
 use crate::stage::Content;
 use crate::ui::length;
 use crate::{App, Message, stage};
@@ -46,6 +47,14 @@ impl App {
     /// keeps playing and still reports its end; it's black whatever the
     /// look.
     pub(crate) fn stage_view(&self) -> Element<'_, Message> {
+        // What may be cut to next is on the graphics card already, so it
+        // shows the frame it's cut to.
+        let (now, ahead) = self.media.resident();
+        stack![self.stage_shown(), resident(now, ahead)].into()
+    }
+
+    /// The stage as the audience sees it.
+    fn stage_shown(&self) -> Element<'_, Message> {
         let look = &self.look;
         // Under a sound, the picture it was started over.
         let Some(scene) = self.stage.picture() else {
@@ -83,14 +92,16 @@ impl App {
             match (&scene.media, self.scene_text(scene)) {
                 (Media::Failed { .. }, _) => nothing(),
                 (_, Some(body)) => (slide(look, body, &kind), Over::Text),
+                // A picture, or the page the stage is at once it's decoded:
+                // until then, what was on stays on, never black between.
                 (_, None) => match self.media.content(scene.id) {
-                    None => nothing(),
-                    Some(Content::Image(handle)) => (fit(image(handle.clone())), Over::Media),
-                    Some(Content::Pages(pages)) => {
-                        let page = &pages[scene.frame().min(pages.len() - 1)];
-                        (fit(image(page.clone())), Over::Media)
+                    Some(Content::Image(_) | Content::Pages(_)) => {
+                        match self.media.face(scene.id) {
+                            Some(face) => (fit(image(face.clone())), Over::Media),
+                            None => nothing(),
+                        }
                     }
-                    Some(Content::Sound(_)) => nothing(),
+                    None | Some(Content::Sound(_)) => nothing(),
                     // YouTube's player covers the stage in a window of its
                     // own; under it, for the phone and the dashboard, its
                     // still.
