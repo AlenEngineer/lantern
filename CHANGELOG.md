@@ -10,9 +10,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - Each service, and each stay in Live, is kept as it happens, in
   `~/.local/share/lantern/shows`. After a crash Lantern comes back where
-  the service was, now with the page of a PDF, a video or song paused at
-  the point it had reached, and the service's clock running from when it
-  started; **Pick up there** puts it back on the projector.
+  the service was, now with the page of a PDF, a video or song paused
+  within a few seconds of the point it had reached, and the service's
+  clock running from when it started; **Pick up there** puts it back on the projector.
 - In a run with the plan locked, and in Live, Ctrl+Z puts back what was on
   before the last thing shown, held as it was; again, it puts the other
   back. The plan's own undo is still Ctrl+Z while it is unlocked.
@@ -704,7 +704,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Enter on a search result shows it at once in Live and in a run's live
   slot; elsewhere in a run it is still lined up first.
 - Edits made while a service runs change that service's copy of the plan,
-  never the plan's file, which stays as it was prepared. What a live slot
+  never the plan's file, which stays as it was prepared. Joining steps to
+  go on by themselves, loops and drawn orders, the look, standby, folders
+  and Bibles can no longer change while it runs. What a live slot
   showed is kept with the service, not written into the plan.
 - What has been used, for filling a section, is read from the services
   kept; the `usage` file older versions wrote is still read, never written.

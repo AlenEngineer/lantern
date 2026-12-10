@@ -374,7 +374,8 @@ Lantern keeps each service as it goes, in `~/.local/share/lantern/shows`.
 If it is closed or crashes mid-service, it comes back in Run (or Live)
 with the plan waiting where it was, and nothing on the projector until
 **Pick up there** (PgDn) puts back what was on: the same slide or page, a
-video or song paused where it was. The service's clock goes on from when
+video or song paused where it was (within a few seconds, for one left
+playing). The service's clock goes on from when
 it started. Ending the service, even one picked up this way, ends it for
 good. A loop that was going round starts its rounds again.
 
@@ -400,7 +401,10 @@ plan. If the projector had been cleared before the detour, it comes back
 clear.
 
 Edits while the service runs (**Unlock to edit**) change this service's
-copy of the plan only: the plan's file stays as it was prepared. With the
+copy of the plan only: the plan's file stays as it was prepared. Steps can
+be added, removed, moved, renamed and changed; joining steps to go on by
+themselves, loops and drawn orders, the look, a new note, standby, folders and Bibles
+wait until the service ends ("that can't change while the service runs"). With the
 plan locked, Ctrl+Z puts back what was on before the last thing shown,
 held as it was ("page 1 of Sermon Notes"); pressed again, it puts the other
 back (unless what it put back was an empty projector).

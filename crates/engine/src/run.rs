@@ -102,6 +102,10 @@ impl Seen {
 /// the better guess, as the stage's is only as fresh as its last report.
 const DRIFT: Duration = Duration::from_secs(1);
 
+/// How long audio or video plays with nothing in the log before the point
+/// it has reached is written down: what a crash can lose of where it was.
+const BEAT: Duration = Duration::from_secs(5);
+
 impl Run {
     pub(crate) fn new(plan: Plan) -> Run {
         Run {
@@ -652,6 +656,22 @@ impl Run {
             && was.is_none_or(|was| was.playback != Playback::Ended)
         {
             self.record(EventKind::Finished);
+        }
+        // While it plays, the point it has reached goes in the log now and
+        // then: a crash knows where it was up to a beat before, not only
+        // where it was last sought or paused.
+        if let Some(now) = now
+            && now.playback == Playback::Playing
+            && self.in_service()
+        {
+            let at = SystemTime::now();
+            let last = self.show().events().last().map(|event| event.at);
+            let quiet = last.is_none_or(|last| at.duration_since(last).unwrap_or_default() >= BEAT);
+            if quiet && self.show().place().playback() == Some(Playback::Playing) {
+                self.record(EventKind::Moved {
+                    to: Position::Media(now.position),
+                });
+            }
         }
     }
 }

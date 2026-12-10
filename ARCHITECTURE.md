@@ -388,7 +388,10 @@ kept in memory only, so rehearsing and looking at things leave no trace.
 - `end_show` records `Ended`.
 - `unfinished_show` and `resume_show` take up a service a crash cut short.
   A timeline that was playing is recorded paused where the log last knew
-  it to be (the time of its last event): the time down is no play. Nothing
+  it to be (the time of its last event): the time down is no play. While
+  something plays, `report` writes down the point it has reached each
+  time 5 s (`BEAT`) have gone by with nothing logged, so a crash loses at
+  most that much of where it was. Nothing
   goes on stage until `pick_up`, which puts back what was on, at its frame,
   paused at its point, and black if it was, and records nothing: the log
   says so already.

@@ -598,3 +598,36 @@ fn slides_turned_under_a_sound_leave_the_sounds_place_alone() {
     assert_eq!(place.resource.unwrap().title, "Prelude");
     assert_eq!(place.frame, 0, "a sound has no pages");
 }
+
+#[test]
+fn a_video_left_playing_is_written_down_as_it_plays() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    {
+        let engine = Engine::new();
+        engine.keep_shows(store.clone());
+        let mut plan = Plan::new("Sunday");
+        plan.show(video("Testimony"));
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        engine.next();
+        a_minute_long(&engine);
+        // The stage reports where it plays; a beat after the last thing
+        // logged, the point goes in the log.
+        report(&engine, MediaReport::Position(Duration::from_secs(3)));
+        let logged = engine.show().events().len();
+        thread::sleep(Duration::from_millis(5100));
+        report(&engine, MediaReport::Position(Duration::from_secs(22)));
+        assert_eq!(engine.show().events().len(), logged + 1);
+        report(&engine, MediaReport::Position(Duration::from_secs(22)));
+        assert_eq!(engine.show().events().len(), logged + 1, "not every report");
+    }
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    assert!(engine.pick_up());
+    let (playback, at) = timed(&engine).unwrap();
+    assert_eq!(playback, Playback::Paused);
+    assert!(near(at, Duration::from_secs(22)), "{at:?}");
+}
