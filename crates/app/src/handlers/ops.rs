@@ -246,11 +246,7 @@ impl App {
             }
             // Without a search, Enter takes what the arrows are on in the
             // plan pane: a saved plan.
-            Op::Enter
-                if !self.searching()
-                    && self.plan_files.list_pick.is_some()
-                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) =>
-            {
+            Op::Enter if self.plan_files.list_pick.is_some() && self.plans_listed().is_some() => {
                 let Some(path) = self.plan_files.list_pick.take() else {
                     return Task::none();
                 };

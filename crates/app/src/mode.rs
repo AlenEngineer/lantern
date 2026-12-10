@@ -611,12 +611,14 @@ impl App {
         }
     }
 
-    /// What planning left open of the plan's file, put away for a show:
-    /// a name still being typed is kept, as Enter would (Show has no
-    /// field for it), and the list of plans closes (a show lists them
-    /// only when asked, Ctrl+O).
+    /// What planning left open, put away for a show: every field still
+    /// being typed ends (Show draws none of them, and one left open
+    /// would take the keys), a plan's name kept as Enter would; and the
+    /// plan's file goes back to plain (the list of plans closes, a show
+    /// lists them only when asked, Ctrl+O, and an ask about switching
+    /// plans is let go).
     fn leave_plan_files(&mut self) {
-        self.plan_files.plans.submit_name(&self.engine.0);
+        self.end_inline_edit(true);
         self.plan_files.plans.cancel();
     }
 

@@ -1131,9 +1131,9 @@ impl App {
         ]
         .padding(iced::Padding::default().left(62.0))
         .align_y(Alignment::Center);
-        let body: Element<'_, Message> = match &self.plan_files.plans.mode {
-            crate::plan::files::Mode::Browsing(entries) => self.spine_plans(entries),
-            _ => scrolling(list).height(Fill).into(),
+        let body: Element<'_, Message> = match self.plans_listed() {
+            Some(entries) => self.spine_plans(entries),
+            None => scrolling(list).height(Fill).into(),
         };
         let pane = column![self.mode_note(), head, body]
             .spacing(10)

@@ -630,6 +630,53 @@ fn with_no_plan_ctrl_o_lists_the_plans_on_the_spine_and_enter_plays_one() {
 }
 
 #[test]
+fn a_search_opened_over_the_list_of_plans_is_what_enter_and_the_spine_take() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    key(&mut app, Op::Mode(Mode::Show));
+    key(&mut app, Op::Open);
+    assert!(app.plans_listed().is_some(), "listed");
+    key(&mut app, Op::PickNext);
+    // Ctrl+K over the list: the search takes the spine's slot and Enter.
+    key(&mut app, Op::Search);
+    assert!(app.searching());
+    assert!(
+        app.plans_listed().is_none(),
+        "the list isn't drawn while Enter goes to the search"
+    );
+    key(&mut app, Op::Enter);
+    assert!(!app.plays_a_plan(), "Enter didn't play the plan picked");
+}
+
+#[test]
+fn a_field_left_typing_in_plan_takes_no_keys_in_show() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    // A start time half typed in Plan, then Show with no plan.
+    app.plan_edit.starts_typed = Some("10:".into());
+    key(&mut app, Op::Mode(Mode::Show));
+    assert!(app.unplanned());
+    assert_eq!(
+        app.input_scope(),
+        crate::input::InputScope::Workspace,
+        "Show draws no such field: the keys are the show's"
+    );
+    key(&mut app, Op::Open);
+    assert!(
+        app.plans_listed().is_some(),
+        "Ctrl+O lists the plans at once"
+    );
+}
+
+#[test]
 fn opening_in_show_with_no_plans_saved_keeps_the_search_not_the_list() {
     use crate::plan::files::Mode as Files;
     let home = tempfile::tempdir().unwrap();

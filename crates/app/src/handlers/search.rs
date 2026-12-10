@@ -184,6 +184,16 @@ impl App {
         self.searching.open
     }
 
+    /// The list of saved plans, when it is the one that takes the arrows
+    /// and Enter (no search under way): what draws it asks this too, so
+    /// the list on screen is always the one Enter acts on.
+    pub(crate) fn plans_listed(&self) -> Option<&[crate::plan::files::Entry]> {
+        match &self.plan_files.plans.mode {
+            crate::plan::files::Mode::Browsing(entries) if !self.searching() => Some(entries),
+            _ => None,
+        }
+    }
+
     /// On each tick of a running service: moves a still step that goes on
     /// by itself once its time is up.
     /// Takes in what the picker said: a video picked, or that it's done.
