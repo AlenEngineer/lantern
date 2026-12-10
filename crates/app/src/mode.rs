@@ -74,6 +74,9 @@ pub(crate) struct ModeState {
     /// Where the unnamed plan of the show running was kept, so keeping it
     /// again writes the same plan, not another.
     pub(crate) kept_as: Option<std::path::PathBuf>,
+    /// The plan as prepared when the show of it running started: what its
+    /// changes would go over, if nothing was kept into it since.
+    pub(crate) shown_from: Option<Plan>,
     /// What keeping a plan just did, said until the next show starts.
     pub(crate) kept: Option<String>,
 }
@@ -93,7 +96,8 @@ pub(crate) struct Keeping {
     /// and is kept as a new plan.
     pub(crate) grown: bool,
     /// The plan the changes would go over, as it was when the show
-    /// ended: changed since, it is not written over.
+    /// started: changed since (planned on, or another show's changes
+    /// kept into it), it is not written over.
     pub(crate) under: Option<Plan>,
 }
 
@@ -170,6 +174,7 @@ impl ModeState {
             rehearsed: None,
             keeping: None,
             kept_as: None,
+            shown_from: None,
             kept: None,
             reading: false,
         }
@@ -606,6 +611,10 @@ impl App {
             None => self.engine.0.start_show_without_plan(),
         };
         self.service.told_trouble = false;
+        self.service.shown_from = match &started {
+            Ok(_) if self.engine.0.runs_a_plan() => Some(self.engine.0.plan_and_revision().0),
+            _ => None,
+        };
         if let Err(err) = started {
             log(format!("mode: the show didn't start: {err}"));
         }
@@ -645,6 +654,7 @@ impl App {
         engine.rewind();
         // Where this show's plan was kept goes with the show.
         let kept_as = self.service.kept_as.take();
+        let shown_from = self.service.shown_from.take();
         // Kept already, as it is now: nothing more to keep.
         let kept = grown
             && copy.as_ref().is_some_and(|copy| {
@@ -660,9 +670,11 @@ impl App {
                     let under = kept_as.as_ref().and_then(|path| Plan::load(path).ok());
                     (kept_as, under)
                 }
+                // A show picked up after a crash has no start here: the
+                // plan as prepared now stands in.
                 false => (
                     show.plan_ref().and_then(|plan| plan.path.clone()),
-                    Some(engine.plan_and_revision().0),
+                    shown_from.or_else(|| Some(engine.plan_and_revision().0)),
                 ),
             };
             self.service.keeping = Some(Keeping {

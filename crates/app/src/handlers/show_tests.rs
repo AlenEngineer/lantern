@@ -723,6 +723,59 @@ fn a_grown_plan_kept_at_the_end_while_open_in_plan_is_kept_through_it() {
 }
 
 #[test]
+fn keeping_one_shows_changes_during_the_next_is_never_undone_by_keeping_its_own() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+
+    // Show A adds a step and ends, the ask left unanswered.
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    assert!(app.service.keeping.is_some());
+
+    // Show B of the same plan; A's changes are kept during it.
+    start(&mut app);
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Late"]
+    );
+    // B adds its own, and they are kept at its end.
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Other"));
+    end(&mut app);
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Late"],
+        "A's changes stay in the plan"
+    );
+    let beside: Vec<Vec<String>> = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path != &file && path.extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|path| lantern_engine::Plan::load(&path).ok())
+        .map(|plan| labels(&plan))
+        .collect();
+    assert_eq!(
+        beside,
+        [vec!["Welcome".to_string(), "Other".to_string()]],
+        "B's are kept beside it"
+    );
+}
+
+#[test]
 fn keeping_a_shows_changes_never_writes_over_planning_done_since() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());

@@ -549,16 +549,21 @@ impl Keymap {
     /// config's `[keys]` table has them. Says what's wrong with the first
     /// entry that is: an unknown action, a key that doesn't read, or one
     /// two actions would share.
-    /// `live-mode` from before Run and Live became Show is read as
-    /// `show-mode`, and `run-mode`, which has no key now, is let go.
+    /// `live-mode` or, without it, `run-mode`, from before Run and Live
+    /// became Show, is read as `show-mode` (so a key moved off Run's
+    /// Ctrl+2 still is); the other is let go.
     pub fn with(changed: &BTreeMap<String, String>) -> Result<Keymap, String> {
         let mut map = Keymap::defaults();
         let renamed = changed
             .iter()
             .filter_map(|(name, key)| match name.as_str() {
-                "run-mode" => None,
                 "live-mode" if !changed.contains_key("show-mode") => Some(("show-mode", key)),
-                "live-mode" => None,
+                "run-mode"
+                    if !changed.contains_key("show-mode") && !changed.contains_key("live-mode") =>
+                {
+                    Some(("show-mode", key))
+                }
+                "run-mode" | "live-mode" => None,
                 name => Some((name, key)),
             });
         for (name, key) in renamed {
@@ -1040,5 +1045,8 @@ mod tests {
         assert_eq!(map.label(Op::New), "Ctrl+T");
         let map = with(&[("live-mode", "f3"), ("show-mode", "f4")]).unwrap();
         assert_eq!(map.label(Op::Mode(Mode::Show)), "F4", "the new name wins");
+        // Run moved off Ctrl+2 and something else put there: both still read.
+        let map = with(&[("run-mode", "f9"), ("blackout", "ctrl+2")]).unwrap();
+        assert_eq!(map.label(Op::Mode(Mode::Show)), "F9");
     }
 }
