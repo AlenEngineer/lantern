@@ -308,7 +308,8 @@ Ctrl+1 is Plan, Ctrl+2 is Show. Lantern opens in **Show**.
   If the show's plan was changed during it, it asks whether to keep the
   changes in the plan's file (**Keep the changes** or **Let them go**); a
   show with no plan asks whether to keep what it grew as a plan (quitting
-  Lantern lets it go, unless you kept it with **Keep it as a plan**). The
+  Lantern lets go whatever it grew since you last pressed **Keep it as a
+  plan**). The
   answer is kept with the show, so a show not answered yet goes on being
   asked about, through a restart too: in Plan, each one is listed at the
   top of the pane ("Changes to “Sunday” from the show of Sun 7 Dec at
