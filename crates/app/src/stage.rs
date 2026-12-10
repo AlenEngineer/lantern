@@ -2101,8 +2101,15 @@ impl Stage {
     pub fn ready_pages(&mut self, stage: &StageState) -> iced::Task<PageReady> {
         let shown = self.shown(stage);
         let next = self.next_pages();
-        let room = self.room_for(PAGE_BYTES, 0);
+        let room = self.page_room();
         self.pages.ready(&shown, &next, room)
+    }
+
+    /// Whether one more page fits in [`KEEP_BUDGET`], given the memory
+    /// the decoded pages take.
+    fn page_room(&self) -> impl FnOnce(usize) -> bool + use<> {
+        let kept = self.kept_bytes();
+        move |pages| fits(kept + pages, PAGE_BYTES, 0)
     }
 
     /// The page on stage was turned: the ones either side of it are
@@ -2117,15 +2124,14 @@ impl Stage {
     pub fn page_ready(&mut self, page: PageReady, stage: &StageState) -> iced::Task<PageReady> {
         let shown = self.shown(stage);
         let next = self.next_pages();
-        let kept = self.kept_bytes();
-        self.pages.decoded(page, &shown, &next, |pages| {
-            fits(kept + pages, PAGE_BYTES, 0)
-        })
+        let room = self.page_room();
+        self.pages.decoded(page, &shown, &next, room)
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
-    /// picture, the page it's at, or, while that is being readied, what
-    /// was on before, never black in between.
+    /// picture, the page it's at, or, while that is being decoded, what
+    /// was on before where it may stand in, never black in between; and
+    /// nothing where nothing may.
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.pages.face(scene)
     }

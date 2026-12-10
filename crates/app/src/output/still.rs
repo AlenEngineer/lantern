@@ -47,6 +47,10 @@ pub struct Still {
 /// scene, or of any for one laid out `alone`, filling the stage; in a
 /// layout, it would stand beside the wrong thing, so nothing is drawn.
 ///
+/// The dashboard's miniature of a layout draws its still this way too;
+/// nothing is put on that window's card ahead, so there each still goes
+/// through iced's upload thread and the hold.
+///
 /// What was drawn is kept in the widget's state, which iced keeps only
 /// while the view keeps its shape: a fade, a blackout or a change of
 /// layout around the still starts it again, with nothing drawn before.

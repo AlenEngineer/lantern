@@ -69,7 +69,8 @@ pub struct Pages {
     up_next: HashSet<PathBuf>,
     /// The still the stage shows: the picture or page on, or, while the
     /// page turned to is still being decoded, the one that was on, so the
-    /// stage never shows black in between.
+    /// stage never shows black in between; nothing, when nothing that was
+    /// on may stand in for it ([`may_stand_in`]).
     face: Option<Face>,
 }
 
@@ -181,12 +182,19 @@ impl Pages {
     }
 
     /// Readies the pages the stage may show next: decodes the page on
-    /// stage, then, once it is decoded and with `room` in the memory
+    /// stage, then, once it is decoded and with room in the memory
     /// budget, those either side of it and the first of each paged file
     /// in `next`, so the one the stage waits for never shares the
     /// processor with them. Lets go of the pages no longer wanted, but
-    /// for the few shown lately.
-    pub fn ready(&mut self, shown: &Shown, next: &[Handle], room: bool) -> iced::Task<PageReady> {
+    /// for the few shown lately. `room` says whether one more page fits
+    /// beside the memory the decoded pages take.
+    pub fn ready(
+        &mut self,
+        shown: &Shown,
+        next: &[Handle],
+        room: impl FnOnce(usize) -> bool,
+    ) -> iced::Task<PageReady> {
+        let room = room(self.bytes());
         let wanted = self.wanted(shown, next);
         if let Shown::Page { at, .. } = shown
             && let Some(file) = file(at).filter(|file| self.pixels.contains_key(*file))
@@ -216,9 +224,8 @@ impl Pages {
 
     /// A page was decoded: kept if it is still wanted. One that couldn't
     /// be is drawn from its file, as before: iced says why it can't. Then
-    /// readies what waited for it ([`Pages::ready`]), with `room` saying
-    /// whether one more page fits beside the memory the decoded pages
-    /// take now.
+    /// readies what waited for it ([`Pages::ready`], which `room` is
+    /// for).
     pub fn decoded(
         &mut self,
         page: PageReady,
@@ -238,13 +245,12 @@ impl Pages {
         {
             self.pixels.insert(page.file, pixels);
         }
-        let room = room(self.bytes());
         self.ready(shown, next, room)
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
-    /// picture, the page it's at, or, while that is being readied, what
-    /// was on before.
+    /// picture, the page it's at, or, while that is being decoded, what
+    /// was on before where it may stand in, and nothing where it may not.
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.face
             .as_ref()
