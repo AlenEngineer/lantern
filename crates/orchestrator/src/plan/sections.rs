@@ -511,7 +511,9 @@ impl Plan {
     /// pages again, carrying what `file` says of itself now. Pages past
     /// the new last go; pages it gained come after the run's last, as it
     /// is (its look, its length), inside whatever section ended there.
-    /// Returns how many runs there were.
+    /// A loop over the run, left over one page, goes as it would were
+    /// those pages removed ([`Plan::remove`]), and pages gained later
+    /// don't bring it back. Returns how many runs there were.
     pub fn repage(&mut self, file: &Resource, pages: usize) -> usize {
         if pages == 0 {
             return 0;

@@ -1100,11 +1100,13 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 ///   and removed;
 /// - from [`spans_cut_down`]: a loop's last step removed from after a
 ///   heading; its first step and its last copied alone; a loop until a
-///   time, ending sharp, cut down to one step by a removal; a loop and a section's loop left half
-///   over each other by a heading; a loop with a heading among its steps
-///   carried stripped; drawn orders older and newer than a section's
-///   loop carried to where it begins and where it ends; a drawn order's
-///   last step removed, leaving two; a join's last step made a heading;
+///   time, ending sharp, cut down to one step by a removal of its last
+///   step, of its first, and by a section moved away with its last; a
+///   loop and a section's loop left half over each other by a heading; a
+///   loop with a heading among its steps carried stripped; drawn orders
+///   older and newer than a section's loop carried to where it begins
+///   and where it ends; a drawn order's last step removed, leaving two; a
+///   join's last step made a heading;
 /// - from [`sections_three_deep`]: a section three deep; a heading
 ///   removed after sections at three depths that ran on to it; a section
 ///   copied with one of its steps, named first; a section put in with a
@@ -1693,10 +1695,12 @@ fn golden() -> Show {
 /// heading, its first step and then its last copied alone, the first's
 /// copy carried out, and its last step removed, leaving one. The
 /// original's is carried into the psalms, a step in it is made a heading
-/// that cuts the psalms short, and its steps are carried out stripped.
-/// Then drawn orders older and newer than a looped section's loop are
-/// carried to its start and its end, the newer's last step is removed,
-/// leaving two, and the copied join's last step is made a heading.
+/// that cuts the psalms short, and it is copied twice: one copy left with
+/// one step by its first step removed, the other by a section moved away
+/// with its last. Then its steps are carried out stripped. Then drawn
+/// orders older and newer than a looped section's loop are carried to its
+/// start and its end, and the newer's last step is removed, leaving two.
+/// Last, the copied join's last step is made a heading.
 fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     let place = |index| Place {
         index,
@@ -1802,6 +1806,62 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     edit(
         show,
         heading(show, first_named(show, "Lift up your hearts")),
+    );
+    // Both its steps copied, beside the chorus, with a copy of the loop
+    // over them; the copied hymn removed, the copy is left with one step,
+    // its last, and goes.
+    let next = |show: &Show, row: StepId, by: usize| {
+        let plan = show.plan().unwrap();
+        plan.steps()[plan.position(row).unwrap() + by].id
+    };
+    edit(show, PlanCommand::DuplicateSteps { ids: ids.clone() });
+    edit(
+        show,
+        PlanCommand::RemoveSteps {
+            ids: vec![next(show, chorus, 1)],
+        },
+    );
+    // Copied again, and a step put between the copies made a section shut
+    // at the copied chorus: moved away with it, the section leaves the copy
+    // one step, its first, so it goes too.
+    edit(show, PlanCommand::DuplicateSteps { ids: ids.clone() });
+    let copied = next(show, chorus, 2);
+    let to = Place {
+        index: after(show, &[], next(show, chorus, 1)),
+        section: Some(first_named(show, "Lift up your hearts")),
+    };
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Gradual", Action::Note)],
+            at: to,
+        },
+    );
+    let mut gradual = show
+        .plan()
+        .unwrap()
+        .get(first_named(show, "Gradual"))
+        .unwrap()
+        .clone();
+    gradual.action = Action::Section {
+        budget: None,
+        depth: 1,
+        last: Some(copied),
+        done_by: None,
+        color: None,
+    };
+    edit(
+        show,
+        PlanCommand::ReplaceStep {
+            step: Box::new(gradual),
+        },
+    );
+    edit(
+        show,
+        PlanCommand::MoveSection {
+            section: first_named(show, "Gradual"),
+            to: place(0),
+        },
     );
     // Both its steps, stripped: the loop is wholly among them, as the
     // heading between them isn't carried, so it is taken away.

@@ -98,25 +98,15 @@ impl Plan {
     /// it was. A span attached to it is gone. A span drawn from or to it
     /// is drawn to the nearest of its steps that stays, and left with one,
     /// is a loop or a join no more, as when that step is carried out. A
-    /// drawn order keeps its draw: ending one is refused, as carrying a
-    /// step out of one is (#392).
+    /// drawn order keeps its draw, however few steps it is left with:
+    /// [`apply_command`](Plan::apply_command) refuses an edit that ends
+    /// one (#392).
     pub fn remove(&mut self, id: StepId) -> Option<Step> {
-        let ends: Vec<SpanId> = self
-            .spans
-            .iter()
-            .filter(|span| {
-                matches!(span.over, Over::Steps { first, last } if first == id || last == id)
-            })
-            .map(|span| span.id)
-            .collect();
         self.let_go(&[id]);
         self.end_before(&[id]);
         let index = self.position(id)?;
         let Some(depth) = self.steps[index].depth() else {
             let step = self.steps.remove(index);
-            for span in ends {
-                self.left_with(span, 0);
-            }
             self.settle();
             return Some(step);
         };

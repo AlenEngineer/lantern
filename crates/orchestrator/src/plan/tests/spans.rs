@@ -234,12 +234,11 @@ fn two_spans_are_apart_or_one_is_wholly_in_the_other() {
 }
 
 #[test]
-fn a_loop_or_join_whose_last_step_is_removed_goes_as_if_carried_out() {
+fn a_loop_or_join_left_with_one_step_goes_as_if_carried_out() {
     // A loop until it is moved on, ending sharp, and a join, each left
-    // with one step once its last is gone.
-    for joins in [false, true] {
+    // with one step once its first or its last is gone.
+    let spanned = |joins: bool| {
         let (mut plan, _, [a, b, ..]) = hymns();
-        let sermon = plan.steps()[5].id;
         let span = if joins {
             plan.join_over(a, b).unwrap();
             plan.spans()[0].id
@@ -253,20 +252,48 @@ fn a_loop_or_join_whose_last_step_is_removed_goes_as_if_carried_out() {
             plan.set_flow(looped, flow).unwrap();
             looped
         };
-        // Carried out, cut loose, it goes...
-        let mut carried = plan.clone();
-        let end = Place {
-            index: carried.len() - 1,
-            section: Some(sermon),
-        };
-        carried.carry(&[b], end, Carry::CutLoose).unwrap();
-        assert_eq!(carried.span(span), None);
-        // ...and removed, the same.
-        let removed = plan.apply_command(PlanCommand::RemoveSteps { ids: vec![b] });
-        assert!(removed.is_ok(), "{removed:?}");
-        assert_eq!(plan.span(span), None, "{:?}", plan.spans());
-        assert_eq!(plan.spans(), carried.spans());
+        (plan, span, [a, b])
+    };
+    for joins in [false, true] {
+        for end in [0, 1] {
+            let (mut plan, span, ends) = spanned(joins);
+            let gone = ends[end];
+            let sermon = plan.steps()[5].id;
+            // Carried out, cut loose, it goes...
+            let mut carried = plan.clone();
+            let to = Place {
+                index: carried.len() - 1,
+                section: Some(sermon),
+            };
+            carried.carry(&[gone], to, Carry::CutLoose).unwrap();
+            assert_eq!(carried.span(span), None);
+            // ...and removed, the same...
+            let mut removed = plan.clone();
+            let done = removed.apply_command(PlanCommand::RemoveSteps { ids: vec![gone] });
+            assert!(done.is_ok(), "{done:?}");
+            assert_eq!(removed.span(span), None, "{:?}", removed.spans());
+            assert_eq!(removed.spans(), carried.spans());
+            // ...and moved away.
+            plan.move_steps(&[gone], 99);
+            assert_eq!(plan.span(span), None, "{:?}", plan.spans());
+        }
     }
+    // A loop across a heading, left with one step as the section with
+    // its other moves away, goes too.
+    let (mut plan, _, [.., d, e]) = hymns();
+    let sermon = plan.steps()[5].id;
+    let looped = plan.loop_over(d, e).unwrap();
+    let to = Place {
+        index: 0,
+        section: None,
+    };
+    let moved = plan.apply_command(PlanCommand::MoveSection {
+        section: sermon,
+        to,
+    });
+    assert!(moved.is_ok(), "{moved:?}");
+    assert_eq!(plan.steps()[1].id, e);
+    assert_eq!(plan.span(looped), None, "{:?}", plan.spans());
     // A loop left with two steps stays as it was, to the step before.
     let (mut plan, _, [a, _, c, ..]) = hymns();
     let looped = plan.loop_over(a, c).unwrap();
