@@ -318,7 +318,9 @@ Ctrl+1 is Plan, Ctrl+2 is Show. Lantern opens in **Show**.
   If the show's plan was changed during it, it asks whether to keep the
   changes in the plan's file (**Keep the changes** or **Let them go**); a
   show with no plan asks whether to keep what it grew as a plan. The ask
-  stays at the top of the pane until it is answered.
+  stays at the top of the pane until it is answered. If you plan on in that
+  plan before answering, its file is never written over: the show's changes
+  are kept as a plan of their own beside it ("…, as shown").
 
 While planning, the plan pane is an outline: the plan's sections and their
 steps (‹ in the strip goes back to the list of plans). A section is one

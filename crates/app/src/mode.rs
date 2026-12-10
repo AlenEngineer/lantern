@@ -606,7 +606,6 @@ impl App {
             None => self.engine.0.start_show_without_plan(),
         };
         self.service.told_trouble = false;
-        self.service.kept_as = None;
         if let Err(err) = started {
             log(format!("mode: the show didn't start: {err}"));
         }
@@ -863,10 +862,15 @@ impl App {
             (Some(file), false) => Plan::load(file).ok(),
             (None, false) => None,
         };
-        // Planned on since the show ended, that plan isn't written over:
+        // Planned on since the show ended (its steps, its look, its
+        // times, anything but its name), that plan isn't written over:
         // what was done since would go. The show's plan is kept beside it.
         let changed = match (&keeping.under, &now) {
-            (Some(under), Some(now)) => under.steps() != now.steps(),
+            (Some(under), Some(now)) => {
+                let mut was = under.clone();
+                was.title.clone_from(&now.title);
+                was != *now
+            }
             _ => false,
         };
         if changed {

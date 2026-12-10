@@ -747,3 +747,37 @@ fn playing_the_plan_keeps_its_name_still_being_typed() {
         "Evening"
     );
 }
+
+#[test]
+fn keeping_a_shows_changes_never_undoes_a_look_set_since() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    assert!(app.service.keeping.is_some());
+
+    // Only the plan's start time changes in Plan before the answer.
+    let starts = lantern_engine::TimeOfDay::parse("10:30");
+    let _ = app
+        .engine
+        .0
+        .apply_command(lantern_engine::PlanCommand::SetStarts { starts });
+    saved(&mut app);
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    let open = app.engine.0.read_prepared(Clone::clone);
+    assert_eq!(open.starts, starts, "the start time stays");
+    assert_eq!(
+        labels(&open),
+        ["Welcome"],
+        "and the plan open isn't written over"
+    );
+    assert_eq!(lantern_engine::Plan::load(&file).unwrap().starts, starts);
+}
