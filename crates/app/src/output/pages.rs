@@ -61,6 +61,12 @@ pub struct Pages {
     /// The pages shown lately, the latest last: [`RECENT`] of them stay
     /// decoded while they aren't wanted.
     recent: VecDeque<PathBuf>,
+    /// The first pages of the paged files up next since the program last
+    /// changed. They stay wanted until it does, so the page about to go on
+    /// isn't let go of when what's up next changes first, as it does on a
+    /// cut: the step after it becomes the next one before the stage takes
+    /// the one cut to.
+    up_next: HashSet<PathBuf>,
     /// The still the stage shows: the picture or page on, or, while the
     /// page turned to is still being decoded, the one that was on, so the
     /// stage never shows black in between.
@@ -93,8 +99,11 @@ impl Pages {
     }
 
     /// The pages wanted, the one on stage first (`true`), then the ones
-    /// either side of it, then the first page of each in `next`.
-    fn wanted(shown: &Shown, next: &[Handle]) -> Vec<(PathBuf, bool)> {
+    /// either side of it, then the first page of each in `next`, then
+    /// those up next earlier since the program last changed.
+    fn wanted(&mut self, shown: &Shown, next: &[Handle]) -> Vec<(PathBuf, bool)> {
+        self.up_next
+            .extend(next.iter().filter_map(file).map(Path::to_path_buf));
         let mut wanted: Vec<(PathBuf, bool)> = Vec::new();
         let mut want = |page: Option<&Handle>, now: bool| {
             if let Some(file) = page.and_then(file)
@@ -114,7 +123,20 @@ impl Pages {
         for first in next {
             want(Some(first), false);
         }
+        let mut earlier: Vec<&PathBuf> = self.up_next.iter().collect();
+        earlier.sort();
+        for first in earlier {
+            if !wanted.iter().any(|(had, _)| had == first) {
+                wanted.push((first.clone(), false));
+            }
+        }
         wanted
+    }
+
+    /// The program changed: the pages up next before it are wanted no
+    /// longer, unless they still are.
+    pub fn cut(&mut self) {
+        self.up_next.clear();
     }
 
     /// Follows what is on: the picture, or the page once it's decoded.
@@ -162,7 +184,7 @@ impl Pages {
     /// it and the first of each paged file in `next`. Lets go of the pages
     /// no longer wanted, but for the few shown lately.
     pub fn ready(&mut self, shown: &Shown, next: &[Handle], room: bool) -> iced::Task<PageReady> {
-        let wanted = Self::wanted(shown, next);
+        let wanted = self.wanted(shown, next);
         if let Shown::Page { at, .. } = shown
             && let Some(file) = file(at).filter(|file| self.pixels.contains_key(*file))
         {
@@ -191,7 +213,8 @@ impl Pages {
             crate::log(format!("stage: can't decode a page: {err}"));
             Handle::from_path(&page.file)
         });
-        if Self::wanted(shown, next)
+        if self
+            .wanted(shown, next)
             .iter()
             .any(|(file, _)| *file == page.file)
         {

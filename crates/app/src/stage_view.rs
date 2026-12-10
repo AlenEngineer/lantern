@@ -95,13 +95,13 @@ impl App {
                 // A picture, or the page the stage is at once it's decoded:
                 // until then, what was on stays on, never black between.
                 (_, None) => match self.media.content(scene.id) {
-                    None | Some(Content::Image(_) | Content::Pages(_)) => {
+                    Some(Content::Image(_) | Content::Pages(_)) => {
                         match self.media.face(scene.id) {
                             Some(face) => (fit(image(face.clone())), Over::Media),
                             None => nothing(),
                         }
                     }
-                    Some(Content::Sound(_)) => nothing(),
+                    None | Some(Content::Sound(_)) => nothing(),
                     // YouTube's player covers the stage in a window of its
                     // own; under it, for the phone and the dashboard, its
                     // still.

@@ -1621,6 +1621,7 @@ impl Stage {
     ) -> iced::Task<Arc<Loaded>> {
         self.fades.sync(stage, Instant::now());
         let task = self.show(stage, engine);
+        self.pages.cut();
         self.ready.retain(|id, _| self.upcoming.contains(id));
         self.sync_wanted();
         task
@@ -2746,6 +2747,31 @@ mod tests {
         assert_eq!(
             face(&mut stage, &engine),
             Some(Handle::from_path(&files[0]))
+        );
+    }
+
+    #[test]
+    fn a_pdf_up_next_stays_decoded_while_the_step_after_it_becomes_next() {
+        let (engine, mut stage, _, files) = picture_then_pdf();
+        let (first, pixels) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        // The app's order on a cut: the engine goes to the step, and what's
+        // up next becomes the step after it (nothing, here), readied
+        // against the stage as it was; then the stage takes the step.
+        let before = engine.stage();
+        engine.next();
+        let _load = stage.preload([]);
+        let _decode = stage.ready_pages(&before);
+        stage.sync_face(&before);
+        assert!(
+            stage.pages.has(&files[0]),
+            "the page about to go on is kept"
+        );
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(pixels),
+            "and shows as it goes on"
         );
     }
 
