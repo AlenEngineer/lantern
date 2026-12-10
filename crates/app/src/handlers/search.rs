@@ -185,8 +185,8 @@ impl App {
     }
 
     /// The list of saved plans, when it is the one that takes the arrows
-    /// and Enter (no search under way): what draws it asks this too, so
-    /// the list on screen is always the one Enter acts on.
+    /// and Enter (no search under way). In a show the spine draws it only
+    /// then, so the list on screen is always the one Enter acts on.
     pub(crate) fn plans_listed(&self) -> Option<&[crate::plan::files::Entry]> {
         match &self.plan_files.plans.mode {
             crate::plan::files::Mode::Browsing(entries) if !self.searching() => Some(entries),

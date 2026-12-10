@@ -250,13 +250,12 @@ impl App {
                 let Some(path) = self.plan_files.list_pick.take() else {
                     return Task::none();
                 };
-                let template = match &self.plan_files.plans.mode {
-                    files::Mode::Browsing(entries) => entries
+                let template = self.plans_listed().is_some_and(|entries| {
+                    entries
                         .iter()
                         .find(|entry| entry.path == path)
-                        .is_some_and(|entry| entry.summary.as_ref().is_ok_and(|s| s.template)),
-                    _ => false,
-                };
+                        .is_some_and(|entry| entry.summary.as_ref().is_ok_and(|s| s.template))
+                });
                 return self.switch_plan(if template {
                     Switch::FromTemplate(path)
                 } else {
@@ -415,7 +414,7 @@ impl App {
             // of step while Add step is open, the saved plans in the list,
             // the steps in a plan.
             // In a show of a plan, Home brings the spine back to now.
-            Op::PickFirst if !self.searching() && self.plays_a_plan() => {
+            Op::PickFirst if !self.searching() && self.plays_a_plan() && self.spine_shown() => {
                 return self.back_to_now();
             }
             Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast if !self.searching() => {
@@ -431,7 +430,7 @@ impl App {
                     }
                     _ => Task::none(),
                 };
-                if let files::Mode::Browsing(entries) = &self.plan_files.plans.mode {
+                if let Some(entries) = self.plans_listed() {
                     let order = self.plan_files.plans.listed(entries);
                     let at = self
                         .plan_files

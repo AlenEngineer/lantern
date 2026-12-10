@@ -383,17 +383,20 @@ impl App {
     /// The right pane's width: what it shows, or the room it gives the
     /// search while that is open over it.
     fn side_width(&self) -> f32 {
-        if self.searching.open && !self.search_on_spine() {
+        if self.searching.open && !self.spine_shown() {
             self.search_room()
         } else {
             self.side_widths().1
         }
     }
 
-    /// Whether the search is a row on the spine, where what it shows would
-    /// go in, rather than a panel dropped from the strip: in a show.
-    pub(crate) fn search_on_spine(&self) -> bool {
-        self.service.mode == crate::mode::Mode::Show
+    /// Whether the spine is on screen: in a show, unless its plan is
+    /// unlocked for a change, when the plan's editable list is. Then the
+    /// search is a row on the spine, where what it shows would go in,
+    /// and Home brings it back to now; otherwise the search is a panel
+    /// dropped from the strip.
+    pub(crate) fn spine_shown(&self) -> bool {
+        self.service.mode == crate::mode::Mode::Show && !self.can_edit()
     }
 
     /// The search panel's left and right edges, clear of the strip's
@@ -574,7 +577,7 @@ impl App {
         let mut layers = stack![window];
         // The search drops from the strip: over the room the stage's card
         // leaves it beside the live picture, or in a run over the plan.
-        if self.searching.open && self.settings.is_none() && !self.search_on_spine() {
+        if self.searching.open && self.settings.is_none() && !self.spine_shown() {
             let size = self.windows.dashboard_size;
             // It hangs from the strip's straight underside, clear of its
             // round end, and is as tall as what's in it up to the window's
@@ -1173,7 +1176,7 @@ impl App {
         };
         let right_wide = [
             if clock_shown { clock_wide } else { 0.0 },
-            match self.search_on_spine() {
+            match self.spine_shown() {
                 true => 0.0,
                 false => tool_wide(if search_named { "Search" } else { "" }),
             },
@@ -1284,7 +1287,7 @@ impl App {
             Tone::Plain
         };
         // In a show the search is on the spine.
-        if !self.search_on_spine() {
+        if !self.spine_shown() {
             right = right.push(hinted(
                 p,
                 tool(
@@ -1520,7 +1523,7 @@ impl App {
                     (chip(p, &sources, Tone::Plain), placeholder)
                 }
                 // On the spine the box says where a take goes.
-                _ if self.search_on_spine() => (Space::new().into(), self.spine_placeholder()),
+                _ if self.spine_shown() => (Space::new().into(), self.spine_placeholder()),
                 // The whole hint only where it fits.
                 _ if self.search_width() < 520.0 => (
                     Space::new().into(),
@@ -1964,7 +1967,7 @@ impl App {
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
         };
         let left = self.side_widths().0;
-        let right = match self.searching.open && !self.search_on_spine() {
+        let right = match self.searching.open && !self.spine_shown() {
             true => Some(Space::new().width(self.search_room()).into()),
             false => self.pane(layout.right.pane, self.side_width(), timing),
         };

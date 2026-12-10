@@ -997,3 +997,24 @@ fn a_grown_plan_put_away_before_the_answer_is_kept_beside_under_its_name() {
         app.service.kept
     );
 }
+
+#[test]
+fn a_shows_plan_unlocked_for_a_change_has_its_search_dropped_from_the_strip() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    start(&mut app);
+    assert!(app.spine_shown(), "a show's plan, locked: the spine");
+    // Unlocked, the plan's editable list takes the spine's place, so the
+    // search can't be a row on it: it drops from the strip, as in Plan.
+    key(&mut app, Op::Unlock);
+    assert!(app.can_edit());
+    assert!(!app.spine_shown());
+    key(&mut app, Op::Unlock);
+    assert!(app.spine_shown(), "locked again, the spine is back");
+    key(&mut app, Op::Mode(Mode::Plan));
+    key(&mut app, Op::Mode(Mode::Plan));
+    assert!(!app.spine_shown(), "Plan has no spine");
+}

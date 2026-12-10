@@ -722,7 +722,7 @@ impl App {
             return Task::none();
         }
         self.service.reading = false;
-        match self.plays_a_plan() {
+        match self.plays_a_plan() && self.spine_shown() {
             true => self.back_to_now(),
             false => Task::none(),
         }

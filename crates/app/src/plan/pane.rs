@@ -2071,7 +2071,7 @@ impl App {
         }
         // A service locked is watched, not changed: its rail is the road
         // it takes.
-        if running && !can {
+        if running && self.spine_shown() {
             rows = rows.push(self.road_rail(plan, timing, issues));
             let list = track::seen(
                 track::Key::SpineView,
