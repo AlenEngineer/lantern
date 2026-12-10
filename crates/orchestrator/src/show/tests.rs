@@ -1098,9 +1098,18 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 ///   to it, one that ends at its last row, and one that holds a section;
 ///   a section moved into another and copied there; an empty one put in
 ///   and removed;
+/// - from [`spans_cut_down`]: a loop's last step removed; a loop until a
+///   time, ending sharp, cut down to one step; a loop and a section's
+///   loop left half over each other by a heading; a loop with a heading
+///   among its steps carried stripped; a join's last step made a heading;
+/// - from [`sections_three_deep`]: a section three deep; a heading
+///   removed after sections at two depths that ran on to it; a section
+///   copied with one of its steps, named first; a section put in among
+///   steps, and one at the end of a section that ends at its heading;
 /// - notes on a step and on a loop that go.
 ///
-/// Its steps hold every kind a step does, and one has every field set.
+/// Its steps hold every kind a step does, and one has every field set,
+/// as does a resource in one.
 fn golden() -> Show {
     let (mut plan, [song, note, reading]) = plan();
     let welcome = plan
@@ -1118,7 +1127,15 @@ fn golden() -> Show {
     plan.loop_over(first, second).unwrap();
     let hymn = plan.insert(5, "Hymn", Action::Note);
     let chorus = plan.insert(6, "Chorus", Action::Note);
-    plan.loop_over(hymn, chorus).unwrap();
+    // Until a time, ending sharp: a loop no command makes, so cut down
+    // to one step, how it ends must go too.
+    let hymns = plan.loop_over(hymn, chorus).unwrap();
+    let until = Flow {
+        repeat: Repeat::Until(TimeOfDay::parse("10:45").unwrap()),
+        ends: Ending::Sharp,
+        ..Flow::default()
+    };
+    plan.set_flow(hymns, until).unwrap();
     // Sections for the edits to land in, take apart and copy: two that
     // run on to the next, and one that ends at its last row, with the
     // plan going on after it and a loop attached to it.
@@ -1659,8 +1676,237 @@ fn golden() -> Show {
             ids: vec![thanksgiving],
         },
     );
+    spans_cut_down(&mut show, &edit);
+    sections_three_deep(&mut show, &edit);
     record(&mut show, EventKind::Ended);
     show
+}
+
+/// Edits to the end of [`golden`] that take spans apart. The hymn's
+/// loops both run until a time and end sharp. The copy's is grown to
+/// three steps, its last step removed, and cut down to one step. The
+/// original's is carried into the psalms, a step in it is made a heading
+/// that cuts the psalms short, and its steps are carried out stripped.
+/// Then the copied join's last step is made a heading.
+fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
+    let place = |index| Place {
+        index,
+        section: None,
+    };
+    // The step `id` made a heading at the plan's own level.
+    let heading = |show: &Show, id: StepId| {
+        let mut step = show.plan().unwrap().get(id).unwrap().clone();
+        step.action = Action::Section {
+            budget: None,
+            depth: 0,
+            last: None,
+            done_by: None,
+            color: None,
+        };
+        PlanCommand::ReplaceStep {
+            step: Box::new(step),
+        }
+    };
+    let hymn = last_named(show, "Hymn");
+    let chorus = last_named(show, "Chorus");
+    // Into the copy's loop, between its steps: it holds three.
+    let to = place(after(show, &[], hymn));
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Sursum corda", Action::Note)],
+            at: to,
+        },
+    );
+    // Its last step removed: it ends at the step before.
+    edit(show, PlanCommand::RemoveSteps { ids: vec![chorus] });
+    // That one cut loose: left with one step, it comes once, so it ends
+    // as usual too, and goes.
+    edit(
+        show,
+        PlanCommand::MoveSteps {
+            ids: vec![first_named(show, "Sursum corda")],
+            to: place(0),
+            how: Carry::CutLoose,
+        },
+    );
+    // The original's steps, whole into the psalms between two of
+    // theirs: the loop goes with them, inside the psalms' own.
+    let hymn = first_named(show, "Hymn");
+    let chorus = first_named(show, "Chorus");
+    let psalms = first_named(show, "Psalms");
+    let ids = vec![hymn, chorus];
+    let to = Place {
+        index: after(show, &ids, first_named(show, "Psalm 100")),
+        section: Some(psalms),
+    };
+    edit(
+        show,
+        PlanCommand::MoveSteps {
+            ids: ids.clone(),
+            to,
+            how: Carry::Whole,
+        },
+    );
+    // A step between them, in the loop; then made a heading at the
+    // plan's level, which ends the psalms and the Word there. The
+    // psalms' loop, half over the hymn's, goes: it is the newer.
+    let to = Place {
+        index: after(show, &[], hymn),
+        section: Some(psalms),
+    };
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Lift up your hearts", Action::Note)],
+            at: to,
+        },
+    );
+    edit(
+        show,
+        heading(show, first_named(show, "Lift up your hearts")),
+    );
+    // Both its steps, stripped: the loop is wholly among them, as the
+    // heading between them isn't carried, so it is taken away.
+    edit(
+        show,
+        PlanCommand::MoveSteps {
+            ids,
+            to: place(0),
+            how: Carry::Stripped,
+        },
+    );
+    // The copied join's last step made a heading: a join ends at a step,
+    // so it goes.
+    edit(show, heading(show, last_named(show, "Postlude")));
+}
+
+/// Edits to the end of [`golden`] that nest sections three deep in the
+/// hymns, which run on to the plan's end, take one out after them, copy
+/// a section with one of its steps, and put sections in among steps.
+fn sections_three_deep(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
+    let section = |name: &str| {
+        Step::new(
+            name,
+            Action::Section {
+                budget: None,
+                depth: 0,
+                last: None,
+                done_by: None,
+                color: None,
+            },
+        )
+    };
+    let at_end = |show: &Show, section| Place {
+        index: end(show, &[]),
+        section,
+    };
+    // A section in the hymns, one in that, and a step in that: each at
+    // the end, where every section around grows to take it in, and the
+    // innermost as far in as a section goes.
+    let hymns = first_named(show, "Hymns");
+    let to = at_end(show, Some(hymns));
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![section("Commission")],
+            at: to,
+        },
+    );
+    let commission = first_named(show, "Commission");
+    let to = at_end(show, Some(commission));
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![section("Dismissal")],
+            at: to,
+        },
+    );
+    let dismissal = first_named(show, "Dismissal");
+    let to = at_end(show, Some(dismissal));
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![Step::new("Go in peace", Action::Note)],
+            at: to,
+        },
+    );
+    // A section after them, its heading then removed: the hymns, at its
+    // level, take its step in, not the sections in them that ran on to
+    // it too.
+    let to = at_end(show, None);
+    edit(
+        show,
+        PlanCommand::CreateSectionWithSteps {
+            name: "Fellowship".into(),
+            steps: vec![Step::new("Coffee", Action::Note)],
+            at: to,
+        },
+    );
+    let fellowship = first_named(show, "Fellowship");
+    edit(
+        show,
+        PlanCommand::RemoveSteps {
+            ids: vec![fellowship],
+        },
+    );
+    // The innermost section's step and the section, named in that
+    // order: each row is copied once, in the plan's order.
+    let go = first_named(show, "Go in peace");
+    edit(
+        show,
+        PlanCommand::DuplicateSteps {
+            ids: vec![go, dismissal],
+        },
+    );
+    // A section and a step put in together, at the plan's level: the
+    // section holds nothing, and the step is after it.
+    let to = at_end(show, None);
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![
+                section("Communion"),
+                Step::new(
+                    "Bread",
+                    Action::Show {
+                        resource: resource_with_every_field(),
+                    },
+                ),
+            ],
+            at: to,
+        },
+    );
+    // An empty section put in at the end of that one, which ends at its
+    // heading, with the step after it: it ends where that one does.
+    let communion = first_named(show, "Communion");
+    let to = Place {
+        index: after(show, &[], communion),
+        section: Some(communion),
+    };
+    edit(
+        show,
+        PlanCommand::InsertSteps {
+            steps: vec![section("Grace")],
+            at: to,
+        },
+    );
+}
+
+/// A resource with every field set, each written out, so a new one
+/// doesn't build until it is set here.
+fn resource_with_every_field() -> Resource {
+    let source = SourceId::new("test").unwrap();
+    Resource {
+        id: ResourceId::new(&source, "loaf"),
+        title: "Loaf".into(),
+        subtitle: Some("Baked this morning".into()),
+        kind: Kind::Image,
+        location: Location::File("/media/loaf.png".into()),
+        folder: Some(FolderPath::new("Media").child("Table")),
+        tags: vec!["bread".into(), "communion".into()],
+        meta: [(Resource::DURATION.to_string(), "30".to_string())].into(),
+    }
 }
 
 /// Steps with each kind a step holds, the first with every field set,
