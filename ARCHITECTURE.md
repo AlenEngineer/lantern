@@ -519,11 +519,12 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   around the one on stage, and the first page of one coming up next
   (`output/pages.rs`). The stage window puts those pages and the
   pictures that may go on next on its graphics card ahead, through
-  iced's upload thread (`output/resident.rs`), so iced draws them in the
+  iced's upload thread (`output/resident.rs`), so it draws them in the
   frame they are cut to; a layout's second picture isn't covered yet.
   Nothing is uploaded on the app's own thread, which would freeze every
-  window. Until a page turned to is decoded and on the card, what was on
-  stays on.
+  window. Until a still (a picture, or a page turned to) is decoded and on
+  the card, what was on stays on, for at most half a second
+  (`output/still.rs`); in a layout, only a still of the same scene does.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 - Each run of a plan, and each stay in Live, is a service with its show

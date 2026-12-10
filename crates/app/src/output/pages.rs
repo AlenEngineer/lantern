@@ -157,7 +157,7 @@ impl Pages {
                 Some(file) => match self.pixels.get(file) {
                     Some(page) => Some(Face::of(*scene, page)),
                     None if self.decoding.contains(file) => held
-                        .filter(|held| held.from == *scene || *alone)
+                        .filter(|held| may_stand_in(held.from, *scene, *alone))
                         .map(|held| Face { on: *scene, ..held }),
                     // Not being decoded: drawn from its file, as before.
                     None => Some(Face::of(*scene, at)),
@@ -215,8 +215,17 @@ impl Pages {
     }
 
     /// A page was decoded: kept if it is still wanted. One that couldn't
-    /// be is drawn from its file, as before: iced says why it can't.
-    pub fn decoded(&mut self, page: PageReady, shown: &Shown, next: &[Handle]) {
+    /// be is drawn from its file, as before: iced says why it can't. Then
+    /// readies what waited for it ([`Pages::ready`]), with `room` saying
+    /// whether one more page fits beside the memory the decoded pages
+    /// take now.
+    pub fn decoded(
+        &mut self,
+        page: PageReady,
+        shown: &Shown,
+        next: &[Handle],
+        room: impl FnOnce(usize) -> bool,
+    ) -> iced::Task<PageReady> {
         self.decoding.remove(&page.file);
         let pixels = page.pixels.unwrap_or_else(|err| {
             crate::log(format!("stage: can't decode a page: {err}"));
@@ -229,6 +238,8 @@ impl Pages {
         {
             self.pixels.insert(page.file, pixels);
         }
+        let room = room(self.bytes());
+        self.ready(shown, next, room)
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
@@ -256,6 +267,15 @@ impl Pages {
     pub fn has(&self, file: &Path) -> bool {
         self.pixels.contains_key(file)
     }
+}
+
+/// Whether a still of scene `from` may stay on while the still of scene
+/// `to` is readied: one of the same scene, or of any for a still laid out
+/// `alone`, filling the stage. In a layout, it would stand beside the
+/// wrong thing. [`crate::output::still`] holds by the same rule while the
+/// still goes onto the graphics card.
+pub fn may_stand_in(from: SceneId, to: SceneId, alone: bool) -> bool {
+    from == to || alone
 }
 
 /// The file a page is drawn from, while it isn't decoded.

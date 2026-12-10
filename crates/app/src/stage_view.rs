@@ -7,7 +7,8 @@ use lantern_engine::{Look, Media};
 
 use crate::handlers::FeedMsg;
 use crate::output::fit;
-use crate::output::resident::{resident, still};
+use crate::output::resident::resident;
+use crate::output::still::{self, still};
 use crate::stage::Content;
 use crate::ui::length;
 use crate::{App, Message, stage};
@@ -91,8 +92,10 @@ impl App {
             match (&scene.media, self.scene_text(scene)) {
                 (Media::Failed { .. }, _) => nothing(),
                 (_, Some(body)) => (slide(look, body, &kind), Over::Text),
-                // A picture, or the page the stage is at once it's decoded:
-                // until then, what was on stays on, never black between.
+                // A picture, or the page the stage is at once it's decoded
+                // and on the card: until then, what was on stays on, never
+                // black between. `still` keeps what was on only while this
+                // view keeps its shape (see its doc).
                 (_, None) => match self.media.content(scene.id) {
                     Some(Content::Image(_) | Content::Pages(_)) => {
                         match self.media.face(scene.id) {
@@ -341,7 +344,7 @@ pub(crate) fn fit(image: image::Image<image::Handle>) -> Element<'static, Messag
     image
         .width(Fill)
         .height(Fill)
-        .content_fit(ContentFit::Contain)
+        .content_fit(still::FIT)
         .into()
 }
 

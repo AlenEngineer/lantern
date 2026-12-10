@@ -80,6 +80,12 @@ impl Content {
     }
 }
 
+/// Whether `bytes` more of decoded pictures fit in [`KEEP_BUDGET`] with
+/// `held` held already, leaving `reserve` of it free.
+fn fits(held: usize, bytes: usize, reserve: usize) -> bool {
+    held + bytes + reserve <= KEEP_BUDGET
+}
+
 /// The most memory decoded pictures are held in: the open plan's,
 /// kept, and the pages readied around the one on stage. Past it, the rest
 /// load when they're next or shown, as before.
@@ -2025,14 +2031,18 @@ impl Stage {
     /// The memory decoded pictures take: the plan's, kept, and the pages
     /// readied.
     fn held(&self) -> usize {
-        let kept: usize = self.kept.values().map(Content::bytes).sum();
-        kept + self.pages.bytes()
+        self.kept_bytes() + self.pages.bytes()
+    }
+
+    /// The memory the plan's pictures kept take.
+    fn kept_bytes(&self) -> usize {
+        self.kept.values().map(Content::bytes).sum()
     }
 
     /// Whether `bytes` more of decoded pictures fit in [`KEEP_BUDGET`],
     /// leaving `reserve` of it free.
     fn room_for(&self, bytes: usize, reserve: usize) -> bool {
-        self.held() + bytes + reserve <= KEEP_BUDGET
+        fits(self.held(), bytes, reserve)
     }
 
     /// What the stage has on, as far as readying pages goes.
@@ -2107,9 +2117,10 @@ impl Stage {
     pub fn page_ready(&mut self, page: PageReady, stage: &StageState) -> iced::Task<PageReady> {
         let shown = self.shown(stage);
         let next = self.next_pages();
-        self.pages.decoded(page, &shown, &next);
-        let room = self.room_for(PAGE_BYTES, 0);
-        self.pages.ready(&shown, &next, room)
+        let kept = self.kept_bytes();
+        self.pages.decoded(page, &shown, &next, |pages| {
+            fits(kept + pages, PAGE_BYTES, 0)
+        })
     }
 
     /// What the stage shows of `scene`, a picture or a paged file: its
@@ -2120,8 +2131,9 @@ impl Stage {
     }
 
     /// The pictures the stage window puts on its graphics card ahead, so
-    /// they show the frame they are cut to: the pages readied around the
-    /// one on stage, and the pictures that may go on next.
+    /// they show the frame they are cut to: every page decoded (the one on
+    /// stage, those around it, those up next and those shown lately), and
+    /// the pictures that may go on next.
     pub fn resident(&self) -> Vec<Handle> {
         let next = self
             .upcoming
