@@ -74,12 +74,15 @@ pub struct Pages {
     /// the one cut to.
     up_next: HashSet<PathBuf>,
     /// The still the stage shows: the picture or page on, or, while the
-    /// page turned to is still being decoded, the one that was on; nothing,
-    /// when nothing that was on may stand in for it ([`may_stand_in`]).
+    /// page turned to is still being decoded, its stand-in
+    /// ([`Pages::stand_in`]); nothing, when nothing may stand in for it
+    /// ([`may_stand_in`]).
     face: Option<Face>,
     /// What stays on while a page is readied: the face, but for a page
     /// that couldn't be decoded, which iced can't draw either. Turned past
-    /// such a page, the stage shows the one before it, not black.
+    /// such a page, the stage shows the still before it, if that was of
+    /// the page's own scene, not black; one of an earlier scene is let go
+    /// of, so it can't come back between two pages.
     stand_in: Option<Face>,
 }
 
@@ -158,7 +161,7 @@ impl Pages {
     /// time, alongside the decode running, and so later (#413). Gives the
     /// same face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
-        let mut broken = false;
+        let mut broken = None;
         let face = match shown {
             Shown::Nothing => None,
             Shown::Picture(scene, picture) => Some(Face::of(*scene, picture)),
@@ -169,7 +172,7 @@ impl Pages {
                     Some(page) => {
                         // Decoded pages are pixels; one that couldn't be is
                         // its file.
-                        broken = matches!(page, Handle::Path(..));
+                        broken = matches!(page, Handle::Path(..)).then_some(*scene);
                         Some(Face::of(*scene, page))
                     }
                     None if self.readying(file) => self
@@ -183,8 +186,11 @@ impl Pages {
                 None => Some(Face::of(*scene, at)),
             },
         };
-        if !broken {
-            self.stand_in = face.clone();
+        match broken {
+            Some(scene) => {
+                self.stand_in = self.stand_in.take().filter(|held| held.from == scene);
+            }
+            None => self.stand_in = face.clone(),
         }
         self.face = face;
     }

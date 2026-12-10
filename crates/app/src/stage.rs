@@ -2910,6 +2910,30 @@ mod tests {
     }
 
     #[test]
+    fn turned_past_a_page_that_could_not_be_decoded_no_earlier_scene_comes_back() {
+        // The picture stands in for the PDF's first page; that page then
+        // can't be decoded, and the stage turns past it.
+        let (engine, mut stage, picture, files) = picture_then_pdf();
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        assert_eq!(face(&mut stage, &engine), Some(picture));
+        let broken = PageReady::of(&files[0], Err("not a PNG".into()));
+        let _decode = stage.page_ready(broken, &engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(Handle::from_path(&files[0]))
+        );
+
+        engine.next();
+        let _decode = stage.frame_changed(&engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            None,
+            "the picture, of the step before, doesn't come back between pages"
+        );
+    }
+
+    #[test]
     fn a_page_decoded_ahead_holds_up_no_page_turned_to() {
         let (engine, mut stage, files, _) = on_a_pdf(4);
         assert!(engine.goto_frame(3));
