@@ -9,7 +9,7 @@ use iced::{Color, Element, Fill, Length};
 pub(crate) use lantern_ui::{StepDir, stepper_button};
 
 use crate::Message;
-use crate::ui::look::{self, BODY, BOLD, HEADING, Icon, MEDIUM, META, Tone};
+use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, Tone};
 use crate::ui::palette::Palette;
 
 /// A list that scrolls, with a permanently reserved scrollbar gutter so
@@ -62,27 +62,6 @@ pub(crate) fn hinted<'a>(
     position: tooltip::Position,
 ) -> Element<'a, Message> {
     lantern_ui::hinted(p, control, words, position)
-}
-
-/// The one call to action on a screen, such as Run mode's next step:
-/// solid `primary`, [`look::CTA`] tall, its `icon` and `label` bold in
-/// `on_primary`. With no message it is there but can't be pressed.
-pub(crate) fn primary_cta<'a>(
-    p: Palette,
-    icon: Option<Icon>,
-    label: &str,
-    message: Option<Message>,
-) -> button::Button<'a, Message> {
-    let mut inside = row![].spacing(8).align_y(iced::Alignment::Center);
-    if let Some(icon) = icon {
-        inside = inside.push(look::icon(icon, 20.0, p.on_primary));
-    }
-    inside = inside.push(text(label.to_string()).size(HEADING).font(BOLD));
-    button(container(inside).center_x(Length::Shrink).center_y(Fill))
-        .height(look::CTA)
-        .padding([0, 24])
-        .on_press_maybe(message)
-        .style(look::pill(p, Tone::Solid))
 }
 
 /// A warning: a ⚠ and its `words` in neutral colours, never on stage's

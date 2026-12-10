@@ -1,0 +1,51 @@
+# Design state 10: back after a detour. The video plays, a verse lined
+# up is shown off the plan, and the next press goes back to the video where it
+# was left, paused.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
+section 15 Worship
+add fixtures/image.png
+add fixtures/pages.pdf
+section 25 Word
+slot !b juan 3:16-18
+add fixtures/photo.jpg
+add fixtures/video.mp4
+wait 1500
+mode start
+wait 1000
+# Begin, the picture, the PDF's three pages, the slot, the photo, the
+# video.
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 1500
+press pagedown
+wait 800
+press pagedown
+wait 1500
+# The verse is lined up first, then the video taken back to its start:
+# the fixture is six seconds long, and plays from when the plan reaches it.
+type juan 3:16
+wait 2500
+press enter
+wait 800
+seek 0.5
+play
+wait 1000
+shot 10-video-on-verse-lined-up
+press enter
+wait 1200
+press escape
+press escape
+wait 300
+shot 10-detour-next-press-goes-back
+press pagedown
+wait 1500
+shot 10-back-paused-where-it-was
+quit

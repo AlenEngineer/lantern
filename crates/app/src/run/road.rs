@@ -676,10 +676,18 @@ impl App {
                     });
                     let dot =
                         track::seen(Key::Road(n), &places, Space::new().width(RAIL).height(Fill));
+                    let on = thing.place == Place::On;
                     let thing = self.road_thing(plan, timing, issues, thing, &hue);
-                    row![dot, container(thing).width(Fill)]
-                        .height(Length::Shrink)
-                        .into()
+                    // Under what is on, beside the line on its way down.
+                    let thing: Element<'a, Message> = match on {
+                        true => column![thing, self.spine_after_on()].spacing(8).into(),
+                        false => thing,
+                    };
+                    let row = row![dot, container(thing).width(Fill)].height(Length::Shrink);
+                    match current.as_ref().filter(|_| on) {
+                        Some(step) => track::seen(Key::Now(step.id), &places, row),
+                        None => row.into(),
+                    }
                 }
             };
             // The room between rows is part of each, so one closing up
@@ -697,7 +705,12 @@ impl App {
                 false => list.push(whole),
             };
         }
-        let list = closing(list, shown.len());
+        let mut list = closing(list, shown.len());
+        // What is on, the search and the way back sit on the spine under
+        // the step that is on; before the plan begins, over its first.
+        if on_at.is_none() {
+            list = column![row![Space::new().width(RAIL), self.spine_after_on()]].push(list);
+        }
         // From each thing to the next.
         let links = (0..road.things.len())
             .map(|n| {
@@ -813,7 +826,28 @@ impl App {
                 };
                 let issue = issues.iter().find(|issue| issue.step == id);
                 let noted = crate::plan::notes::numbers_on(plan, lantern_engine::NoteOn::Step(id));
-                let mut body = column![self.step_row(step, place, issue, None, &noted, false)];
+                let on = thing.place == Place::On;
+                // What is on is open on the spine: its pages, its player,
+                // or, for a slot for searching, the search inside it. Left
+                // for a detour, the step says where it was left.
+                let opened = match (on, &step.action) {
+                    (false, _) => None,
+                    _ if self.engine.0.off_plan().is_some() => None,
+                    (true, lantern_engine::Action::Live { .. }) if self.slot_waits() => {
+                        Some(self.spine_slot(step))
+                    }
+                    (true, _) => self.spine_now(),
+                };
+                let mut body = match opened {
+                    Some(opened) => column![opened],
+                    None => column![self.step_row(step, place, issue, None, &noted, false)],
+                };
+                if on && let Some(left) = self.left_words() {
+                    body = body.push(
+                        container(text(left).size(META).font(BOLD).color(p.tertiary))
+                            .padding(iced::Padding::default().left(10.0)),
+                    );
+                }
                 if thing.place == Place::On {
                     for (_, n, words) in
                         crate::plan::notes::on_step(plan, id, true, &|id| self.engine.0.reached(id))

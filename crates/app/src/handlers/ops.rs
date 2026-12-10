@@ -246,21 +246,16 @@ impl App {
             }
             // Without a search, Enter takes what the arrows are on in the
             // plan pane: a saved plan.
-            Op::Enter
-                if !self.searching()
-                    && self.plan_files.list_pick.is_some()
-                    && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) =>
-            {
+            Op::Enter if self.plan_files.list_pick.is_some() && self.plans_listed().is_some() => {
                 let Some(path) = self.plan_files.list_pick.take() else {
                     return Task::none();
                 };
-                let template = match &self.plan_files.plans.mode {
-                    files::Mode::Browsing(entries) => entries
+                let template = self.plans_listed().is_some_and(|entries| {
+                    entries
                         .iter()
                         .find(|entry| entry.path == path)
-                        .is_some_and(|entry| entry.summary.as_ref().is_ok_and(|s| s.template)),
-                    _ => false,
-                };
+                        .is_some_and(|entry| entry.summary.as_ref().is_ok_and(|s| s.template))
+                });
                 return self.switch_plan(if template {
                     Switch::FromTemplate(path)
                 } else {
@@ -275,8 +270,12 @@ impl App {
                     return live_search(stream);
                 }
                 // With nothing searched, Enter shows the selected plan step;
-                // while searching, the result.
-                if self.searching.search.text().is_empty() && self.cued().is_some() {
+                // while searching, the result. A show with no plan has no
+                // step to select: what it grew is history, not a plan.
+                if self.searching.search.text().is_empty()
+                    && !self.unplanned()
+                    && self.cued().is_some()
+                {
                     return self.op(Op::Take);
                 }
                 if self.searching.search.picked().is_none() {
@@ -418,6 +417,14 @@ impl App {
             // Without a search the arrows are the plan pane's: the kinds
             // of step while Add step is open, the saved plans in the list,
             // the steps in a plan.
+            // In a show of a plan, Home brings the spine back to now.
+            Op::PickFirst if !self.searching() && self.plays_a_plan() && self.spine_shown() => {
+                return self.back_to_now();
+            }
+            // In a show with no plan the arrows are the search's or the
+            // list of plans': the rows it grew draw no pick to move.
+            Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast
+                if !self.searching() && self.unplanned() && self.plans_listed().is_none() => {}
             Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast if !self.searching() => {
                 let go = go(op);
                 let around = |at: Option<usize>, len: usize| go.from(at, len);
@@ -431,8 +438,9 @@ impl App {
                     }
                     _ => Task::none(),
                 };
-                if let files::Mode::Browsing(entries) = &self.plan_files.plans.mode {
-                    let order = self.plan_files.plans.listed(entries);
+                if let Some(entries) = self.plans_listed() {
+                    // As the list draws them: on the spine, the plan open first.
+                    let order = self.plan_files.plans.listed(entries, self.unplanned());
                     let at = self
                         .plan_files
                         .list_pick
@@ -541,6 +549,12 @@ impl App {
                 }
             }
             Op::Search => {
+                // In a show with no plan the search and the list of plans
+                // take turns in one place on the spine: the list goes.
+                if self.unplanned() && self.plans_listed().is_some() {
+                    self.plan_files.plans.cancel();
+                    self.plan_files.list_pick = None;
+                }
                 self.searching.open = true;
                 self.end_inline_edit(true);
                 return Task::batch([
@@ -691,6 +705,11 @@ impl App {
                 self.side_panel.close_plan_settings();
                 self.plan_files.list_pick = None;
                 self.plan_files.plans.browse();
+                // In a show with no plan the list takes the search's
+                // place on the spine, and the arrows and Enter with it.
+                if self.unplanned() {
+                    self.searching.open = false;
+                }
             }
             // In the list of plans it's a new plan; in a plan, a new step.
             Op::New if matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) => {
@@ -730,11 +749,12 @@ impl App {
     pub(crate) fn clear_search(&mut self) -> Task<Message> {
         let engine = self.engine.0.clone();
         // With nothing else to let go of, Esc leaves the list of plans
-        // for the plan that's open.
+        // for the plan that's open, or in a show with no plan for the
+        // search.
         let idle = self.plan_files.importing.is_none() && !self.searching();
         if idle
             && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
-            && self.plan_files.plans.has_plan(&engine.plan())
+            && (self.unplanned() || self.plan_files.plans.has_plan(&engine.plan()))
         {
             self.plan_files.plans.cancel();
         }

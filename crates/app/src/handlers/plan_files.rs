@@ -336,6 +336,10 @@ impl App {
 
     /// Replaces the plan with `to`, asking first while the plan is running.
     pub(crate) fn switch_plan(&mut self, to: Switch) -> Task<Message> {
+        // In a show with no plan, a plan picked from its list plays.
+        if self.service.mode == crate::mode::Mode::Show && !self.plays_a_plan() {
+            return self.play_plan(to);
+        }
         if self.engine.0.current_step().is_some() {
             self.plan_files.plans.ask_to_leave(to);
             return Task::none();

@@ -35,9 +35,11 @@ use crate::ui::look::{
     self, BODY, BOLD, Edge, HEADING, Icon, MEDIUM, META, PILL, PILL_SMALL, Tone,
 };
 use crate::ui::palette::Palette;
-use crate::ui::widgets::{caption, chip, hinted, pill, primary_cta, rule, scrolling, single_line};
+use crate::ui::widgets::{caption, chip, hinted, pill, rule, scrolling, single_line};
 use crate::windows::WindowMsg;
 use crate::{App, Clicked, Message};
+
+mod spine;
 
 pub const SEARCH_BOX: &str = "search";
 pub const RESULTS: &str = "results";
@@ -62,6 +64,8 @@ const CENTRE_LEAST: f32 = 320.0;
 /// blackout, settings and what isn't ready): the plan's part of the strip
 /// leaves it this.
 const STRIP_RIGHT: f32 = 380.0;
+/// How much of the strip the plan's name has in a show, before the modes.
+const SHOW_HEADER: f32 = 300.0;
 /// About how wide the middle of the strip is while the stage is in use:
 /// the modes, and in a run the way out of it.
 const STRIP_MIDDLE: f32 = 340.0;
@@ -75,9 +79,10 @@ const START: &str = "Play the plan";
 /// No wider than it, so the strip keeps its places.
 const AGAIN_TO_START: &str = "Again to play";
 /// Blackout's button while the projector is black.
-const BLACKOUT_ON: &str = "● Blackout ON";
+/// While the projector is black, what Blackout's button says it does.
+const BLACKOUT_ON: &str = "Lift the black";
 /// How wide Blackout's button is, on or off: as wide as it is on.
-const BLACKOUT_WIDE: f32 = 150.0;
+const BLACKOUT_WIDE: f32 = 220.0;
 
 const SEAM_INSET: f32 = 20.0;
 
@@ -93,8 +98,6 @@ const SEARCH_PANEL: f32 = 460.0;
 /// The least the search panel is where it lies over the plan: all of it
 /// in a run, its edge while planning in a window too narrow for both.
 const SEARCH_LEAST: f32 = 300.0;
-/// How far in from the card's edge the search starts in a run.
-const RUN_SEARCH_INSET: f32 = 6.0;
 /// The least the plan keeps while planning with the search open: its
 /// rows' pictures, names and lengths, whole. The search narrows first,
 /// and then lies over the plan's edge rather than squeeze its rows.
@@ -115,16 +118,15 @@ pub enum Side {
 /// What a pane under the strip shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pane {
-    /// The plan's steps.
+    /// The plan's steps. In a show of a plan, the spine: the road the
+    /// show takes, with what is on open on it and the search on its line.
     Plan,
-    /// In Live, where the plan would be: what was shown.
+    /// In a show with no plan, the spine: what was shown, what is on, and
+    /// the search where the next thing shown goes.
     Session,
-    /// What the audience sees, large.
-    Stage,
-    /// In a run, beside the stage: what is picked, else what comes next.
-    Next,
-    /// In Live, beside the stage: what is picked, while something is.
-    Picked,
+    /// In a show, beside the spine: the show's clock, what is on the
+    /// projector, and the preview.
+    Side,
     /// The library, and the lenses on what is selected.
     Library,
     /// While planning: what is selected or picked, as it will look.
@@ -208,7 +210,8 @@ enum Strip {
 /// with its own width, and the centre with what they leave.
 #[derive(Debug, Clone, Copy)]
 struct Layout {
-    left: Beside,
+    /// In a show there is none: the spine is the centre.
+    left: Option<Beside>,
     centre: Pane,
     right: Beside,
     /// What the centre keeps before the sides narrow.
@@ -220,37 +223,30 @@ struct Layout {
 impl Layout {
     /// Each mode's panes. While planning, things come from the library on
     /// the left, go into the plan, and come out on the stage on the right.
-    /// In a show of a plan, `planned`, the plan is beside the stage it
-    /// drives; with none, what was shown is.
+    /// In a show the spine is the centre, the plan's road when `planned`
+    /// and what was shown when not, with the projector beside it.
     fn of(mode: crate::mode::Mode, planned: bool) -> Layout {
-        // "plan" and "stage" are the names layouts were kept under before
-        // each pane had its own.
-        let running = |left: Pane, right: Pane| Layout {
-            left: Beside {
-                pane: left,
-                full: 340.0,
-                least: 280.0,
-                kept: "plan",
-            },
-            centre: Pane::Stage,
+        let showing = |centre: Pane| Layout {
+            left: None,
+            centre,
             right: Beside {
-                pane: right,
-                full: 280.0,
-                least: 220.0,
-                kept: "stage",
+                pane: Pane::Side,
+                full: 440.0,
+                least: 320.0,
+                kept: "show-side",
             },
-            room: 560.0,
+            room: 640.0,
             apart: Apart::Lines,
             strip: Strip::Showing,
         };
         match mode {
             crate::mode::Mode::Plan => Layout {
-                left: Beside {
+                left: Some(Beside {
                     pane: Pane::Library,
                     full: 264.0,
                     least: 244.0,
                     kept: "library",
-                },
+                }),
                 centre: Pane::Plan,
                 right: Beside {
                     pane: Pane::Preview,
@@ -262,9 +258,8 @@ impl Layout {
                 apart: Apart::Brightness,
                 strip: Strip::Planning,
             },
-            crate::mode::Mode::Show if planned => running(Pane::Plan, Pane::Next),
-            // What was shown has the plan's place, and its width.
-            crate::mode::Mode::Show => running(Pane::Session, Pane::Picked),
+            crate::mode::Mode::Show if planned => showing(Pane::Plan),
+            crate::mode::Mode::Show => showing(Pane::Session),
         }
     }
 
@@ -272,10 +267,11 @@ impl Layout {
     /// wide: their full widths while the centre has its room, then both
     /// narrower by the same share, down to their least.
     fn widths(&self, width: f32) -> (f32, f32) {
-        let (left, right) = (self.left, self.right);
-        let share = ((width - self.room) / (left.full + right.full)).min(1.0);
+        let right = self.right;
+        let (full, least) = self.left.map_or((0.0, 0.0), |left| (left.full, left.least));
+        let share = ((width - self.room) / (full + right.full)).min(1.0);
         (
-            (left.full * share).max(left.least).round(),
+            (full * share).max(least).round(),
             (right.full * share).max(right.least).round(),
         )
     }
@@ -284,8 +280,9 @@ impl Layout {
     /// each pane's padding, and the handles between them.
     fn between(&self) -> f32 {
         2.0 * self.apart.frame()
-            + 2.0 * self.left.pane.padding()
-            + GAP
+            + self
+                .left
+                .map_or(0.0, |left| 2.0 * left.pane.padding() + GAP)
             + 2.0 * self.centre.padding()
             + SEAM_GRIP
             + 2.0 * self.right.pane.padding()
@@ -345,8 +342,6 @@ fn fitting(room: f32, parts: impl IntoIterator<Item = f32>) -> usize {
 /// How much of the dashboard's ground lies over the live monitor while the
 /// stage window is closed.
 const CLOSED_DIM: f32 = 0.6;
-/// What the stage pane's estimate of its own height may be short by.
-const FIT_SLACK: f32 = 24.0;
 /// How wide a result's thumbnail is.
 const RESULT_THUMB: f32 = 96.0;
 
@@ -369,7 +364,8 @@ impl App {
                 .get(side.kept)
                 .map_or(width, |w| w.clamp(PANE_LEAST, PANE_MOST))
         };
-        let (left, right) = (dragged(layout.left, left), dragged(layout.right, right));
+        let left = layout.left.map_or(0.0, |side| dragged(side, left));
+        let right = dragged(layout.right, right);
         let most = |other: f32| layout.most_beside(window, other);
         (left.min(most(right)), right.min(most(left)))
     }
@@ -377,40 +373,47 @@ impl App {
     /// How wide the left pane is, its padding and all. The strip's part
     /// over it is as wide.
     fn left_width(&self) -> f32 {
-        self.side_widths().0 + 2.0 * self.layout().left.pane.padding()
+        self.side_widths().0
+            + self
+                .layout()
+                .left
+                .map_or(0.0, |left| 2.0 * left.pane.padding())
     }
 
     /// The right pane's width: what it shows, or the room it gives the
     /// search while that is open over it.
     fn side_width(&self) -> f32 {
-        if self.searching.open && !self.search_over_plan() {
+        if self.searching.open && !self.spine_shown() {
             self.search_room()
         } else {
             self.side_widths().1
         }
     }
 
-    /// Whether the search lies over the plan rather than over the pane
-    /// beside the stage: in a run, where the live picture and what comes
-    /// next stay in view while it's open.
-    fn search_over_plan(&self) -> bool {
-        self.plays_a_plan()
+    /// Whether the spine is on screen: in a show, unless its plan is
+    /// unlocked for a change, when the plan's editable list is. Then the
+    /// search is a row on the spine, where what it shows would go in,
+    /// and Home brings it back to now; otherwise the search is a panel
+    /// dropped from the strip.
+    pub(crate) fn spine_shown(&self) -> bool {
+        self.service.mode == crate::mode::Mode::Show && !self.can_edit()
     }
 
-    /// The search panel's left and right edges: in a run from the card's
-    /// edge across the plan, otherwise clear of the strip's round end.
+    /// Whether the road of a show of a plan is drawn now: the spine is
+    /// shown, and the settings aren't over the panes. What the reading
+    /// line waits for ([`keep_reading_line`](Self::keep_reading_line)).
+    pub(crate) fn road_drawn(&self) -> bool {
+        self.plays_a_plan() && self.spine_shown() && self.settings.is_none()
+    }
+
+    /// The search panel's left and right edges, clear of the strip's
+    /// round end.
     fn search_span(&self) -> (f32, f32) {
         let window = self.windows.dashboard_size.width;
-        match self.search_over_plan() {
-            true => {
-                let left = EDGE + RUN_SEARCH_INSET;
-                (left, (EDGE + self.left_width()).max(left + SEARCH_LEAST))
-            }
-            false => (
-                window - EDGE - CARD_PADDING - self.search_width() + look::SHOULDER,
-                window - EDGE - STRIP / 2.0 - look::SHOULDER,
-            ),
-        }
+        (
+            window - EDGE - CARD_PADDING - self.search_width() + look::SHOULDER,
+            window - EDGE - STRIP / 2.0 - look::SHOULDER,
+        )
     }
 
     /// Whether the search panel shows what is previewed and what can be
@@ -454,10 +457,15 @@ impl App {
         let layout = self.layout();
         let window = self.windows.dashboard_size.width;
         let (pane, width) = match side {
-            Side::Left => (
-                layout.left,
-                x.map(|x| x - layout.apart.frame() - 2.0 * layout.left.pane.padding()),
-            ),
+            Side::Left => {
+                let Some(left) = layout.left else {
+                    return;
+                };
+                (
+                    left,
+                    x.map(|x| x - layout.apart.frame() - 2.0 * left.pane.padding()),
+                )
+            }
             Side::Right => (
                 layout.right,
                 x.map(|x| window - x - layout.apart.frame() - layout.right.pane.padding()),
@@ -576,7 +584,7 @@ impl App {
         let mut layers = stack![window];
         // The search drops from the strip: over the room the stage's card
         // leaves it beside the live picture, or in a run over the plan.
-        if self.searching.open && self.settings.is_none() {
+        if self.searching.open && self.settings.is_none() && !self.spine_shown() {
             let size = self.windows.dashboard_size;
             // It hangs from the strip's straight underside, clear of its
             // round end, and is as tall as what's in it up to the window's
@@ -599,16 +607,13 @@ impl App {
                 ),
             );
             // The panel first, so its shadow falls on the cards and not
-            // on its own shoulders or the strip. Over the plan it starts
-            // at the card's edge, with no room for a shoulder there.
+            // on its own shoulders or the strip.
             layers = layers.push(pin(panel).x(left).y(top));
-            if !self.search_over_plan() {
-                layers = layers.push(
-                    pin(look::shoulder(true, colour))
-                        .x(left - look::SHOULDER)
-                        .y(top),
-                );
-            }
+            layers = layers.push(
+                pin(look::shoulder(true, colour))
+                    .x(left - look::SHOULDER)
+                    .y(top),
+            );
             layers = layers.push(pin(look::shoulder(false, colour)).x(right).y(top));
         }
         // The strip, over all of that: what drops from it comes out from
@@ -1178,7 +1183,10 @@ impl App {
         };
         let right_wide = [
             if clock_shown { clock_wide } else { 0.0 },
-            tool_wide(if search_named { "Search" } else { "" }),
+            match self.spine_shown() {
+                true => 0.0,
+                false => tool_wide(if search_named { "Search" } else { "" }),
+            },
             tool_wide(stage_label),
             act_wide,
             TOOL,
@@ -1198,8 +1206,9 @@ impl App {
                 (self.centre_middle() - crate::mode::SWITCH / 2.0 - EDGE - 12.0)
                     .min(wide - 2.0 * EDGE - 24.0 - beside)
             }
-            Strip::Showing => (self.left_width() + layout.apart.frame() - EDGE - 8.0)
-                .min(wide - 2.0 * EDGE - 16.0 - STRIP_RIGHT - STRIP_MIDDLE),
+            Strip::Showing => {
+                SHOW_HEADER.min(wide - 2.0 * EDGE - 16.0 - STRIP_RIGHT - STRIP_MIDDLE)
+            }
         }
         .max(120.0);
         // What is left between the name and the right end, less the modes,
@@ -1284,17 +1293,20 @@ impl App {
         } else {
             Tone::Plain
         };
-        right = right.push(hinted(
-            p,
-            tool(
-                Icon::Search,
-                if search_named { "Search" } else { "" },
-                search_tone,
-                op(Op::Search),
-            ),
-            keys::with_key("Search", Op::Search),
-            tooltip::Position::Bottom,
-        ));
+        // In a show the search is on the spine.
+        if !self.spine_shown() {
+            right = right.push(hinted(
+                p,
+                tool(
+                    Icon::Search,
+                    if search_named { "Search" } else { "" },
+                    search_tone,
+                    op(Op::Search),
+                ),
+                keys::with_key("Search", Op::Search),
+                tooltip::Position::Bottom,
+            ));
+        }
         // The stage window: lit while it is open. Closed with a service
         // or Live going, nothing reaches the projector: it is the alarm's
         // colour, and the picture's label says so in words.
@@ -1374,10 +1386,13 @@ impl App {
                     p,
                     button(
                         container(
-                            text(if blackout { BLACKOUT_ON } else { "Blackout" })
-                                .size(BODY)
-                                .font(MEDIUM)
-                                .wrapping(text::Wrapping::None),
+                            text(keys::with_key(
+                                if blackout { BLACKOUT_ON } else { "Blackout" },
+                                Op::Blackout,
+                            ))
+                            .size(BODY)
+                            .font(MEDIUM)
+                            .wrapping(text::Wrapping::None),
                         )
                         .center_x(Fill),
                     )
@@ -1419,16 +1434,27 @@ impl App {
             tooltip::Position::Bottom,
         ));
         // The plan's name and buttons, or in a show with none, that it is
-        // the show's own, unsaved.
+        // the show's own, unsaved: pressed, the plans to play instead.
         let header: Element<'_, Message> = match self.unplanned() {
-            true => container(
-                text("Unsaved show")
-                    .size(HEADING)
-                    .font(BOLD)
-                    .color(p.on_surface_variant),
-            )
-            .padding([4, 8])
-            .into(),
+            true => hinted(
+                p,
+                button(
+                    row![
+                        text("Unsaved show").size(HEADING).font(BOLD),
+                        text(format!("· {}", keys::label(Op::Open)))
+                            .size(META)
+                            .color(p.on_surface_variant),
+                        look::icon(Icon::Down, 14.0, p.on_surface_variant),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                )
+                .padding([6, 12])
+                .on_press(op(Op::Open))
+                .style(look::pill(p, Tone::Plain)),
+                "Play a plan instead".to_string(),
+                tooltip::Position::Bottom,
+            ),
             _ => self.plan_header(&plan, layout.strip == Strip::Planning, header_room),
         };
         let strip = row![
@@ -1503,6 +1529,8 @@ impl App {
                     };
                     (chip(p, &sources, Tone::Plain), placeholder)
                 }
+                // On the spine the box says where a take goes.
+                _ if self.spine_shown() => (Space::new().into(), self.spine_placeholder()),
                 // The whole hint only where it fits.
                 _ if self.search_width() < 520.0 => (
                     Space::new().into(),
@@ -1946,13 +1974,15 @@ impl App {
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
         };
         let left = self.side_widths().0;
-        let right = match self.searching.open && !self.search_over_plan() {
+        let right = match self.searching.open && !self.spine_shown() {
             true => Some(Space::new().width(self.search_room()).into()),
             false => self.pane(layout.right.pane, self.side_width(), timing),
         };
         let mut panes = row![].height(Fill);
-        if let Some(content) = self.pane(layout.left.pane, left, timing) {
-            let padding = layout.left.pane.padding();
+        if let Some(side) = layout.left
+            && let Some(content) = self.pane(side.pane, left, timing)
+        {
+            let padding = side.pane.padding();
             panes = panes
                 .push(
                     container(content)
@@ -1988,70 +2018,12 @@ impl App {
         Some(match pane {
             Pane::Plan => self.plan_pane(width, timing),
             Pane::Session => self.session_pane(),
-            Pane::Stage => self.stage_pane(width),
-            // What Enter or PgDn would show: the result or step being
-            // looked at, or the plan's next step.
-            Pane::Next => beside(
-                if self.next_previews() {
-                    self.preview_section()
-                } else {
-                    self.next_section()
-                },
-                width,
-            )
-            .height(Fill)
-            .into(),
-            // No plan to say what is next.
-            Pane::Picked => {
-                self.stage.preview.as_ref()?;
-                beside(self.preview_section(), width).into()
-            }
+            Pane::Side => self.show_side(width, timing),
             Pane::Library => self.side_panel(width),
             // While planning, nothing is on the projector: the picture here
             // is what is being looked at, seen on this screen only.
             Pane::Preview => self.plan_preview(width),
         })
-    }
-
-    /// What the audience sees, large, in a pane `width` wide.
-    fn stage_pane(&self, width: f32) -> Element<'_, Message> {
-        let p = self.palette;
-        let mut live = self.on_stage_section();
-        // The picture is 16:9 of its column where the card is tall enough
-        // for the rest too; in a shorter one it takes what the rest leaves.
-        let scene = self.stage.program.as_ref();
-        let rest = [
-            (true, 36.0 + PILL),
-            (scene.is_some(), 36.0),
-            (
-                self.stage
-                    .picture()
-                    .is_some_and(|s| self.slide_strip(s).is_some()),
-                STRIP_HEIGHT,
-            ),
-            (scene.is_some_and(|s| s.timed().is_some()), PILL),
-        ]
-        .iter()
-        .filter(|(there, _)| *there)
-        .map(|(_, height)| height)
-        .sum::<f32>()
-            + 10.0 * live.len() as f32
-            + FIT_SLACK;
-        let room =
-            self.windows.dashboard_size.height - 2.0 * EDGE - STRIP - GAP - 2.0 * CARD_PADDING;
-        let full = (width * 9.0 / 16.0).round();
-        let monitor = std::mem::replace(&mut live[1], Space::new().into());
-        let slot = container(monitor).width(Fill);
-        live[1] = if rest + full <= room {
-            slot.height(full).into()
-        } else {
-            slot.height(Fill).into()
-        };
-        let mut live = column(live).spacing(10).width(Fill).height(Fill);
-        for problem in self.problems() {
-            live = live.push(text(problem).size(META).color(p.error));
-        }
-        live.into()
     }
 
     /// The stage window should be open by the mode and the screens, and
@@ -2062,13 +2034,15 @@ impl App {
             && self.stage_expected()
     }
 
-    fn on_stage_section(&self) -> Vec<Element<'_, Message>> {
+    /// What the projector is doing, in a chip: live, black, empty, or
+    /// that the stage window is closed or gone.
+    pub(crate) fn on_stage_chip(&self) -> Element<'_, Message> {
         let p = self.palette;
         let scene = self.stage.program.as_ref();
         let blackout = self.stage.blackout;
         // With the stage window closed nothing here is in front of anyone.
         let closed = self.windows.stage.is_none() && self.service.mode != crate::mode::Mode::Plan;
-        let state = match (scene, blackout) {
+        match (scene, blackout) {
             _ if closed && self.windows.stage_lost => chip(p, "the projector is gone", Tone::Alarm),
             _ if closed && self.stage_missing() => chip(p, "the stage is closed", Tone::Alarm),
             // No second screen: this picture is all there is to see.
@@ -2081,24 +2055,16 @@ impl App {
             // Without a program the projector still shows the look's image.
             (None, false) if self.look.image.is_some() => chip(p, "background", Tone::Plain),
             (None, false) => chip(p, "empty", Tone::Plain),
-        };
-        let mut says = row![state, Space::new().width(Fill)].align_y(Alignment::Center);
-        // The phone moved the stage a moment ago: it wasn't this keyboard.
-        if self.motion.by_phone() {
-            says = says.push(
-                container(
-                    row![
-                        look::icon(Icon::Phone, 12.0, p.tertiary),
-                        text("from the phone").size(META).font(BOLD),
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center),
-                )
-                .padding([3, 10])
-                .style(look::chip(p, Tone::Live)),
-            );
         }
-        let mut section: Vec<Element<'_, Message>> = vec![says.into()];
+    }
+
+    /// What the audience sees, as a monitor: ringed while it is in front
+    /// of them, dimmed while the stage window is closed.
+    pub(crate) fn on_stage_picture(&self) -> Element<'_, Message> {
+        let p = self.palette;
+        let scene = self.stage.program.as_ref();
+        let blackout = self.stage.blackout;
+        let closed = self.windows.stage.is_none() && self.service.mode != crate::mode::Mode::Plan;
         // The ring says it is in front of everyone: with the stage window
         // closed it isn't, so there is none.
         let on_air = match closed {
@@ -2179,72 +2145,14 @@ impl App {
             .into(),
             false => live,
         };
-        // What was just taken comes over from Up next and settles.
-        section.push(match self.motion.ring() {
+        // What was just taken comes over from the preview and settles.
+        match self.motion.ring() {
             Some(t) => iced::widget::float(live)
                 .scale(0.94 + 0.06 * t)
-                .translate(move |_, _| iced::Vector::new(48.0 * (1.0 - t), 0.0))
+                .translate(move |_, _| iced::Vector::new(0.0, 48.0 * (1.0 - t)))
                 .into(),
             None => live,
-        });
-        if let Some(scene) = scene {
-            section.push(self.caption(scene));
-            // Under a sound, the slides are those of the picture it plays
-            // over: they go on turning.
-            if let Some(strip) = self.stage.picture().and_then(|s| self.slide_strip(s)) {
-                section.push(strip);
-            }
-            if let Some(attachments) = self.attachments(scene) {
-                section.push(attachments);
-            }
-            if let Some(timed) = scene.timed() {
-                section.push(self.transport(timed));
-            }
-            if let Some(back) = self.back_to_slides() {
-                section.push(back);
-            }
         }
-        if let Some(apart) = self.apart_line() {
-            section.push(apart);
-        }
-        // Blackout is in the strip; what's left here empties the stage,
-        // and puts back what the last take took off, saying what.
-        let undo: Element<'_, Message> = match self.undo_take_words() {
-            Some(words) => pill(
-                p,
-                &words,
-                Tone::Plain,
-                PILL,
-                Some(Message::Key {
-                    op: Op::Undo,
-                    only_if_empty: false,
-                }),
-            )
-            .into(),
-            None => Space::new().into(),
-        };
-        section.push(
-            row![
-                container(undo).width(Fill).clip(true),
-                hinted(
-                    p,
-                    pill(
-                        p,
-                        "Clear the stage",
-                        Tone::Plain,
-                        PILL,
-                        scene.is_some().then_some(Message::Key {
-                            op: Op::Clear,
-                            only_if_empty: false,
-                        })
-                    ),
-                    keys::with_key("Take it off the projector", Op::Clear),
-                    tooltip::Position::Top,
-                ),
-            ]
-            .into(),
-        );
-        section
     }
 
     /// What is being looked at, beside the stage in a show and at
@@ -2616,112 +2524,6 @@ impl App {
         (!pick.shows_same(shown)).then_some((step, pick))
     }
 
-    fn next_section(&self) -> Vec<Element<'_, Message>> {
-        let p = self.palette;
-        // Off the plan, what matters is the way back: the step the plan is
-        // waiting at, and a button that shows it again.
-        if let Some(step) = self.engine.0.off_plan() {
-            // One way on, on the clicker: through what is shown on the
-            // fly, then back to where the plan was left. While the detour
-            // has slides left, going straight back is a button of its own.
-            let (label, moves) = self.next_label();
-            let mut section = vec![
-                heading(p, "The plan is waiting"),
-                self.step_picture(&step, Edge::Ring(p.primary)),
-                single_line(step.label.clone()).size(BODY).font(BOLD).into(),
-            ];
-            let back = crate::press::NextPress::BackToPlan(String::new());
-            if !matches!(self.next_press(), crate::press::NextPress::BackToPlan(_)) {
-                section.push(
-                    pill(
-                        p,
-                        &back.words(),
-                        Tone::Plain,
-                        PILL,
-                        Some(Message::Show(ShowMsg::Resume)),
-                    )
-                    .width(Fill)
-                    .into(),
-                );
-            }
-            section.push(Space::new().height(Fill).into());
-            section.push(
-                primary_cta(p, None, &label, moves.then_some(op(Op::Next)))
-                    .width(Fill)
-                    .into(),
-            );
-            return section;
-        }
-        let next = self.engine.0.up_next();
-        // Its heading wears the rail's mark for what is next, and counts
-        // down when the step on now goes on by itself.
-        let ring = container(Space::new().width(10).height(10)).style(move |_| container::Style {
-            border: iced::Border {
-                color: p.tertiary,
-                width: 2.0,
-                radius: 5.0.into(),
-            },
-            ..container::Style::default()
-        });
-        let mut head = row![ring, heading(p, "Up next"), Space::new().width(Fill)]
-            .spacing(8)
-            .align_y(Alignment::Center);
-        if let Some(left) = self.goes_on_in().filter(|_| next.is_some()) {
-            head = head
-                .push(look::icon(Icon::Joined, 13.0, p.tertiary))
-                .push(text(length::clock(left)).size(META).color(p.tertiary));
-        }
-        let mut section: Vec<Element<'_, Message>> = vec![head.into()];
-        section.push(match &next {
-            Some(step) => self.step_picture(step, Edge::Ring(p.primary)),
-            // Nothing next isn't always the end: there may be no plan, or
-            // one with nothing in it to show yet.
-            None => {
-                let plan = self.engine.0.plan();
-                let steps = plan.steps().iter().any(|step| !step.is_section());
-                empty_monitor(
-                    p,
-                    if !self.plan_files.plans.has_plan(&plan) {
-                        "No plan open"
-                    } else if !steps {
-                        "This plan has no steps yet"
-                    } else {
-                        "The end of the plan"
-                    },
-                    Edge::None,
-                )
-            }
-        });
-        if let Some(step) = &next {
-            section.push(single_line(step.label.clone()).size(BODY).font(BOLD).into());
-            // What is noted of it, read before it comes: and of a section
-            // it begins.
-            let plan = self.engine.0.plan();
-            let reached = |id| self.engine.0.reached(id);
-            let mut noted = crate::plan::notes::on_step(&plan, step.id, true, &reached);
-            noted.retain(|(note, ..)| {
-                plan.note(*note).is_some_and(|note| {
-                    note.on
-                        .iter()
-                        .all(|on| matches!(on, lantern_engine::NoteOn::Step(_)))
-                })
-            });
-            for (_, n, words) in noted {
-                section.push(crate::plan::notes::said(p, n, words));
-            }
-        }
-        // The one solid button of a run, at the foot of its pane where
-        // the hand finds it.
-        let (label, moves) = self.next_label();
-        section.push(Space::new().height(Fill).into());
-        section.push(
-            primary_cta(p, None, &label, moves.then_some(op(Op::Next)))
-                .width(Fill)
-                .into(),
-        );
-        section
-    }
-
     /// A sound playing apart from the program that the step `id` set: in
     /// the bed, or as the background track.
     pub(crate) fn apart_of(&self, id: StepId) -> Option<&Scene> {
@@ -2816,13 +2618,20 @@ impl App {
         let key = keys::label(Op::Enter);
         Some(match self.engine.0.on_enter() {
             lantern_engine::Enter::Show => (format!("{key} shows it"), true),
-            lantern_engine::Enter::LineUp
-                if self.searching.search.picked().is_some() && self.stage.preview.is_some() =>
-            {
+            lantern_engine::Enter::LineUp if self.lined_up() => {
                 (format!("{key} again shows it"), false)
             }
             lantern_engine::Enter::LineUp => (format!("{key} lines it up"), false),
         })
+    }
+
+    /// Whether a result is lined up in a show of a plan: picked, in the
+    /// preview, and Enter lines up there, so the next Enter shows it.
+    pub(crate) fn lined_up(&self) -> bool {
+        self.service.mode == crate::mode::Mode::Show
+            && self.engine.0.on_enter() == lantern_engine::Enter::LineUp
+            && self.searching.search.picked().is_some()
+            && self.stage.preview.is_some()
     }
 
     /// The undo of a take, as its button says it: "Undo take · put back
@@ -3315,7 +3124,7 @@ impl App {
         if count < 2 {
             return None;
         }
-        let labels = self.slide_labels(scene, count);
+        let labels = self.slide_labels(&scene.resource, count);
         let chips = labels.into_iter().enumerate().map(|(n, label)| {
             let tone = if n == *frame {
                 Tone::Selected
@@ -3354,16 +3163,15 @@ impl App {
 const STRIP_HEIGHT: f32 = 96.0;
 
 impl App {
-    /// A name for each of the `count` slides of `scene`: a passage's by
+    /// A name for each of the `count` slides of `resource`: a passage's by
     /// its verses, a text's by its stanzas, anything else by number.
-    fn slide_labels(&self, scene: &Scene, count: usize) -> Vec<String> {
-        let verses: Vec<String> = scene
-            .resource
+    fn slide_labels(&self, resource: &Resource, count: usize) -> Vec<String> {
+        let verses: Vec<String> = resource
             .meta
             .get("verses")
             .map(|list| list.split(',').map(|v| v.trim().to_string()).collect())
             .unwrap_or_default();
-        let labels = match scene.resource.location.as_text() {
+        let labels = match resource.location.as_text() {
             Some(body) => self.slides.labels(body, &verses),
             None => Vec::new(),
         };
@@ -3376,24 +3184,41 @@ impl App {
     /// What the preview holds, slide by slide or page by page, as far as
     /// it is loaded already: a PDF is never opened here for it.
     fn frames(&self) -> Vec<Frame<'_>> {
-        let Some(scene) = self.stage.preview.as_ref() else {
-            return Vec::new();
-        };
-        match (
-            self.media.preloaded(&scene.resource.id),
-            scene.resource.location.as_text(),
-        ) {
+        match self.stage.preview.as_ref() {
+            Some(scene) => self.frames_of(scene),
+            None => Vec::new(),
+        }
+    }
+
+    /// What `scene` holds, slide by slide or page by page, as far as it
+    /// is loaded already: on stage, or ready to go on.
+    fn frames_of<'a>(&'a self, scene: &Scene) -> Vec<Frame<'a>> {
+        self.frames_in(&scene.resource, Some(scene.id))
+    }
+
+    /// What `resource` holds, slide by slide or page by page, as far as
+    /// it is loaded: as the stage has it in `scene`, or kept ready.
+    fn frames_in<'a>(
+        &'a self,
+        resource: &Resource,
+        scene: Option<lantern_engine::SceneId>,
+    ) -> Vec<Frame<'a>> {
+        let loaded = scene
+            .and_then(|scene| self.media.content(scene))
+            .filter(|content| matches!(content, Content::Pages(_)))
+            .or_else(|| self.media.preloaded(&resource.id));
+        match (loaded, resource.location.as_text()) {
             (Some(Content::Pages(pages)), _) => pages.iter().map(Frame::Page).collect(),
             (_, Some(body)) => {
                 let slides = self.slides.slides(body);
-                let names = self.slide_labels(scene, slides.len());
+                let names = self.slide_labels(resource, slides.len());
                 slides
                     .iter()
                     .zip(names)
                     .enumerate()
                     .map(|(n, (body, name))| Frame::Slide {
                         body: body.clone(),
-                        kind: self.slide_kind(&scene.resource, n),
+                        kind: self.slide_kind(resource, n),
                         name,
                     })
                     .collect()
@@ -3881,7 +3706,10 @@ mod tests {
     fn blackout_is_as_wide_off_as_on() {
         use super::{BLACKOUT_ON, BLACKOUT_WIDE};
         use crate::ui::look::BODY;
-        let on = crate::ui::widgets::steady(BLACKOUT_ON, BODY) + 28.0;
+        let on = crate::ui::widgets::steady(
+            &crate::keys::with_key(BLACKOUT_ON, crate::keys::Op::Blackout),
+            BODY,
+        ) + 28.0;
         assert!(on <= BLACKOUT_WIDE, "{on} > {BLACKOUT_WIDE}");
     }
 
@@ -3898,24 +3726,16 @@ mod tests {
     }
 
     #[test]
-    fn the_side_panes_narrow_together_and_stop_at_their_least() {
+    fn shows_side_narrows_only_once_the_spine_is_at_its_least() {
         use super::Layout;
         use crate::mode::Mode;
         for planned in [true, false] {
             let panes = Layout::of(Mode::Show, planned);
-            assert_eq!(panes.widths(1920.0), (340.0, 280.0));
-            assert_eq!(
-                panes.widths(1180.0),
-                (340.0, 280.0),
-                "the live picture has its room"
-            );
-            let (plan, side) = panes.widths(1100.0);
-            assert!(plan < 340.0 && side < 280.0, "{plan} {side}");
-            assert_eq!(
-                panes.widths(300.0),
-                (280.0, 220.0),
-                "never below their least"
-            );
+            assert_eq!(panes.widths(1920.0), (0.0, 440.0), "no pane on the left");
+            assert_eq!(panes.widths(1100.0).1, 440.0, "the projector has its room");
+            let side = panes.widths(1000.0).1;
+            assert!((320.0..440.0).contains(&side), "{side}");
+            assert_eq!(panes.widths(300.0), (0.0, 320.0), "never below its least");
         }
     }
 
@@ -3925,8 +3745,12 @@ mod tests {
         use crate::mode::Mode;
         let planning = Layout::of(Mode::Plan, false);
         assert_eq!(
-            (planning.left.pane, planning.centre, planning.right.pane),
-            (Pane::Library, Pane::Plan, Pane::Preview),
+            (
+                planning.left.map(|left| left.pane),
+                planning.centre,
+                planning.right.pane
+            ),
+            (Some(Pane::Library), Pane::Plan, Pane::Preview),
             "from the library, into the plan, out to the stage"
         );
         let (library, preview) = planning.widths(1280.0);
@@ -3945,9 +3769,11 @@ mod tests {
         );
         // A margin dragged while planning keeps its width apart from a
         // run's panes.
-        let run = Layout::of(Mode::Show, true);
-        for kept in [planning.left.kept, planning.right.kept] {
-            assert!(![run.left.kept, run.right.kept].contains(&kept), "{kept}");
+        let show = Layout::of(Mode::Show, true);
+        assert!(show.left.is_none(), "Show is the spine and its side");
+        let planned = planning.left.map(|left| left.kept);
+        for kept in [planned.unwrap(), planning.right.kept] {
+            assert_ne!(show.right.kept, kept);
         }
     }
 

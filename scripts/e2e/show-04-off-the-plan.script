@@ -1,0 +1,33 @@
+# Design state 04: off the plan. A second Enter shows what was lined up;
+# the spine says it is off the plan, where the plan was left, and that
+# the next press goes back there.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
+section 15 Worship
+add fixtures/image.png
+add fixtures/pages.pdf
+section 25 Word
+slot !b juan 3:16-18
+add fixtures/photo.jpg
+add fixtures/video.mp4
+wait 1500
+mode start
+wait 1000
+# Begin, then page 2 of the PDF, as a clicker would.
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 1000
+type juan 3:16
+wait 2500
+press enter
+wait 800
+press enter
+wait 1500
+press escape
+press escape
+wait 500
+shot 04-off-the-plan
+quit

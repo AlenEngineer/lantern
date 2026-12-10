@@ -24,8 +24,8 @@ use crate::plan::files::{self, PlanFilesMsg};
 use crate::plan::rail;
 use crate::press::NextPress;
 use crate::run::road;
-use crate::ui::look::{self, BODY, BOLD, Icon, MEDIUM, META, PILL, Tone};
-use crate::ui::widgets::{chip, hinted, pill, single_line};
+use crate::ui::look::{self, BODY, BOLD, MEDIUM, META, PILL, Tone};
+use crate::ui::widgets::{hinted, pill};
 use crate::{App, Message, log};
 
 /// What the mode in force holds: which it is, the service's place and
@@ -33,6 +33,9 @@ use crate::{App, Message, log};
 pub(crate) struct ModeState {
     /// What Lantern is being used for: planning, or showing.
     pub(crate) mode: Mode,
+    /// The spine is to scroll what is on to its reading line once it is
+    /// laid out: the show moved on, or it was asked to come back to now.
+    pub(crate) reading: bool,
     /// The running plan is unlocked for a change, and the step the service
     /// was at when it was: it locks again when the service moves on.
     pub(crate) unlocked: Option<Option<StepId>>,
@@ -96,6 +99,8 @@ pub(crate) enum ModeMsg {
     Keep(lantern_engine::ShowId, bool),
     /// Keeps the plan a show with no plan grew as a plan of its own.
     SaveSession,
+    /// Scrolls the spine back to what is on, at its reading line.
+    BackToNow,
     /// Rehearse a section, or the plan (`None`), in the preview; or stop.
     Rehearse(Option<StepId>),
     /// The rehearsal goes on to its next step now.
@@ -148,6 +153,7 @@ impl ModeState {
             waiting: Vec::new(),
             just_ended: None,
             kept: None,
+            reading: false,
         }
     }
 }
@@ -309,6 +315,11 @@ fn note_card<'a>(
         .into()
 }
 
+/// Whether `plan` has a step to show: one that isn't a section.
+fn playable(plan: &Plan) -> bool {
+    plan.steps().iter().any(|step| !step.is_section())
+}
+
 /// The most the list of older shows waiting for an answer grows to
 /// before it scrolls: about three of them, and never past a quarter of
 /// the window, so a short window keeps its room for the plan. Fewer take
@@ -461,6 +472,8 @@ impl App {
             Mode::Plan => Ok(op),
             // The plan a show with no plan grew is kept with Save.
             Mode::Show if !planned && op == Op::Save => Ok(op),
+            // Its list of plans is where a plan is played from.
+            Mode::Show if !planned && op == Op::Open => Ok(op),
             Mode::Show if !planned && (edits || manages || op == Op::Unlock) => Err(NO_PLAN),
             Mode::Show if !planned => Ok(op),
             Mode::Show if manages => Err("end the show first"),
@@ -546,7 +559,7 @@ impl App {
                 // Whatever was on the projector goes with the mode that
                 // put it there, and a show with no plan ends with it.
                 if self.service.mode == Mode::Show {
-                    self.finish_show();
+                    self.finish_show(true);
                 } else {
                     self.engine.0.clear();
                     self.engine.0.clear_preview();
@@ -581,16 +594,16 @@ impl App {
         Task::none()
     }
 
-    /// Whether the plan open has a step to show.
+    /// Whether the plan open has a step to show: the plan as prepared,
+    /// never the one a show with no plan grows.
     pub(crate) fn has_steps(&self) -> bool {
-        self.engine
-            .0
-            .read_plan(|plan| plan.steps().iter().any(|step| !step.is_section()))
+        self.engine.0.read_prepared(playable)
     }
 
     /// Starts recording a show: of the plan as prepared, whose file is
     /// `Some(file)`, or with `None` one with no plan, that grows one.
     pub(crate) fn begin_show(&mut self, file: Option<Option<std::path::PathBuf>>) {
+        self.leave_plan_files();
         let started = match file {
             Some(file) => self.engine.0.start_show(file),
             None => self.engine.0.start_show_without_plan(),
@@ -601,16 +614,29 @@ impl App {
         }
     }
 
-    /// Ends the show running: the projector is emptied, `Ended` goes in
-    /// its log, and the plan as prepared runs again. Where its copy of the
-    /// plan was changed and the change not answered yet (a show of a plan
-    /// made, edits to it; a show with no plan, the plan it grew, unless it
-    /// was kept as it is), it waits for its answer, asked on the End card
-    /// ([`ModeState::just_ended`]).
-    fn finish_show(&mut self) {
+    /// What planning left open, put away for a show: every field still
+    /// being typed ends (Show draws none of them, and one left open
+    /// would take the keys), a plan's name kept as Enter would; and the
+    /// plan's file goes back to plain (the list of plans closes, a show
+    /// lists them only when asked, Ctrl+O, and an ask about switching
+    /// plans is let go).
+    fn leave_plan_files(&mut self) {
+        self.end_inline_edit(true);
+        self.plan_files.plans.cancel();
+    }
+
+    /// Ends the show running: the projector is emptied unless not
+    /// `empty`, `Ended` goes in its log, and the plan as prepared runs
+    /// again. Where its copy of the plan was changed and the change not
+    /// answered yet (a show of a plan made, edits to it; a show with no
+    /// plan, the plan it grew, unless it was kept as it is), it waits for
+    /// its answer, asked on the End card ([`ModeState::just_ended`]).
+    fn finish_show(&mut self, empty: bool) {
         let engine = &self.engine.0;
         let id = engine.show_id();
-        engine.clear();
+        if empty {
+            engine.clear();
+        }
         engine.clear_preview();
         engine.end_show();
         engine.rewind();
@@ -660,19 +686,21 @@ impl App {
     }
 
     /// From planning to showing the plan open, once it was asked for twice
-    /// ([`ask_to_start`](Self::ask_to_start)). The plan waits at its first
-    /// step, lined up as Up next: nothing reaches the projector, and no
+    /// ([`ask_to_start`](Self::ask_to_start)), or from a show with no plan
+    /// ([`play_plan`](Self::play_plan)), which goes on, what it showed
+    /// still on, until the plan starts. The plan waits at its first step,
+    /// lined up as Up next: nothing more reaches the projector, and no
     /// sound plays, until the operator says Go.
     pub(crate) fn start_service(&mut self) -> Task<Message> {
-        let plan = self.engine.0.plan();
-        if self.service.mode != Mode::Plan || !plan.steps().iter().any(|step| !step.is_section()) {
+        // The plan as prepared: in a show with no plan, `plan()` is the
+        // one the show grows.
+        let plan = self.engine.0.read_prepared(Clone::clone);
+        if self.plays_a_plan() || !playable(&plan) {
             return Task::none();
         }
-        // The pane shows the plan's steps, whatever it was showing.
-        if !matches!(self.plan_files.plans.mode, files::Mode::Steps) {
-            self.plan_files.plans.cancel();
-            self.plan_files.plans.mode = files::Mode::Steps;
-        }
+        // The pane shows the plan's steps, whatever it was showing: what
+        // the look round finds is said over them.
+        self.leave_plan_files();
         // The look round, once: what it finds is said, and the next ask
         // starts the service anyway.
         let sound = plan
@@ -724,6 +752,11 @@ impl App {
         self.selected = None;
         self.searching.search.unpick();
         self.searching.open = false;
+        // A show with no plan ends here, what it put on the projector
+        // staying on it.
+        if self.service.mode == Mode::Show {
+            self.finish_show(false);
+        }
         self.engine.0.clear_preview();
         self.engine.0.rewind();
         let file = self
@@ -741,6 +774,67 @@ impl App {
         self.preload()
     }
 
+    /// Plays a saved plan from a show with no plan, as **Play the plan**
+    /// does from Plan: `to` opens and plays, waiting at its first step,
+    /// and whatever is on the projector stays on it. Lantern stays in
+    /// Show throughout: a plan with nothing to show is refused there,
+    /// the look round asks there, over the show with no plan, which goes
+    /// on until the plan starts. Only the ask about the open plan's
+    /// unsaved changes is Plan's, so Lantern goes there for it, as the
+    /// Plan button would.
+    pub(crate) fn play_plan(&mut self, to: files::Switch) -> Task<Message> {
+        if self.service.mode != Mode::Show || self.plays_a_plan() {
+            return Task::none();
+        }
+        let open = match &to {
+            files::Switch::Open(path) => self.plan_files.plans.file() == Some(path.as_path()),
+            _ => false,
+        };
+        // Nothing to show: said here, and the show goes on. A plan that
+        // doesn't read is let through, for its switch to say why.
+        let (shows, title) = match &to {
+            _ if open => (
+                self.has_steps(),
+                self.engine.0.read_prepared(|plan| plan.title.clone()),
+            ),
+            files::Switch::Open(path) | files::Switch::FromTemplate(path) => {
+                match Plan::load(path) {
+                    Ok(plan) => (playable(&plan), plan.title),
+                    Err(_) => (true, String::new()),
+                }
+            }
+            // A new plan has nothing to show.
+            files::Switch::New => (false, String::new()),
+        };
+        if !shows {
+            self.refuse(match title.is_empty() {
+                true => "the plan has nothing to show yet".to_string(),
+                false => format!("“{title}” has nothing to show yet"),
+            });
+            return Task::none();
+        }
+        self.selected = None;
+        self.searching.search.unpick();
+        let switched = match open {
+            true => {
+                self.plan_files.plans.cancel();
+                Task::none()
+            }
+            false => {
+                let replaced = self.plan_files.plans.switch(&self.engine.0, to);
+                self.switched(replaced)
+            }
+        };
+        match &self.plan_files.plans.mode {
+            files::Mode::Steps => {}
+            // The open plan couldn't be saved: what to do is asked in Plan.
+            files::Mode::Confirm(_) => return Task::batch([switched, self.set_mode(Mode::Plan)]),
+            // It didn't open: why is said, and the show goes on.
+            _ => return switched,
+        }
+        Task::batch([switched, self.start_service()])
+    }
+
     /// **End the show**, asked twice: the first press only arms it, so
     /// one stray click doesn't empty the projector. The projector is
     /// emptied, and Lantern goes on in `then`: Show, with a show of no
@@ -753,7 +847,7 @@ impl App {
         if !self.service.ending.press(Instant::now()) {
             return Task::none();
         }
-        self.finish_show();
+        self.finish_show(true);
         self.selected = None;
         self.service.unlocked = None;
         self.searching.search.unpick();
@@ -1420,93 +1514,6 @@ impl App {
                 },
                 ..container::Style::default()
             })
-            .into()
-    }
-
-    /// The pane in a show with no plan, where the plan would be: what was
-    /// shown this show, newest last, and the way to keep it as a plan.
-    /// When nothing has been shown yet, it says how to show something.
-    pub(crate) fn session_pane(&self) -> Element<'_, Message> {
-        let p = self.palette;
-        let shown = self.engine.0.takes();
-        let on = self.stage.program.as_ref().map(|scene| &scene.resource);
-        let mut rows = column![].spacing(2);
-        for entry in &shown {
-            let live = on.is_some_and(|on| on.shows_same(&entry.resource));
-            let colour = if live { p.tertiary } else { p.on_surface };
-            rows = rows.push(
-                row![
-                    text(
-                        chrono::DateTime::<chrono::Local>::from(entry.at)
-                            .format("%H:%M")
-                            .to_string()
-                    )
-                    .size(META)
-                    .color(p.on_surface_variant)
-                    .width(44),
-                    look::icon(Icon::of(&entry.resource.kind), 13.0, colour),
-                    container(
-                        single_line(entry.resource.title.clone())
-                            .size(BODY)
-                            .color(colour)
-                    )
-                    .width(Fill)
-                    .clip(true),
-                ]
-                .spacing(8)
-                .padding([6, 8])
-                .align_y(Alignment::Center),
-            );
-        }
-        let body: Element<'_, Message> = if shown.is_empty() {
-            container(
-                column![
-                    text("Nothing shown yet")
-                        .size(BODY)
-                        .color(p.on_surface_variant),
-                    text("Look something up and press Enter: it goes straight on.")
-                        .size(META)
-                        .color(p.on_surface_variant)
-                        .center(),
-                ]
-                .spacing(4)
-                .align_x(Alignment::Center),
-            )
-            .center(Fill)
-            .padding([0, 12])
-            .into()
-        } else {
-            crate::ui::widgets::scrolling(rows).into()
-        };
-        let count = shown.len();
-        let pane = column![
-            self.mode_note(),
-            row![
-                text("Shown this show")
-                    .size(META)
-                    .font(BOLD)
-                    .color(p.on_surface_variant),
-                Space::new().width(Fill),
-                chip(p, &count.to_string(), Tone::Plain),
-            ]
-            .padding([4, 8])
-            .align_y(Alignment::Center),
-            container(body).height(Fill),
-            pill(
-                p,
-                &keys::with_key("Keep it as a plan", Op::Save),
-                Tone::Selected,
-                PILL,
-                (count > 0).then_some(Message::Mode(ModeMsg::SaveSession)),
-            )
-            .width(Fill),
-        ]
-        .spacing(8)
-        .padding([16, 12])
-        .height(Fill);
-        iced::widget::stack![pane, self.refusal_over()]
-            .width(Fill)
-            .height(Fill)
             .into()
     }
 }

@@ -67,17 +67,25 @@ close it (F7 or the button) or quit Lantern. The mouse pointer is never
 drawn on the stage. Closing the stage never closes Lantern: in Show its
 button turns red and the live picture says the stage is closed.
 Closing the dashboard quits; while the projector is in use it has to be
-closed twice within a few seconds. In Show the dashboard is three
-cards on one ground. Across the top, a **strip**: the plan's name and its buttons, the
-running section's time and how the service stands against its schedule,
-the time of day, then Search, what isn't ready, the stage's window, Blackout
-and Settings. Each says how something stands and opens what changes it. On
-the left, the **plan**, a line a step. In the middle, the **stage**: what
-the audience sees, large, and beside it what comes next, or what you're
-looking at. Ctrl+K drops the **search** from the strip over that side
-column, with the result you're looking at under the list; Esc sends it
-back. Drag the gap between the plan and the stage, or between the live
-picture and the column beside it, to make them narrower or wider; a double
+closed twice within a few seconds. In Show the dashboard is one card.
+Across the top, a **strip**: the plan's name (with no plan, **Unsaved show
+· Ctrl+O**, which lists your plans to play one), the mode switch and
+**End the show**, the running section's time and how the service stands
+against its schedule, the time of day, then what isn't ready, the stage's
+window, Blackout and Settings. Each says how something stands and opens
+what changes it. Under it, the **spine**: the plan as a road, or with no
+plan what has been shown so far. What is on the projector is the amber
+card on it, with its pages or slides to click (the one on stage marked ●
+live, the one the next press shows ○ next). Under that card come what is
+lined up, the search, the way back to the plan after a detour, and
+**○ Next press**, which says in words what PgDn or Space will do. What is
+on stays at the same height on the spine as the show goes on; scroll
+away and **Back to now** (Home) brings it back. A plan's standby things
+are a bar at the spine's foot. On the right, the **side**: the show's
+clock, **On the projector** (what the audience sees, ringed in amber, and
+**Clear the stage**), and **Preview**, what the next press or Enter puts
+on. Drag the gap between the spine and the side to make the side narrower
+or wider; a double
 click lets them size themselves again. The widths are kept.
 
 While planning, the plan is in the middle instead, the one brighter
@@ -215,12 +223,14 @@ it moves: its steps go straight on or wait, it comes again or once, and
 its steps come in a drawn order. A step has the repeat button among its
 actions. Space follows a repeat, innermost first.
 
-Ctrl+K opens the search, and while it's open typing goes to its box, so
-every shortcut is a key that doesn't type. Esc empties the box, and closes
-the search once it's empty. Find files and Bible verses, type a reference like
-`jn 3 16-17`, or paste a YouTube link. The column beside the live picture shows
-what you're looking at (a result, or a step you clicked), and otherwise the
-plan's next step: Enter shows the first, PgDn the second. A single click
+Ctrl+K opens the search (in Show it is a row on the spine, and typing
+opens it), and while it's open typing goes to its box, so every shortcut
+is a key that doesn't type. Esc empties the box, and closes the search
+once it's empty. Find files and Bible verses, type a reference like
+`jn 3 16-17`, or paste a YouTube link. The preview under the live picture
+shows what you're looking at (a result, or a step you clicked), and
+otherwise what the next press puts on: Enter does the first, PgDn the
+second. A single click
 on a result or step only lines it up; a double click shows it at once.
 
 | Key | Does |
@@ -231,10 +241,10 @@ on a result or step only lines it up; a double click shows it at once.
 | ↑ ↓ with no search | move through the plan's steps, or your plans in the list; Enter shows the step or opens the plan |
 | PgDn, PgUp | next / back: slide, page, or plan step (what clickers send) |
 | Space | next, while the search is closed (open, it types) |
-| click a chip under On stage | jump to that verse, stanza, page or slide (`16`, `17a`) |
+| click a page or slide on the spine's amber card | jump to that verse, stanza, page or slide; while black, lift the black onto it |
 | → ← | the same, while the search box is empty, or once something's on stage until you type again |
 | → ← while planning | a tree's keys: → opens a section or folder, then steps into it; ← closes it, and from inside goes up to its heading |
-| Home, End | with no search, the first / last step, plan or library row |
+| Home, End | with no search, the first / last step, plan or library row; in a show of a plan, Home brings the spine back to what is on |
 | F6 | while planning, give the arrows to the library beside the plan, or back |
 | Ctrl+Enter | add the result you're looking at after the selected step |
 | Alt+Enter | keep it on standby instead: ready under the plan, not in its order |
