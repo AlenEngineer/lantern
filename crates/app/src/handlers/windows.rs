@@ -202,6 +202,11 @@ impl App {
         self.windows.leaving = true;
         // A name still being typed is kept, as Enter would.
         self.plan_files.plans.submit_name(&self.engine.0);
+        // A show with no plan ends with Lantern: only a show of a plan cut
+        // short is picked up at the next start.
+        if self.unplanned() {
+            self.engine.0.end_show();
+        }
         if !self.plan_files.plans.flush(&self.engine.0) {
             log("plans: the plan's last changes couldn't be saved on closing");
         }
@@ -277,14 +282,18 @@ impl App {
     /// another screen in Show; and not at all with nowhere to put it.
     /// Where the screens can't be listed, the stage may be the only
     /// screen, so it opens for a plan played or once something is shown,
-    /// never just because Lantern opened in Show.
+    /// never just because Lantern opened in Show; once open it stays, as
+    /// a show ends or the stage is cleared.
     pub(crate) fn stage_expected(&self) -> bool {
         let showing = self.service.mode != mode::Mode::Plan;
         match &self.windows.place {
             Some(outputs::Place::Preferred(_)) => true,
             Some(outputs::Place::Remembered(_) | outputs::Place::Spare(_)) => showing,
             Some(outputs::Place::Nowhere) => false,
-            None => self.plays_a_plan() || (showing && self.stage.program.is_some()),
+            None => {
+                self.plays_a_plan()
+                    || (showing && (self.stage.program.is_some() || self.windows.stage.is_some()))
+            }
         }
     }
 

@@ -242,6 +242,30 @@ fn opening_in_show_where_the_screens_cant_be_listed_waits_to_open_the_stage() {
     feed(&mut app);
     settle(&mut app);
     assert!(app.windows.stage.is_some(), "it opens for what is shown");
+    // Open, it stays: through the stage cleared, and the show ended.
+    app.engine.0.clear();
+    feed(&mut app);
+    settle(&mut app);
+    assert!(app.windows.stage.is_some(), "cleared, the stage stays");
+    for _ in 0..2 {
+        let _ = app.update(Message::Mode(ModeMsg::End));
+    }
+    feed(&mut app);
+    settle(&mut app);
+    assert!(app.windows.stage.is_some(), "ended, the stage stays");
+    assert!(!app.windows.stage_lost, "with no alarm");
+}
+
+#[test]
+fn quitting_a_show_with_no_plan_is_no_crash_to_pick_up() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine.0.show_now(Arc::new(hymn(home.path())));
+    let _ = app.leave();
+    drop(app);
+    let again = booted(home.path());
+    assert!(!again.engine.0.waits_to_pick_up(), "a quit, not a crash");
+    assert!(again.unplanned());
 }
 
 #[test]

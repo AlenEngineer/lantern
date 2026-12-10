@@ -67,7 +67,7 @@ fn key_box<'a>(op: Op, ink: Color) -> Element<'a, Message> {
 /// The ground of the row of what is on: the stage's amber, quietly.
 fn now_card(p: Palette) -> impl Fn(&iced::Theme) -> container::Style {
     move |_| container::Style {
-        background: Some(Palette::tint(p.tertiary, 0.16).into()),
+        background: Some(Palette::tint(p.tertiary, lantern_ui::tokens::SELECTED).into()),
         border: iced::Border {
             radius: look::ROW_RADIUS.into(),
             ..iced::Border::default()
@@ -177,7 +177,10 @@ impl App {
                     only_if_empty: false,
                 })
             ),
-            "Take it off the projector; Ctrl+Z puts it back".to_string(),
+            format!(
+                "Take it off the projector; {} puts it back",
+                keys::label(Op::Undo)
+            ),
             iced::widget::tooltip::Position::Top,
         )]);
         // The preview: what Enter or the next press puts on.
@@ -278,7 +281,7 @@ impl App {
         let picked = self.searching.search.picked().is_some() && self.stage.preview.is_some();
         match (picked, self.enter_hint()) {
             (true, Some((words, true))) => (format!("highlighted · {words}"), Tone::Live),
-            (true, Some((words, false))) if words.contains("again") => {
+            (true, Some((words, false))) if self.lined_up() => {
                 (format!("lined up · {words}"), Tone::Selected)
             }
             (true, Some((words, false))) => (format!("highlighted · {words}"), Tone::Selected),
@@ -797,8 +800,9 @@ impl App {
         }
         bar = bar.push(Space::new().width(Fill)).push(
             text(format!(
-                "{} lines one up · Alt+Enter keeps a result",
-                keys::label(Op::Enter)
+                "{} lines one up · {} keeps a result",
+                keys::label(Op::Enter),
+                keys::label(Op::Standby)
             ))
             .size(META)
             .color(p.on_surface_variant),
@@ -917,13 +921,11 @@ impl App {
     /// the next press goes on with the plan.
     pub(crate) fn spine_lined_up(&self) -> Option<Element<'_, Message>> {
         let p = self.palette;
-        if !self.plays_a_plan() || self.searching.search.picked().is_none() {
+        if !self.plays_a_plan() || !self.lined_up() {
             return None;
         }
         let scene = self.stage.preview.as_ref()?;
-        let (words, _) = self
-            .enter_hint()
-            .filter(|(words, shows)| !shows && words.contains("again"))?;
+        let (words, _) = self.enter_hint()?;
         let ring =
             crate::ui::drawn::dashed(container(Space::new().width(14).height(14)), p.primary, 7.0);
         let body = row![

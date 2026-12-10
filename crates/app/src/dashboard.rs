@@ -2608,13 +2608,20 @@ impl App {
         let key = keys::label(Op::Enter);
         Some(match self.engine.0.on_enter() {
             lantern_engine::Enter::Show => (format!("{key} shows it"), true),
-            lantern_engine::Enter::LineUp
-                if self.searching.search.picked().is_some() && self.stage.preview.is_some() =>
-            {
+            lantern_engine::Enter::LineUp if self.lined_up() => {
                 (format!("{key} again shows it"), false)
             }
             lantern_engine::Enter::LineUp => (format!("{key} lines it up"), false),
         })
+    }
+
+    /// Whether a result is lined up in a show of a plan: picked, in the
+    /// preview, and Enter lines up there, so the next Enter shows it.
+    pub(crate) fn lined_up(&self) -> bool {
+        self.service.mode == crate::mode::Mode::Show
+            && self.engine.0.on_enter() == lantern_engine::Enter::LineUp
+            && self.searching.search.picked().is_some()
+            && self.stage.preview.is_some()
     }
 
     /// The undo of a take, as its button says it: "Undo take · put back

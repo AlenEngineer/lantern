@@ -241,7 +241,7 @@ on a result or step only lines it up; a double click shows it at once.
 | ↑ ↓ with no search | move through the plan's steps, or your plans in the list; Enter shows the step or opens the plan |
 | PgDn, PgUp | next / back: slide, page, or plan step (what clickers send) |
 | Space | next, while the search is closed (open, it types) |
-| click a chip under On stage | jump to that verse, stanza, page or slide (`16`, `17a`) |
+| click a page or slide on the spine's amber card | jump to that verse, stanza, page or slide; while black, lift the black onto it |
 | → ← | the same, while the search box is empty, or once something's on stage until you type again |
 | → ← while planning | a tree's keys: → opens a section or folder, then steps into it; ← closes it, and from inside goes up to its heading |
 | Home, End | with no search, the first / last step, plan or library row; in a show of a plan, Home brings the spine back to what is on |
