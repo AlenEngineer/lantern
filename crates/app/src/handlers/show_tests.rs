@@ -875,3 +875,46 @@ fn a_grown_plan_put_away_before_the_answer_is_kept_beside_under_its_name() {
         app.service.kept
     );
 }
+
+#[test]
+fn a_shows_changes_not_answered_are_kept_beside_when_the_next_show_asks_its_own() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    let title = app.engine.0.read_prepared(|plan| plan.title.clone());
+
+    // Show A adds a step and ends, its ask left unanswered.
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    // Show B of the same plan adds its own and ends: its ask takes the
+    // place of A's, and A's changes are kept beside, not let go.
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Other"));
+    end(&mut app);
+    assert_eq!(
+        beside(&file),
+        [vec!["Welcome".to_string(), "Late".to_string()]]
+    );
+    let said = app.service.kept.clone().unwrap_or_default();
+    assert!(
+        said.contains("weren't answered") && said.contains(&format!("{title}, as shown")),
+        "{said}"
+    );
+    // B's are asked about, and kept in the plan.
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Other"]
+    );
+}

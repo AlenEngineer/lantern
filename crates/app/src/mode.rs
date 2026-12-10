@@ -634,7 +634,10 @@ impl App {
                     .and_then(|path| Plan::load(path).ok())
                     .is_some_and(|kept| kept.steps() == copy.steps())
             });
-        // An ask not answered yet stays, unless this show asks its own.
+        // An ask not answered yet stays, unless this show asks its own:
+        // then what it asked about is kept beside its plan, so nothing a
+        // show changed is let go without being asked.
+        let mut said = None;
         if let Some(copy) = copy.filter(|copy| edited && !copy.is_empty() && !kept) {
             let (file, under) = match grown {
                 true => {
@@ -646,14 +649,24 @@ impl App {
                     show.plan_ref().map(|plan| plan.plan.clone()),
                 ),
             };
-            self.service.keeping = Some(Keeping {
+            let asked = Keeping {
                 copy,
                 file,
                 grown,
                 under,
-            });
+            };
+            if let Some(before) = self.service.keeping.replace(asked) {
+                log("mode: an earlier show's changes, not answered, are kept beside");
+                let title = before
+                    .under
+                    .as_ref()
+                    .map_or_else(|| before.copy.title.clone(), |plan| plan.title.clone());
+                said = Some(self.keep_beside(before.copy, &title, |kept| {
+                    format!("The changes of the show before weren't answered: they are kept as “{kept}”.")
+                }));
+            }
         }
-        self.service.kept = None;
+        self.service.kept = said;
     }
 
     /// Whether undo takes back the last thing shown ([`Engine::undo_take`])
@@ -827,14 +840,9 @@ impl App {
         };
         if let Some((title, since)) = since {
             log("mode: the plan changed since the show; its changes are kept beside it");
-            keeping.copy.title = format!("{title}, as shown");
-            self.service.kept = Some(match self.plan_files.plans.store().adopt(keeping.copy) {
-                Ok(path) => format!(
-                    "“{title}” {since}: its changes are kept as “{}”, beside it.",
-                    title_in(&path).unwrap_or_default()
-                ),
-                Err(err) => format!("The changes couldn't be kept: {err}"),
-            });
+            self.service.kept = Some(self.keep_beside(keeping.copy, &title, |kept| {
+                format!("“{title}” {since}: its changes are kept as “{kept}”, beside it.")
+            }));
             return Task::none();
         }
         if keeping.grown && !open {
@@ -869,6 +877,25 @@ impl App {
             Err(err) => format!("The changes couldn't be kept: {err}"),
         });
         Task::none()
+    }
+
+    /// Keeps `copy`, a show's plan, as a plan of its own beside the plan
+    /// it was a copy of, named for it, `title` ("…, as shown"). What is
+    /// said is `said` of the name it was kept under, or why it couldn't be.
+    fn keep_beside(
+        &mut self,
+        mut copy: Plan,
+        title: &str,
+        said: impl FnOnce(&str) -> String,
+    ) -> String {
+        copy.title = match title.is_empty() {
+            true => format!("Sesión {}, as shown", files::today()),
+            false => format!("{title}, as shown"),
+        };
+        match self.plan_files.plans.store().adopt(copy) {
+            Ok(path) => said(&title_in(&path).unwrap_or_default()),
+            Err(err) => format!("The changes couldn't be kept: {err}"),
+        }
     }
 
     /// Keeps the plan a show with no plan grew, `plan`, as a plan of its
