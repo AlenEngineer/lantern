@@ -8,9 +8,10 @@
 //! to change the stage.
 //!
 //! The engine is `Send + Sync`. Share it behind an `Arc` between the UI
-//! thread, the dashboard and the stage window. Every method returns quickly.
-//! The only slow operations are scanning and live searches, which run on
-//! worker threads.
+//! thread, the dashboard and the stage window. Every method returns quickly,
+//! but for one disk write: while a service runs, what changes is written
+//! to its log and flushed before the method returns. The only slow
+//! operations are scanning and live searches, which run on worker threads.
 //!
 //! ```
 //! use lantern_engine::{Engine, Moved, Plan};
@@ -221,7 +222,7 @@ impl Engine {
     /// While a service runs, the edit changes its copy of the plan only,
     /// and goes in its log as the commands that make it
     /// ([`Plan::commands_to`]); the plan's file is left as it was. An
-    /// edit no command makes (a loop, the look, a note made) is refused
+    /// edit no command makes (see there) is refused
     /// then, with the copy left as it was: [`refused_edit`](Self::refused_edit)
     /// says so.
     pub fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> R {
@@ -238,6 +239,12 @@ impl Engine {
     /// edit no command makes can't go into the service's copy.
     pub fn refused_edit(&self) -> Option<&'static str> {
         lock(&self.run).refused.take()
+    }
+
+    /// A look at the plan as prepared, without copying it: the one saved,
+    /// which a service doesn't change.
+    pub fn read_prepared<R>(&self, f: impl FnOnce(&Plan) -> R) -> R {
+        f(lock(&self.run).prepared.plan())
     }
 
     /// A look at the plan, without copying it: `f` can't change it.
@@ -621,11 +628,15 @@ impl Engine {
     /// where services are ([`keep_shows`](Self::keep_shows)).
     pub fn unfinished_show(&self) -> Option<Show> {
         let store = self.show_store()?;
-        store
-            .latest_unfinished()
-            .ok()
-            .flatten()
-            .map(|(show, _)| show)
+        let running = self.show_id();
+        let (show, _) = store.latest_unfinished().ok().flatten()?;
+        (Some(show.id()) != running.as_ref()).then_some(show)
+    }
+
+    /// Whether a service of a plan someone made runs: not one with no
+    /// plan, that grows one ([`start_show_without_plan`](Self::start_show_without_plan)).
+    pub fn runs_a_plan(&self) -> bool {
+        lock(&self.run).runs_a_plan()
     }
 
     /// Goes on with the service `id`, as after a crash: its place, its
@@ -858,6 +869,20 @@ impl Engine {
     /// from its start. Returns the step, or `None` before the plan has
     /// started, with nothing changed.
     pub fn back_to_plan(&self) -> Option<StepId> {
+        // The step the detour left was removed since: back to the nearest
+        // one left, shown as the plan has it.
+        let gone = {
+            let run = lock(&self.run);
+            run.show()
+                .return_point()
+                .and_then(|back| back.step)
+                .filter(|step| run.plan().get(*step).is_none())
+                .map(|step| run.kept_step(step))
+        };
+        if let Some(kept) = gone {
+            let step = kept?;
+            return self.go_to(step).ok().map(|()| step);
+        }
         self.operate(Doing::Back, |act, stage| {
             let Some(back) = act.show.return_point().cloned() else {
                 // No detour: the step that is on, shown again as the plan
@@ -884,6 +909,11 @@ impl Engine {
     /// black if it was. Nothing new goes in the log: it says so already.
     /// Returns whether anything was put back.
     pub fn pick_up(&self) -> bool {
+        // Only once, before anything else is done: after that the stage
+        // is the operator's, and the log says what it shows.
+        if !self.waits_to_pick_up() {
+            return false;
+        }
         self.operate(Doing::PickUp, |act, stage| {
             let place = act.show.place().clone();
             let black = act.show.is_black();

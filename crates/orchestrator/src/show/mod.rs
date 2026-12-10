@@ -226,7 +226,10 @@ pub enum EventKind {
         resource: Resource,
         /// The step of the plan it is shown for: a step that shows it,
         /// or a live slot it was found for. `None` for a detour off the
-        /// plan, which keeps the place on the plan to come back to.
+        /// plan, which keeps the place on the plan to come back to. Not
+        /// checked against the copy, here or in `Reached`: an older log
+        /// may name a step an edit removed later, and must read as it
+        /// did. The engine names only steps the copy has.
         step: Option<StepId>,
         /// Where the operator took it from.
         from: Origin,

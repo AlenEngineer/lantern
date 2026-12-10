@@ -336,11 +336,9 @@ impl App {
             log(format!("mode: the service cut short can't go on: {err}"));
             return;
         }
-        let grows = plan.is_none_or(|plan| plan.plan.is_empty());
-        self.service.mode = if grows {
-            mode::Mode::Live
-        } else {
-            mode::Mode::Run
+        self.service.mode = match self.engine.0.runs_a_plan() {
+            true => mode::Mode::Run,
+            false => mode::Mode::Live,
         };
         self.selected = self.engine.0.current_step().map(|step| step.id);
         log(format!("mode: a service was running: {}", show.id()));

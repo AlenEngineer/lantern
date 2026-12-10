@@ -472,3 +472,81 @@ fn a_service_declined_after_a_crash_is_not_offered_again() {
     engine.end_show();
     assert!(engine.unfinished_show().is_none());
 }
+
+// ----- Steps removed during the service ------------------------------------
+
+#[test]
+fn a_detour_whose_step_was_removed_goes_back_to_the_nearest_step_left() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(image("Welcome"));
+    let notes = plan.show(document("Sermon Notes"));
+    plan.show(image("Closing"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.next();
+    engine.show_now(Arc::new(image("A verse")));
+    engine.edit_plan(|plan| plan.remove(notes));
+
+    assert_eq!(current(&engine), Some(welcome), "stands at the step before");
+    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(title(&engine).as_deref(), Some("Welcome"));
+    let closing = engine.up_next().unwrap().id;
+    assert_eq!(engine.next(), Moved::Step(closing), "and on from there");
+}
+
+#[test]
+fn the_step_on_removed_first_in_the_plan_goes_on_to_the_next_left() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(image("Welcome"));
+    let closing = plan.show(image("Closing"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.edit_plan(|plan| plan.remove(welcome));
+    assert_eq!(engine.show().place().step, Some(closing));
+    assert_eq!(current(&engine), Some(closing));
+}
+
+#[test]
+fn a_take_put_back_for_a_step_since_removed_is_off_the_plan() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(image("Welcome"));
+    let closing = plan.show(image("Closing"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.next();
+    engine.edit_plan(|plan| plan.remove(welcome));
+    engine.undo_take();
+    assert_eq!(title(&engine).as_deref(), Some("Welcome"));
+    let place = engine.show().place().clone();
+    assert_eq!(place.step, None, "a step the copy no longer has");
+    assert_eq!(engine.back_to_plan(), Some(closing));
+}
+
+#[test]
+fn slides_turned_under_a_sound_leave_the_sounds_place_alone() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    plan.show(document("Sermon Notes"));
+    plan.show(resource(
+        "Prelude",
+        Kind::Audio,
+        Location::File("/prelude.mp3".into()),
+    ));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    pages(&engine, 3);
+    engine.next_frame();
+    engine.next_frame();
+    engine.next();
+    assert!(engine.prev_frame(), "the picture under it turns");
+    let place = engine.show().place().clone();
+    assert_eq!(place.resource.unwrap().title, "Prelude");
+    assert_eq!(place.frame, 0, "a sound has no pages");
+}

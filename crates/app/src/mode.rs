@@ -704,16 +704,11 @@ impl App {
         if self.service.mode != Mode::Live {
             return Task::none();
         }
-        let mut plan = Plan::new(format!("Sesión {}", files::today()));
-        let mut last = None;
-        for entry in self.engine.0.takes() {
-            // Shown twice running is one step.
-            if last.as_ref() == Some(&entry.resource.id) {
-                continue;
-            }
-            last = Some(entry.resource.id.clone());
-            plan.show(entry.resource);
-        }
+        // Live's show grew a plan as things were shown, a step each.
+        let Some(mut plan) = self.engine.0.show_copy() else {
+            return Task::none();
+        };
+        plan.title = format!("Sesión {}", files::today());
         if plan.is_empty() {
             return Task::none();
         }

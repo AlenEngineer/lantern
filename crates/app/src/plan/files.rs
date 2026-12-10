@@ -642,7 +642,9 @@ impl Plans {
     /// its file, and isn't a new plan nobody has touched.
     fn has_changes(&self, engine: &Engine) -> bool {
         // A plan with a file is never blank: no need to copy it to ask.
-        self.is_dirty(engine) && (self.file.is_some() || !self.is_blank(&engine.plan()))
+        // The plan as prepared: a service runs a copy, never written here.
+        self.is_dirty(engine)
+            && (self.file.is_some() || engine.read_prepared(|plan| !self.is_blank(plan)))
     }
 
     /// Whether the plan has changes that couldn't be saved: the last
@@ -661,7 +663,8 @@ impl Plans {
             return false;
         }
         // The plan's name, not its file's: errors are where a path helps.
-        self.notice = Some(Notice::Done(format!("Saved “{}”", engine.plan().title)));
+        let title = engine.read_prepared(|plan| plan.title.clone());
+        self.notice = Some(Notice::Done(format!("Saved “{title}”")));
         true
     }
 

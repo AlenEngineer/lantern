@@ -41,9 +41,9 @@ making structural changes. Update it when you make one.
   Source (clock) ──┤ │                                                          │
   Source (text) ───┘ │                                                          │
                      │                                                          │
-                     │  ┌──── Session (orchestrator) ────┐   ┌─── Showman ────┐ │
+                     │  ┌──── Show (orchestrator) ───────┐   ┌─── Showman ────┐ │
      Dashboard  ◀───▶│  │ Plan: [Show][Live][Blank]...   │──▶│ preview        │ │
-     (operator)      │  │ cursor, log                    │   │ program, media │─┼──▶ Stage window
+     (operator)      │  │ log: place, way back, copy     │   │ program, media │─┼──▶ Stage window
                      │  └────────────────────────────────┘   │ blackout       │◀┼─── (audience)
      Phone remote ◀─▶│                                       └────────────────┘ │  report(id, ..)
      (HTTP)          └──────────────────────────────────────────────────────────┘
@@ -255,7 +255,8 @@ reached, the elapsed time, everything shown, and the service's own copy of its
 plan, which is the snapshot with every `Edited` command applied in order. Not
 in the log: how many times each loop has gone round and the seed drawn
 orders come from, which `Session` keeps, so a crash loses them (a loop picked
-up after one starts its rounds again). The three are kept apart:
+up after one starts its rounds again), and the undo of edits made during the
+service, which a crash loses too. The three are kept apart:
 
 - **`Plan`**: what was prepared. Its file changes only when the plan is
   edited as a plan, never by running it.
@@ -374,8 +375,9 @@ kept in memory only, so rehearsing and looking at things leave no trace.
 
 - Its show is created in the store, with a copy of the plan. Edits during
   it go to the copy, as `Edited` commands (`Plan::commands_to` finds them
-  for an edit made in place). An edit no command can make (a span, the
-  plan's look, a note added, folders, Bibles) is refused and said once by
+  for an edit made in place). An edit no command can make (the list is
+  `Plan::commands_to`'s: loops, drawn orders and joins, the look, the
+  shelf, folders, Bibles, a note made) is refused and said once by
   `refused_edit`. The plan as prepared, and its file, stay as they were
   before the service; `show_copy` is the copy, for a later "keep these
   changes?". `plan_revision` counts the plan that runs; `prepared_revision`
@@ -391,7 +393,8 @@ kept in memory only, so rehearsing and looking at things leave no trace.
   paused at its point, and black if it was, and records nothing: the log
   says so already.
 
-Decisions about the verbs, each pinned by `crates/engine/tests/show.rs`:
+Decisions about the verbs, pinned by `crates/engine/tests/show.rs` but
+for the last, which is a reading of the format:
 
 - **Black.** While the stage is black, `next`, `prev`, `next_frame` and
   `prev_frame` only lift it, onto the same picture (`Moved::Lifted`);
@@ -399,9 +402,13 @@ Decisions about the verbs, each pinned by `crates/engine/tests/show.rs`:
   move the plan on. `goto_frame` lifts it onto the frame chosen.
 - **Back to the plan** puts back exactly the return point: the step, the
   frame, and the point on the timeline, with audio or video **paused**
-  there for the operator to play on. (The design's E4 had it play on from
-  where it was; paused is the choice here, and a one-line change in
-  `back_to_plan`.) Where the stage had been cleared before the detour, the
+  there for the operator to play on. (The Show mode design, outside this
+  repo, chose to play on from where it was, its decision E4; paused is the
+  coordinator's choice here, for the owner to confirm. In the log,
+  `BackToPlan` puts the return point back as it was held, playing on as
+  format 1 reads it; the engine then records `Paused` and `Moved` at the
+  stage's point, so the choice is in the events, not in what `BackToPlan`
+  means, and flipping it is a change to `back_to_plan` alone.) Where the stage had been cleared before the detour, the
   return point is an empty stage at that step, and that is what comes back:
   the operator chose it, and the next press goes on from there. A detour
   from a detour goes back to the plan, never to the first detour. Before
@@ -409,8 +416,9 @@ Decisions about the verbs, each pinned by `crates/engine/tests/show.rs`:
   own clock is recorded (`Moved`), so the way back holds the stage's point.
 - **Undo a take** (`undo_take`, `undo_take_label`) puts back what was on
   before the latest take, as it was then (`Show::before_last_take`), and
-  is itself a take, from the history: undoing again puts back what it took
-  off. There is no second history: the show's takes are it. The plan's
+  is itself a take, from the history (or, putting back an empty stage,
+  `Cleared`): undoing again puts back what it took off. Put back for a
+  step an edit removed since, it is off the plan. There is no second history: the show's takes are it. The plan's
   own undo is apart.
 - **Enter on a search result** (`on_enter`): shown at once where no plan
   someone made runs, or the step is a slot for searching
@@ -427,7 +435,13 @@ Decisions about the verbs, each pinned by `crates/engine/tests/show.rs`:
   `Took` names a step of the copy: a format 1 log may name a step an edit
   later removed, and must go on reading. The engine only ever names a step
   of the copy, and where an edit removes the step the service is at, it
-  records `Reached` for the step before it that is left.
+  records `Reached` for the step before it that is left, else the one
+  after (`Run::kept_step`); a detour whose way back was removed goes back
+  to that step too.
+- **A picture under a sound.** The show's place is what is on program:
+  with a sound playing over a picture, the sound. Slides turned on the
+  picture under it are not in the log, so a pick-up after a crash puts the
+  sound back and not the picture's page.
 - **Timeline points in milliseconds.** A `Position::Media` point, and a
   length, are written in whole milliseconds. A point cut to the
   millisecond is under a millisecond early, which no one sees or hears;

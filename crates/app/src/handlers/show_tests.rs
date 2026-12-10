@@ -247,3 +247,26 @@ fn in_a_run_next_while_black_lifts_it_and_undo_takes_back_a_take() {
     assert_eq!(on(&app), Some(("Santo".into(), 1)));
     assert_eq!(app.engine.0.undo_label(), None, "no edit was undone");
 }
+
+#[test]
+fn saving_what_live_showed_saves_the_plan_its_show_grew() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Live)));
+    for title in ["Welcome", "Verse", "Verse", "Closing"] {
+        app.engine
+            .0
+            .show_now(std::sync::Arc::new(still(home.path(), title)));
+    }
+    let _ = app.update(Message::Mode(ModeMsg::SaveSession));
+    assert_eq!(app.service.mode, Mode::Plan);
+    let plan = app.engine.0.plan();
+    let labels: Vec<_> = plan
+        .steps()
+        .iter()
+        .map(|step| step.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Welcome", "Verse", "Closing"]);
+    assert!(plan.title.starts_with("Sesión "), "{}", plan.title);
+    assert!(app.plan_files.plans.file().is_some(), "saved");
+}

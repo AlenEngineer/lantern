@@ -83,7 +83,9 @@ impl Seen {
         let state = stage.state();
         Seen {
             program: state.program.as_ref().map(|scene| scene.id),
-            frame: state.picture().map_or(0, Scene::frame),
+            // The program's own: a picture turned under a sound isn't
+            // the show's place, which is the sound.
+            frame: state.program.as_ref().map_or(0, Scene::frame),
             timed: state.program.as_ref().and_then(Scene::timed).copied(),
             black: state.blackout,
         }
@@ -163,9 +165,13 @@ impl Run {
     /// detour, where the way back goes.
     pub(crate) fn at(&self) -> Option<StepId> {
         let show = self.show();
-        show.place()
+        let at = show
+            .place()
             .step
-            .or_else(|| show.return_point().and_then(|back| back.step))
+            .or_else(|| show.return_point().and_then(|back| back.step))?;
+        // A detour's way back to a step since removed stands at the
+        // nearest one left.
+        self.kept_step(at)
     }
 
     /// The step the service is at, from the plan that runs.
@@ -197,9 +203,10 @@ impl Run {
 
     // ----- Services ------------------------------------------------------
 
-    /// Starts a service of the plan as prepared, from its file `path` if
-    /// it has one, or with `None` for the plan, a service of an empty
-    /// unnamed plan that grows. The one running is ended first.
+    /// Starts a service, whose plan's file is `path` if it has one: of the
+    /// plan as prepared, or of `plan` (an empty, unnamed one grows). The
+    /// one running is ended first. A store that can't make its file
+    /// leaves it in memory, and says why.
     pub(crate) fn start(
         &mut self,
         path: Option<PathBuf>,
@@ -347,20 +354,51 @@ impl Run {
         for command in commands {
             self.record_edit(command);
         }
+        // The step the service is at was removed: it is at the nearest
+        // one left, so its log never names a step its copy hasn't.
         if let Some(step) = self.show().place().step
             && self.plan().get(step).is_none()
+            && let Some(kept) = self.kept_step(step)
         {
-            let gone = before.position(step).unwrap_or(0);
-            let earlier = before.steps()[..gone]
-                .iter()
-                .rev()
-                .find(|step| !step.is_section() && self.plan().get(step.id).is_some())
-                .map(|step| step.id);
-            if let Some(step) = earlier {
-                self.record(EventKind::Reached { step });
-            }
+            self.record(EventKind::Reached { step: kept });
         }
         result
+    }
+
+    /// The step of the copy that stands for `step`: itself while the copy
+    /// has it; for one an edit removed, the nearest step left before it,
+    /// else after it, as the copy stood when it still had it. `None`
+    /// where no step is left.
+    pub(crate) fn kept_step(&self, step: StepId) -> Option<StepId> {
+        let plan = self.plan();
+        if plan.get(step).is_some() {
+            return Some(step);
+        }
+        // The copy as it last stood with the step in it, replayed from
+        // the log.
+        let show = self.show();
+        let mut walk = show.plan_ref()?.plan.clone();
+        let mut last = walk.get(step).is_some().then(|| walk.clone());
+        for event in show.events() {
+            if let EventKind::Edited { command } = &event.kind {
+                if walk.apply_command(command.clone()).is_err() {
+                    break;
+                }
+                if walk.get(step).is_some() {
+                    last = Some(walk.clone());
+                }
+            }
+        }
+        let last = last?;
+        let at = last.position(step)?;
+        let steps = last.steps();
+        let left = |candidate: &&Step| !candidate.is_section() && plan.get(candidate.id).is_some();
+        steps[..at]
+            .iter()
+            .rev()
+            .find(left)
+            .or_else(|| steps[at + 1..].iter().find(left))
+            .map(|step| step.id)
     }
 
     /// Tells both plans' walks the time of day.
@@ -405,7 +443,13 @@ impl Run {
                 Some(scene) => {
                     let step = match doing {
                         Doing::Plan => now_at,
-                        Doing::Undo => self.show().before_last_take().and_then(|spot| spot.step),
+                        // Put back for a step since removed, it is off
+                        // the plan.
+                        Doing::Undo => self
+                            .show()
+                            .before_last_take()
+                            .and_then(|spot| spot.step)
+                            .filter(|step| self.plan().get(*step).is_some()),
                         Doing::Off(_) => self.slot_for(&scene.resource),
                         Doing::Back | Doing::PickUp => None,
                     };
@@ -435,7 +479,7 @@ impl Run {
             self.record(EventKind::Reached { step });
         }
         if !fresh {
-            let frame = state.picture().map_or(0, Scene::frame);
+            let frame = program.map_or(0, Scene::frame);
             if frame != before.frame && program.is_some() {
                 self.record(EventKind::Moved {
                     to: Position::Frame(frame),
