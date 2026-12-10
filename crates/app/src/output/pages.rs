@@ -169,7 +169,11 @@ impl Pages {
                     Some(page) => Some(Face::of(*scene, page)),
                     None if self.decoding.contains(file) => {
                         holding = true;
-                        if self.passed.last().is_none_or(|(last, _)| last != file) {
+                        if self
+                            .passed
+                            .last()
+                            .is_none_or(|(last, of)| last != file || of != scene)
+                        {
                             self.passed.push((file.to_path_buf(), *scene));
                         }
                         held.filter(|held| may_stand_in(held.from, *scene, *alone))

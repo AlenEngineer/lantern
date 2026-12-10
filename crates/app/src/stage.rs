@@ -2909,6 +2909,33 @@ mod tests {
     }
 
     #[test]
+    fn a_page_turned_past_goes_on_though_one_after_it_could_not_be_decoded() {
+        let (engine, mut stage, _, files) = picture_then_pdf_of(4);
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        let (first, one) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+
+        for _ in 0..3 {
+            engine.next();
+            let _decode = stage.frame_changed(&engine.stage());
+            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+        }
+        let broken = PageReady::of(&files[2], Err("not a PNG".into()));
+        let _decode = stage.page_ready(broken, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one));
+        let (second, two) = decoded(&files[1]);
+        let _decode = stage.page_ready(second, &engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(two),
+            "nothing turned to after it went on"
+        );
+    }
+
+    #[test]
     fn a_page_being_decoded_with_nothing_to_hold_is_not_drawn_from_its_file() {
         let (engine, mut stage, _, files) = picture_then_pdf();
         // A text slide, then the PDF shown again while its page is being
