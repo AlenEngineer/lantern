@@ -372,6 +372,10 @@ impl App {
             // Without a search the arrows are the plan pane's: the kinds
             // of step while Add step is open, the saved plans in the list,
             // the steps in a plan.
+            // In a show of a plan, Home brings the spine back to now.
+            Op::PickFirst if !self.searching() && self.plays_a_plan() => {
+                return self.back_to_now();
+            }
             Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast if !self.searching() => {
                 let go = go(op);
                 let around = |at: Option<usize>, len: usize| go.from(at, len);

@@ -2066,9 +2066,6 @@ impl App {
             order_lanes,
             rows: step_rows,
         };
-        if running {
-            rows = rows.push(self.run_time_row(plan, timing));
-        }
         if headed {
             rows = rows.push(self.plan_head(plan, timing));
         }
@@ -2076,13 +2073,24 @@ impl App {
         // it takes.
         if running && !can {
             rows = rows.push(self.road_rail(plan, timing, issues));
-            return mouse_area(
-                scrolling(rows)
-                    .id(ROWS)
-                    .on_scroll(|seen| Message::PlanScrolled(seen.absolute_offset().y)),
-            )
-            .on_exit(Message::Pointer(PointerMsg::LeftPlan))
-            .into();
+            let list = track::seen(
+                track::Key::SpineView,
+                &self.rail.places,
+                mouse_area(
+                    scrolling(rows)
+                        .id(ROWS)
+                        .on_scroll(|seen| Message::PlanScrolled(seen.absolute_offset().y)),
+                )
+                .on_exit(Message::Pointer(PointerMsg::LeftPlan)),
+            );
+            let list: Element<'_, Message> = match self.back_to_now_button() {
+                Some(back) => iced::widget::stack![list, back].into(),
+                None => list,
+            };
+            return match self.standby_bar(plan) {
+                Some(bar) => column![container(list).height(Fill), bar].into(),
+                None => list,
+            };
         }
         // The time of day each step first comes, where the plan has a
         // start.
@@ -3589,7 +3597,7 @@ impl App {
     /// the time it is held against; how far it runs late or early; when
     /// it is now expected to end; and the bar, grey where a section is
     /// over, the stage's colour where the service is.
-    fn run_time_row<'a>(&self, plan: &Plan, timing: &Timing) -> Element<'a, Message> {
+    pub(crate) fn run_time_row<'a>(&self, plan: &Plan, timing: &Timing) -> Element<'a, Message> {
         let p = self.palette;
         let now = SystemTime::now();
         let since = |then: SystemTime| now.duration_since(then).unwrap_or_default();

@@ -565,7 +565,7 @@ impl App {
         };
         // A frame changes nothing: the view is drawn again, further along.
         if matches!(message, Message::Feed(FeedMsg::Frame)) {
-            return Task::none();
+            return self.keep_reading_line();
         }
         if matches!(message, Message::Pointer(PointerMsg::Button(_, false))) {
             self.balk = None;
@@ -633,6 +633,7 @@ impl App {
             }
             self.motion.went_on(was_at);
             self.service.road_rows.went_on();
+            self.service.reading = true;
         }
         // Whatever put it there: something new on the projector rings.
         self.motion

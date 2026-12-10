@@ -20,6 +20,7 @@ impl App {
             ModeMsg::Keep(keep) => return self.keep_changes(keep),
             ModeMsg::NotYet => self.service.starting = None,
             ModeMsg::SaveSession => return self.save_session(),
+            ModeMsg::BackToNow => return self.back_to_now(),
             ModeMsg::Rehearse(of) => return self.rehearse(of),
             ModeMsg::RehearseNext => return self.rehearse_next(),
             ModeMsg::RehearsePause => self.rehearse_pause(),
