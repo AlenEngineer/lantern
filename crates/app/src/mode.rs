@@ -310,8 +310,9 @@ fn note_card<'a>(
 }
 
 /// The most the list of older shows waiting for an answer grows to
-/// before it scrolls: about three of them. Fewer take only their own
-/// height.
+/// before it scrolls: about three of them, and never past a quarter of
+/// the window, so a short window keeps its room for the plan. Fewer take
+/// only their own height.
 const WAITING_TALL: f32 = 240.0;
 
 /// The name of the plan `show` ran, as it was last settled.
@@ -1175,10 +1176,12 @@ impl App {
                 .push(answers(show.id(), "Keep", "Let go"));
         }
         if !older.is_empty() {
-            // As tall as its rows, up to WAITING_TALL: one older show
-            // takes one row's height, not the whole box.
+            // As tall as its rows, up to WAITING_TALL or a quarter of the
+            // window: one older show takes one row's height, not the
+            // whole box, and a short window leaves the plan its room.
+            let most = WAITING_TALL.min(self.windows.dashboard_size.height / 4.0);
             let list = crate::ui::widgets::scrolling(rows).height(iced::Length::Shrink);
-            card = card.push(container(list).max_height(WAITING_TALL));
+            card = card.push(container(list).max_height(most));
         }
         Some(note_card(p, card))
     }
