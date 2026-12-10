@@ -31,9 +31,11 @@ use crate::output::resident::lock;
 /// How a still fits its box: whole, as large as it goes.
 pub const FIT: ContentFit = ContentFit::Contain;
 
-/// The longest a still that was on stays on while the one after it goes
-/// onto the card. iced's upload thread always answers, but should it
-/// not, the new still is drawn as iced draws any picture.
+/// The longest a still that was on stays on while the one turned to goes
+/// onto the card, counted from that turn: through a burst of turns it
+/// stays on until one lands, or half a second past the last. iced's
+/// upload thread always answers, but should it not, the still turned to
+/// is drawn as iced draws any picture.
 const HOLD_AT_MOST: Duration = Duration::from_millis(500);
 
 /// The stage's still, fit inside its box: a picture, or a page.
@@ -102,15 +104,19 @@ struct Asked {
 type Landing = Arc<Mutex<Option<Result<Allocation, Error>>>>;
 
 impl Asked {
-    /// The still, on the card, if it has landed there.
-    fn landed(self) -> Option<On> {
-        match lock(&self.landed).take() {
-            Some(Ok(allocation)) => Some(On {
-                picture: self.picture,
-                _on_card: Some(allocation),
-                scene: self.scene,
-            }),
-            _ => None,
+    /// What iced's upload thread answered, if it has: the still's
+    /// allocation on the card, or why it couldn't put it there. Taken.
+    fn answer(&self) -> Option<Result<Allocation, Error>> {
+        lock(&self.landed).take()
+    }
+
+    /// The still, on: on the card, or, without an allocation, drawn as
+    /// iced can.
+    fn on(self, on_card: Option<Allocation>) -> On {
+        On {
+            picture: self.picture,
+            _on_card: on_card,
+            scene: self.scene,
         }
     }
 }
@@ -132,11 +138,15 @@ impl Still {
             .as_ref()
             .is_none_or(|asked| asked.picture.id() != id)
         {
-            // One asked for before that has landed was drawn the frame it
-            // did: it stays on, not the one before it, while this one goes
-            // onto the card.
-            if let Some(before) = drawn.asked.take().and_then(Asked::landed) {
-                drawn.on = Some(before);
+            // One asked for before and on the card now is newer than what
+            // is on: it stays on instead while this one goes onto the
+            // card, as it would have the next frame. One that isn't on
+            // the card, whether iced couldn't put it there or it hasn't
+            // landed, would draw as nothing, so what is on stays.
+            if let Some(before) = drawn.asked.take()
+                && let Some(Ok(on_card)) = before.answer()
+            {
+                drawn.on = Some(before.on(Some(on_card)));
             }
             let landed = Landing::default();
             ask(&self.picture, landed.clone());
@@ -147,19 +157,19 @@ impl Still {
                 landed,
             });
         }
-        let Some(asked) = &drawn.asked else {
+        let Some(asked) = drawn.asked.take() else {
             return;
         };
-        let landed = lock(&asked.landed).take();
-        let given_up = asked.since.elapsed() >= HOLD_AT_MOST;
-        if landed.is_some() || given_up {
-            drawn.on = Some(On {
-                picture: self.picture.clone(),
-                _on_card: landed.and_then(Result::ok),
-                scene: self.scene,
-            });
-            drawn.asked = None;
-        } else if drawn
+        // The one turned to ends the hold once iced answers, even that it
+        // couldn't put it on the card, or once the hold gives up: it is
+        // what the stage shows now, drawn as iced can.
+        let answer = asked.answer();
+        if answer.is_some() || asked.since.elapsed() >= HOLD_AT_MOST {
+            drawn.on = Some(asked.on(answer.and_then(Result::ok)));
+            return;
+        }
+        drawn.asked = Some(asked);
+        if drawn
             .on
             .as_ref()
             .is_some_and(|on| !may_stand_in(on.scene, self.scene, self.alone))
@@ -282,8 +292,10 @@ mod tests {
         Handle::from_rgba(1, 1, vec![n, 0, 0, 255])
     }
 
+    /// A scene id, read as showman writes one (a bare number): it has no
+    /// constructor outside showman.
     fn scene() -> SceneId {
-        serde_json::from_str("7").expect("a scene id is a number")
+        serde_json::from_str("7").expect("showman writes a scene id as a bare number")
     }
 
     /// The still of the scene, laid out alone.
@@ -324,6 +336,34 @@ mod tests {
             drawn.shows(second.id()),
             "the first came back between the second and the third"
         );
+    }
+
+    #[test]
+    fn a_still_iced_could_not_put_on_the_card_leaves_the_one_before_it_on_at_a_turn() {
+        let (first, second, third) = (page(1), page(2), page(3));
+        let mut drawn = Drawn::default();
+        land(&follow(&mut drawn, &first).expect("asked"), &first);
+        follow(&mut drawn, &first);
+
+        let landing = follow(&mut drawn, &second).expect("asked");
+        *lock(&landing) = Some(Err(Error::OutOfMemory));
+        follow(&mut drawn, &third).expect("asked");
+
+        assert!(drawn.shows(first.id()));
+    }
+
+    #[test]
+    fn the_still_turned_to_is_on_once_iced_answers_even_that_it_could_not() {
+        let (first, second) = (page(1), page(2));
+        let mut drawn = Drawn::default();
+        land(&follow(&mut drawn, &first).expect("asked"), &first);
+        follow(&mut drawn, &first);
+
+        let landing = follow(&mut drawn, &second).expect("asked");
+        *lock(&landing) = Some(Err(Error::OutOfMemory));
+        follow(&mut drawn, &second);
+
+        assert!(drawn.shows(second.id()));
     }
 
     #[test]
