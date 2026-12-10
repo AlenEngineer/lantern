@@ -2792,12 +2792,7 @@ impl App {
             .padding([3, 8]);
             // On dark glass: the still runs on through it, and the
             // words read over any still.
-            let mark = lantern_ui::widgets::glass::behind(
-                mark,
-                lantern_ui::Glass::screen()
-                    .filling(look::PILL_RADIUS)
-                    .style(lantern_ui::mark_glass(p)),
-            );
+            let mark = look::behind(mark, look::PILL_RADIUS, look::mark_glass(p));
             framed_with(
                 stack![
                     thumb(still),

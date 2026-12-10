@@ -193,8 +193,10 @@ side. They are panes of one card, with a line under the strip.
 - What floats over content that moves or has colour under it is liquid
   glass (`widgets::glass`): the "Back to now" pill over the spine, a
   popover card over the plan, a hint, the words on a preview's still. It
-  bends and blurs what is under it at its rim and is tinted with its own
-  role, so its words read whatever passes under. Each look is a token
+  bends and blurs what is under it at its rim and is tinted with a role
+  (a label's white words over a picture sit on dark glass instead), so its
+  words read whatever passes under. Where the frame can't be read, the
+  glass is its tint, solid. Each look is a token
   (`floating_glass`, `card_glass`, `tip_glass`, `mark_glass`). Glass over
   a flat ground shows nothing, so the strip and the cards are not glass.
 - On the stage a lower third's band over a picture is glass too, tinted

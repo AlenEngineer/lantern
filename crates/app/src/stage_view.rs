@@ -209,14 +209,22 @@ impl App {
                 let content = container(content).center(Fill);
                 let tint = band_colour(look, self.palette.primary_container);
                 // Over a still, the band is a pane of glass over it;
-                // over anything else, a strip of its colour.
+                // over anything else, a strip of its colour, as strong as
+                // the brightest or darkest ground needs, since what is
+                // under it isn't known.
                 let Some(under) = under else {
+                    let text = fit::color(look.text);
+                    let worst = match lantern_ui::luminance(tint) < lantern_ui::luminance(text) {
+                        true => 1.0,
+                        false => 0.0,
+                    };
+                    let strength = tint_needed(worst, tint, text).max(look.dimming());
                     let band = container(band())
                         .width(Fill)
                         .height(FillPortion(1))
                         .padding([8, 24])
                         .style(move |_| {
-                            container::Style::default().background(tint.scale_alpha(look.dimming()))
+                            container::Style::default().background(tint.scale_alpha(strength))
                         });
                     let laid = stack![
                         content,
@@ -282,6 +290,11 @@ impl App {
 /// large text at its best (AAA), so it reads on a washed-out projector.
 const BAND_CONTRAST: f32 = 4.5;
 
+/// The contrast the band's tint aims at: a little over [`BAND_CONTRAST`],
+/// since it is worked out from a cell's average and the rim's light and
+/// the brighter pixels of a cell take some of it back.
+const BAND_AIM: f32 = 5.0;
+
 /// The colour a lower third's band is tinted: the look's own, else
 /// `theme`, the desktop theme's `primary_container`. One that couldn't make the
 /// look's text read even solid gives way to black or white, whichever
@@ -296,21 +309,21 @@ fn band_colour(look: &Look, theme: Color) -> Color {
 }
 
 /// How much of `tint` text of colour `text` needs over a ground of
-/// luminance `under` to keep [`BAND_CONTRAST`], from 0 to 1. The glass
+/// luminance `under` to keep [`BAND_AIM`], from 0 to 1. The glass
 /// mixes its tint over the picture as light adds up, so the luminance
 /// of the mix is the mix of the luminances.
 fn tint_needed(under: f32, tint: Color, text: Color) -> f32 {
     let (tint, text) = (lantern_ui::luminance(tint), lantern_ui::luminance(text));
     let share = if tint < text {
         // A darker band: the mix may be at most this bright.
-        let most = (text + 0.05) / BAND_CONTRAST - 0.05;
+        let most = (text + 0.05) / BAND_AIM - 0.05;
         if under <= most {
             return 0.0;
         }
         (under - most) / (under - tint)
     } else {
         // A lighter band: at least this bright.
-        let least = BAND_CONTRAST * (text + 0.05) - 0.05;
+        let least = BAND_AIM * (text + 0.05) - 0.05;
         if under >= least {
             return 0.0;
         }
@@ -609,7 +622,7 @@ pub(crate) fn frame_count(scene: &lantern_engine::Scene) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{BAND_CONTRAST, Look, band_colour, reference, tint_needed};
+    use super::{BAND_AIM, Look, band_colour, reference, tint_needed};
     use iced::Color;
     use lantern_engine::Rgb;
 
@@ -657,10 +670,11 @@ mod tests {
         assert_eq!(tint_needed(1.0, Color::WHITE, Color::BLACK), 0.0);
         let sky = tint_needed(0.8, navy, white);
         assert!(sky > 0.6 && sky < 1.0, "a bright sky needs most: {sky}");
-        // Mixed that much, the band keeps the contrast, and only just.
+        // Mixed that much, the band keeps the contrast aimed at, and only
+        // just.
         let mixed = 0.8 * (1.0 - sky) + lantern_ui::luminance(navy) * sky;
         let kept = lantern_ui::contrast_of(mixed, 1.0);
-        assert!((kept - BAND_CONTRAST).abs() < 1e-3, "{kept}");
+        assert!((kept - BAND_AIM).abs() < 1e-3, "{kept}");
         // Dark text on a white band over a dark picture.
         let lift = tint_needed(0.02, Color::WHITE, Color::BLACK);
         assert!(lift > 0.0 && lift < 1.0, "{lift}");

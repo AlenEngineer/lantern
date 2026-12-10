@@ -17,6 +17,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - On the dashboard, the "Back to now" pill, popover cards, hints and the
   label on a preview's still are glass: what passes under them shows,
   blurred, at their edges.
+  A plan or config with a band colour set can't be opened by an older
+  Lantern.
 - Each show is kept as it happens, in
   `~/.local/share/lantern/shows`. After a crash Lantern comes back where
   the service was, now with the page of a PDF, a video or song paused

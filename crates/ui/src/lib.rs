@@ -28,7 +28,7 @@ pub use tokens::{
 };
 pub use widgets::{
     Backdrop, Button, ConfirmState, DEFAULT_CONFIRM_WINDOW, Dropdown, Glass, IconButton, StepDir,
-    caption, chip, close_button, confirm_button, glass, hinted, hinted_if, indicator, list_row,
-    place, place_ink, places, rule, scrim, scroll_area, segmented, stepper_button, swatch, switch,
-    toggle,
+    behind, caption, chip, close_button, confirm_button, glass, hinted, hinted_if, indicator,
+    list_row, place, place_ink, places, rule, scrim, scroll_area, segmented, stepper_button,
+    swatch, switch, toggle,
 };

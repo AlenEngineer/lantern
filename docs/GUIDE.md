@@ -349,7 +349,8 @@ slide, and the sound that plays with the step.
 Beside the preview is a panel with three lenses, picked at its top. **+**
 is the library. The sliders are the **look** of what is selected in the
 plan (the plan itself, with nothing selected): background, text colour,
-font, sizes, how far a picture is dimmed, the reference line. Each value
+font, sizes, how far a picture is dimmed, the reference line, a lower
+third's band colour (empty follows the theme). Each value
 says where it comes from (all plans, the plan, a section around it) and
 typing one sets it here; **set here ✕** gives it back to the level above.
 A section's look holds for everything in it. The tick is the **check**:
@@ -631,6 +632,7 @@ font = "DejaVu Serif"
 min_size = 40   # points on a 1080-line screen
 max_size = 96
 dim = 60        # % the image is dimmed under text; 0 leaves it as it is
+band = "#16306b" # a lower third's band; empty follows the theme
 ```
 
 Where text is set over the image, the image is dimmed toward the background

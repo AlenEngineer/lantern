@@ -16,5 +16,5 @@ Upstream: <https://github.com/iced-rs/iced>, MIT licensed.
   can copy that part of the frame and draw over it. The liquid glass in
   `lantern-ui` (`widgets/glass.rs`) uses it to bend and blur whatever is
   under it, not only a picture it is handed. Where the surface doesn't
-  allow it, the glass draws nothing, and the control over it shows as it
-  would without glass.
+  allow it, the glass is its own tint, solid, and what is on it reads as
+  on a card. ARCHITECTURE.md's ADR 12 has the rest.

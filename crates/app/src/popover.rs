@@ -175,12 +175,7 @@ impl App {
             });
         // On glass: the rows under it run on through it, blurred. The
         // shade around it parts it from them, as its shadow did.
-        let card = lantern_ui::widgets::glass::behind(
-            card,
-            lantern_ui::Glass::screen()
-                .filling(CARD)
-                .style(lantern_ui::card_glass(p)),
-        );
+        let card = look::behind(card, CARD, look::card_glass(p));
         let shade = container(Space::new())
             .width(Fill)
             .height(Fill)

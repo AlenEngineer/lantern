@@ -1209,7 +1209,8 @@ fn steps_of_every_kind(until: StepId) -> [Step; 4] {
             min_size: Some(24),
             dim: Some(40),
             reference: Some(false),
-            ..LookChange::default()
+            band: None,
+            theme_band: false,
         }),
         filled: true,
     };

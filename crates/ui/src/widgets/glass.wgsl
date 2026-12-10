@@ -71,7 +71,8 @@ struct Glass {
     lens: vec4<f32>,
     // highlight (0..1), light angle (rad), shadow (0..1), merge (px)
     light: vec4<f32>,
-    // shape count, scale factor, 1 when the target wants sRGB written by hand, unused
+    // shape count, scale factor, 1 when the target wants sRGB written by hand,
+    // 1 when a screen copy holds sRGB-encoded colour to decode
     misc: vec4<f32>,
     // Linear rgb seen past the backdrop's edges; alpha 0 stretches its edge.
     outside: vec4<f32>,
@@ -113,14 +114,25 @@ fn scene(p: vec2<f32>) -> f32 {
 
 fn backdrop(p: vec2<f32>) -> vec3<f32> {
     let uv = (p - glass.backdrop.xy) / glass.backdrop.zw;
-    let clear = textureSampleLevel(sharp, glass_sampler, uv, 0.0).rgb;
-    let frost = textureSampleLevel(frosted, glass_sampler, uv, 0.0).rgb;
+    var clear = textureSampleLevel(sharp, glass_sampler, uv, 0.0).rgb;
+    var frost = textureSampleLevel(frosted, glass_sampler, uv, 0.0).rgb;
+    // A copy of a frame that isn't sRGB holds encoded colour.
+    if glass.misc.w > 0.5 {
+        clear = from_srgb(clear);
+        frost = from_srgb(frost);
+    }
     let seen = mix(clear, frost, glass.lens.w);
     // How far past the edge, in pixels, softened over the blur's reach.
     let past = max(max(glass.backdrop.xy - p, p - glass.backdrop.xy - glass.backdrop.zw), vec2<f32>(0.0));
     let soft = mix(1.0, 24.0 * glass.misc.y, glass.lens.w);
     let away = clamp(max(past.x, past.y) / soft, 0.0, 1.0) * glass.outside.a;
     return mix(seen, glass.outside.rgb, away);
+}
+
+fn from_srgb(c: vec3<f32>) -> vec3<f32> {
+    let lo = c / 12.92;
+    let hi = pow((c + 0.055) / 1.055, vec3<f32>(2.4));
+    return select(hi, lo, c <= vec3<f32>(0.04045));
 }
 
 fn to_srgb(c: vec3<f32>) -> vec3<f32> {

@@ -122,6 +122,42 @@ impl Backdrop {
         Some(Color::from_rgb(r, g, b))
     }
 
+    /// The picture made at most `limit` pixels each way, a block of pixels
+    /// averaged into one: a GPU can't hold a texture past its limit, and a
+    /// panorama is often wider. `None` when it already fits.
+    fn shrunk(&self, limit: u32) -> Option<(u32, u32, Vec<u8>)> {
+        let most = self.width.max(self.height);
+        if most <= limit {
+            return None;
+        }
+        let block = most.div_ceil(limit.max(1));
+        let (width, height) = (self.width / block, self.height / block);
+        let (width, height) = (width.max(1), height.max(1));
+        let pixels = self.pixels();
+        let mut out = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let mut sum = [0_u32; 4];
+                let mut n = 0;
+                for dy in 0..block {
+                    for dx in 0..block {
+                        let (px, py) = (x * block + dx, y * block + dy);
+                        if px >= self.width || py >= self.height {
+                            continue;
+                        }
+                        let at = ((py * self.width + px) * 4) as usize;
+                        for (c, total) in sum.iter_mut().enumerate() {
+                            *total += u32::from(pixels[at + c]);
+                        }
+                        n += 1;
+                    }
+                }
+                out.extend(sum.map(|total| (total / n.max(1)) as u8));
+            }
+        }
+        Some((width, height, out))
+    }
+
     fn pixels(&self) -> &[u8] {
         match &self.handle {
             Handle::Rgba { pixels, .. } => pixels,
@@ -248,8 +284,7 @@ impl Glass {
     /// One shape that fills the widget, whatever size it is laid out at,
     /// with corners of `radius` (at most half its height): a pane behind
     /// something, as [`behind`] puts it.
-    #[must_use]
-    pub fn filling(mut self, radius: f32) -> Self {
+    fn filling(mut self, radius: f32) -> Self {
         self.filling = Some(radius);
         self
     }
@@ -311,14 +346,16 @@ pub fn glass<Message>(glass: Glass) -> Shader<Message, Glass> {
     Shader::new(glass).width(Length::Fill).height(Length::Fill)
 }
 
-/// `content` on a pane of `glass` its own size and shape: give it
-/// [`Glass::filling`] and the content's corner radius. The glass is drawn in
-/// a layer of its own after whatever was drawn before it, so over the
-/// screen it sees all of that, and the content in a layer after the glass.
+/// `content` on a pane of glass over the screen, its own size, with
+/// corners of `radius` and the look of `style`. The glass is drawn in a
+/// layer of its own after whatever was drawn before it, so it sees all of
+/// that, and the content in a layer after the glass.
 pub fn behind<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
-    glass: Glass,
+    radius: f32,
+    style: Style,
 ) -> Element<'a, Message> {
+    let glass = Glass::screen().filling(radius).style(style);
     // The stack draws its first child in the layer it is in and each
     // other in a new one; the empty first one puts the glass in its own.
     // Clipped, so those layers are as big as it is: a tooltip draws what
@@ -377,6 +414,11 @@ impl Primitive {
         u[56] = shapes.len() as f32;
         u[57] = scale;
         u[58] = if srgb_by_hand { 1.0 } else { 0.0 };
+        // A copy of a frame that isn't sRGB holds encoded colour.
+        u[59] = match glass.source {
+            Source::Screen if srgb_by_hand => 1.0,
+            _ => 0.0,
+        };
         if let Source::Picture {
             outside: Some(outside),
             ..
@@ -522,36 +564,61 @@ impl shader::Primitive for Primitive {
         let screen = &pipeline.screens[*screen].1;
         let frame = target.texture();
         // The frame so far, under the glass. Where it can't be copied the
-        // glass would bend a blank or an earlier frame's, so it draws
-        // nothing and what it is under shows as it is.
+        // glass would bend a blank or an earlier frame's, so it is laid
+        // over its own tint, solid: what is on it reads as on a card.
         if !frame.usage().contains(wgpu::TextureUsages::COPY_SRC)
             || frame.format() != screen.copy.format()
         {
-            return;
-        }
-        encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: frame,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: region[0],
-                    y: region[1],
-                    z: 0,
+            let tint = self.0.style.tint;
+            let [r, g, b, _] = match screen.copy.format().is_srgb() {
+                true => tint.into_linear(),
+                false => [tint.r, tint.g, tint.b, 1.0],
+            };
+            let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("lantern.glass.solid"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &screen.sharp,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: f64::from(r),
+                            g: f64::from(g),
+                            b: f64::from(b),
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+        } else {
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: frame,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: region[0],
+                        y: region[1],
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
                 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyTextureInfo {
-                texture: &screen.copy,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::Extent3d {
-                width: region[2],
-                height: region[3],
-                depth_or_array_layers: 1,
-            },
-        );
+                wgpu::TexelCopyTextureInfo {
+                    texture: &screen.copy,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: region[2],
+                    height: region[3],
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         pipeline.record(&screen.chain, encoder);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("lantern.glass.screen"),
@@ -606,6 +673,7 @@ struct Chain {
 /// What glass over the screen copies the frame into, and its blur.
 struct Screen {
     copy: wgpu::Texture,
+    sharp: wgpu::TextureView,
     chain: Chain,
     bind_group: wgpu::BindGroup,
 }
@@ -833,9 +901,14 @@ impl Pipeline {
             return key;
         }
 
+        let shrunk = backdrop.shrunk(device.limits().max_texture_dimension_2d);
+        let (width, height, pixels) = match &shrunk {
+            Some((width, height, pixels)) => (*width, *height, pixels.as_slice()),
+            None => (backdrop.width, backdrop.height, backdrop.pixels()),
+        };
         let size = wgpu::Extent3d {
-            width: backdrop.width,
-            height: backdrop.height,
+            width,
+            height,
             depth_or_array_layers: 1,
         };
         let sharp = device.create_texture(&wgpu::TextureDescriptor {
@@ -855,11 +928,11 @@ impl Pipeline {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            backdrop.pixels(),
+            pixels,
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(backdrop.width * 4),
-                rows_per_image: Some(backdrop.height),
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
             },
             size,
         );
@@ -1021,9 +1094,10 @@ impl Pipeline {
         size: (u32, u32),
         passes: u32,
     ) -> Screen {
-        // Read through an sRGB view, so the shader gets light as it adds up
-        // whatever the frame's format writes.
-        let srgb = self.format.add_srgb_suffix();
+        // In the frame's own format. An sRGB frame is read as light adds
+        // up; another is decoded by the shader (`misc.w`), since reading
+        // it through an sRGB view needs view formats, which wgpu's GL
+        // backend lacks.
         let copy = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("lantern.glass.screen"),
             size: wgpu::Extent3d {
@@ -1035,17 +1109,18 @@ impl Pipeline {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: self.format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[srgb],
+            // Drawn to when the frame can't be copied: see `render`.
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
         });
-        let sharp = copy.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(srgb),
-            ..Default::default()
-        });
+        let sharp = copy.create_view(&wgpu::TextureViewDescriptor::default());
         let chain = self.chain(device, queue, &sharp, size, passes);
         let bind_group = self.textures(device, &sharp, &chain.out);
         Screen {
             copy,
+            sharp,
             chain,
             bind_group,
         }
@@ -1104,6 +1179,26 @@ mod tests {
         assert!((grey.r - 0.735).abs() < 0.01, "{grey:?}");
         let past = Rectangle::new((1.5, 0.0).into(), (1.0, 1.0).into());
         assert_eq!(backdrop.average(past), None);
+    }
+
+    #[test]
+    fn a_picture_past_the_gpus_limit_is_averaged_down_to_it() {
+        // 9 × 2, white then black in blocks of three, down to at most 4.
+        let mut pixels = Vec::new();
+        for _ in 0..2 {
+            for x in 0..9 {
+                let v = if x / 3 % 2 == 0 { 255 } else { 0 };
+                pixels.extend([v, v, v, 255]);
+            }
+        }
+        let backdrop = Backdrop::from_rgba(9, 2, pixels).unwrap();
+        assert!(backdrop.shrunk(9).is_none(), "one that fits is left alone");
+        let (width, height, shrunk) = backdrop.shrunk(4).unwrap();
+        // Blocks of 3: two rows make less than one, and it keeps one.
+        assert_eq!((width, height), (3, 1));
+        assert_eq!(shrunk.len(), 3 * 4);
+        assert_eq!(&shrunk[0..4], &[255, 255, 255, 255]);
+        assert_eq!(&shrunk[4..8], &[0, 0, 0, 255]);
     }
 
     #[test]

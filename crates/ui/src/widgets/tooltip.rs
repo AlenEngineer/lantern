@@ -21,9 +21,8 @@ pub fn hinted<'a, Message: 'a>(
                 .padding([4, 8])
                 .max_width(TIP_MAX_WIDTH)
                 .style(tip_on_glass(p)),
-            super::glass::Glass::screen()
-                .filling(TIP_RADIUS)
-                .style(tip_glass(p)),
+            TIP_RADIUS,
+            tip_glass(p),
         ),
         position,
     )
