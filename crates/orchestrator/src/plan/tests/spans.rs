@@ -367,12 +367,81 @@ fn a_loop_whose_steps_lie_together_after_a_move_stays_as_it_was() {
     assert!(report.is_empty(), "{report:?}");
     assert_eq!(read, plan);
     // A step moved past the heading to beside the loop's other step, the
-    // same.
-    let mut plan = before;
-    let at = pos(&plan, e) - 1;
-    plan.move_steps(&[d], at);
-    assert_eq!(pos(&plan, d) + 1, pos(&plan, e));
-    assert_eq!(plan.flow_of(looped), Some(flow));
+    // same, moved or carried whole.
+    let mut moved = before.clone();
+    let at = pos(&moved, e) - 1;
+    moved.move_steps(&[d], at);
+    assert_eq!(pos(&moved, d) + 1, pos(&moved, e));
+    assert_eq!(moved.flow_of(looped), Some(flow));
+    let mut carried = before.clone();
+    let to = Place {
+        index: at,
+        section: Some(sermon),
+    };
+    let delta = carried
+        .apply_command(PlanCommand::MoveSteps {
+            ids: vec![d],
+            to,
+            how: Carry::Whole,
+        })
+        .unwrap();
+    assert!(delta.settled.is_empty(), "{:?}", delta.settled);
+    assert_eq!(carried.flow_of(looped), Some(flow));
+    // The section put back where it is: nothing changes.
+    let mut plan = before.clone();
+    let to = Place {
+        index: pos(&plan, sermon),
+        section: None,
+    };
+    plan.apply_command(PlanCommand::MoveSection {
+        section: sermon,
+        to,
+    })
+    .unwrap();
+    assert_eq!(plan, before);
+}
+
+#[test]
+fn a_section_moved_in_among_a_drawn_orders_steps_is_refused() {
+    // Its steps don't move, so nothing is put back: the heading would
+    // fall among them.
+    let (mut plan, music, [a, _, c, ..]) = hymns();
+    let drawn = plan.shuffle_over(a, c).unwrap();
+    let notices = Step::new(
+        "Notices",
+        Action::Section {
+            budget: None,
+            depth: 0,
+            last: None,
+            done_by: None,
+            color: None,
+        },
+    );
+    let end = Place {
+        index: plan.len(),
+        section: None,
+    };
+    plan.apply_command(PlanCommand::InsertSteps {
+        steps: vec![notices],
+        at: end,
+    })
+    .unwrap();
+    let notices = plan.steps()[plan.len() - 1].id;
+    let before = plan.clone();
+    let to = Place {
+        index: 2,
+        section: Some(music),
+    };
+    let moved = plan.apply_command(PlanCommand::MoveSection {
+        section: notices,
+        to,
+    });
+    assert!(
+        matches!(moved, Err(PlanCommandError::Cuts(id)) if id == drawn),
+        "{moved:?}"
+    );
+    assert_eq!(plan, before);
+    assert!(plan.flow_of(drawn).unwrap().shuffle);
 }
 
 #[test]

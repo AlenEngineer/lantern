@@ -792,7 +792,8 @@ impl Plan {
     /// from or to one of them is drawn to the nearest of its steps that
     /// stays, and left with one, is a loop or a join no more: no step
     /// comes again on its own. A drawn order keeps its draw (#392). With
-    /// none that stays, it goes with them.
+    /// none that stays, it is left as it is: it goes along with its steps
+    /// where they all move, and the plan drops it where they are removed.
     pub(super) fn let_go(&mut self, leaving: &[StepId]) {
         for at in 0..self.spans.len() {
             let Over::Steps { first, last } = self.spans[at].over else {
