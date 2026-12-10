@@ -1119,6 +1119,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   shows what was on until the next page is ready. A big picture cut to no
   longer flashes black for a frame or two either.
 
+- Paging through a PDF or presentation, or going into one, no longer
+  freezes Lantern for up to half a second: each page was put on the
+  graphics card on the app's own thread. The first time a PDF is shown
+  after a video, its page comes up as quickly as before again: it was
+  read twice at once.
+
 - A loop of two steps goes when one of them is removed, or moved away with
   a section, as it does when that step is moved out of it: the other step
   no longer comes again on its own. A join of two steps goes the same

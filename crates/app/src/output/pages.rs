@@ -141,8 +141,11 @@ impl Pages {
 
     /// Follows what is on: the picture, or the page once it's decoded.
     /// While the page is being decoded, and only then, what was on stays
-    /// on: of the same scene, or of any for a page laid out alone. Gives
-    /// the same face however often it is called.
+    /// on: of the same scene, or of any for a page laid out alone. With
+    /// nothing to stay on, nothing is drawn meanwhile rather than its
+    /// file, which iced would decode a second time, alongside the decode
+    /// running, and so later (#413). Gives the same face however often it
+    /// is called.
     pub fn sync(&mut self, shown: &Shown) {
         let held = self.face.take();
         self.face = match shown {
@@ -150,19 +153,17 @@ impl Pages {
             Shown::Picture(scene, picture) => Some(Face::of(*scene, picture)),
             Shown::Page {
                 scene, at, alone, ..
-            } => Some(match file(at) {
+            } => match file(at) {
                 Some(file) => match self.pixels.get(file) {
-                    Some(page) => Face::of(*scene, page),
-                    None => held
-                        .filter(|held| {
-                            self.decoding.contains(file) && (held.from == *scene || *alone)
-                        })
-                        .map(|held| Face { on: *scene, ..held })
-                        // Not being decoded: drawn from its file, as before.
-                        .unwrap_or_else(|| Face::of(*scene, at)),
+                    Some(page) => Some(Face::of(*scene, page)),
+                    None if self.decoding.contains(file) => held
+                        .filter(|held| held.from == *scene || *alone)
+                        .map(|held| Face { on: *scene, ..held }),
+                    // Not being decoded: drawn from its file, as before.
+                    None => Some(Face::of(*scene, at)),
                 },
-                None => Face::of(*scene, at),
-            }),
+                None => Some(Face::of(*scene, at)),
+            },
         };
     }
 
@@ -180,9 +181,11 @@ impl Pages {
     }
 
     /// Readies the pages the stage may show next: decodes the page on
-    /// stage, then, with `room` in the memory budget, those either side of
-    /// it and the first of each paged file in `next`. Lets go of the pages
-    /// no longer wanted, but for the few shown lately.
+    /// stage, then, once it is decoded and with `room` in the memory
+    /// budget, those either side of it and the first of each paged file
+    /// in `next`, so the one the stage waits for never shares the
+    /// processor with them. Lets go of the pages no longer wanted, but
+    /// for the few shown lately.
     pub fn ready(&mut self, shown: &Shown, next: &[Handle], room: bool) -> iced::Task<PageReady> {
         let wanted = self.wanted(shown, next);
         if let Shown::Page { at, .. } = shown
@@ -194,9 +197,15 @@ impl Pages {
         self.pixels.retain(|file, _| {
             wanted.iter().any(|(want, _)| want == file) || (room && recent.contains(file))
         });
+        let waiting = wanted
+            .iter()
+            .any(|(file, now)| *now && !self.pixels.contains_key(file));
         let mut tasks = Vec::new();
         for (file, now) in wanted {
-            if self.pixels.contains_key(&file) || self.decoding.contains(&file) || !(now || room) {
+            if self.pixels.contains_key(&file)
+                || self.decoding.contains(&file)
+                || !(now || (room && !waiting))
+            {
                 continue;
             }
             self.decoding.insert(file.clone());
@@ -230,11 +239,6 @@ impl Pages {
             .as_ref()
             .filter(|face| face.on == scene)
             .map(|face| &face.picture)
-    }
-
-    /// The still the stage shows, for any scene.
-    pub fn shown(&self) -> Option<&Handle> {
-        self.face.as_ref().map(|face| &face.picture)
     }
 
     /// The pages decoded ahead, to put on the graphics card before they

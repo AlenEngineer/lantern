@@ -7,7 +7,7 @@ use lantern_engine::{Look, Media};
 
 use crate::handlers::FeedMsg;
 use crate::output::fit;
-use crate::output::resident::resident;
+use crate::output::resident::{resident, still};
 use crate::stage::Content;
 use crate::ui::length;
 use crate::{App, Message, stage};
@@ -49,8 +49,7 @@ impl App {
     pub(crate) fn stage_view(&self) -> Element<'_, Message> {
         // What may be cut to next is on the graphics card already, so it
         // shows the frame it's cut to.
-        let (now, ahead) = self.media.resident();
-        stack![self.stage_shown(), resident(now, ahead)].into()
+        stack![self.stage_shown(), resident(self.media.resident())].into()
     }
 
     /// The stage as the audience sees it.
@@ -97,7 +96,10 @@ impl App {
                 (_, None) => match self.media.content(scene.id) {
                     Some(Content::Image(_) | Content::Pages(_)) => {
                         match self.media.face(scene.id) {
-                            Some(face) => (fit(image(face.clone())), Over::Media),
+                            Some(face) => (
+                                still(face.clone(), scene.id, scene.layout.is_one()),
+                                Over::Media,
+                            ),
                             None => nothing(),
                         }
                     }

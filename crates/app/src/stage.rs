@@ -2119,10 +2119,10 @@ impl Stage {
         self.pages.face(scene)
     }
 
-    /// The pictures the stage window keeps on its graphics card, so they
-    /// show the frame they are cut to: what it shows now, and, ahead, the
-    /// pages readied around it and the pictures that may go on next.
-    pub fn resident(&self) -> (Option<Handle>, Vec<Handle>) {
+    /// The pictures the stage window puts on its graphics card ahead, so
+    /// they show the frame they are cut to: the pages readied around the
+    /// one on stage, and the pictures that may go on next.
+    pub fn resident(&self) -> Vec<Handle> {
         let next = self
             .upcoming
             .iter()
@@ -2130,8 +2130,7 @@ impl Stage {
                 Some(Content::Image(picture)) => Some(picture.clone()),
                 _ => None,
             });
-        let ahead = self.pages.ahead().cloned().chain(next).collect();
-        (self.pages.shown().cloned(), ahead)
+        self.pages.ahead().cloned().chain(next).collect()
     }
 
     pub fn keep(
@@ -2685,7 +2684,7 @@ mod tests {
         let (first, pixels) = decoded(&files[0]);
         let _decode = stage.page_ready(first, &engine.stage());
         assert!(
-            stage.resident().1.contains(&pixels),
+            stage.resident().contains(&pixels),
             "and put on the stage's graphics card before it is cut to"
         );
 
@@ -2726,7 +2725,7 @@ mod tests {
             Some(one.clone()),
             "never black in between"
         );
-        assert!(stage.pages.decoding(&files[1]) && stage.pages.decoding(&files[2]));
+        assert!(stage.pages.decoding(&files[1]));
         let (second, two) = decoded(&files[1]);
         let _decode = stage.page_ready(second, &engine.stage());
         assert_eq!(face(&mut stage, &engine), Some(two.clone()));
@@ -2773,6 +2772,60 @@ mod tests {
             Some(pixels),
             "and shows as it goes on"
         );
+    }
+
+    #[test]
+    fn the_pages_ahead_wait_until_the_page_turned_to_is_decoded() {
+        let (engine, mut stage, _, files) = picture_then_pdf();
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        let (first, _) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        // Turned to before the page after it was decoded ahead.
+        stage.pages = Pages::default();
+        assert_eq!(engine.next(), lantern_engine::Moved::Frame(1));
+        let _decode = stage.frame_changed(&engine.stage());
+        assert!(stage.pages.decoding(&files[1]), "the page turned to");
+        assert!(
+            !stage.pages.decoding(&files[0]) && !stage.pages.decoding(&files[2]),
+            "alone, so nothing slows it down"
+        );
+        let (second, _) = decoded(&files[1]);
+        let _decode = stage.page_ready(second, &engine.stage());
+        assert!(
+            stage.pages.decoding(&files[0]) && stage.pages.decoding(&files[2]),
+            "then those either side of it"
+        );
+    }
+
+    #[test]
+    fn a_page_being_decoded_with_nothing_to_hold_is_not_drawn_from_its_file() {
+        let (engine, mut stage, _, files) = picture_then_pdf();
+        // A text slide, then the PDF shown again while its page is being
+        // decoded: nothing was on to hold.
+        let source = SourceId::new("test").unwrap();
+        let words = Resource::new(
+            ResourceId::new(&source, "words"),
+            "Words",
+            Kind::Text,
+            Location::Inline("Words".into()),
+        );
+        engine.show_now(Arc::new(words));
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        stage.pages = Pages::default();
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        assert!(stage.pages.decoding(&files[0]));
+        assert_eq!(
+            face(&mut stage, &engine),
+            None,
+            "nothing, not the file, which iced would decode a second time"
+        );
+        let (first, one) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one), "until it is decoded");
     }
 
     #[test]
