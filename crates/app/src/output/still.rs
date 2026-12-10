@@ -9,7 +9,8 @@
 //! iced's upload thread for its picture and, until it is on the card,
 //! draws the still it drew before. One put there ahead
 //! ([`crate::output::resident`]) is drawn at once, one that wasn't in the
-//! frame it lands, and nothing is black in between.
+//! frame it lands, and nothing is black in between where what was on may
+//! stand in for it.
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};

@@ -93,9 +93,10 @@ impl App {
                 (Media::Failed { .. }, _) => nothing(),
                 (_, Some(body)) => (slide(look, body, &kind), Over::Text),
                 // A picture, or the page the stage is at once it's decoded
-                // and on the card: until then, what was on stays on, never
-                // black between. `still` keeps what was on only while this
-                // view keeps its shape (see its doc).
+                // and on the card: until then, what was on stays on where it
+                // may stand in, never black between; else nothing. `still`
+                // keeps what was on only while this view keeps its shape
+                // (see its doc).
                 (_, None) => match self.media.content(scene.id) {
                     Some(Content::Image(_) | Content::Pages(_)) => {
                         match self.media.face(scene.id) {

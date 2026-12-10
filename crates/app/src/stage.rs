@@ -2130,8 +2130,7 @@ impl Stage {
 
     /// What the stage shows of `scene`, a picture or a paged file: its
     /// picture, the page it's at, or, while that is being decoded, what
-    /// was on before where it may stand in, never black in between; and
-    /// nothing where nothing may.
+    /// was on before where it may stand in, and nothing where nothing may.
     pub fn face(&self, scene: SceneId) -> Option<&Handle> {
         self.pages.face(scene)
     }

@@ -5,8 +5,8 @@
 //! it is drawn, drawing nothing there until it has: half a second of black
 //! on the projector at every page turn. So the pages the stage may show
 //! next are decoded here ahead, on worker threads, and the stage shows what
-//! was on until the page turned to is ready ([`Pages::face`]): a moment,
-//! the time a page takes to decode. A PDF still being turned into pages
+//! was on, where it may stand in, until the page turned to is ready
+//! ([`Pages::face`]): a moment, the time a page takes to decode. A PDF still being turned into pages
 //! holds nothing up: the stage shows its background meanwhile, as before.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -68,9 +68,8 @@ pub struct Pages {
     /// the one cut to.
     up_next: HashSet<PathBuf>,
     /// The still the stage shows: the picture or page on, or, while the
-    /// page turned to is still being decoded, the one that was on, so the
-    /// stage never shows black in between; nothing, when nothing that was
-    /// on may stand in for it ([`may_stand_in`]).
+    /// page turned to is still being decoded, the one that was on; nothing,
+    /// when nothing that was on may stand in for it ([`may_stand_in`]).
     face: Option<Face>,
 }
 
