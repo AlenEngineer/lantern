@@ -614,7 +614,7 @@ impl App {
             Op::Undo if self.undoes_takes() => {
                 match engine.undo_take() {
                     Some(what) => log(format!("dashboard: put back {what}")),
-                    None => self.refuse("nothing has been shown to take back"),
+                    None => self.refuse("nothing to put back"),
                 }
                 self.searching.stepping = true;
                 return Task::batch([self.preload(), self.arrive()]);

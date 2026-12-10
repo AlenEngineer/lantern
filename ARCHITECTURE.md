@@ -366,8 +366,9 @@ a `Took` (from the plan, a search or the history), an emptied stage
 `Cleared`, a new step `Reached`, a turned slide or a sought point `Moved`,
 play and pause, black. `Moved` also says where the stage was found to be,
 which no operator did: a playing timeline's point every `BEAT`, a playhead
-that drifted from the show's clock, and on a restart. A renderer's report of a timeline or of its end
-is recorded by `report`. Nothing is recorded beside the show.
+that drifted from the show's clock, and on a restart. A renderer's report
+of a timeline or of its end is recorded by `report`. Nothing is recorded
+beside the show.
 
 #### A service
 
@@ -423,9 +424,10 @@ for the last, which is a reading of the format:
   before the latest take, as it was then (`Show::before_last_take`), and
   is itself a take, from the history: undoing again puts back what it
   took off. An emptied stage (`Cleared`), put back by an undo or not,
-  has nothing before it to put back: after it there is nothing to undo. Put back for a step an edit
-  removed since, it is off the plan. There is no second history: the show's takes are it. The plan's
-  own undo is apart.
+  has nothing before it to put back: after it there is nothing to undo.
+  Put back for a step an edit removed since, it is off the plan. There is
+  no second history: the show's takes are it. The plan's own undo is
+  apart.
 - **Enter on a search result** (`on_enter`): shown at once where no plan
   someone made runs, or the step is a slot for searching
   (`Action::Live`); lined up for a second Enter while a made plan runs.
@@ -444,8 +446,10 @@ for the last, which is a reading of the format:
   later removed, and must go on reading. The engine only ever names a step
   of the copy. Where an edit removes a step the show names (its place or
   its way back), the step left before it stands for it
-  (`Plan::kept_before`, kept in `Run`, found again from the log after a
-  crash): the service is `Reached` there, or a detour goes back there,
+  (`Plan::kept_before`, kept in `Run`). The rule is applied one edit
+  command at a time, as the log has them, so a restart that replays the
+  log finds the same step (`move_on`): what stood for it before a command
+  moves on when that command removes it too. The service is `Reached` there, or a detour goes back there,
   shown fresh as the plan has it. With no step left before it, the walk
   is back before the start, and the next press shows the first step
   left. Outside a service the plan as prepared walks the same way.

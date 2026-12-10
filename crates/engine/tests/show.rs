@@ -7,8 +7,8 @@ use std::thread;
 use std::time::Duration;
 
 use lantern_engine::{
-    Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, Playback, Resource, ResourceId,
-    ShowStore, SourceId, StepId,
+    Action, Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, Playback, Resource,
+    ResourceId, ShowStore, SourceId, StepId,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -605,6 +605,55 @@ fn after_a_crash_a_way_back_removed_twice_goes_to_the_same_step() {
     engine.resume_show(show.id()).unwrap();
     assert!(engine.pick_up());
     assert_eq!(engine.back_to_plan(), Some(welcome));
+}
+
+/// Welcome, Notes, Song and Closing with a detour from Song; then Song
+/// removed, a step Hymn put in after Welcome, and Notes, Song's
+/// stand-in, removed. Song's stand-in moves on to the step before Notes
+/// as the plan was then: Hymn.
+fn removed_around_an_insert(store: Option<ShowStore>) -> (Engine, StepId) {
+    let engine = Engine::new();
+    if let Some(store) = store {
+        engine.keep_shows(store);
+    }
+    let mut plan = Plan::new("Sunday");
+    plan.show(image("Welcome"));
+    let notes = plan.show(image("Notes"));
+    let song = plan.show(image("Song"));
+    plan.show(image("Closing"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.next();
+    engine.next();
+    engine.show_now(Arc::new(image("A verse")));
+    engine.edit_plan(|plan| plan.remove(song));
+    let hymn = engine.edit_plan(|plan| {
+        plan.insert(
+            1,
+            "Hymn",
+            Action::Show {
+                resource: image("Hymn"),
+            },
+        )
+    });
+    engine.edit_plan(|plan| plan.remove(notes));
+    (engine, hymn)
+}
+
+#[test]
+fn a_way_back_removed_around_an_insert_goes_to_the_same_step_after_a_crash() {
+    let (engine, hymn) = removed_around_an_insert(None);
+    assert_eq!(engine.back_to_plan(), Some(hymn), "without a crash");
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    let hymn = removed_around_an_insert(Some(store.clone())).1;
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    assert!(engine.pick_up());
+    assert_eq!(engine.back_to_plan(), Some(hymn));
 }
 
 #[test]

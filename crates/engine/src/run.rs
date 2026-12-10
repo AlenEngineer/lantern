@@ -68,6 +68,38 @@ pub(crate) fn way_back<'a>(show: &'a Show, plan: &Plan) -> Option<&'a Spot> {
         .filter(|back| back.step.is_none_or(|step| plan.get(step).is_some()))
 }
 
+/// The step that stands for `step` in `plan`, following the steps
+/// `moved` on; `None` where the walk was before the start.
+fn stand_in_for(
+    moved: &HashMap<StepId, Option<StepId>>,
+    mut step: StepId,
+    plan: &Plan,
+) -> Option<StepId> {
+    // Each edit maps a step to one the plan had after it, so the chain is
+    // no longer than the edits made.
+    for _ in 0..=moved.len() {
+        if plan.get(step).is_some() {
+            return Some(step);
+        }
+        step = (*moved.get(&step)?)?;
+    }
+    None
+}
+
+/// The one rule for a step the show names, `step`, across one change of
+/// the plan from `before` to `after`: what stood for it in `before`, where
+/// `after` lost that, moves on to the step left before it there
+/// ([`Plan::kept_before`]). Edits during a service and their replay after
+/// a crash both go through it, a command at a time, so they agree.
+fn move_on(moved: &mut HashMap<StepId, Option<StepId>>, step: StepId, before: &Plan, after: &Plan) {
+    let Some(stood) = stand_in_for(moved, step, before) else {
+        return;
+    };
+    if after.get(stood).is_none() {
+        moved.insert(stood, before.kept_before(stood, after));
+    }
+}
+
 /// What an operator action does, as far as the show's log cares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Doing {
@@ -199,43 +231,25 @@ impl Run {
     /// show names: itself while the plan has it; for one an edit removed,
     /// the step left before it, or `None`, back before the start.
     pub(crate) fn stand_in(&self, step: StepId) -> Option<StepId> {
-        self.stand_in_for(step, self.plan())
+        stand_in_for(&self.moved, step, self.plan())
     }
 
-    /// The step that stands for `step` in `plan`, following the steps
-    /// moved on so far; `None` where the walk was before the start.
-    fn stand_in_for(&self, mut step: StepId, plan: &Plan) -> Option<StepId> {
-        // Each edit maps a step to one the plan had after it, so the
-        // chain is no longer than the edits made.
-        for _ in 0..=self.moved.len() {
-            if plan.get(step).is_some() {
-                return Some(step);
-            }
-            step = (*self.moved.get(&step)?)?;
-        }
-        None
-    }
-
-    /// After an edit from `before`: which steps the show names that the
-    /// plan lost, and what stands for each. Where the place's own step
-    /// went, the show is at its stand-in from now on.
-    fn note_removed(&mut self, before: &Plan) {
+    /// The steps the show names: its place's and its way back's.
+    fn named(&self) -> Vec<StepId> {
         let show = self.show();
-        let named = [
+        [
             show.place().step,
             show.return_point().and_then(|back| back.step),
-        ];
-        for step in named.into_iter().flatten() {
-            // What stood for the step in `before`: where this edit took
-            // that one away too, it is the one that moves on.
-            let Some(stood) = self.stand_in_for(step, before) else {
-                continue;
-            };
-            if self.plan().get(stood).is_none() {
-                let kept = before.kept_before(stood, self.plan());
-                self.moved.insert(stood, kept);
-            }
-        }
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// Where the place's own step was removed, the show is at its
+    /// stand-in from now on, so its log never names a step its copy
+    /// hasn't.
+    fn stand_at_stand_in(&mut self) {
         if let Some(step) = self.show().place().step
             && self.plan().get(step).is_none()
             && let Some(kept) = self.stand_in(step)
@@ -410,7 +424,11 @@ impl Run {
             let before = session.plan().clone();
             let result = f(session);
             if *self.prepared.plan() != before {
-                self.note_removed(&before);
+                // No log to replay out of a service: the edit is one step.
+                for step in self.named() {
+                    move_on(&mut self.moved, step, &before, self.prepared.plan());
+                }
+                self.stand_at_stand_in();
             }
             return result;
         }
@@ -430,42 +448,47 @@ impl Run {
             return result;
         };
         self.copy = Some(scratch);
+        let named = self.named();
         for command in commands {
+            // A command at a time, as a restart replays the log.
+            let was = self.show.show().plan().cloned();
             self.record_edit(command);
+            if let (Some(was), Some(now)) = (was, self.show.show().plan()) {
+                for &step in &named {
+                    move_on(&mut self.moved, step, &was, now);
+                }
+            }
         }
-        // The step the service is at was removed: it is at the one left
-        // before it, so its log never names a step its copy hasn't.
-        self.note_removed(&before);
+        self.stand_at_stand_in();
         result
     }
 
     /// After a crash: a way back to a step an edit removed before it is
-    /// found again from the log, the copy replayed to where it last had
-    /// the step. Once, so a press never replays it.
+    /// found again from the log, its commands replayed one at a time with
+    /// the rule each edit followed when made ([`move_on`]). Once, so a
+    /// press never replays it.
     fn replay_removed(&mut self) {
-        let show = self.show();
+        let show = self.show.show();
         let Some(step) = show
             .return_point()
             .and_then(|back| back.step)
-            .filter(|step| self.plan().get(*step).is_none())
+            .filter(|_| way_back(show, self.plan()).is_none())
         else {
             return;
         };
         let Some(mut walk) = show.plan_ref().map(|plan| plan.plan.clone()) else {
             return;
         };
-        let mut last = walk.position(step).is_some().then(|| walk.clone());
+        let mut moved = HashMap::new();
         for event in show.events() {
             if let EventKind::Edited { command } = &event.kind {
+                let was = walk.clone();
                 // The log's own commands, which the show applied already.
                 let _ = walk.apply_command(command.clone());
-                if walk.position(step).is_some() {
-                    last = Some(walk.clone());
-                }
+                move_on(&mut moved, step, &was, &walk);
             }
         }
-        let kept = last.and_then(|last| last.kept_before(step, self.plan()));
-        self.moved.insert(step, kept);
+        self.moved = moved;
     }
 
     /// Tells both plans' walks the time of day.
