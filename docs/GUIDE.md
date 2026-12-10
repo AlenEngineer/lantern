@@ -225,7 +225,7 @@ on a result or step only lines it up; a double click shows it at once.
 
 | Key | Does |
 | --- | --- |
-| Enter | look at the top result, press again to show it; with the box empty, show the selected step |
+| Enter | look at the top result, press again to show it (in Live, or in a run's live slot, it shows at once); with the box empty, show the selected step |
 | Tab | complete a half-typed bang |
 | ↑ ↓ | pick a result (previews it) |
 | ↑ ↓ with no search | move through the plan's steps, or your plans in the list; Enter shows the step or opens the plan |
@@ -239,7 +239,7 @@ on a result or step only lines it up; a double click shows it at once.
 | Ctrl+Enter | add the result you're looking at after the selected step |
 | Alt+Enter | keep it on standby instead: ready under the plan, not in its order |
 | Ctrl+Space, play key | play / pause |
-| Ctrl+B | blackout |
+| Ctrl+B | blackout; PgDn or PgUp lifts it again, onto the same picture |
 | Ctrl+Shift+B | clear the stage: take what's on it off the projector |
 | Ctrl+K | open the search |
 | Esc | clear the search box, keeping its bang chip for the next search; again closes the search |
@@ -248,7 +248,7 @@ on a result or step only lines it up; a double click shows it at once.
 | Backspace | in an empty box, take the bang chip away |
 | Alt+↑ ↓ | move the selected step (or drag it: the list opens a gap where it'll land; a section brings its steps; Esc lets go) |
 | Alt+→ ← | put the selected section inside the one before it, or move it out a level (three levels deep); dragging a section left or right does the same |
-| Ctrl+Z | take back the last edit of the plan (a removed step comes back) |
+| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in a run with the plan locked, and in Live, put back what was on before the last thing shown |
 | Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew |
 | Ctrl+S, Ctrl+O | save the plan, list your plans (Esc goes back) |
 | Ctrl+N | in the list of plans, a new plan; in a plan, **Add step**: ↑ ↓ choose the kind, Enter adds it |
@@ -297,9 +297,10 @@ and nothing is on the projector, and nothing plays, until you press
   its next step. **End the service**, pressed twice, empties the projector
   and goes back to Plan; the stage window stays open and empty until you
   close it.
-- **Live**: no plan. What is picked is shown, PgDn and PgUp turn its
-  slides, and the pane lists what was shown this session. **Save these as
-  a plan** makes one of them and opens it in Plan.
+- **Live**: no plan. What is picked is shown, at once on Enter; PgDn and
+  PgUp turn its slides, and the pane lists what was shown this session.
+  **Save these as a plan** makes one of them and opens it in Plan. Ctrl+Z
+  puts back what was on before the last thing shown.
 
 While planning, the plan pane is an outline: the plan's sections and their
 steps (‹ in the strip goes back to the list of plans). A section is one
@@ -371,10 +372,14 @@ selected and something else picked, **Replace** puts the pick in the step's
 place. The lines inside a step go to their slide: on the projector in a
 run, in the preview while planning.
 
-Lantern writes down where a running service is. If it is closed or
-crashes mid-service, it comes back in Run with the plan waiting at that
-step and slide, and nothing on the projector until **Pick up there**
-(PgDn) puts it back. Ending the service forgets the place.
+Lantern keeps each service as it goes, in `~/.local/share/lantern/shows`.
+If it is closed or crashes mid-service, it comes back in Run (or Live)
+with the plan waiting where it was, and nothing on the projector until
+**Pick up there** (PgDn) puts back what was on: the same slide or page, a
+video or song paused where it was (within a few seconds, for one left
+playing). The service's clock goes on from when
+it started. Ending the service, even one picked up this way, ends it for
+good. A loop that was going round starts its rounds again.
 
 The limits hold for keys, scripts and the phone remote alike. The phone
 runs a service or shows in Live; it does nothing while planning.
@@ -384,6 +389,28 @@ runs a service or shows in Live; it does nothing while planning.
 The plan moves when you move it: PgDn (or a clicker) goes to the next
 slide, then the next step. Sections are headings; their times only report.
 A video starts playing as it goes on stage, and Ctrl+Space pauses it.
+
+While the projector is black (Ctrl+B), PgDn or PgUp only lifts the black,
+onto the same slide: nothing moves on behind it, and a video that ends
+behind the black doesn't take the plan on. Clicking a verse or page chip
+lifts it onto that one.
+
+Something shown on the fly in the middle of the plan is a detour. **Back
+to the plan** returns to exactly where the plan was left: the same step,
+the same slide or page, and a video or song paused at the point it had
+reached, for you to play on. A detour from a detour still goes back to the
+plan. If the projector had been cleared before the detour, it comes back
+clear.
+
+Edits while the service runs (**Unlock to edit**) change this service's
+copy of the plan only: the plan's file stays as it was prepared. Steps can
+be added, removed, moved, renamed and changed; joining steps to go on by
+themselves, loops and drawn orders, the look, a new note, standby, folders and Bibles
+wait until the service ends ("that can't change while the service runs"). With the
+plan locked, Ctrl+Z puts back what was on before the last thing shown,
+held as it was (page 1 of Sermon Notes, say); pressed again, it puts the other
+back. Once the projector is emptied, by Ctrl+Z or anything else, there is
+nothing to put back until something is shown again.
 
 A step can go on by itself: click under its dot on the rail to join it to the next. A
 video then moves the plan when it ends; an image, PDF, passage or black

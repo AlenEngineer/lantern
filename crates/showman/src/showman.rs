@@ -374,6 +374,32 @@ impl Showman {
         self.start_timed();
     }
 
+    /// [`show_with_layout`](Self::show_with_layout), held still: audio or
+    /// video stays paused, at `position` on its timeline (within its
+    /// length where known), for the operator to play on. What is shown
+    /// in frames starts at `frame`, as there. Something put back where
+    /// it was left.
+    pub fn show_held(
+        &mut self,
+        resource: Arc<Resource>,
+        frame: usize,
+        position: Duration,
+        fade_in: Option<FadeTime>,
+        layout: Layout,
+    ) {
+        let scene = Scene {
+            fade_in,
+            layout,
+            ..Scene::new_at(self.next_id(), resource, frame)
+        };
+        self.emit(StageEvent::Program { scene: Some(scene) });
+        if let Some(timed) = self.program_timed() {
+            self.emit(StageEvent::Seek {
+                position: timed.within(position),
+            });
+        }
+    }
+
     /// Lays the scene `scene` out another way, where it is on stage.
     /// Returns `false` if it has left the stage.
     pub fn set_layout(&mut self, scene: SceneId, layout: Layout) -> bool {
@@ -716,6 +742,31 @@ mod tests {
 
     fn timed(stage: &Showman) -> Timed {
         *stage.program().unwrap().timed().unwrap()
+    }
+
+    #[test]
+    fn something_put_back_held_stays_paused_where_it_was() {
+        let mut stage = Showman::new();
+        let mut mirror = stage.subscribe();
+        stage.show_held(video(), 0, secs(20), None, Layout::One);
+        assert_eq!(timed(&stage).playback, Playback::Paused, "not started");
+        assert_eq!(timed(&stage).position, secs(20));
+        stage.report(
+            program_id(&stage),
+            MediaReport::Timeline {
+                duration: Some(secs(60)),
+            },
+        );
+        assert_eq!(timed(&stage).playback, Playback::Paused);
+        assert_eq!(timed(&stage).position, secs(20));
+
+        stage.show_held(document(), 2, secs(20), None, Layout::One);
+        assert_eq!(stage.program().unwrap().frame(), 2);
+        assert!(stage.program().unwrap().timed().is_none());
+        for event in mirror.events.try_iter() {
+            mirror.state.apply(&event);
+        }
+        assert_eq!(mirror.state, *stage.state());
     }
 
     #[test]

@@ -41,9 +41,9 @@ making structural changes. Update it when you make one.
   Source (clock) ──┤ │                                                          │
   Source (text) ───┘ │                                                          │
                      │                                                          │
-                     │  ┌──── Session (orchestrator) ────┐   ┌─── Showman ────┐ │
+                     │  ┌──── Show (orchestrator) ───────┐   ┌─── Showman ────┐ │
      Dashboard  ◀───▶│  │ Plan: [Show][Live][Blank]...   │──▶│ preview        │ │
-     (operator)      │  │ cursor, log                    │   │ program, media │─┼──▶ Stage window
+     (operator)      │  │ log: place, way back, copy     │   │ program, media │─┼──▶ Stage window
                      │  └────────────────────────────────┘   │ blackout       │◀┼─── (audience)
      Phone remote ◀─▶│                                       └────────────────┘ │  report(id, ..)
      (HTTP)          └──────────────────────────────────────────────────────────┘
@@ -212,26 +212,32 @@ step has a label, private notes, and an **`Action`**:
 
 - `Show { resource }`: put this on stage.
 - `Live { hint, shown }`: a slot for searching on the fly. `hint` is an
-  optional preset query (e.g. "videos only"). `shown` collects what was
-  presented during the slot.
+  optional preset query (e.g. "videos only"). `shown` is read from older
+  plans but no longer written: what was shown in the slot is in the
+  service's show, as takes for that step.
 - `Blank`: clear the stage.
 - `Note`: a reminder for the operator. The stage is left alone.
 
 Plans serialize to JSON.
 
-A **`Session`** is a plan being run. Its cursor is a `StepId`, not an index,
+A **`Session`** walks a plan. Its cursor is a `StepId`, not an index,
 so the plan can be edited mid-event (add a song, reorder) without losing your
-place. Every resource that goes on stage is appended to a **log**, marked
-planned or live. The log can later produce song-usage reports.
+place. It keeps what a walk needs beside the plan: how many times each loop
+has gone round, the seed drawn orders come from, the time of day, and the
+plan's undo history. A rehearsal, or a walk outside a service, keeps its
+place in it. A service keeps its place in its `Show`: the engine stands its
+session at the show's step before each move (`Session::stand_at`) and has
+it follow the show's copy of the plan (`Session::follow_plan`).
 
 The two working modes meet here:
 
 - **Planned → live.** Reach a `Live` step and search. Whatever you show is
-  recorded in the slot.
+  taken for the slot.
 - **Live → planned.** "Add after current" turns something you just found
   into a step.
 - **Detours.** Show anything at any time with `show_now`. The cursor
-  doesn't move, and `resume` puts the current step back on stage.
+  doesn't move, and `back_to_plan` puts back exactly what the detour
+  left.
 
 A **`Show`** is a service as it was performed: an append-only log of
 `ShowEvent`s (took this from the plan, a search, the shelf or history; reached
@@ -247,23 +253,24 @@ to the plan" returns to (the last place on the plan before the current detour,
 frame and all; nothing once the plan is rejoined), when each step was first
 reached, the elapsed time, everything shown, and the service's own copy of its
 plan, which is the snapshot until the first `Edited`, then the plan the last
-`Edited` holds. Each edit keeps its `PlanCommand` to name it (for history and
-undo), and the plan it made, worked out by `Recording::edit`, the only way an
-edit is recorded; reading the log back takes that plan and never runs a command. Not
-in the log yet: how many times each loop has gone round and the seed drawn
-orders come from, which `Session` still keeps. The three are kept apart:
+`Edited` holds. Each edit keeps its `PlanCommand` to name it, and the plan it
+made, worked out by `Recording::edit`, the only way an
+edit is recorded; reading the log back takes that plan and never runs a command.
+Not in the log: how many times each loop has gone round and the seed drawn
+orders come from, which `Session` keeps, so a crash loses them (a loop picked
+up after one starts its rounds again), and the undo of edits made during the
+service, which a crash loses too. The three are kept apart:
 
 - **`Plan`**: what was prepared. Its file changes only when the plan is
   edited as a plan, never by running it.
 - **`Show`**: what happened while it ran. Mid-service edits go into the show's
   copy, not the plan's file, and nothing the run did is written into the plan.
-- **`Session`**: today's runner, which still mixes the two (cursor, `log`,
-  `entered`, loop rounds, and a live slot's `shown` written into the plan).
-  The engine and app move onto `Show` in later changes, and the run state
-  leaves `Session` as `Show` takes each part of it.
+- **`Session`**: the walker. In a service it walks the show's copy from
+  the show's place, and keeps only what the log doesn't: loop rounds, the
+  seed and undo.
 
-A `ShowStore` keeps each show as `<folder>/<id>.jsonl` (the app is to use
-`<data>/lantern/shows/`, once it records shows): the header line, then one
+A `ShowStore` keeps each show as `<folder>/<id>.jsonl` (the app uses
+`<data>/lantern/shows/`): the header line, then one
 line per event. A **`Recording`**, which `create` and `resume` return, is the
 only way an event reaches the file: it writes the line and flushes it to disk,
 then folds the event in, so the show in memory and its file never disagree,
@@ -281,7 +288,9 @@ or the number asked for a section, and a **`Rehearsal`** walks a plan or
 one section on a clock of its own, with nothing put on stage. A session
 also counts its plan's changes (`Session::revision`, and
 `Engine::plan_revision`), so a caller can tell the plan is as it was
-without copying it.
+without copying it. `Plan::commands_to` finds the commands that turn one
+plan into another, where commands can: the engine uses it to log an edit
+made in place during a service as `Edited` events.
 
 ### Showman (`crates/showman`)
 
@@ -326,8 +335,9 @@ cross into a webview or another process unchanged.
 
 ### Engine (`crates/engine`)
 
-The engine is what a UI embeds. It owns the `Searcher`, the `Session` and
-the `Showman`, and keeps them consistent. It doesn't re-export `Showman`, so
+The engine is what a UI embeds. It owns the `Searcher`, the run (`Run`:
+the plan as prepared, the show and the session that walks it) and the
+`Showman`, and keeps them consistent. It doesn't re-export `Showman`, so
 the engine is the only way to change its stage.
 
 - `next()` / `prev()` behave like a presentation clicker: next frame if
@@ -353,9 +363,110 @@ the engine is the only way to change its stage.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
 
 Every operator method runs through one private function, `operate`. It
-takes the locks in order and compares the program's `SceneId` before and
-after the action. If a new scene is on program, `operate` logs it, as
-planned when it came from the plan and as live otherwise.
+takes the locks in order, notes what the stage held, runs the action, and
+records in the show what changed (`Run::derive`): a new scene on program is
+a `Took` (from the plan, a search or the history), an emptied stage
+`Cleared`, a new step `Reached`, a turned slide or a sought point `Moved`,
+play and pause, black. `Moved` also says where the stage was found to be,
+which no operator did: a playing timeline's point every `BEAT`, a playhead
+that drifted from the show's clock, and on a restart. A renderer's report
+of a timeline or of its end is recorded by `report`. Nothing is recorded
+beside the show.
+
+#### A service
+
+Outside a service the engine runs the plan as prepared, with an idle show
+kept in memory only, so rehearsing and looking at things leave no trace.
+`start_show(file)` starts a service of the plan as prepared:
+
+- Its show is created in the store, with a copy of the plan. Edits during
+  it go to the copy, as `Edited` commands (`Plan::commands_to` finds them
+  for an edit made in place). An edit no command can make (the list is
+  `Plan::commands_to`'s: loops, drawn orders and joins, the look, the
+  shelf, folders, Bibles, a note made) is refused and said once by
+  `refused_edit`. The plan as prepared, and its file, stay as they were
+  before the service; `show_copy` is the copy, for a later "keep these
+  changes?". `plan_revision` counts the plan that runs; `prepared_revision`
+  and `plan_and_revision` the prepared one, which is what is saved.
+- Where it is, the way back, when each step was reached and the clock
+  come from the show. A file that can't be written stops being written,
+  and the service goes on in memory (`show_trouble`).
+- `end_show` records `Ended`.
+- `unfinished_show` and `resume_show` take up a service a crash cut short.
+  A timeline that was playing is recorded paused where the log last knew
+  it to be (the time of its last event): the time down is no play. While
+  something plays, `report` writes down the point it has reached each
+  time 5 s (`BEAT`) have gone by with nothing logged, so a crash loses at
+  most that much of where it was. Nothing
+  goes on stage until `pick_up`, which puts back what was on, at its frame,
+  paused at its point, and black if it was, and records nothing: the log
+  says so already.
+
+Decisions about the verbs, pinned by `crates/engine/tests/show.rs` but
+for the last, which is a reading of the format:
+
+- **Black.** While the stage is black, `next`, `prev`, `next_frame` and
+  `prev_frame` only lift it, onto the same picture (`Moved::Lifted`);
+  nothing moves on behind the black, and a video ending behind it doesn't
+  move the plan on. `goto_frame` lifts it onto the frame chosen.
+- **Back to the plan** puts back exactly the return point: the step, the
+  frame, and the point on the timeline, with audio or video **paused**
+  there for the operator to play on. (The Show mode design, outside this
+  repo, chose to play on from where it was, its decision E4; paused is the
+  coordinator's choice here, for the owner to confirm. In the log,
+  `BackToPlan` puts the return point back as it was held, playing on as
+  format 1 reads it; the engine then records `Paused` and `Moved` at the
+  stage's point, so the choice is in the events, not in what `BackToPlan`
+  means, and flipping it is a change to `back_to_plan` alone.) Where the stage had been cleared before the detour, the
+  return point is an empty stage at that step, and that is what comes back:
+  the operator chose it, and the next press goes on from there. A detour
+  from a detour goes back to the plan, never to the first detour. Before
+  a detour, a playhead the stage reports a second or more from the show's
+  own clock is recorded (`Moved`), so the way back holds the stage's point.
+- **Undo a take** (`undo_take`, `undo_take_label`) puts back what was on
+  before the latest take, as it was then (`Show::before_last_take`), and
+  is itself a take, from the history: undoing again puts back what it
+  took off. An emptied stage (`Cleared`), put back by an undo or not,
+  has nothing before it to put back: after it there is nothing to undo.
+  Put back for a step an edit removed since, it is off the plan. There is
+  no second history: the show's takes are it. The plan's own undo is
+  apart.
+- **Enter on a search result** (`on_enter`): shown at once where no plan
+  someone made runs, or the step is a slot for searching
+  (`Action::Live`); lined up for a second Enter while a made plan runs.
+- **A service with no plan** (`start_show_without_plan`, Live in the app)
+  grows one: its show starts with an empty, unnamed plan, and each thing
+  taken off a step is recorded as an `Edited` command inserting a step for
+  it after the current one, then a `Took` for that step (taken again
+  while its step is current, it is the same step). So the copy is a real
+  plan, walked and saved as any other; a service started with
+  `start_show` on an empty prepared plan grows the same way. `Show::new`
+  with no plan at all
+  stays for an idle show and for format 1, and refuses edits
+  (`Refused::NoPlan`); a service always has one.
+- **Steps in the copy.** The fold doesn't check that a `Reached` or a
+  `Took` names a step of the copy: a format 1 log may name a step an edit
+  later removed, and must go on reading. The engine only ever names a step
+  of the copy. Where an edit removes a step the show names (its place or
+  its way back), the step left before it stands for it
+  (`Plan::kept_before`, kept in `Run`). The rule is applied one edit
+  command at a time, as the log has them, so a restart that reads the
+  plans the log's edits made finds the same step (`move_on`): what stood
+  for it before a command moves on when that command removes it too. The
+  service is `Reached` there, or a detour goes back there,
+  shown fresh as the plan has it. With no step left before it, the walk
+  is back before the start, and the next press shows the first step
+  left. Outside a service the plan as prepared walks the same way.
+- **A picture under a sound.** The show's place is what is on program:
+  with a sound playing over a picture, the sound. Slides turned on the
+  picture under it are not in the log, so a pick-up after a crash puts the
+  sound back and not the picture's page.
+- **Timeline points in milliseconds.** A `Position::Media` point, and a
+  length, are written in whole milliseconds. A point cut to the
+  millisecond is under a millisecond early, which no one sees or hears;
+  a point held at the very end of a length can read a fraction of a
+  millisecond short of it, which only makes it not yet ended, as it
+  wasn't. Nothing needs finer.
 
 ### YouTube's player (`crates/web`, `crates/web-protocol`)
 
@@ -413,6 +524,11 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   page turned to is ready, what was on stays on.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
+- Each run of a plan, and each stay in Live, is a service with its show
+  kept in `<data>/lantern/shows/`. At start, the newest that never ended
+  is taken up again, in Run or Live, waiting to be picked up. What has
+  been used, for the fill, is read from the shows (and from the `usage`
+  file older versions wrote, which is no longer written).
 
 The app's modules are many and small; read `crates/app/src/main.rs` for
 the list. [docs/DESIGN.md](docs/DESIGN.md) says how the screens look, and
@@ -442,10 +558,15 @@ anyone with the address can drive the stage. Control stays with one operator.
 
 - `Engine` is `Send + Sync`. Share one `Arc<Engine>` across the UI.
 - State lives behind `Mutex`/`RwLock`. Critical sections are short and never
-  do I/O. The lock order is `session` before `stage`, and `Engine::operate`
-  is the only place that takes both.
-- `Engine::report` takes only the stage lock, so a stage window never waits
-  behind `save_plan`.
+  do I/O, but for the show's: recording an event writes and flushes its
+  line under the `run` lock, so the log is never behind what was done.
+  That is one flush to disk per press, and while something plays one per
+  `BEAT` (5 s) from `report`, on the thread that calls it, with `stage`
+  held too. How long that flush takes is measured in #402.
+  The lock order is `run` before `stage`; `Engine::operate` and
+  `Engine::report` take both, in that order.
+- `save_plan` copies the plan under the lock and writes it after letting
+  go, so a stage window's report never waits behind a save.
 - Stage events go out on std `mpsc` channels. A UI thread that can't block
   moves the feed's receiver to a small thread of its own.
 - Blocking work happens only in `Source::scan` (during reindex, on scoped
@@ -503,14 +624,14 @@ These are short ADRs. Add new ones at the end.
    receiver together. So a copy can't drift from the original.
 10. **The engine is the only door to its stage, and logging is derived.**
     `with_stage` used to hand out the whole `Showman`, which skipped the log.
-    Now each control is an engine method, and `operate` logs whatever new
-    scene ends up on program. A new method can't forget to log.
+    Now each control is an engine method, and `operate` records in the show
+    whatever changed on stage. A new method can't forget to record.
 11. **A service is a log, and its plan is a copy.** What happens during a
     service is appended to its `Show` as it happens, and the run is folded
-    from that log, never kept beside it (except, for now, loop rounds and the
-    draw seed, which `Session` still keeps). Edits made during the
-    service change the show's copy of the plan, so the plan's file never
-    changes by being run. Each `Edited` holds its `PlanCommand` and the
+    from that log, never kept beside it (except loop rounds, the draw
+    seed and the undo of mid-service edits, which `Session` keeps and a
+    crash loses). Edits made during the service change the show's copy of
+    the plan, so the plan's file never changes by being run. Each `Edited` holds its `PlanCommand` and the
     whole copy the command made, and reading a log takes that copy without
     running the command. So what a log means never depends on what commands
     do (to spans, joins, drawn orders, sections): that can change without

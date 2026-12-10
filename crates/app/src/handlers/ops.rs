@@ -158,14 +158,10 @@ impl App {
                     return self.update(Message::PlanEdit(PlanEditMsg::Select(*above)));
                 }
             }
-            // A service cut short is picked up where it was: its step
-            // goes on, at its slide.
-            Op::Next if self.service.resuming.is_some() => {
-                if let Some((step, frame)) = self.service.resuming.take()
-                    && let Err(err) = engine.go_to_at(step, frame)
-                {
-                    log(format!("mode: can't pick the service up: {err}"));
-                }
+            // A service cut short is picked up where it was: what was on
+            // goes back on, at its slide, a video paused where it was.
+            Op::Next if engine.waits_to_pick_up() => {
+                engine.pick_up();
                 self.searching.stepping = true;
                 return Task::batch([self.preload(), self.arrive()]);
             }
@@ -222,6 +218,14 @@ impl App {
                 if self.searching.search.picked().is_none() {
                     if let Some(first) = self.searching.search.pick_nth(0) {
                         engine.preview(first);
+                        // Where no plan someone made runs, or its step is
+                        // a slot for searching, it goes on at once; else
+                        // it is lined up, for a second Enter to show.
+                        if self.service.mode != mode::Mode::Plan
+                            && engine.on_enter() == lantern_engine::Enter::Show
+                        {
+                            return self.op(Op::Take);
+                        }
                         return self.scroll_to_pick();
                     }
                     // Nothing found, or still searching: Enter has nothing
@@ -605,6 +609,16 @@ impl App {
             }
             // With no edit to take back, a plan just deleted comes back.
             Op::RemoveStep => {}
+            // What was on before the last take goes back on, held as it
+            // was: the plan's edits have their own undo, while unlocked.
+            Op::Undo if self.undoes_takes() => {
+                match engine.undo_take() {
+                    Some(what) => log(format!("dashboard: put back {what}")),
+                    None => self.refuse("nothing to put back"),
+                }
+                self.searching.stepping = true;
+                return Task::batch([self.preload(), self.arrive()]);
+            }
             Op::Undo
                 if engine.undo_label().is_none() && self.plan_files.plans.undelete(&engine) =>
             {

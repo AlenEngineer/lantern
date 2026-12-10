@@ -176,9 +176,20 @@ pub(super) fn line(value: &impl Serialize) -> Result<Vec<u8>, serde_json::Error>
 /// Each event is written as a whole line and flushed to the disk before the
 /// show takes it, so the show and its file never disagree. It holds a lock
 /// on the show while it lives, so no other recording writes the same show.
+///
+/// A recording can also be kept in memory only ([`unkept`](Self::unkept)):
+/// a run nobody needs to pick up again, such as one before a service
+/// starts, or one whose file could no longer be written.
 #[derive(Debug)]
 pub struct Recording {
     show: Show,
+    /// The file, while the show is kept in one.
+    kept: Option<Kept>,
+}
+
+/// The file a recording writes, and its lock.
+#[derive(Debug)]
+struct Kept {
     file: File,
     /// The show's lock file, locked while the recording lives.
     _lock: File,
@@ -188,14 +199,32 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// Records `show` in memory only, with no file: each event is checked
+    /// and kept as its line would read back, as one kept in a file is.
+    pub fn unkept(show: Show) -> Recording {
+        Recording { show, kept: None }
+    }
+
     /// The show, as recorded so far.
     pub fn show(&self) -> &Show {
         &self.show
     }
 
-    /// The file it writes.
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// The file it writes; `None` for one kept in memory only.
+    pub fn path(&self) -> Option<&Path> {
+        self.kept.as_ref().map(|kept| kept.path.as_path())
+    }
+
+    /// Whether it writes a file.
+    pub fn is_kept(&self) -> bool {
+        self.kept.is_some()
+    }
+
+    /// Stops writing the file, and lets go of its lock: what is recorded
+    /// from here on is kept in memory only. The file keeps what was
+    /// written, as a crash would leave it.
+    pub fn into_unkept(self) -> Recording {
+        Recording::unkept(self.show)
     }
 
     /// Records that `kind` happened at `at`: writes it to the end of the
@@ -222,20 +251,23 @@ impl Recording {
         self.keep(prepared)
     }
 
-    /// Writes `prepared`'s line to the end of the file, flushes it to the
-    /// disk, then folds its event into the show. Where the write fails, the
-    /// file is cut back to how it was and the show is unchanged.
+    /// Writes `prepared`'s line to the end of the file, if one is kept,
+    /// flushes it to the disk, then folds its event into the show. Where
+    /// the write fails, the file is cut back to how it was and the show is
+    /// unchanged.
     fn keep(&mut self, Prepared { line, event }: Prepared) -> Result<&ShowEvent, ShowError> {
-        let written = self
-            .file
-            .write_all(&line)
-            .and_then(|()| self.file.sync_data());
-        if let Err(error) = written {
-            let _ = self.file.set_len(self.len);
-            let _ = self.file.seek(SeekFrom::Start(self.len));
-            return Err(error.into());
+        if let Some(kept) = &mut self.kept {
+            let written = kept
+                .file
+                .write_all(&line)
+                .and_then(|()| kept.file.sync_data());
+            if let Err(error) = written {
+                let _ = kept.file.set_len(kept.len);
+                let _ = kept.file.seek(SeekFrom::Start(kept.len));
+                return Err(error.into());
+            }
+            kept.len += line.len() as u64;
         }
-        self.len += line.len() as u64;
         Ok(self.show.commit(event))
     }
 }
@@ -339,10 +371,12 @@ impl ShowStore {
         }
         Ok(Recording {
             show,
-            file,
-            _lock: lock,
-            path,
-            len: bytes.len() as u64,
+            kept: Some(Kept {
+                file,
+                _lock: lock,
+                path,
+                len: bytes.len() as u64,
+            }),
         })
     }
 
@@ -370,10 +404,12 @@ impl ShowStore {
         file.seek(SeekFrom::Start(whole as u64))?;
         let recording = Recording {
             show,
-            file,
-            _lock: lock,
-            path,
-            len: whole as u64,
+            kept: Some(Kept {
+                file,
+                _lock: lock,
+                path,
+                len: whole as u64,
+            }),
         };
         Ok((recording, report))
     }

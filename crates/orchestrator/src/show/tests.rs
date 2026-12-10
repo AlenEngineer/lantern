@@ -179,6 +179,47 @@ fn going_on_along_the_plan_ends_the_detour() {
 }
 
 #[test]
+fn before_each_take_what_was_on_is_held_to_put_back() {
+    let (mut show, [song, _, reading]) = show();
+    assert_eq!(show.before_last_take(), None, "nothing taken yet");
+    show.record(at(1), took("song", Some(song), Origin::Plan, 0))
+        .unwrap();
+    let before = show.before_last_take().unwrap();
+    assert_eq!((before.step, &before.resource), (None, &None));
+    show.record(at(2), frame(2)).unwrap();
+    show.record(at(3), took("aside", None, Origin::Search, 0))
+        .unwrap();
+    let before = show.before_last_take().unwrap();
+    assert_eq!((before.step, before.frame), (Some(song), 2));
+    assert_eq!(before.resource, Some(resource("song")));
+    // A detour from a detour holds the first detour, the way back the plan.
+    show.record(at(4), took("video", None, Origin::Search, 0))
+        .unwrap();
+    show.record(at(10), took("verse", None, Origin::Search, 0))
+        .unwrap();
+    let before = show.before_last_take().unwrap();
+    assert_eq!(before.resource, Some(resource("video")));
+    assert_eq!(before.media_at(at(999)), Some(Duration::from_secs(6)));
+    assert_eq!(
+        before.playback(),
+        Some(Playback::Playing),
+        "held, not paused"
+    );
+    assert_eq!(show.return_point().unwrap().step, Some(song));
+    // A take moves it, frames and steps reached don't.
+    show.record(at(11), frame(3)).unwrap();
+    show.record(at(12), EventKind::Reached { step: reading })
+        .unwrap();
+    assert_eq!(
+        show.before_last_take().unwrap().resource,
+        Some(resource("video"))
+    );
+    // An emptied stage has nothing before it to put back.
+    show.record(at(13), EventKind::Cleared).unwrap();
+    assert_eq!(show.before_last_take(), None);
+}
+
+#[test]
 fn a_timeline_plays_as_it_goes_on_and_holds_at_its_end() {
     let (mut show, [song, ..]) = show();
     show.record(at(10), took("video", Some(song), Origin::Plan, 0))
@@ -674,7 +715,7 @@ fn a_show_round_trips_through_its_file() {
     let (show, ids) = show();
     let id = show.id().clone();
     let mut recording = store.create(show).unwrap();
-    assert_eq!(recording.path(), store.path_of(&id));
+    assert_eq!(recording.path(), Some(store.path_of(&id).as_path()));
     let kinds = every_kind(ids);
     for (n, kind) in kinds.iter().cloned().enumerate() {
         recording.record(nth(n), kind).unwrap();
@@ -685,7 +726,7 @@ fn a_show_round_trips_through_its_file() {
     let (read, report) = store.open(&id).unwrap();
     assert!(report.is_clean(), "{report:?}");
     assert_same(recording.show(), &read);
-    let text = std::fs::read_to_string(recording.path()).unwrap();
+    let text = std::fs::read_to_string(recording.path().unwrap()).unwrap();
     assert_eq!(text.lines().count(), 1 + read.events().len());
     assert!(text.starts_with("{\"lantern_show\":1,"), "{text}");
     assert!(
@@ -753,7 +794,7 @@ fn what_cant_be_written_is_not_recorded() {
     recording
         .record(at(1), took("song", Some(song), Origin::Plan, 0))
         .unwrap();
-    let before = std::fs::read(recording.path()).unwrap();
+    let before = std::fs::read(recording.path().unwrap()).unwrap();
     let refused = recording.record(UNIX_EPOCH - Duration::from_secs(1), EventKind::Cleared);
     assert!(
         matches!(refused, Err(ShowError::Refused(Refused::Unwritable(_)))),
@@ -777,7 +818,7 @@ fn what_cant_be_written_is_not_recorded() {
         recording.show().place().resource.as_ref().unwrap().title,
         "song"
     );
-    let after = std::fs::read(recording.path()).unwrap();
+    let after = std::fs::read(recording.path().unwrap()).unwrap();
     assert!(after.starts_with(&before) && after.len() > before.len());
     let (read, report) = store.open(recording.show().id()).unwrap();
     assert!(report.is_clean());

@@ -3212,7 +3212,10 @@ impl App {
         };
         let kind = match &step.action {
             Action::Show { resource } => self.download_state(resource).filter(|_| coming.is_none()),
-            Action::Live { hint, shown } => Some(slot_detail(hint.as_ref(), shown.len())),
+            Action::Live { hint, shown } => Some(slot_detail(
+                hint.as_ref(),
+                shown.len() + self.engine.0.shown_in(step.id),
+            )),
             Action::Blank => Some("black".to_string()),
             Action::Note => Some("note".to_string()),
             Action::Section { .. } => None,

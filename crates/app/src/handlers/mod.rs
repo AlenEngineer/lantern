@@ -24,6 +24,8 @@ pub(crate) mod side_panel;
 pub(crate) mod windows;
 
 #[cfg(test)]
+mod show_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use iced::Task;

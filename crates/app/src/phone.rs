@@ -592,7 +592,7 @@ impl App {
                 self.phone_send(Some(Arc::new(made)), line_up)
             }
             Command::Again { n } => {
-                let entry = self.engine.0.log().into_iter().nth(n);
+                let entry = self.engine.0.takes().into_iter().nth(n);
                 self.phone_send(entry.map(|entry| Arc::new(entry.resource)), false)
             }
             Command::Browse { folder, filter } => {
@@ -745,10 +745,9 @@ impl App {
         let on = self.stage.program.as_ref().map(|scene| &scene.resource);
         self.engine
             .0
-            .log()
+            .takes()
             .into_iter()
             .enumerate()
-            .skip(self.service.live_from)
             .map(|(n, entry)| Shown {
                 n,
                 at: chrono::DateTime::<chrono::Local>::from(entry.at)
@@ -1047,7 +1046,9 @@ impl App {
     /// how long it takes.
     pub(crate) fn remote_detail(&self, step: &Step) -> String {
         match &step.action {
-            Action::Live { hint, shown } => slot_detail(hint.as_ref(), shown.len()),
+            Action::Live { hint, shown } => {
+                slot_detail(hint.as_ref(), shown.len() + self.engine.0.shown_in(step.id))
+            }
             Action::Blank => "black".to_string(),
             Action::Note => "note".to_string(),
             Action::Section { budget, .. } => budget.map(length::clock).unwrap_or_default(),

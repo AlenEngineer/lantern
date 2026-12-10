@@ -100,7 +100,7 @@ fn something_shown_on_the_fly_leaves_the_plan_until_it_is_resumed() {
     assert_eq!(off_plan(&engine), None);
     engine.show_now(Arc::new(image("Notice")));
     assert_eq!(off_plan(&engine), Some(welcome));
-    engine.resume();
+    engine.back_to_plan();
     assert_eq!(off_plan(&engine), None);
 
     // A step that blanks the stage is left by anything going on.
@@ -127,7 +127,7 @@ fn a_text_whose_words_change_while_on_is_off_the_plan_until_shown_again() {
         resource.location = Location::Inline("¡Bienvenidos!".into());
     });
     assert_eq!(off_plan(&engine), Some(welcome));
-    engine.resume();
+    engine.back_to_plan();
     assert_eq!(off_plan(&engine), None);
     let shown = engine.stage().program.unwrap().resource.location.clone();
     assert_eq!(shown.as_text(), Some("¡Bienvenidos!"));
@@ -246,7 +246,7 @@ fn a_step_puts_what_it_shows_on_laid_out_as_it_says() {
     // Something shown off the plan is never laid out.
     engine.show_now(Arc::new(image("Notice")));
     assert_eq!(engine.stage().program.unwrap().layout, Layout::One);
-    engine.resume();
+    engine.back_to_plan();
     assert_eq!(engine.stage().program.unwrap().layout, laid_out);
 
     engine.next();

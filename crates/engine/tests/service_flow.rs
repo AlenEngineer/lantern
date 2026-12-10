@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use lantern_engine::{
     Action, Capabilities, Engine, Kind, Location, MediaReport, Moved, Plan, Playback, Query,
-    Resource, ResourceId, Source, SourceError, SourceId, StageEvent, StageFeed,
+    Resource, ResourceId, ShowStore, Source, SourceError, SourceId, StageEvent, StageFeed,
+    TakenFrom,
 };
 
 /// A tiny offline "hymnal": the kind of extension a real one would be.
@@ -98,7 +99,11 @@ fn playback(engine: &Engine) -> Option<Playback> {
 }
 
 fn titles_logged(engine: &Engine) -> Vec<String> {
-    engine.log().into_iter().map(|e| e.resource.title).collect()
+    engine
+        .takes()
+        .into_iter()
+        .map(|e| e.resource.title)
+        .collect()
 }
 
 #[test]
@@ -162,26 +167,33 @@ fn a_sunday_service() {
     assert!(engine.stage().program.is_none());
     assert_eq!(engine.next(), Moved::Nothing);
 
-    // The live slot remembers what was shown in it.
+    // The show knows what was shown for the live slot; the plan is left
+    // as it was prepared.
     let plan = engine.plan();
+    assert_eq!(engine.shown_in(worship), 2);
     let Action::Live { shown, .. } = &plan.get(worship).unwrap().action else {
         panic!()
     };
-    let titles: Vec<_> = shown.iter().map(|r| r.title.as_str()).collect();
-    assert_eq!(titles, ["Cuán grande es Él", "Announcement"]);
+    assert!(shown.is_empty(), "running a plan writes nothing into it");
+    let takes = engine.takes();
+    let in_slot: Vec<_> = takes
+        .iter()
+        .filter(|take| take.step == Some(worship))
+        .map(|take| take.resource.title.as_str())
+        .collect();
+    assert_eq!(in_slot, ["Cuán grande es Él", "Announcement"]);
 
-    // The log has everything, planned or not.
-    let log: Vec<_> = engine
-        .log()
-        .into_iter()
-        .map(|e| (e.resource.title, e.planned))
+    // The show has everything, planned or not.
+    let log: Vec<_> = takes
+        .iter()
+        .map(|e| (e.resource.title.as_str(), e.from))
         .collect();
     assert_eq!(
         log,
         [
-            ("Santo, santo, santo".to_owned(), true),
-            ("Cuán grande es Él".to_owned(), false),
-            ("Announcement".to_owned(), false),
+            ("Santo, santo, santo", TakenFrom::Plan),
+            ("Cuán grande es Él", TakenFrom::Search),
+            ("Announcement", TakenFrom::Search),
         ]
     );
 
@@ -205,7 +217,7 @@ fn a_sunday_service() {
 }
 
 #[test]
-fn resume_returns_to_the_plan_after_a_detour() {
+fn back_to_the_plan_after_a_detour() {
     let engine = Engine::new();
     let mut plan = Plan::new("Sunday");
     let welcome = plan.show(image("Welcome"));
@@ -213,7 +225,11 @@ fn resume_returns_to_the_plan_after_a_detour() {
 
     engine.next();
     engine.show_now(Arc::new(image("Oops, something else")));
-    assert_eq!(engine.resume(), Some(welcome));
+    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(engine.stage().program.unwrap().resource.title, "Welcome");
+    assert_eq!(engine.return_point(), None, "on the plan again");
+    // With no detour, it shows the step again as the plan has it now.
+    assert_eq!(engine.back_to_plan(), Some(welcome));
     assert_eq!(engine.stage().program.unwrap().resource.title, "Welcome");
 }
 
@@ -626,21 +642,34 @@ fn a_steps_sound_from_the_first_slide_starts_with_the_step() {
 #[test]
 fn a_service_is_picked_up_at_its_step_and_slide() {
     let source = SourceId::new("test").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    let (first, second) = {
+        let engine = Engine::new();
+        engine.keep_shows(store.clone());
+        let ids = engine.edit_plan(|plan| {
+            let first = plan.show(hymn(&source, "1", "Santo", "Uno\n\nDos\n\nTres"));
+            let second = plan.show(hymn(&source, "2", "Grande", "Uno\n\nDos"));
+            (first, second)
+        });
+        engine.start_show(None).unwrap();
+        engine.go_to(ids.1).unwrap();
+        assert_eq!(engine.next(), Moved::Frame(1));
+        ids
+        // Lantern stops here, as in a crash: the service never ends.
+    };
     let engine = Engine::new();
-    let (first, second) = engine.edit_plan(|plan| {
-        let first = plan.show(hymn(&source, "1", "Santo", "Uno\n\nDos\n\nTres"));
-        let second = plan.show(hymn(&source, "2", "Grande", "Uno\n\nDos"));
-        (first, second)
-    });
-    // Nothing has started; the place it was at is gone to directly.
-    engine.go_to_at(second, 1).unwrap();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    // Nothing is on until it is picked up, at its step and slide.
+    assert!(engine.stage().program.is_none());
+    assert_eq!(engine.current_step().map(|step| step.id), Some(second));
+    assert!(engine.pick_up());
     let on = engine.stage().program.unwrap();
     assert_eq!((on.resource.title.as_str(), on.frame()), ("Grande", 1));
-    assert_eq!(engine.current_step().map(|step| step.id), Some(second));
+    assert_eq!(engine.takes().len(), 1, "picking up takes nothing anew");
     // The plan goes on from there as ever.
     assert_eq!(engine.prev(), Moved::Frame(0));
     assert_eq!(engine.prev(), Moved::Step(first));
-    // A slide past the end is the last one.
-    engine.go_to_at(second, 9).unwrap();
-    assert_eq!(engine.stage().program.unwrap().frame(), 1);
 }

@@ -1,36 +1,25 @@
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
-use lantern_resource::Resource;
-use serde::{Deserialize, Serialize};
-
 use crate::history::{Edit, History};
 use crate::{Action, Ending, Flow, FlowOf, Place, Plan, Repeat, SpanId, Step, StepId, timing};
 
-/// Something that was put on stage.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LogEntry {
-    /// When.
-    pub at: SystemTime,
-    /// The step the session was at, if it had started.
-    pub step: Option<StepId>,
-    /// What was shown.
-    pub resource: Resource,
-    /// `true` if it came from a [`Action::Show`] step, `false` if it was shown on the fly.
-    pub planned: bool,
-}
-
-/// A plan being run: where we are, and what has been shown.
+/// A plan being walked: where the walk is, and how many times round each
+/// thing that comes again has gone.
 ///
 /// The cursor points at a step *id*, not an index, so the plan can be edited
 /// mid-session (add a song the pastor just asked for) without losing your place.
 /// It never rests on a section marker: stepping passes over them.
+///
+/// A walk keeps its own place: a rehearsal's, or the road ahead's. A
+/// service keeps its place in its [`Show`](crate::Show), and whoever runs
+/// it puts the session there ([`stand_at`](Self::stand_at)) before asking
+/// where to go next. What was shown is the show's too.
 #[derive(Debug, Clone)]
 pub struct Session {
     plan: Plan,
     cursor: Option<StepId>,
-    log: Vec<LogEntry>,
-    /// When each step was first reached, for timing sections.
+    /// When this walk first reached each step, for timing sections.
     entered: HashMap<StepId, SystemTime>,
     /// How many times round each repeating thing has gone already: a
     /// step by itself, a span, or the plan.
@@ -152,7 +141,6 @@ impl Session {
         Self {
             plan,
             cursor: None,
-            log: Vec::new(),
             entered: HashMap::new(),
             rounds: HashMap::new(),
             seed: SystemTime::now()
@@ -233,7 +221,6 @@ impl Session {
     /// cursor where they can be. Returns the plan before it, where `f`
     /// changed anything.
     fn change<R>(&mut self, f: impl FnOnce(&mut Plan) -> R) -> (Option<Plan>, R) {
-        let before = self.current_index();
         // Each section keeps the colour it is shown in, whatever the edit
         // moves; an edit that changes nothing changes no colour either.
         let was = self.plan.clone();
@@ -253,20 +240,18 @@ impl Session {
                 changed = false;
             }
         }
-        self.keep_cursor(before);
+        self.keep_cursor(&was);
         (changed.then_some(was), result)
     }
 
-    /// After a change, a cursor whose step is gone, that was at `before`,
-    /// is on the step before it.
-    fn keep_cursor(&mut self, before: Option<usize>) {
-        if let (Some(index), None) = (before, self.current_index()) {
-            let steps = self.plan.steps();
-            self.cursor = steps[..index.min(steps.len())]
-                .iter()
-                .rev()
-                .find(|s| !s.is_section())
-                .map(|s| s.id);
+    /// After a change from `before`, a cursor whose step is gone is on
+    /// the step that stands for it ([`Plan::kept_before`]), the rule a
+    /// service's show follows too.
+    fn keep_cursor(&mut self, before: &Plan) {
+        if let Some(id) = self.cursor
+            && self.plan.get(id).is_none()
+        {
+            self.cursor = before.kept_before(id, &self.plan);
         }
     }
 
@@ -289,9 +274,8 @@ impl Session {
 
     /// Makes the plan `plan`, the state that was at revision `at`.
     fn put_back(&mut self, plan: Plan, at: u64) {
-        let before = self.current_index();
-        self.plan = plan;
-        self.keep_cursor(before);
+        let before = std::mem::replace(&mut self.plan, plan);
+        self.keep_cursor(&before);
         self.revision += 1;
         self.history.arrived(at, self.revision);
     }
@@ -390,10 +374,23 @@ impl Session {
         now: SystemTime,
         most: usize,
     ) -> Vec<Coming> {
+        self.ahead_by(&|id| self.entered(id), length, left, now, most)
+    }
+
+    /// [`ahead`](Self::ahead), with when each step was first reached
+    /// told by `entered`: a service's show, where the session stands at
+    /// its place ([`stand_at`](Self::stand_at)).
+    pub fn ahead_by(
+        &self,
+        entered: &dyn Fn(StepId) -> Option<SystemTime>,
+        length: impl Fn(&Step) -> Duration,
+        left: Duration,
+        now: SystemTime,
+        most: usize,
+    ) -> Vec<Coming> {
         let mut road = Session {
             plan: self.plan.clone(),
             cursor: self.cursor,
-            log: Vec::new(),
             entered: HashMap::new(),
             rounds: self.rounds.clone(),
             seed: self.seed,
@@ -419,7 +416,7 @@ impl Session {
                 let stop = self.plan.group_end(heading);
                 let began = self.plan.steps()[heading + 1..stop]
                     .iter()
-                    .filter_map(|step| self.entered(step.id))
+                    .filter_map(|step| entered(step.id))
                     .min();
                 let elapsed = began
                     .and_then(|began| now.duration_since(began).ok())
@@ -748,7 +745,26 @@ impl Session {
         self.rounds.clear();
     }
 
-    /// When the first step was reached: when the service began.
+    /// Puts the walk at `step`, as a service's show says it is, without
+    /// reaching it: nothing is counted as entered, and no round goes by.
+    /// `None` is before the start.
+    pub fn stand_at(&mut self, step: Option<StepId>) {
+        self.cursor = step;
+    }
+
+    /// The plan becomes `plan`, as the service's copy of it is after an
+    /// edit made elsewhere: the edits kept for undo stay, the rounds too.
+    /// Counted as a change where it is one.
+    pub fn follow_plan(&mut self, plan: &Plan) {
+        if self.plan != *plan {
+            let was_at = self.revision;
+            self.plan = plan.clone();
+            self.revision += 1;
+            self.history.arrived(was_at, self.revision);
+        }
+    }
+
+    /// When the first step was reached: when the walk began.
     pub fn started(&self) -> Option<SystemTime> {
         self.entered.values().min().copied()
     }
@@ -810,29 +826,6 @@ impl Session {
     /// When a step was first reached in this session.
     pub fn entered(&self, id: StepId) -> Option<SystemTime> {
         self.entered.get(&id).copied()
-    }
-
-    /// Records that `resource` went on stage. Off-plan resources shown during
-    /// a [`Action::Live`] step are also remembered in that step.
-    pub fn record(&mut self, resource: Resource, planned: bool) {
-        if !planned {
-            let current = self.cursor.and_then(|id| self.plan.get_mut(id));
-            if let Some(Step {
-                action: Action::Live { shown, .. },
-                ..
-            }) = current
-                && !shown.iter().any(|r| r.id == resource.id)
-            {
-                shown.push(resource.clone());
-                self.revision += 1;
-            }
-        }
-        self.log.push(LogEntry {
-            at: SystemTime::now(),
-            step: self.cursor,
-            resource,
-            planned,
-        });
     }
 
     /// Inserts a step right after `after`. Without one (or if it's gone),
@@ -906,11 +899,6 @@ impl Session {
         }
     }
 
-    /// Everything shown so far, oldest first. Useful for song-usage reports.
-    pub fn log(&self) -> &[LogEntry] {
-        &self.log
-    }
-
     /// The first step at or after `index` that isn't a section marker.
     fn forward(&self, index: usize) -> Option<usize> {
         let steps = self.plan.steps();
@@ -927,7 +915,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use lantern_resource::{Kind, Location, ResourceId, SourceId};
+    use lantern_resource::{Kind, Location, Resource, ResourceId, SourceId};
 
     use super::*;
 
@@ -973,16 +961,16 @@ mod tests {
         // as long as it runs, which is no change.
         plan.section("Music", None);
         plan.show(resource("Welcome"));
-        let worship = plan.live("Worship", None);
+        plan.live("Worship", None);
         let mut s = Session::new(plan);
         let start = s.revision();
 
         s.edit(|plan| plan.len());
         s.tell_time(Duration::from_secs(3600));
         s.next();
-        s.record(resource("Welcome"), true);
-        s.record(resource("Off plan"), false);
+        s.next();
         s.prev();
+        s.stand_at(None);
         s.reset();
         assert_eq!(s.revision(), start, "reading and moving change nothing");
 
@@ -991,15 +979,31 @@ mod tests {
         s.insert_after(None, "Announcement", Action::Note);
         assert_eq!(s.revision(), start + 2);
 
-        // A live slot remembers each thing shown in it once.
-        s.goto(worship);
-        s.record(resource("Song A"), false);
+        // Following a plan edited elsewhere counts only a change.
+        let same = s.plan().clone();
+        s.follow_plan(&same);
+        assert_eq!(s.revision(), start + 2);
+        let mut other = same.clone();
+        other.push("Blessing", Action::Blank);
+        s.follow_plan(&other);
         assert_eq!(s.revision(), start + 3);
-        s.record(resource("Song A"), false);
-        assert_eq!(s.revision(), start + 3);
+        assert_eq!(s.plan(), &other);
+        assert_eq!(s.history().undo_len(), 2, "its edits are kept");
 
         s.replace_plan(Plan::new("Evening"));
         assert_eq!(s.revision(), start + 4);
+    }
+
+    #[test]
+    fn standing_at_a_step_moves_on_from_there_and_enters_nothing() {
+        let mut s = session();
+        let worship = s.plan().steps()[1].id;
+        s.stand_at(Some(worship));
+        assert_eq!(label(s.current()), Some("Worship"));
+        assert_eq!(s.entered(worship), None, "stood at, not reached");
+        assert_eq!(label(s.next()), Some("Prayer"));
+        s.stand_at(None);
+        assert_eq!(label(s.next()), Some("Welcome"));
     }
 
     #[test]
@@ -1039,25 +1043,6 @@ mod tests {
         s.edit(|plan| plan.remove(first));
         assert_eq!(label(s.current()), None);
         assert_eq!(label(s.next()), Some("Worship"));
-    }
-
-    #[test]
-    fn live_slots_remember_what_was_shown() {
-        let mut s = session();
-        s.next();
-        s.record(resource("Welcome"), true);
-        s.next(); // Worship
-        s.record(resource("Song A"), false);
-        s.record(resource("Song A"), false);
-        s.record(resource("Song B"), false);
-
-        let Action::Live { shown, .. } = &s.current().unwrap().action else {
-            panic!()
-        };
-        let titles: Vec<_> = shown.iter().map(|r| r.title.as_str()).collect();
-        assert_eq!(titles, ["Song A", "Song B"]);
-        assert_eq!(s.log().len(), 4);
-        assert!(s.log()[0].planned && !s.log()[1].planned);
     }
 
     // ----- Undo, redo and what is saved ------------------------------------

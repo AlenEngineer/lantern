@@ -223,6 +223,22 @@ impl Plan {
         self.steps.iter().position(|s| s.id == id)
     }
 
+    /// The step that stands for `id` in `after`, this plan as an edit
+    /// left it: `id` itself while it is there; else the nearest step
+    /// before it here that `after` still has, not a section. `None` where
+    /// none is left before it: the walk is back before the plan's start.
+    pub fn kept_before(&self, id: StepId, after: &Plan) -> Option<StepId> {
+        if after.get(id).is_some() {
+            return Some(id);
+        }
+        let at = self.position(id)?;
+        self.steps[..at]
+            .iter()
+            .rev()
+            .find(|step| !step.is_section() && after.get(step.id).is_some())
+            .map(|step| step.id)
+    }
+
     /// Appends a step.
     pub fn push(&mut self, label: impl Into<String>, action: Action) -> StepId {
         self.insert(self.steps.len(), label, action)

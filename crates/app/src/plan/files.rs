@@ -129,19 +129,6 @@ pub struct Store {
     layout: PathBuf,
     /// Where the media of imported plans is kept, a folder each.
     bundles: PathBuf,
-    /// Where a running service's place is kept.
-    running: PathBuf,
-}
-
-/// Where a service is: kept while it runs, so that one cut short by a
-/// crash or a restart can be picked up.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Running {
-    /// The plan's file.
-    pub plan: PathBuf,
-    /// The step it is at, and the slide of that step.
-    pub step: lantern_engine::StepId,
-    pub frame: usize,
 }
 
 /// A saved plan, as the open list shows it.
@@ -174,7 +161,6 @@ impl Store {
             last: data.join("last-plan"),
             layout: data.join("layout"),
             bundles: data.join("bundles"),
-            running: data.join("running"),
         }
     }
 
@@ -184,29 +170,6 @@ impl Store {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default()
-    }
-
-    /// Where a service was, if one was running when Lantern last stopped.
-    pub fn running(&self) -> Option<Running> {
-        serde_json::from_str(&std::fs::read_to_string(&self.running).ok()?).ok()
-    }
-
-    /// Keeps where the service is, or with `None` forgets it: the service
-    /// ended.
-    pub fn set_running(&self, running: Option<&Running>) -> io::Result<()> {
-        match running {
-            Some(running) => {
-                if let Some(dir) = self.running.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                let text = serde_json::to_string(running).map_err(io::Error::other)?;
-                std::fs::write(&self.running, text)
-            }
-            None => match std::fs::remove_file(&self.running) {
-                Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-                _ => Ok(()),
-            },
-        }
     }
 
     /// The side panes' widths as the operator dragged them, by the name
@@ -649,7 +612,7 @@ impl Plans {
     /// A blank plan is left unwritten, and a revision that failed isn't
     /// tried again by itself.
     pub fn keep(&mut self, engine: &Engine, now: Instant) {
-        if !self.has_changes(engine) || self.failed_at == Some(engine.plan_revision()) {
+        if !self.has_changes(engine) || self.failed_at == Some(engine.prepared_revision()) {
             self.due = None;
             return;
         }
@@ -679,7 +642,9 @@ impl Plans {
     /// its file, and isn't a new plan nobody has touched.
     fn has_changes(&self, engine: &Engine) -> bool {
         // A plan with a file is never blank: no need to copy it to ask.
-        self.is_dirty(engine) && (self.file.is_some() || !self.is_blank(&engine.plan()))
+        // The plan as prepared: a service runs a copy, never written here.
+        self.is_dirty(engine)
+            && (self.file.is_some() || engine.read_prepared(|plan| !self.is_blank(plan)))
     }
 
     /// Whether the plan has changes that couldn't be saved: the last
@@ -698,7 +663,8 @@ impl Plans {
             return false;
         }
         // The plan's name, not its file's: errors are where a path helps.
-        self.notice = Some(Notice::Done(format!("Saved “{}”", engine.plan().title)));
+        let title = engine.read_prepared(|plan| plan.title.clone());
+        self.notice = Some(Notice::Done(format!("Saved “{title}”")));
         true
     }
 
@@ -851,7 +817,7 @@ impl Plans {
     /// Deletes the open plan, file and all, and goes to the list of plans
     /// with an empty plan open. Returns whether it's gone.
     pub fn delete(&mut self, engine: &Engine) -> bool {
-        let gone = engine.plan();
+        let gone = engine.read_prepared(Plan::clone);
         let title = gone.title.clone();
         let file = self.file().map(Path::to_path_buf);
         if let Some(path) = &file {
@@ -882,7 +848,7 @@ impl Plans {
     /// undone back to nothing goes with the file it was saved to.
     pub fn undelete(&mut self, engine: &Engine) -> bool {
         // Only over a plan with nothing in it: never one being made.
-        if !engine.plan_is_empty() {
+        if !engine.read_prepared(Plan::is_empty) {
             return false;
         }
         let Some((path, plan)) = self.deleted.take() else {
@@ -950,7 +916,7 @@ impl Plans {
     }
 
     pub fn edit_name(&mut self, engine: &Engine) {
-        self.mode = Mode::Renaming(engine.plan().title);
+        self.mode = Mode::Renaming(engine.read_prepared(|plan| plan.title.clone()));
     }
 
     pub fn type_name(&mut self, text: String) {

@@ -5,10 +5,10 @@
 //! reserves a slot where you'll search live ([`Action::Live`]), blanks the
 //! screen ([`Action::Blank`]) or is just a reminder for you ([`Action::Note`]).
 //!
-//! A [`Session`] is the plan while it runs: a cursor over the steps plus a
-//! log of everything that was actually shown, planned or not. Planned and
-//! live work can be mixed freely: showing something off-plan never loses
-//! your place.
+//! A [`Session`] walks a plan: a cursor over the steps, and how many
+//! times round each thing that comes again has gone. Planned and live
+//! work can be mixed freely: showing something off-plan never loses your
+//! place.
 //!
 //! A [`Show`] is a service as it was performed: an append-only log of what
 //! was taken, moved, paused and edited, kept as a file as it happens, from
@@ -45,7 +45,7 @@ pub use plan::{
     Step, StepId, StepSound,
 };
 pub use rehearse::Rehearsal;
-pub use session::{Coming, LogEntry, Session};
+pub use session::{Coming, Session};
 pub use show::{
     BadLine, EventKind, Origin, PlanRef, Position, ReadReport, Recording, Refused,
     SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,

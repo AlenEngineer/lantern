@@ -858,3 +858,79 @@ fn each_command_is_named_for_undo_and_typing_runs_together() {
         "a move is undone by itself"
     );
 }
+
+// ----- Commands that make another plan ----------------------------------
+
+/// `before` made into what `edit` makes of it, by the commands
+/// [`Plan::commands_to`] finds: each replayed on `before` gives it.
+fn by_commands(before: &Plan, edit: impl FnOnce(&mut Plan)) -> Option<Vec<PlanCommand>> {
+    let mut after = before.clone();
+    edit(&mut after);
+    let commands = before.commands_to(&after)?;
+    let mut replayed = before.clone();
+    for command in commands.clone() {
+        replayed.apply_command(command).unwrap();
+    }
+    assert_eq!(replayed, after);
+    Some(commands)
+}
+
+#[test]
+fn an_edit_made_by_hand_is_found_again_as_commands() {
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(resource("Welcome"));
+    let music = plan.section("Music", None);
+    let song = plan.show(resource("Song"));
+    plan.push("Prayer", Action::Blank);
+    plan.add_note(&[NoteOn::Step(song)], "louder");
+    let note = plan.notes()[0].id;
+
+    assert_eq!(by_commands(&plan, |_| {}), Some(Vec::new()));
+    let named = by_commands(&plan, |plan| plan.title = "Easter".into()).unwrap();
+    assert!(matches!(named[..], [PlanCommand::SetTitle { .. }]));
+    let renamed = by_commands(&plan, |plan| {
+        plan.get_mut(song).unwrap().label = "Hymn".into();
+    })
+    .unwrap();
+    assert!(matches!(renamed[..], [PlanCommand::ReplaceStep { .. }]));
+    let added = by_commands(&plan, |plan| {
+        plan.insert(2, "Reading", Action::Note);
+    })
+    .unwrap();
+    assert!(matches!(added[..], [PlanCommand::InsertSteps { .. }]));
+    let removed = by_commands(&plan, |plan| {
+        plan.remove(welcome);
+    })
+    .unwrap();
+    assert!(matches!(removed[..], [PlanCommand::RemoveSteps { .. }]));
+    let moved = by_commands(&plan, |plan| {
+        plan.carry(&[welcome], at(3, Some(music)), Carry::Whole)
+            .unwrap();
+    })
+    .unwrap();
+    assert!(!moved.is_empty());
+    let noted = by_commands(&plan, |plan| {
+        plan.apply_command(PlanCommand::SetNoteText {
+            id: note,
+            text: "softer".into(),
+        })
+        .unwrap();
+    })
+    .unwrap();
+    assert!(matches!(noted[..], [PlanCommand::SetNoteText { .. }]));
+}
+
+#[test]
+fn an_edit_no_command_makes_is_not_found() {
+    let mut plan = Plan::new("Sunday");
+    let song = plan.show(resource("Song"));
+    let mut looped = plan.clone();
+    looped.flow.repeat = Repeat::Forever;
+    assert_eq!(plan.commands_to(&looped), None, "the plan's own flow");
+    let mut noted = plan.clone();
+    noted.add_note(&[NoteOn::Step(song)], "louder");
+    assert_eq!(plan.commands_to(&noted), None, "a note made");
+    let mut shelved = plan.clone();
+    shelved.keep_ready(resource("Spare"));
+    assert_eq!(plan.commands_to(&shelved), None, "the shelf");
+}
