@@ -5,7 +5,7 @@ mod file;
 mod tests;
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lantern_resource::Resource;
@@ -300,8 +300,48 @@ pub enum EventKind {
         #[serde(with = "snapshot")]
         plan: Box<Plan>,
     },
-    /// The service ended. Nothing more is recorded.
+    /// The service ended. Nothing more is recorded but the operator's
+    /// answer to whether its changes to its plan are kept
+    /// ([`Kept`](Self::Kept), [`LetGo`](Self::LetGo)).
     Ended,
+    /// The operator kept the copy of the plan, as it is, in the plan file
+    /// `into`: the plan the show ran, or, for a show with no plan, the
+    /// one its grown plan was kept as. During the show or after its end.
+    /// Edits after it are asked about again ([`Show::waits_for_answer`]).
+    Kept {
+        /// The plan file the copy was written to.
+        into: PathBuf,
+    },
+    /// The operator let the copy's changes go: the plan file stays as it
+    /// was. Recorded after the end.
+    LetGo,
+}
+
+impl EventKind {
+    /// Whether it is the operator's answer about the copy's changes,
+    /// which a show takes after its end too.
+    pub fn is_answer(&self) -> bool {
+        matches!(self, EventKind::Kept { .. } | EventKind::LetGo)
+    }
+}
+
+/// What the operator answered about the changes a show made to its copy
+/// of the plan: recorded as [`EventKind::Kept`] or [`EventKind::LetGo`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// Kept in the plan file it names.
+    Kept(PathBuf),
+    /// Let go.
+    LetGo,
+}
+
+impl From<Answer> for EventKind {
+    fn from(answer: Answer) -> EventKind {
+        match answer {
+            Answer::Kept(into) => EventKind::Kept { into },
+            Answer::LetGo => EventKind::LetGo,
+        }
+    }
 }
 
 /// Something that happened during a show, and when.
@@ -447,7 +487,7 @@ pub enum Refused {
     /// The show has ended.
     #[error("the show has ended")]
     Ended,
-    /// An edit, in a show that runs no plan.
+    /// An edit or an answer, in a show that runs no plan.
     #[error("the show runs no plan to edit")]
     NoPlan,
     /// An edit the service's copy of the plan refuses.
@@ -510,6 +550,11 @@ pub struct Show {
     events: Vec<ShowEvent>,
     /// The start snapshot, or the plan the last edit holds.
     copy: Option<Plan>,
+    /// The copy as the last answer found it, or the start snapshot: what
+    /// the copy's changes are changes from.
+    settled: Option<Plan>,
+    /// The plan file the copy was last kept in ([`EventKind::Kept`]).
+    kept_into: Option<PathBuf>,
     here: Spot,
     back: Option<Spot>,
     /// What was on stage just before the latest take, held as it was.
@@ -542,6 +587,8 @@ impl Show {
             id,
             started,
             copy: plan.as_ref().map(|plan| plan.plan.clone()),
+            settled: plan.as_ref().map(|plan| plan.plan.clone()),
+            kept_into: None,
             plan_ref: plan,
             events: Vec::new(),
             here: Spot::default(),
@@ -633,16 +680,16 @@ impl Show {
         Ok(Prepared { line, event })
     }
 
-    /// Whether the show can take `event`. An edit is taken as the plan it
-    /// holds: no command is run, so what an edit made reads back the same
-    /// whatever commands do now. Changes nothing.
+    /// Whether the show can take `event`: after its end, only an answer.
+    /// An edit is taken as the plan it holds: no command is run, so what
+    /// an edit made reads back the same whatever commands do now. Changes
+    /// nothing.
     fn check(&self, event: &ShowEvent) -> Result<(), Refused> {
-        if self.ended.is_some() {
+        let answer = event.kind.is_answer();
+        if self.ended.is_some() && !answer {
             return Err(Refused::Ended);
         }
-        if let EventKind::Edited { .. } = event.kind
-            && self.copy.is_none()
-        {
+        if (answer || matches!(event.kind, EventKind::Edited { .. })) && self.copy.is_none() {
             return Err(Refused::NoPlan);
         }
         Ok(())
@@ -720,6 +767,11 @@ impl Show {
             }
             EventKind::Edited { plan, .. } => self.copy = Some(Plan::clone(plan)),
             EventKind::Ended => self.ended = Some(at),
+            EventKind::Kept { into } => {
+                self.settled.clone_from(&self.copy);
+                self.kept_into = Some(into.clone());
+            }
+            EventKind::LetGo => self.settled.clone_from(&self.copy),
         }
         self.events.push(event);
         self.events.last().expect("an event was just kept")
@@ -806,6 +858,32 @@ impl Show {
     /// with every edit made since. `None` for a show that runs no plan.
     pub fn plan(&self) -> Option<&Plan> {
         self.copy.as_ref()
+    }
+
+    /// What the copy's changes are changes from: the copy as the last
+    /// answer found it ([`EventKind::Kept`], [`EventKind::LetGo`]), or,
+    /// with none, the plan at the start. `None` for a show that runs no
+    /// plan.
+    pub fn settled(&self) -> Option<&Plan> {
+        self.settled.as_ref()
+    }
+
+    /// Whether the copy differs from what it was last
+    /// [`settled`](Self::settled) as: changes no answer has kept or let go.
+    pub fn has_unanswered_changes(&self) -> bool {
+        self.copy != self.settled
+    }
+
+    /// Whether the show has ended with changes to its copy that the
+    /// operator hasn't answered yet: whether to keep them is still to ask.
+    pub fn waits_for_answer(&self) -> bool {
+        self.is_ended() && self.has_unanswered_changes()
+    }
+
+    /// The plan file the copy was last kept in, if it was
+    /// ([`EventKind::Kept`]).
+    pub fn kept_into(&self) -> Option<&Path> {
+        self.kept_into.as_deref()
     }
 }
 

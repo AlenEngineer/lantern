@@ -47,6 +47,6 @@ pub use plan::{
 pub use rehearse::Rehearsal;
 pub use session::{Coming, Session};
 pub use show::{
-    BadLine, EventKind, Origin, PlanRef, Position, ReadReport, Recording, Refused,
+    Answer, BadLine, EventKind, Origin, PlanRef, Position, ReadReport, Recording, Refused,
     SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
 };

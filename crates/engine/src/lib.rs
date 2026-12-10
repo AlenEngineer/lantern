@@ -43,8 +43,8 @@ pub use lantern_orchestrator::{
     StepSound, UNDO_DEPTH, fill,
 };
 pub use lantern_orchestrator::{
-    EventKind, Origin as TakenFrom, PlanRef, Position, ReadReport, SHOW_FORMAT_VERSION, Show,
-    ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
+    Answer, EventKind, Origin as TakenFrom, PlanRef, Position, ReadReport, SHOW_FORMAT_VERSION,
+    Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
 };
 pub use lantern_resource::{
     Capabilities, FolderPath, Hit, Kind, Location, Query, Resource, ResourceId, Source,
@@ -660,6 +660,33 @@ impl Engine {
         let mut run = lock(&self.run);
         run.end();
         self.follow(run.walker(), &mut lock(&self.stage), false);
+    }
+
+    /// Records the operator's `answer` about the changes the show `id`
+    /// made to its copy of the plan: in the service running, if it is
+    /// that show (a plan grown kept during it), else at the end of the
+    /// show's file. The show, with it.
+    pub fn answer_show(&self, id: &ShowId, answer: Answer) -> Result<Show, EngineError> {
+        let mut run = lock(&self.run);
+        if run.in_service() && run.show().id() == id {
+            run.record(answer.into());
+            return Ok(run.show().clone());
+        }
+        let store = run
+            .store()
+            .cloned()
+            .ok_or_else(|| ShowError::NotAShow("no shows are kept".to_owned()))?;
+        drop(run);
+        Ok(store.answer(id, SystemTime::now(), answer)?)
+    }
+
+    /// The shows that ended with changes to their plan not answered yet
+    /// ([`Show::waits_for_answer`]), newest first, kept where services
+    /// are ([`keep_shows`](Self::keep_shows)).
+    pub fn shows_waiting(&self) -> Vec<Show> {
+        self.show_store()
+            .and_then(|store| store.waiting().ok())
+            .unwrap_or_default()
     }
 
     /// The service's copy of its plan, with every edit made during it:
