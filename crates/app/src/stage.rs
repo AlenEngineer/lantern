@@ -2817,6 +2817,59 @@ mod tests {
     }
 
     #[test]
+    fn a_page_turned_past_that_could_not_be_decoded_leaves_what_was_on() {
+        let (engine, mut stage, _, files) = picture_then_pdf();
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        let (first, one) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+
+        // A key held down: two turns before either page is decoded.
+        for frame in [1, 2] {
+            assert_eq!(engine.next(), lantern_engine::Moved::Frame(frame));
+            let _decode = stage.frame_changed(&engine.stage());
+            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+        }
+        let broken = PageReady::of(&files[1], Err("not a PNG".into()));
+        let _decode = stage.page_ready(broken, &engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(one),
+            "one that couldn't be decoded leaves what was on"
+        );
+    }
+
+    #[test]
+    fn a_page_turned_past_goes_on_once_it_decodes_while_the_stage_waits() {
+        let (engine, mut stage, _, files) = picture_then_pdf();
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        let (first, one) = decoded(&files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+
+        // A key held down: two turns before either page is decoded.
+        for frame in [1, 2] {
+            assert_eq!(engine.next(), lantern_engine::Moved::Frame(frame));
+            let _decode = stage.frame_changed(&engine.stage());
+            assert_eq!(face(&mut stage, &engine), Some(one.clone()));
+        }
+        let (second, two) = decoded(&files[1]);
+        let _decode = stage.page_ready(second, &engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(two),
+            "the page passed shows while the stage waits for the last"
+        );
+        let (third, three) = decoded(&files[2]);
+        let _decode = stage.page_ready(third, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(three));
+    }
+
+    #[test]
     fn a_page_being_decoded_with_nothing_to_hold_is_not_drawn_from_its_file() {
         let (engine, mut stage, _, files) = picture_then_pdf();
         // A text slide, then the PDF shown again while its page is being

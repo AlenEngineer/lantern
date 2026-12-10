@@ -68,6 +68,11 @@ pub struct Pages {
     /// cut: the step after it becomes the next one before the stage takes
     /// the one cut to.
     up_next: HashSet<PathBuf>,
+    /// The pages turned to while what was on stayed on, the latest last,
+    /// each with its scene. Turned faster than pages decode, as holding a
+    /// key down does, the stage would wait for the latest the whole time;
+    /// instead each that decodes goes on, never one turned to before it.
+    passed: Vec<(PathBuf, SceneId)>,
     /// The still the stage shows: the picture or page on, or, while the
     /// page turned to is still being decoded, the one that was on; nothing,
     /// when nothing that was on may stand in for it ([`may_stand_in`]).
@@ -145,10 +150,12 @@ impl Pages {
     /// on: of the same scene, or of any for a page laid out alone. With
     /// nothing to stay on, nothing is drawn meanwhile rather than its
     /// file, which iced would decode a second time, alongside the decode
-    /// running, and so later (#413). Gives the same face however often it
-    /// is called.
+    /// running, and so later (#413). A page turned to meanwhile that
+    /// decodes stays on in its place ([`Pages::decoded`]). Gives the same
+    /// face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
         let held = self.face.take();
+        let mut holding = false;
         self.face = match shown {
             Shown::Nothing => None,
             Shown::Picture(scene, picture) => Some(Face::of(*scene, picture)),
@@ -157,15 +164,23 @@ impl Pages {
             } => match file(at) {
                 Some(file) => match self.pixels.get(file) {
                     Some(page) => Some(Face::of(*scene, page)),
-                    None if self.decoding.contains(file) => held
-                        .filter(|held| may_stand_in(held.from, *scene, *alone))
-                        .map(|held| Face { on: *scene, ..held }),
+                    None if self.decoding.contains(file) => {
+                        holding = true;
+                        if self.passed.last().is_none_or(|(last, _)| last != file) {
+                            self.passed.push((file.to_path_buf(), *scene));
+                        }
+                        held.filter(|held| may_stand_in(held.from, *scene, *alone))
+                            .map(|held| Face { on: *scene, ..held })
+                    }
                     // Not being decoded: drawn from its file, as before.
                     None => Some(Face::of(*scene, at)),
                 },
                 None => Some(Face::of(*scene, at)),
             },
         };
+        if !holding {
+            self.passed.clear();
+        }
     }
 
     /// Notes that the page in `file` was shown: the latest of those
@@ -223,9 +238,11 @@ impl Pages {
     }
 
     /// A page was decoded: kept if it is still wanted. One that couldn't
-    /// be is drawn from its file, as before: iced says why it can't. Then
-    /// readies what waited for it ([`Pages::ready`], which `room` is
-    /// for).
+    /// be is drawn from its file, as before: iced says why it can't. One
+    /// turned to while what was on stayed on goes on, wanted or not, if
+    /// the stage still waits in its scene and nothing turned to later has
+    /// gone on. Then readies what waited for it ([`Pages::ready`], which
+    /// `room` is for).
     pub fn decoded(
         &mut self,
         page: PageReady,
@@ -234,6 +251,7 @@ impl Pages {
         room: impl FnOnce(usize) -> bool,
     ) -> iced::Task<PageReady> {
         self.decoding.remove(&page.file);
+        let ok = page.pixels.is_ok();
         let pixels = page.pixels.unwrap_or_else(|err| {
             crate::log(format!("stage: can't decode a page: {err}"));
             Handle::from_path(&page.file)
@@ -243,7 +261,14 @@ impl Pages {
             .iter()
             .any(|(file, _)| *file == page.file)
         {
-            self.pixels.insert(page.file, pixels);
+            self.pixels.insert(page.file.clone(), pixels.clone());
+        }
+        if let Some(at) = self.passed.iter().position(|(file, _)| *file == page.file)
+            && let Some((_, scene)) = self.passed.drain(..=at).next_back()
+            && ok
+            && matches!(shown, Shown::Page { scene: now, .. } if *now == scene)
+        {
+            self.face = Some(Face::of(scene, &pixels));
         }
         self.ready(shown, next, room)
     }

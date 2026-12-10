@@ -522,8 +522,9 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   iced's upload thread (`output/resident.rs`), so it draws them in the
   frame they are cut to; a layout's second picture isn't covered yet.
   Nothing is uploaded on the app's own thread, which would freeze every
-  window. What was on stays on until a page turned to is decoded
-  (`output/pages.rs`), then while a still goes onto the card, for at most
+  window. What was on stays on until a page turned to is decoded, or one
+  turned to on the way there, as holding a key down turns pages faster
+  than they decode (`output/pages.rs`), then while a still goes onto the card, for at most
   half a second from the last turn (`output/still.rs`); in a layout, only
   a still of the same scene does. The dashboard's miniature of a layout draws its stills the
   same way, with nothing put on its card ahead.
