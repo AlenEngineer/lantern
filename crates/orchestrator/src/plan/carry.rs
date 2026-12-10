@@ -18,7 +18,8 @@ impl Plan {
 
     /// The plan with the rows `ids` taken out: sections that ended at
     /// one end at the row before it that stays, and spans drawn from or
-    /// to one are drawn to the nearest that stays. Nothing is settled.
+    /// to one are drawn to the nearest that stays (see
+    /// [`let_go`](Plan::let_go)). Nothing is settled.
     pub(super) fn without(&self, ids: &[StepId]) -> (Plan, Vec<Step>) {
         let mut rest = self.clone();
         rest.let_go(ids);
@@ -45,12 +46,16 @@ impl Plan {
     /// the section it names, and in every section around that one that
     /// would otherwise end where they go in. A section among them holds
     /// up to the row `kept` gives it, and nothing where it gives none.
+    /// Rows lifted out of `from` put back, before the plan settles, the
+    /// spans of `from` they lie together in again
+    /// ([`put_back`](Plan::put_back)), and those spans are returned.
     pub(super) fn lay_in(
         &mut self,
         rows: Vec<Step>,
         to: Place,
         kept: &[(StepId, StepId)],
-    ) -> Result<(), CarryError> {
+        from: Option<&Plan>,
+    ) -> Result<Vec<SpanId>, CarryError> {
         let index = to.index.min(self.steps.len());
         let (ending, around) = self.ending_at(index);
         let grows = match ending.iter().position(|id| Some(*id) == to.section) {
@@ -59,7 +64,7 @@ impl Plan {
             None => return Err(CarryError::Nowhere),
         };
         let Some(last) = rows.last().map(|step| step.id) else {
-            return Ok(());
+            return Ok(Vec::new());
         };
         let mut lasts = self.lasts();
         for (section, end) in &mut lasts {
@@ -74,8 +79,13 @@ impl Plan {
                 .map_or(step.id, |(_, last)| *last);
             (step.id, last)
         }));
+        let moved: Vec<StepId> = rows.iter().map(|step| step.id).collect();
         self.steps.splice(index..index, rows);
-        self.shape(&lasts).map_err(|_| CarryError::Nowhere)
+        let back = from
+            .map(|from| self.put_back(from, &moved))
+            .unwrap_or_default();
+        self.shape(&lasts).map_err(|_| CarryError::Nowhere)?;
+        Ok(back)
     }
 
     /// Puts a new step in at `to`, in the section it names: see
@@ -91,7 +101,7 @@ impl Plan {
         let mut next = self.clone();
         let step = next.new_step(label, action);
         let id = step.id;
-        next.lay_in(vec![step], to, &[])?;
+        next.lay_in(vec![step], to, &[], None)?;
         *self = next;
         Ok(id)
     }
@@ -167,7 +177,7 @@ impl Plan {
             .filter(|id| steps.contains(id))
             .collect();
         let (mut next, rows) = self.without(&carried);
-        next.lay_in(rows, to, &[])?;
+        let back = next.lay_in(rows, to, &[], Some(self))?;
         // Each span's carried steps, and whether it is crossed.
         let mut crossed = Vec::new();
         let mut among = Vec::new();
@@ -186,17 +196,7 @@ impl Plan {
                 among.push(span.id);
                 continue;
             }
-            // Carried to beside its other steps, an end of it stays an
-            // end: from the same first to the same last it holds what it
-            // did, and nothing else, so it stays as it was.
-            if let Over::Steps { first, last } = span.over
-                && next.holds_the_same(first, last, &held)
-            {
-                match next.spans.iter_mut().find(|kept| kept.id == span.id) {
-                    Some(kept) => *kept = *span,
-                    // Left with one step as it was lifted, it went.
-                    None => next.spans.push(*span),
-                }
+            if back.contains(&span.id) {
                 continue;
             }
             let after = next.span_steps(span.id);
