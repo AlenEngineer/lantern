@@ -1315,3 +1315,51 @@ fn an_open_template_is_listed_once_on_the_spine_and_the_arrows_go_past_it() {
     }
     assert!(picked.contains(&alpha), "{picked:?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_keep_its_show_couldnt_note_is_asked_again_and_kept_once_noted() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    let id = asked(&app).expect("asked").id().clone();
+
+    // The show's file can't be written: the plan is kept, the show still
+    // waits, and says why.
+    let log = shows(home.path()).join(format!("{id}.jsonl"));
+    let mode = |log: &Path, bits| {
+        std::fs::set_permissions(log, std::fs::Permissions::from_mode(bits)).unwrap();
+    };
+    mode(&log, 0o444);
+    answer(&mut app, &id, true);
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Late"]
+    );
+    assert!(said(&app).contains("asked again"), "{}", said(&app));
+    assert_eq!(waiting(&app), std::slice::from_ref(&id), "the log decides");
+
+    // Asked again, the plan holds the changes already: kept, and noted.
+    mode(&log, 0o644);
+    answer(&mut app, &id, true);
+    assert!(
+        said(&app).starts_with("The changes are kept"),
+        "{}",
+        said(&app)
+    );
+    assert_eq!(waiting(&app), []);
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Late"]
+    );
+}

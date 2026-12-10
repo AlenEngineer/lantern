@@ -313,7 +313,7 @@ pub enum EventKind {
         into: PathBuf,
     },
     /// The operator let the copy's changes go: the plan file stays as it
-    /// was. Recorded after the end.
+    /// was.
     LetGo,
 }
 
@@ -488,7 +488,7 @@ pub enum Refused {
     #[error("the show has ended")]
     Ended,
     /// An edit or an answer, in a show that runs no plan.
-    #[error("the show runs no plan to edit")]
+    #[error("the show runs no plan")]
     NoPlan,
     /// An edit the service's copy of the plan refuses.
     #[error(transparent)]
@@ -872,6 +872,14 @@ impl Show {
     /// [`settled`](Self::settled) as: changes no answer has kept or let go.
     pub fn has_unanswered_changes(&self) -> bool {
         self.copy != self.settled
+    }
+
+    /// Whether the show started with a plan of no steps, so its copy
+    /// grows one as things are shown, rather than running a plan made.
+    pub fn grows(&self) -> bool {
+        self.plan_ref
+            .as_ref()
+            .is_some_and(|plan| plan.plan.is_empty())
     }
 
     /// Whether the show has ended with changes to its copy that the

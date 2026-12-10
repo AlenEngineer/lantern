@@ -653,9 +653,9 @@ impl Engine {
 
     /// Ends the service: `Ended` goes in its log, and the plan as
     /// prepared runs again, as it was before the service. Its copy, with
-    /// the edits made during it, stays in its log ([`Show::plan`]); read
-    /// it first with [`show_copy`](Self::show_copy) to keep them. The
-    /// stage is left alone.
+    /// the edits made during it, stays in its log ([`Show::plan`]), and
+    /// whether to keep them is answered later
+    /// ([`answer_show`](Self::answer_show)). The stage is left alone.
     pub fn end_show(&self) {
         let mut run = lock(&self.run);
         run.end();
@@ -664,8 +664,11 @@ impl Engine {
 
     /// Records the operator's `answer` about the changes the show `id`
     /// made to its copy of the plan: in the service running, if it is
-    /// that show (a plan grown kept during it), else at the end of the
-    /// show's file. The show, with it.
+    /// that show (a plan grown kept during it), as every event of a
+    /// service is (kept in memory if its file can no longer be written,
+    /// which [`show_trouble`](Self::show_trouble) says); else at the end
+    /// of the show's file, refused if it can't be written there. The
+    /// show, with it.
     pub fn answer_show(&self, id: &ShowId, answer: Answer) -> Result<Show, EngineError> {
         let mut run = lock(&self.run);
         if run.in_service() && run.show().id() == id {
@@ -689,9 +692,8 @@ impl Engine {
             .unwrap_or_default()
     }
 
-    /// The service's copy of its plan, with every edit made during it:
-    /// what a later "keep these changes?" would keep. `None` outside a
-    /// service.
+    /// The service's copy of its plan, with every edit made during it.
+    /// `None` outside a service.
     pub fn show_copy(&self) -> Option<Plan> {
         let run = lock(&self.run);
         run.in_service().then(|| run.plan().clone())

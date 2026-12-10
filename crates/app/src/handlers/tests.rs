@@ -266,6 +266,19 @@ fn quitting_a_show_with_no_plan_is_no_crash_to_pick_up() {
     let again = booted(home.path());
     assert!(!again.engine.0.waits_to_pick_up(), "a quit, not a crash");
     assert!(again.unplanned());
+    // What it grew went with it, as its log says: it isn't asked about.
+    assert!(again.service.waiting.is_empty());
+    let shows = lantern_engine::ShowStore::new(home.path().join("data").join("shows"));
+    let ids = shows.ids().unwrap();
+    let (left, _) = shows.open(ids.last().unwrap()).unwrap();
+    assert!(
+        matches!(
+            left.events().last().map(|event| &event.kind),
+            Some(lantern_engine::EventKind::LetGo)
+        ),
+        "{:?}",
+        left.events().last()
+    );
 }
 
 #[test]
