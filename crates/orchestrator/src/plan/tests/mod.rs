@@ -1,6 +1,7 @@
 mod brackets;
 mod carry;
 mod commands;
+pub(crate) mod edit_run;
 mod joins;
 mod persistence;
 mod sections;
