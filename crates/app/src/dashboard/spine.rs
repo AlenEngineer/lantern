@@ -709,23 +709,29 @@ impl App {
     /// How far the spine's list scrolls to have what is on at its reading
     /// line, from where they were last laid out.
     fn reading_offset(&self) -> Option<f32> {
+        let on = self.engine.0.current_step()?.id;
         let places = self.rail.places.borrow();
         let view = places.get(&crate::plan::track::Key::SpineView)?;
-        let now = places.get(&crate::plan::track::Key::Now)?;
+        let now = places.get(&crate::plan::track::Key::Now(on))?;
         Some((now.y - view.y - READING).max(0.0))
     }
 
     /// Scrolls what is on to the spine's reading line, once it is laid
-    /// out after the show moved on.
+    /// out after the show moved on: until then it is asked again each
+    /// frame.
     pub(crate) fn keep_reading_line(&mut self) -> Task<Message> {
         if !self.service.reading {
             return Task::none();
         }
-        self.service.reading = false;
-        match self.plays_a_plan() && self.spine_shown() {
-            true => self.back_to_now(),
-            false => Task::none(),
+        if !(self.plays_a_plan() && self.spine_shown()) {
+            self.service.reading = false;
+            return Task::none();
         }
+        if self.reading_offset().is_none() {
+            return Task::none();
+        }
+        self.service.reading = false;
+        self.back_to_now()
     }
 
     /// Scrolls the spine back to what is on, at its reading line.
@@ -1133,7 +1139,9 @@ impl App {
         .align_y(Alignment::Center);
         let body: Element<'_, Message> = match self.plans_listed() {
             Some(entries) => self.spine_plans(entries),
-            None => scrolling(list).height(Fill).into(),
+            // Held at its end, where what is on and the search are, as
+            // what was shown grows over them.
+            None => scrolling(list).anchor_bottom().height(Fill).into(),
         };
         let pane = column![self.mode_note(), head, body]
             .spacing(10)

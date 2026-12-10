@@ -51,8 +51,9 @@ pub enum Key {
     /// section header.
     Road(usize),
     RoadHead(usize),
-    /// What is on, open on the spine in a show: kept at the reading line.
-    Now,
+    /// What is on, open on the spine in a show, the step on: kept at
+    /// the reading line.
+    Now(StepId),
     /// The spine's list as far as it shows.
     SpineView,
     /// The plan's title over its rows, while planning.

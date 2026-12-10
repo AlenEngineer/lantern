@@ -1018,3 +1018,125 @@ fn a_shows_plan_unlocked_for_a_change_has_its_search_dropped_from_the_strip() {
     key(&mut app, Op::Mode(Mode::Plan));
     assert!(!app.spine_shown(), "Plan has no spine");
 }
+
+/// Picks the saved plan `file` in the list of plans on the spine.
+fn pick_plan(app: &mut App, file: &Path) {
+    key(app, Op::Open);
+    for _ in 0..6 {
+        if app.plan_files.list_pick.as_deref() == Some(file) {
+            return;
+        }
+        key(app, Op::PickNext);
+    }
+    panic!("{} isn't listed", file.display());
+}
+
+#[test]
+fn playing_a_plan_with_nothing_to_show_is_refused_in_show_with_what_is_on_still_on() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let _ = app
+        .engine
+        .0
+        .apply_command(lantern_engine::PlanCommand::CreateSectionWithSteps {
+            name: "Worship".into(),
+            steps: Vec::new(),
+            at: lantern_engine::Place {
+                index: 0,
+                section: None,
+            },
+        });
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    key(&mut app, Op::Mode(Mode::Show));
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    pick_plan(&mut app, &file);
+    key(&mut app, Op::Enter);
+    assert_eq!(app.service.mode, Mode::Show, "still in Show");
+    assert!(app.unplanned(), "the show with no plan goes on");
+    assert_eq!(on(&app).map(|(title, _)| title).as_deref(), Some("Verse"));
+    let why = app.motion.why().map(|(why, _)| why.to_string());
+    assert!(
+        why.as_deref()
+            .is_some_and(|why| why.contains("nothing to show")),
+        "{why:?}"
+    );
+}
+
+#[test]
+fn playing_a_plan_the_look_round_worries_about_asks_in_show_over_what_is_on() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    // A step whose file is gone: the look round says so.
+    let gone = still(home.path(), "Gone");
+    app.engine.0.add_resource(None, &gone);
+    let lantern_engine::Location::File(path) = &gone.location else {
+        unreachable!()
+    };
+    std::fs::remove_file(path).unwrap();
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    key(&mut app, Op::Mode(Mode::Show));
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    pick_plan(&mut app, &file);
+    key(&mut app, Op::Enter);
+    assert!(app.service.starting.is_some(), "the look round asks");
+    assert_eq!(app.service.mode, Mode::Show);
+    assert!(app.unplanned(), "the show with no plan goes on meanwhile");
+    assert_eq!(on(&app).map(|(title, _)| title).as_deref(), Some("Verse"));
+    let _ = app.update(Message::Mode(ModeMsg::StartAnyway));
+    assert!(app.plays_a_plan(), "started anyway");
+    assert_eq!(
+        on(&app).map(|(title, _)| title).as_deref(),
+        Some("Verse"),
+        "what was on stays on"
+    );
+}
+
+#[test]
+fn with_no_plan_the_arrows_and_enter_never_show_again_what_was_shown() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    for title in ["Welcome", "Verse"] {
+        app.engine
+            .0
+            .show_now(std::sync::Arc::new(still(home.path(), title)));
+    }
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Show)));
+    app.engine.0.clear();
+    for op in [Op::PickPrev, Op::PickPrev, Op::PickNext, Op::Enter] {
+        key(&mut app, op);
+    }
+    assert!(on(&app).is_none(), "nothing went back on: {:?}", on(&app));
+}
+
+#[test]
+fn with_no_plan_the_search_and_the_list_of_plans_take_turns() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    key(&mut app, Op::Mode(Mode::Show));
+    key(&mut app, Op::Open);
+    assert!(app.plans_listed().is_some());
+    key(&mut app, Op::Search);
+    assert!(
+        !matches!(
+            app.plan_files.plans.mode,
+            crate::plan::files::Mode::Browsing(_)
+        ),
+        "the search closes the list"
+    );
+    key(&mut app, Op::ClearSearch);
+    key(&mut app, Op::Open);
+    assert!(app.plans_listed().is_some(), "Ctrl+O lists them again");
+}

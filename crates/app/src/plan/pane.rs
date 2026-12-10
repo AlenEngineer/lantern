@@ -2083,14 +2083,19 @@ impl App {
                 )
                 .on_exit(Message::Pointer(PointerMsg::LeftPlan)),
             );
-            let list: Element<'_, Message> = match self.back_to_now_button() {
-                Some(back) => iced::widget::stack![list, back].into(),
-                None => list,
-            };
-            return match self.standby_bar(plan) {
-                Some(bar) => column![container(list).height(Fill), bar].into(),
-                None => list,
-            };
+            // The same widgets whatever is over and under the list, so
+            // its scroll stays where it is as they come and go.
+            let back = self
+                .back_to_now_button()
+                .unwrap_or_else(|| Space::new().into());
+            let bar = self
+                .standby_bar(plan)
+                .unwrap_or_else(|| Space::new().into());
+            return column![
+                container(iced::widget::stack![list, back]).height(Fill),
+                bar
+            ]
+            .into();
         }
         // The time of day each step first comes, where the plan has a
         // start.

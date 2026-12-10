@@ -700,12 +700,16 @@ impl App {
     }
 
     /// From planning to showing the plan open, once it was asked for twice
-    /// ([`ask_to_start`](Self::ask_to_start)). The plan waits at its first
-    /// step, lined up as Up next: nothing reaches the projector, and no
+    /// ([`ask_to_start`](Self::ask_to_start)), or from a show with no plan
+    /// ([`play_plan`](Self::play_plan)), which goes on, what it showed
+    /// still on, until the plan starts. The plan waits at its first step,
+    /// lined up as Up next: nothing more reaches the projector, and no
     /// sound plays, until the operator says Go.
     pub(crate) fn start_service(&mut self) -> Task<Message> {
-        let plan = self.engine.0.plan();
-        if self.service.mode != Mode::Plan || !plan.steps().iter().any(|step| !step.is_section()) {
+        // The plan as prepared: in a show with no plan, `plan()` is the
+        // one the show grows.
+        let plan = self.engine.0.read_prepared(Clone::clone);
+        if self.plays_a_plan() || !plan.steps().iter().any(|step| !step.is_section()) {
             return Task::none();
         }
         // The pane shows the plan's steps, whatever it was showing: what
@@ -762,6 +766,11 @@ impl App {
         self.selected = None;
         self.searching.search.unpick();
         self.searching.open = false;
+        // A show with no plan ends here, what it put on the projector
+        // staying on it.
+        if self.service.mode == Mode::Show {
+            self.finish_show(false);
+        }
         self.engine.0.clear_preview();
         self.engine.0.rewind();
         let file = self
@@ -780,22 +789,45 @@ impl App {
     }
 
     /// Plays a saved plan from a show with no plan, as **Play the plan**
-    /// does from Plan: the show with no plan ends, whatever is on the
-    /// projector stays on it, and `to` opens and plays, waiting at its
-    /// first step. A plan with nothing to show, or one that asks first
-    /// (unsaved changes, the look round), is left open in Plan.
+    /// does from Plan: `to` opens and plays, waiting at its first step,
+    /// and whatever is on the projector stays on it. Lantern stays in
+    /// Show throughout: a plan with nothing to show is refused there,
+    /// the look round asks there, over the show with no plan, which goes
+    /// on until the plan starts. Only the ask about the open plan's
+    /// unsaved changes is Plan's, so Lantern goes there for it, as the
+    /// Plan button would.
     pub(crate) fn play_plan(&mut self, to: files::Switch) -> Task<Message> {
         if self.service.mode != Mode::Show || self.plays_a_plan() {
             return Task::none();
         }
-        self.finish_show(false);
-        self.service.mode = Mode::Plan;
-        self.selected = None;
-        self.searching.search.unpick();
         let open = match &to {
             files::Switch::Open(path) => self.plan_files.plans.file() == Some(path.as_path()),
             _ => false,
         };
+        // Nothing to show: said here, and the show goes on.
+        let playable = |plan: &Plan| plan.steps().iter().any(|step| !step.is_section());
+        let (playable, title) = match &to {
+            _ if open => (
+                self.has_steps(),
+                self.engine.0.read_prepared(|plan| plan.title.clone()),
+            ),
+            files::Switch::Open(path) | files::Switch::FromTemplate(path) => {
+                match Plan::load(path) {
+                    Ok(plan) => (playable(&plan), plan.title),
+                    Err(_) => (true, String::new()),
+                }
+            }
+            files::Switch::New => (false, String::new()),
+        };
+        if !playable {
+            self.refuse(match title.is_empty() {
+                true => "the plan has nothing to show yet".to_string(),
+                false => format!("“{title}” has nothing to show yet"),
+            });
+            return Task::none();
+        }
+        self.selected = None;
+        self.searching.search.unpick();
         let switched = match open {
             true => {
                 self.plan_files.plans.cancel();
@@ -806,12 +838,12 @@ impl App {
                 self.switched(replaced)
             }
         };
-        if !matches!(self.plan_files.plans.mode, files::Mode::Steps) {
-            return switched;
-        }
-        if !self.has_steps() {
-            self.refuse("the plan has nothing to show yet");
-            return switched;
+        match &self.plan_files.plans.mode {
+            files::Mode::Steps => {}
+            // The open plan couldn't be saved: what to do is asked in Plan.
+            files::Mode::Confirm(_) => return Task::batch([switched, self.set_mode(Mode::Plan)]),
+            // It didn't open: why is said, and the show goes on.
+            _ => return switched,
         }
         Task::batch([switched, self.start_service()])
     }

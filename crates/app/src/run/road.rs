@@ -684,9 +684,9 @@ impl App {
                         false => thing,
                     };
                     let row = row![dot, container(thing).width(Fill)].height(Length::Shrink);
-                    match on {
-                        true => track::seen(Key::Now, &places, row),
-                        false => row.into(),
+                    match current.as_ref().filter(|_| on) {
+                        Some(step) => track::seen(Key::Now(step.id), &places, row),
+                        None => row.into(),
                     }
                 }
             };

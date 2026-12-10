@@ -270,8 +270,12 @@ impl App {
                     return live_search(stream);
                 }
                 // With nothing searched, Enter shows the selected plan step;
-                // while searching, the result.
-                if self.searching.search.text().is_empty() && self.cued().is_some() {
+                // while searching, the result. A show with no plan has no
+                // step to select: what it grew is history, not a plan.
+                if self.searching.search.text().is_empty()
+                    && !self.unplanned()
+                    && self.cued().is_some()
+                {
                     return self.op(Op::Take);
                 }
                 if self.searching.search.picked().is_none() {
@@ -417,6 +421,10 @@ impl App {
             Op::PickFirst if !self.searching() && self.plays_a_plan() && self.spine_shown() => {
                 return self.back_to_now();
             }
+            // In a show with no plan the arrows are the search's or the
+            // list of plans': the rows it grew draw no pick to move.
+            Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast
+                if !self.searching() && self.unplanned() && self.plans_listed().is_none() => {}
             Op::PickNext | Op::PickPrev | Op::PickFirst | Op::PickLast if !self.searching() => {
                 let go = go(op);
                 let around = |at: Option<usize>, len: usize| go.from(at, len);
@@ -540,6 +548,12 @@ impl App {
                 }
             }
             Op::Search => {
+                // In a show with no plan the search and the list of plans
+                // take turns in one place on the spine: the list goes.
+                if self.unplanned() && self.plans_listed().is_some() {
+                    self.plan_files.plans.cancel();
+                    self.plan_files.list_pick = None;
+                }
                 self.searching.open = true;
                 self.end_inline_edit(true);
                 return Task::batch([
