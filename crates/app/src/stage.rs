@@ -2934,6 +2934,66 @@ mod tests {
     }
 
     #[test]
+    fn cut_from_a_page_that_could_not_be_decoded_no_still_comes_back_that_was_not_on() {
+        let named = |name: &str| {
+            let source = SourceId::new("test").unwrap();
+            Resource::new(
+                ResourceId::new(&source, name),
+                name,
+                Kind::Document,
+                Location::File(PathBuf::from(format!("/media/{name}"))),
+            )
+        };
+        let pages = |pdf: &str| -> Vec<PathBuf> {
+            (1..=2)
+                .map(|n| PathBuf::from(format!("/cache/pdf/{pdf}/page-{n}.png")))
+                .collect()
+        };
+        let (b, c) = (named("b.pdf"), named("c.pdf"));
+        let (b_files, c_files) = (pages("b"), pages("c"));
+        let engine = Engine::new();
+        engine.edit_plan(|plan| {
+            plan.show(b.clone());
+            plan.show(c.clone());
+        });
+        let mut stage = Stage::new(Downloads::new(PathBuf::from("/nowhere")));
+        let load = |stage: &mut Stage, pdf: &Resource, files: &[PathBuf]| {
+            let state = engine.stage();
+            let handles = files.iter().map(Handle::from_path).collect();
+            let _load = stage.preload([pdf.clone()]);
+            let _ = stage.loaded(&finished(pdf, Ok(Content::Pages(handles))), &state, &engine);
+            let _decode = stage.ready_pages(&state);
+        };
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        load(&mut stage, &b, &b_files);
+        let (first, one) = decoded(&b_files[0]);
+        let _decode = stage.page_ready(first, &engine.stage());
+        assert_eq!(face(&mut stage, &engine), Some(one));
+
+        // Page 2 can't be decoded; then the cut to C, whose first page is
+        // still being decoded.
+        engine.next();
+        let _decode = stage.frame_changed(&engine.stage());
+        let broken = PageReady::of(&b_files[1], Err("not a PNG".into()));
+        let _decode = stage.page_ready(broken, &engine.stage());
+        assert_eq!(
+            face(&mut stage, &engine),
+            Some(Handle::from_path(&b_files[1]))
+        );
+        load(&mut stage, &c, &c_files);
+        engine.next();
+        let _load = stage.program_changed(&engine.stage(), &engine);
+        let _decode = stage.ready_pages(&engine.stage());
+        assert!(stage.pages.decoding(&c_files[0]));
+        assert_eq!(
+            face(&mut stage, &engine),
+            None,
+            "B's first page, which wasn't on, doesn't stand in for C"
+        );
+    }
+
+    #[test]
     fn a_page_decoded_ahead_holds_up_no_page_turned_to() {
         let (engine, mut stage, files, _) = on_a_pdf(4);
         assert!(engine.goto_frame(3));

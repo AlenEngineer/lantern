@@ -79,10 +79,10 @@ pub struct Pages {
     /// ([`may_stand_in`]).
     face: Option<Face>,
     /// What stays on while a page is readied: the face, but for a page
-    /// that couldn't be decoded, which iced can't draw either. Turned past
-    /// such a page, the stage shows the still before it, if that was of
-    /// the page's own scene, not black; one of an earlier scene is let go
-    /// of, so it can't come back between two pages.
+    /// that couldn't be decoded, which iced can't draw either, so turned
+    /// past such a page the stage shows the still before it, not black.
+    /// It stands in for a page of its own scene; for one of another, only
+    /// while it is the face, so no still comes back that wasn't on.
     stand_in: Option<Face>,
 }
 
@@ -161,7 +161,7 @@ impl Pages {
     /// time, alongside the decode running, and so later (#413). Gives the
     /// same face however often it is called.
     pub fn sync(&mut self, shown: &Shown) {
-        let mut broken = None;
+        let mut broken = false;
         let face = match shown {
             Shown::Nothing => None,
             Shown::Picture(scene, picture) => Some(Face::of(*scene, picture)),
@@ -172,25 +172,27 @@ impl Pages {
                     Some(page) => {
                         // Decoded pages are pixels; one that couldn't be is
                         // its file.
-                        broken = matches!(page, Handle::Path(..)).then_some(*scene);
+                        broken = matches!(page, Handle::Path(..));
                         Some(Face::of(*scene, page))
                     }
-                    None if self.readying(file) => self
-                        .stand_in
-                        .clone()
-                        .filter(|held| may_stand_in(held.from, *scene, *alone))
-                        .map(|held| Face { on: *scene, ..held }),
+                    None if self.readying(file) => {
+                        let on = self.face.as_ref().map(|face| face.picture.id());
+                        self.stand_in
+                            .clone()
+                            .filter(|held| {
+                                let was_on = on == Some(held.picture.id());
+                                may_stand_in(held.from, *scene, *alone && was_on)
+                            })
+                            .map(|held| Face { on: *scene, ..held })
+                    }
                     // Not being decoded: drawn from its file, as before.
                     None => Some(Face::of(*scene, at)),
                 },
                 None => Some(Face::of(*scene, at)),
             },
         };
-        match broken {
-            Some(scene) => {
-                self.stand_in = self.stand_in.take().filter(|held| held.from == scene);
-            }
-            None => self.stand_in = face.clone(),
+        if !broken {
+            self.stand_in = face.clone();
         }
         self.face = face;
     }
