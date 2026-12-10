@@ -744,7 +744,7 @@ impl App {
     /// one stray click doesn't empty the projector. The projector is
     /// emptied, and Lantern goes on in `then`: Show, with a show of no
     /// plan, or Plan. Where the show's copy of the plan was changed,
-    /// whether to keep the changes is asked ([`ModeState::keeping`]).
+    /// whether to keep the changes is asked ([`ModeState::just_ended`]).
     pub(crate) fn end_service(&mut self, then: Mode) -> Task<Message> {
         if self.service.mode != Mode::Show {
             return Task::none();
