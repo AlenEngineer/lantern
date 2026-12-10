@@ -271,6 +271,11 @@ fn undoing_a_take_puts_back_what_was_on_and_says_what() {
     engine.undo_take();
     assert_eq!(title(&engine).as_deref(), Some("Wrong verse"));
     assert_eq!(engine.takes().len(), 4);
+
+    // An emptied stage has nothing before it to put back.
+    engine.clear();
+    assert_eq!(engine.undo_take_label(), None);
+    assert_eq!(engine.undo_take(), None);
 }
 
 #[test]
@@ -556,6 +561,50 @@ fn after_a_crash_a_way_back_to_a_removed_step_goes_to_the_one_before() {
     assert!(engine.pick_up());
     assert_eq!(engine.back_to_plan(), Some(welcome));
     assert_eq!(title(&engine).as_deref(), Some("Welcome"));
+}
+
+/// A plan of Welcome, Notes and Song with a detour from Song, then Song
+/// removed and Notes, its stand-in, removed after it.
+fn removed_twice(store: Option<ShowStore>) -> (Engine, StepId) {
+    let engine = Engine::new();
+    if let Some(store) = store {
+        engine.keep_shows(store);
+    }
+    let mut plan = Plan::new("Sunday");
+    let welcome = plan.show(image("Welcome"));
+    let notes = plan.show(image("Notes"));
+    let song = plan.show(image("Song"));
+    plan.show(image("Closing"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.next();
+    engine.next();
+    engine.show_now(Arc::new(image("A verse")));
+    engine.edit_plan(|plan| plan.remove(song));
+    engine.edit_plan(|plan| plan.remove(notes));
+    (engine, welcome)
+}
+
+#[test]
+fn a_way_back_whose_stand_in_is_removed_too_goes_to_the_one_before_that() {
+    let (engine, welcome) = removed_twice(None);
+    assert_eq!(current(&engine), Some(welcome));
+    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(title(&engine).as_deref(), Some("Welcome"));
+}
+
+#[test]
+fn after_a_crash_a_way_back_removed_twice_goes_to_the_same_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    let welcome = removed_twice(Some(store.clone())).1;
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    assert!(engine.pick_up());
+    assert_eq!(engine.back_to_plan(), Some(welcome));
 }
 
 #[test]

@@ -871,13 +871,8 @@ impl Engine {
     /// has started, with nothing changed.
     pub fn back_to_plan(&self) -> Option<StepId> {
         self.operate(Doing::Back, |act, stage| {
-            let back = act.show.return_point().cloned();
             // The session stands at the step that stands for the way back.
-            let gone = back
-                .as_ref()
-                .and_then(|back| back.step)
-                .is_some_and(|step| act.session.plan().get(step).is_none());
-            let Some(back) = back.filter(|_| !gone) else {
+            let Some(back) = run::way_back(act.show, act.session.plan()).cloned() else {
                 // No detour, or its step is gone: the step that is on,
                 // shown again as the plan has it now, as after its words
                 // were changed.
@@ -929,10 +924,10 @@ impl Engine {
     /// held as it was then, at its frame, audio or video paused where it
     /// was ([`Show::before_last_take`]). It is a take itself, from what
     /// was shown earlier, so undoing again puts back what it took off;
-    /// but putting back an empty stage clears it, which is no take, and
-    /// leaves nothing more to undo.
+    /// but putting back an empty stage clears it, which is no take: after
+    /// any emptied stage there is nothing more to undo.
     /// Returns what it put back, as [`undo_take_label`](Self::undo_take_label)
-    /// said; `None` with nothing taken yet.
+    /// said; `None` with nothing taken yet, or since the stage was emptied.
     pub fn undo_take(&self) -> Option<String> {
         self.operate(Doing::Undo, |act, stage| {
             let before = act.show.before_last_take()?.clone();
@@ -953,7 +948,8 @@ impl Engine {
 
     /// What [`undo_take`](Self::undo_take) would put back, said as the
     /// operator would: "page 1 of Sermon Notes", "10,000 Reasons at
-    /// 3:12", "an empty stage". `None` with nothing taken yet.
+    /// 3:12", "an empty stage". `None` with nothing taken yet, or since
+    /// the stage was emptied.
     pub fn undo_take_label(&self) -> Option<String> {
         let run = lock(&self.run);
         let before = run.show().before_last_take()?;
@@ -1145,6 +1141,7 @@ impl Engine {
             return false;
         }
         run.derive_report(before.as_ref(), stage.program());
+        run.beat(stage.program());
         let go_on = ended && !stage.state().blackout && self.goes_on_after(&run, &stage, scene);
         drop(stage);
         drop(run);

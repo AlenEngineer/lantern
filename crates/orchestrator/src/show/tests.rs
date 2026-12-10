@@ -241,14 +241,17 @@ fn before_each_take_what_was_on_is_held_to_put_back() {
         "held, not paused"
     );
     assert_eq!(show.return_point().unwrap().step, Some(song));
-    // Only a take moves it: frames, clears and steps reached don't.
-    show.record(at(11), EventKind::Cleared).unwrap();
+    // A take moves it, frames and steps reached don't.
+    show.record(at(11), frame(3)).unwrap();
     show.record(at(12), EventKind::Reached { step: reading })
         .unwrap();
     assert_eq!(
         show.before_last_take().unwrap().resource,
         Some(resource("video"))
     );
+    // An emptied stage has nothing before it to put back.
+    show.record(at(13), EventKind::Cleared).unwrap();
+    assert_eq!(show.before_last_take(), None);
 }
 
 #[test]

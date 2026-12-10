@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use lantern_orchestrator::{
     Action, EventKind, Origin, Place, Plan, PlanCommand, PlanRef, Position, Recording, Session,
@@ -47,6 +47,9 @@ pub(crate) struct Run {
     /// back), and the step left that stands for each
     /// ([`Plan::kept_before`]): `None` for back before the start.
     moved: HashMap<StepId, Option<StepId>>,
+    /// When the latest event was recorded, by the clock that only goes
+    /// on: a playing timeline's point is written after [`BEAT`] quiet.
+    recorded: Instant,
 }
 
 /// An idle show: in memory, running no plan of its own.
@@ -54,6 +57,15 @@ fn idle() -> Recording {
     // A show with no plan always starts: only a plan can fail to.
     let show = Show::new(SystemTime::now(), None).unwrap_or_else(|_| unreachable!());
     Recording::unkept(show)
+}
+
+/// Where going back to the plan goes in `show`, running `plan`: its way
+/// back, while `plan` still has that step. `None` without a detour, or
+/// where an edit removed its step: then going back is going to the step
+/// that stands for it, as the plan has it now.
+pub(crate) fn way_back<'a>(show: &'a Show, plan: &Plan) -> Option<&'a Spot> {
+    show.return_point()
+        .filter(|back| back.step.is_none_or(|step| plan.get(step).is_some()))
 }
 
 /// What an operator action does, as far as the show's log cares.
@@ -118,6 +130,7 @@ impl Run {
             held: false,
             refused: None,
             moved: HashMap::new(),
+            recorded: Instant::now(),
         }
     }
 
@@ -185,8 +198,13 @@ impl Run {
     /// The step of the plan that runs standing for `step`, which the
     /// show names: itself while the plan has it; for one an edit removed,
     /// the step left before it, or `None`, back before the start.
-    pub(crate) fn stand_in(&self, mut step: StepId) -> Option<StepId> {
-        let plan = self.plan();
+    pub(crate) fn stand_in(&self, step: StepId) -> Option<StepId> {
+        self.stand_in_for(step, self.plan())
+    }
+
+    /// The step that stands for `step` in `plan`, following the steps
+    /// moved on so far; `None` where the walk was before the start.
+    fn stand_in_for(&self, mut step: StepId, plan: &Plan) -> Option<StepId> {
         // Each edit maps a step to one the plan had after it, so the
         // chain is no longer than the edits made.
         for _ in 0..=self.moved.len() {
@@ -208,9 +226,14 @@ impl Run {
             show.return_point().and_then(|back| back.step),
         ];
         for step in named.into_iter().flatten() {
-            if self.plan().get(step).is_none() && !self.moved.contains_key(&step) {
-                let kept = before.kept_before(step, self.plan());
-                self.moved.insert(step, kept);
+            // What stood for the step in `before`: where this edit took
+            // that one away too, it is the one that moves on.
+            let Some(stood) = self.stand_in_for(step, before) else {
+                continue;
+            };
+            if self.plan().get(stood).is_none() {
+                let kept = before.kept_before(stood, self.plan());
+                self.moved.insert(stood, kept);
             }
         }
         if let Some(step) = self.show().place().step
@@ -353,6 +376,7 @@ impl Run {
     /// event the show refuses is not kept.
     pub(crate) fn record(&mut self, kind: EventKind) {
         let at = SystemTime::now();
+        self.recorded = Instant::now();
         match self.show.record(at, kind.clone()) {
             Ok(_) => {}
             Err(ShowError::Refused(_)) => {}
@@ -471,14 +495,7 @@ impl Run {
         let doing = match doing {
             // Nowhere to go back to, or a way back to a step since
             // removed: going back is going to the step that stands for it.
-            Doing::Back
-                if self.show().return_point().is_none_or(|back| {
-                    back.step
-                        .is_some_and(|step| self.plan().get(step).is_none())
-                }) =>
-            {
-                Doing::Plan
-            }
+            Doing::Back if way_back(self.show(), self.plan()).is_none() => Doing::Plan,
             doing => doing,
         };
         let now_at = self.session().current().map(|step| step.id);
@@ -635,7 +652,8 @@ impl Run {
     }
 
     /// The stage found a timeline in what is on program, or the end of
-    /// it: what a renderer's report changed, `before` it.
+    /// it: what a renderer's report changed, `before` it. A playing
+    /// timeline's point is [`beat`](Self::beat) apart.
     pub(crate) fn derive_report(&mut self, before: Option<&Scene>, after: Option<&Scene>) {
         let (Some(before), Some(after)) = (before, after) else {
             return;
@@ -657,21 +675,25 @@ impl Run {
         {
             self.record(EventKind::Finished);
         }
-        // While it plays, the point it has reached goes in the log now and
-        // then: a crash knows where it was up to a beat before, not only
-        // where it was last sought or paused.
-        if let Some(now) = now
-            && now.playback == Playback::Playing
+    }
+
+    /// While what is on program plays, in a service, the point it has
+    /// reached goes in the log once [`BEAT`] passed with nothing written:
+    /// a crash knows where it was up to a beat before, not only where it
+    /// was last sought or paused. A `Moved` that says where the stage was
+    /// found, no operator's seek.
+    pub(crate) fn beat(&mut self, on: Option<&Scene>) {
+        let Some(now) = on.and_then(Scene::timed) else {
+            return;
+        };
+        if now.playback == Playback::Playing
             && self.in_service()
+            && self.recorded.elapsed() >= BEAT
+            && self.show().place().playback() == Some(Playback::Playing)
         {
-            let at = SystemTime::now();
-            let last = self.show().events().last().map(|event| event.at);
-            let quiet = last.is_none_or(|last| at.duration_since(last).unwrap_or_default() >= BEAT);
-            if quiet && self.show().place().playback() == Some(Playback::Playing) {
-                self.record(EventKind::Moved {
-                    to: Position::Media(now.position),
-                });
-            }
+            self.record(EventKind::Moved {
+                to: Position::Media(now.position),
+            });
         }
     }
 }

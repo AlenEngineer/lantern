@@ -364,7 +364,9 @@ takes the locks in order, notes what the stage held, runs the action, and
 records in the show what changed (`Run::derive`): a new scene on program is
 a `Took` (from the plan, a search or the history), an emptied stage
 `Cleared`, a new step `Reached`, a turned slide or a sought point `Moved`,
-play and pause, black. A renderer's report of a timeline or of its end
+play and pause, black. `Moved` also says where the stage was found to be,
+which no operator did: a playing timeline's point every `BEAT`, a playhead
+that drifted from the show's clock, and on a restart. A renderer's report of a timeline or of its end
 is recorded by `report`. Nothing is recorded beside the show.
 
 #### A service
@@ -420,8 +422,8 @@ for the last, which is a reading of the format:
 - **Undo a take** (`undo_take`, `undo_take_label`) puts back what was on
   before the latest take, as it was then (`Show::before_last_take`), and
   is itself a take, from the history: undoing again puts back what it
-  took off. Putting back an empty stage is `Cleared`, not a take, so
-  after it there is nothing more to undo. Put back for a step an edit
+  took off. An emptied stage (`Cleared`), put back by an undo or not,
+  has nothing before it to put back: after it there is nothing to undo. Put back for a step an edit
   removed since, it is off the plan. There is no second history: the show's takes are it. The plan's
   own undo is apart.
 - **Enter on a search result** (`on_enter`): shown at once where no plan
@@ -542,6 +544,9 @@ anyone with the address can drive the stage. Control stays with one operator.
 - State lives behind `Mutex`/`RwLock`. Critical sections are short and never
   do I/O, but for the show's: recording an event writes and flushes its
   line under the `run` lock, so the log is never behind what was done.
+  That is one flush to disk per press, and while something plays one per
+  `BEAT` (5 s) from `report`, on the thread that calls it, with `stage`
+  held too. How long that flush takes is measured in #402.
   The lock order is `run` before `stage`; `Engine::operate` and
   `Engine::report` take both, in that order.
 - `save_plan` copies the plan under the lock and writes it after letting

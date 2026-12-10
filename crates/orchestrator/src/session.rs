@@ -221,7 +221,6 @@ impl Session {
     /// cursor where they can be. Returns the plan before it, where `f`
     /// changed anything.
     fn change<R>(&mut self, f: impl FnOnce(&mut Plan) -> R) -> (Option<Plan>, R) {
-        let before = self.current_index();
         // Each section keeps the colour it is shown in, whatever the edit
         // moves; an edit that changes nothing changes no colour either.
         let was = self.plan.clone();
@@ -241,20 +240,18 @@ impl Session {
                 changed = false;
             }
         }
-        self.keep_cursor(before);
+        self.keep_cursor(&was);
         (changed.then_some(was), result)
     }
 
-    /// After a change, a cursor whose step is gone, that was at `before`,
-    /// is on the step before it.
-    fn keep_cursor(&mut self, before: Option<usize>) {
-        if let (Some(index), None) = (before, self.current_index()) {
-            let steps = self.plan.steps();
-            self.cursor = steps[..index.min(steps.len())]
-                .iter()
-                .rev()
-                .find(|s| !s.is_section())
-                .map(|s| s.id);
+    /// After a change from `before`, a cursor whose step is gone is on
+    /// the step that stands for it ([`Plan::kept_before`]), the rule a
+    /// service's show follows too.
+    fn keep_cursor(&mut self, before: &Plan) {
+        if let Some(id) = self.cursor
+            && self.plan.get(id).is_none()
+        {
+            self.cursor = before.kept_before(id, &self.plan);
         }
     }
 
@@ -277,9 +274,8 @@ impl Session {
 
     /// Makes the plan `plan`, the state that was at revision `at`.
     fn put_back(&mut self, plan: Plan, at: u64) {
-        let before = self.current_index();
-        self.plan = plan;
-        self.keep_cursor(before);
+        let before = std::mem::replace(&mut self.plan, plan);
+        self.keep_cursor(&before);
         self.revision += 1;
         self.history.arrived(at, self.revision);
     }

@@ -407,7 +407,8 @@ themselves, loops and drawn orders, the look, a new note, standby, folders and B
 wait until the service ends ("that can't change while the service runs"). With the
 plan locked, Ctrl+Z puts back what was on before the last thing shown,
 held as it was ("page 1 of Sermon Notes"); pressed again, it puts the other
-back (unless what it put back was an empty projector).
+back. Once the projector is emptied, by Ctrl+Z or anything else, there is
+nothing to put back until something is shown again.
 
 A step can go on by itself: click under its dot on the rail to join it to the next. A
 video then moves the plan when it ends; an image, PDF, passage or black

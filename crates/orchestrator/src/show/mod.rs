@@ -243,8 +243,11 @@ pub enum EventKind {
         /// The step.
         step: StepId,
     },
-    /// What is on stage went to another frame or point on its timeline.
-    /// A timeline that had played to its end is paused there.
+    /// What is on stage went to another frame or point on its timeline,
+    /// or was found there: a turned slide, a sought point, and the point
+    /// a playing timeline was seen at (every few seconds while it plays,
+    /// on a drift, on a restart), which no operator did. A timeline that
+    /// had played to its end is paused there; one playing plays on.
     Moved {
         /// Where it went.
         to: Position,
@@ -648,6 +651,8 @@ impl Show {
             EventKind::Timeline { duration } => here.found_timeline(at, *duration),
             EventKind::Black { on } => self.black = *on,
             EventKind::Cleared => {
+                // An empty stage has nothing before it to put back.
+                self.before_take = None;
                 *here = Spot {
                     step: here.step,
                     ..Spot::default()
@@ -683,7 +688,7 @@ impl Show {
     /// What was on stage just before the latest take, held as it was
     /// then: the step, what was on and where it was, its timeline still.
     /// What undoing that take puts back. `None` before anything was
-    /// taken.
+    /// taken, and after the stage was cleared.
     pub fn before_last_take(&self) -> Option<&Spot> {
         self.before_take.as_ref()
     }
