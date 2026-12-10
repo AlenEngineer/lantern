@@ -229,6 +229,22 @@ fn a_stage_let_go_of_while_opening_after_the_service_still_closes() {
 }
 
 #[test]
+fn opening_in_show_where_the_screens_cant_be_listed_waits_to_open_the_stage() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    // The stage may be the only screen: opening in Show leaves it be.
+    app.windows.place = None;
+    settle(&mut app);
+    assert_eq!(app.windows.stage, None, "nothing shown yet");
+    assert!(app.unplanned());
+    // Something shown opens it.
+    app.engine.0.show_now(Arc::new(hymn(home.path())));
+    feed(&mut app);
+    settle(&mut app);
+    assert!(app.windows.stage.is_some(), "it opens for what is shown");
+}
+
+#[test]
 fn notifications_wait_while_the_stage_is_open_after_the_service() {
     let home = tempfile::tempdir().unwrap();
     let mut app = with_projector(home.path());
