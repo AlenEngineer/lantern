@@ -1,0 +1,30 @@
+# Design state 09: a free-search slot. Reaching it opens its search on
+# the spine, where Enter shows a result straight on.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
+section 15 Worship
+add fixtures/image.png
+add fixtures/pages.pdf
+section 25 Word
+slot !b juan 3:16-18
+add fixtures/photo.jpg
+add fixtures/video.mp4
+wait 1500
+mode start
+wait 1000
+# Begin, the picture, the PDF's three pages, then the slot.
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 2500
+shot 09-free-search-slot
+press enter
+wait 1500
+shot 09-shown-from-the-slot
+quit

@@ -562,3 +562,57 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
     end_the_show(&mut app);
     assert!(app.service.keeping.is_some());
 }
+
+#[test]
+fn with_no_plan_ctrl_o_lists_the_plans_on_the_spine_and_enter_plays_one() {
+    use crate::plan::files::Mode as Files;
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Cross"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    // A new plan, its name half typed, then Show: a show with no plan.
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    app.plan_files.plans.edit_name(&app.engine.0);
+    app.plan_files.plans.type_name("Even".into());
+    key(&mut app, Op::Mode(Mode::Show));
+    assert!(app.unplanned());
+    assert_eq!(
+        app.input_scope(),
+        crate::input::InputScope::Workspace,
+        "the new plan's name, typed, is kept: Show has no field for it"
+    );
+
+    // The list takes the search's place, and Esc gives it back.
+    let browsing = |app: &App| matches!(app.plan_files.plans.mode, Files::Browsing(_));
+    key(&mut app, Op::Open);
+    assert!(browsing(&app), "listed");
+    assert!(!app.searching(), "the arrows are the list's");
+    key(&mut app, Op::ClearSearch);
+    assert!(!browsing(&app), "Esc goes back");
+
+    key(&mut app, Op::Open);
+    key(&mut app, Op::PickNext);
+    assert_eq!(app.plan_files.list_pick.as_ref(), Some(&file));
+    key(&mut app, Op::Enter);
+    assert!(app.plays_a_plan(), "Enter plays the plan picked");
+    assert_eq!(app.engine.0.plan().steps().len(), 2);
+    assert_eq!(app.plan_files.plans.file(), Some(file.as_path()));
+}
+
+#[test]
+fn opening_in_show_with_no_plans_saved_keeps_the_search_not_the_list() {
+    use crate::plan::files::Mode as Files;
+    let home = tempfile::tempdir().unwrap();
+    let app = booted(home.path());
+    assert!(app.unplanned());
+    assert!(
+        !matches!(app.plan_files.plans.mode, Files::Browsing(_)),
+        "the plans are listed only on Ctrl+O"
+    );
+}

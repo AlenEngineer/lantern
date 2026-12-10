@@ -1,0 +1,28 @@
+# Design state 05: behind the black. The plan stays where it was; the
+# next press only lifts the black.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
+section 15 Worship
+add fixtures/image.png
+add fixtures/pages.pdf
+section 25 Word
+slot !b juan 3:16-18
+add fixtures/photo.jpg
+add fixtures/video.mp4
+wait 1500
+mode start
+wait 1000
+# Begin, then page 2 of the PDF, as a clicker would.
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 1000
+press ctrl+b
+wait 2000
+shot 05-blackout
+press pagedown
+wait 1200
+shot 05-black-lifted-same-page
+quit

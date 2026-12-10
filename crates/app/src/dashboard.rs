@@ -2032,7 +2032,7 @@ impl App {
         let blackout = self.stage.blackout;
         // With the stage window closed nothing here is in front of anyone.
         let closed = self.windows.stage.is_none() && self.service.mode != crate::mode::Mode::Plan;
-        let state = match (scene, blackout) {
+        match (scene, blackout) {
             _ if closed && self.windows.stage_lost => chip(p, "the projector is gone", Tone::Alarm),
             _ if closed && self.stage_missing() => chip(p, "the stage is closed", Tone::Alarm),
             // No second screen: this picture is all there is to see.
@@ -2045,8 +2045,7 @@ impl App {
             // Without a program the projector still shows the look's image.
             (None, false) if self.look.image.is_some() => chip(p, "background", Tone::Plain),
             (None, false) => chip(p, "empty", Tone::Plain),
-        };
-        state
+        }
     }
 
     /// What the audience sees, as a monitor: ringed while it is in front

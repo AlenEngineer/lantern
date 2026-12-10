@@ -1,0 +1,27 @@
+# Design state 06: pick a plan from Show. With no plan playing, Ctrl+O
+# lists the plans on the spine, and picking one plays it.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
+add fixtures/pages.pdf
+add fixtures/image.png
+rename Sunday service
+# Let the plan save itself, then start a new one from the list (Ctrl+N
+# there; in a plan it adds a step) to leave it closed.
+wait 2000
+press ctrl+o
+wait 300
+press ctrl+n
+wait 300
+mode show
+wait 1000
+shot 06-show-no-plan
+press ctrl+o
+wait 800
+shot 06-pick-a-plan
+press down
+wait 300
+shot 06-picked
+press enter
+wait 1500
+shot 06-playing-the-plan
+quit

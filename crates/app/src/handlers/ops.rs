@@ -649,6 +649,11 @@ impl App {
                 self.side_panel.close_plan_settings();
                 self.plan_files.list_pick = None;
                 self.plan_files.plans.browse();
+                // In a show with no plan the list takes the search's
+                // place on the spine, and the arrows and Enter with it.
+                if self.unplanned() {
+                    self.searching.open = false;
+                }
             }
             // In the list of plans it's a new plan; in a plan, a new step.
             Op::New if matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) => {
@@ -688,11 +693,12 @@ impl App {
     pub(crate) fn clear_search(&mut self) -> Task<Message> {
         let engine = self.engine.0.clone();
         // With nothing else to let go of, Esc leaves the list of plans
-        // for the plan that's open.
+        // for the plan that's open, or in a show with no plan for the
+        // search.
         let idle = self.plan_files.importing.is_none() && !self.searching();
         if idle
             && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
-            && self.plan_files.plans.has_plan(&engine.plan())
+            && (self.unplanned() || self.plan_files.plans.has_plan(&engine.plan()))
         {
             self.plan_files.plans.cancel();
         }

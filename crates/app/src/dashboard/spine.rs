@@ -509,12 +509,17 @@ impl App {
                 body = body.push(strip);
             }
             None => {
+                let mut beside = column![].spacing(8).width(Fill);
                 if let Some(timed) = scene.timed() {
-                    body = body.push(self.transport(timed));
+                    beside = beside.push(self.transport(timed));
                 }
                 if let Some(undo) = undo {
-                    body = body.push(row![Space::new().width(Fill), undo]);
+                    beside = beside.push(row![Space::new().width(Fill), undo]);
                 }
+                body = body.push(match self.now_face(shown, blackout) {
+                    Some(face) => row![face, beside].spacing(14).into(),
+                    None => Element::from(beside),
+                });
             }
         }
         if let Some(attachments) = self.attachments(scene) {
@@ -530,6 +535,35 @@ impl App {
                 .style(now_card(p))
                 .into(),
         )
+    }
+
+    /// The picture of what is on, when it is one page or slide: ringed
+    /// as on stage, or as behind the black.
+    fn now_face<'a>(&'a self, scene: &Scene, blackout: bool) -> Option<Element<'a, Message>> {
+        let n = match &scene.media {
+            Media::Frames { frame, .. } => *frame,
+            _ => 0,
+        };
+        let frame = self.frames_of(scene).into_iter().nth(n)?;
+        let (wide, tall) = (1.6 * PAGE, (1.6 * PAGE * 9.0 / 16.0).round());
+        let ink = match blackout {
+            true => self.palette.error,
+            false => self.palette.tertiary,
+        };
+        let face = container(self.frame_face(frame, wide - 4.0, tall - 4.0))
+            .center_x(wide)
+            .center_y(tall)
+            .clip(true)
+            .style(move |_| container::Style {
+                background: Some(Color::BLACK.into()),
+                border: iced::Border {
+                    color: ink,
+                    width: 2.0,
+                    radius: 6.0.into(),
+                },
+                ..container::Style::default()
+            });
+        Some(face.into())
     }
 
     /// The pages, slides or verses of what is on, to click: the one on
@@ -573,19 +607,11 @@ impl App {
         let cells = frames.into_iter().enumerate().map(|(n, frame_of)| {
             let (ink, badge, under) = if n == frame {
                 match blackout {
-                    true => (
-                        p.error,
-                        Some("■ black"),
-                        format!("{} · behind the black", n + 1),
-                    ),
+                    true => (p.error, Some("■ black"), format!("{} · black", n + 1)),
                     false => (p.tertiary, Some("● live"), format!("{} · on stage", n + 1)),
                 }
             } else if Some(n) == next {
-                (
-                    p.primary,
-                    Some("○ next"),
-                    format!("○ {} · next press", n + 1),
-                )
+                (p.primary, Some("○ next"), format!("○ {} · next", n + 1))
             } else if n < frame {
                 (
                     Color::WHITE.scale_alpha(0.10),
@@ -837,7 +863,7 @@ impl App {
                 Some(step) => format!("begins the plan with {}", step.label),
                 None => "begins the plan".to_string(),
             },
-            NextPress::Lift => "only lifts the black, back onto what was on as it was; it never moves on behind the black".to_string(),
+            NextPress::Lift => "only lifts the black, onto what was on".to_string(),
             NextPress::BackToSlides { slide, .. } => format!("back to slide {slide}"),
             NextPress::Frame { unit, number } => format!("{unit} {number}"),
             NextPress::End => "ends the plan".to_string(),

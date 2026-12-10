@@ -541,6 +541,11 @@ impl App {
         self.rail.ring = None;
         self.rail.pull = None;
         self.side_panel.plan_typed = None;
+        // A plan's name still being typed is kept, as Enter would: Show
+        // has no field for it.
+        if self.service.mode == Mode::Plan && to != Mode::Plan {
+            self.plan_files.plans.submit_name(&self.engine.0);
+        }
         match (self.service.mode, to) {
             (from, to) if from == to => {}
             (Mode::Show, Mode::Plan) if self.plays_a_plan() => return self.end_service(Mode::Plan),
@@ -599,6 +604,11 @@ impl App {
         };
         self.service.told_trouble = false;
         self.service.kept_as = None;
+        // The list of plans is Plan's; a show lists them only when asked
+        // (Ctrl+O), whatever planning left open.
+        if matches!(self.plan_files.plans.mode, files::Mode::Browsing(_)) {
+            self.plan_files.plans.cancel();
+        }
         if let Err(err) = started {
             log(format!("mode: the show didn't start: {err}"));
         }
