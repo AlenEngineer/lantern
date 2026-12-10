@@ -49,12 +49,8 @@ impl App {
     }
 
     /// The clicker's next press (PgDn, Space, →): what
-    /// [`next_press`](Self::next_press) says it does, the same that the
-    /// button, the preview and the phone say. Off the plan (a show with
-    /// none, or a detour) it goes through what was shown, as the operator
-    /// works the stage: its slides, the black lifted, then back to
-    /// exactly where the plan was left. On the plan it is the plan's
-    /// press: its slides, the black lifted, Begin, the next step.
+    /// [`next_press`](Self::next_press) says it does, as the Next button,
+    /// the call to action and the preview say it.
     pub(crate) fn press_next(&mut self) -> Task<Message> {
         let engine = self.engine.0.clone();
         match self.next_press() {
@@ -70,23 +66,48 @@ impl App {
             NextPress::BackToSlides { .. } => {
                 self.update(Message::Show(ShowMsg::BackToSlides { next: true }))
             }
-            // With no plan, the slides of what is on and no more. The
-            // arrows are the stage's even at the last slide.
-            _ if self.unplanned() => {
-                if engine.next_frame() || self.stage.picture().is_some() {
+            // Back to exactly where the plan was left: the step, its
+            // slide, a video paused where it was. Never on to the plan's
+            // next step from a detour.
+            NextPress::BackToPlan(_) => {
+                engine.back_to_plan();
+                self.searching.stepping = true;
+                Task::batch([self.preload(), self.arrive()])
+            }
+            // With no plan, at the last slide of what is on: nothing
+            // moves, and the arrows stay the stage's.
+            NextPress::Nothing => {
+                if self.stage.picture().is_some() {
                     self.searching.stepping = true;
                 }
                 Task::none()
             }
-            // Never on to the plan's next step from a detour.
-            _ if self.on_a_detour() => {
-                if !engine.next_frame() {
+            // The black lifted, or the next slide of what is on. Off the
+            // plan (a show with none, or a detour) as the operator works
+            // the stage; on it as the plan's own press.
+            NextPress::Lift | NextPress::Frame { .. } if self.unplanned() || self.on_a_detour() => {
+                let turned = engine.next_frame();
+                if self.unplanned() {
+                    if turned || self.stage.picture().is_some() {
+                        self.searching.stepping = true;
+                    }
+                    return Task::none();
+                }
+                // Pressed faster than the dashboard heard of the last
+                // slide: that was the detour's last, so back to the plan.
+                if !turned {
                     engine.back_to_plan();
                 }
                 self.searching.stepping = true;
                 Task::batch([self.preload(), self.arrive()])
             }
-            _ => {
+            // The plan's press: its slides, the black lifted, Begin, the
+            // next step, and at its end what is on comes off.
+            NextPress::Lift
+            | NextPress::Frame { .. }
+            | NextPress::Begin
+            | NextPress::Step(_)
+            | NextPress::End => {
                 let moved = engine.next();
                 self.moved_on(moved)
             }

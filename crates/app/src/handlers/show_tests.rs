@@ -586,3 +586,89 @@ fn a_show_kept_as_a_plan_asks_again_at_its_end_only_for_what_came_after() {
     // The show running now keeps a plan of its own.
     assert!(app.service.kept_as.is_none());
 }
+
+#[test]
+fn a_grown_plan_kept_at_the_end_while_open_in_plan_is_kept_through_it() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Welcome")));
+    key(&mut app, Op::Save);
+    let path = app.service.kept_as.clone().expect("kept mid-show");
+    app.engine
+        .0
+        .show_now(std::sync::Arc::new(still(home.path(), "Verse")));
+    end(&mut app);
+    assert!(app.service.keeping.is_some(), "the verse is asked about");
+    assert!(app.service.kept_as.is_none(), "it went with its show");
+
+    // Opened in Plan and renamed before the answer.
+    let _ = app.switch_plan(crate::plan::files::Switch::Open(path.clone()));
+    app.plan_files.plans.edit_name(&app.engine.0);
+    app.plan_files.plans.type_name("Morning".into());
+    app.plan_files.plans.submit_name(&app.engine.0);
+
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    // The plan open takes the verse, keeps its name, and its file says
+    // the same: one writer.
+    let open = app.engine.0.plan();
+    assert_eq!(labels(&open), ["Welcome", "Verse"]);
+    assert_eq!(open.title, "Morning");
+    assert_eq!(app.plan_files.plans.file(), Some(path.as_path()));
+    let file = lantern_engine::Plan::load(&path).unwrap();
+    assert_eq!(labels(&file), ["Welcome", "Verse"]);
+    assert_eq!(file.title, "Morning");
+}
+
+#[test]
+fn keeping_a_shows_changes_never_writes_over_planning_done_since() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home.path(), "Late"));
+    end(&mut app);
+    assert!(app.service.keeping.is_some(), "the edit is asked about");
+
+    // Planning goes on before the answer.
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Photo"));
+    saved(&mut app);
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    assert_eq!(
+        labels(&app.engine.0.plan()),
+        ["Welcome", "Photo"],
+        "the planning stays"
+    );
+    assert_eq!(
+        labels(&lantern_engine::Plan::load(&file).unwrap()),
+        ["Welcome", "Photo"]
+    );
+    // The show's changes are a plan beside it.
+    let beside: Vec<Vec<String>> = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path != &file && path.extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|path| lantern_engine::Plan::load(&path).ok())
+        .map(|plan| labels(&plan))
+        .collect();
+    assert_eq!(beside, [vec!["Welcome".to_string(), "Late".to_string()]]);
+    assert!(
+        app.service
+            .kept
+            .as_deref()
+            .is_some_and(|said| said.contains("changed since the show")),
+        "{:?}",
+        app.service.kept
+    );
+}

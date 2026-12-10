@@ -2630,11 +2630,12 @@ impl App {
                 self.step_picture(&step, Edge::Ring(p.primary)),
                 single_line(step.label.clone()).size(BODY).font(BOLD).into(),
             ];
+            let back = crate::press::NextPress::BackToPlan(String::new());
             if !matches!(self.next_press(), crate::press::NextPress::BackToPlan(_)) {
                 section.push(
                     pill(
                         p,
-                        "Back to the plan",
+                        &back.words(),
                         Tone::Plain,
                         PILL,
                         Some(Message::Show(ShowMsg::Resume)),

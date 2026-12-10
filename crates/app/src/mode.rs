@@ -89,6 +89,9 @@ pub(crate) struct Keeping {
     /// The show had no plan: its copy grew a step for each thing shown,
     /// and is kept as a new plan.
     pub(crate) grown: bool,
+    /// The plan the changes would go over, as it was when the show
+    /// ended: changed since, it is not written over.
+    pub(crate) under: Option<Plan>,
 }
 
 /// The mode switch, the show's start and end, and the rehearsal.
@@ -619,22 +622,34 @@ impl App {
         engine.clear_preview();
         engine.end_show();
         engine.rewind();
+        // Where this show's plan was kept goes with the show.
+        let kept_as = self.service.kept_as.take();
         // Kept already, as it is now: nothing more to keep.
         let kept = grown
             && copy.as_ref().is_some_and(|copy| {
-                self.service
-                    .kept_as
+                kept_as
                     .as_ref()
                     .and_then(|path| Plan::load(path).ok())
                     .is_some_and(|kept| kept.steps() == copy.steps())
             });
         // An ask not answered yet stays, unless this show asks its own.
         if let Some(copy) = copy.filter(|copy| edited && !copy.is_empty() && !kept) {
-            let file = match grown {
-                true => self.service.kept_as.clone(),
-                false => show.plan_ref().and_then(|plan| plan.path.clone()),
+            let (file, under) = match grown {
+                true => {
+                    let under = kept_as.as_ref().and_then(|path| Plan::load(path).ok());
+                    (kept_as, under)
+                }
+                false => (
+                    show.plan_ref().and_then(|plan| plan.path.clone()),
+                    Some(engine.plan_and_revision().0),
+                ),
             };
-            self.service.keeping = Some(Keeping { copy, file, grown });
+            self.service.keeping = Some(Keeping {
+                copy,
+                file,
+                grown,
+                under,
+            });
         }
         self.service.kept = None;
     }
@@ -768,7 +783,9 @@ impl App {
 
     /// The answer to "keep the changes?" at a show's end: a show of a
     /// plan has its edits written into the plan's file; a show with no
-    /// plan has the plan it grew kept as a new one.
+    /// plan has the plan it grew kept as a new one, or written over the
+    /// plan it was kept as during the show. A plan open in Plan takes
+    /// them and is saved, so its file has one writer.
     pub(crate) fn keep_changes(&mut self, keep: bool) -> Task<Message> {
         let Some(keeping) = self.service.keeping.take() else {
             return Task::none();
@@ -777,15 +794,48 @@ impl App {
             log("mode: the show's changes were let go");
             return Task::none();
         }
-        if keeping.grown {
-            // The show that grew it is over: the next one keeps its own.
+        let engine = self.engine.0.clone();
+        let mut keeping = keeping;
+        // Where they go: the plan open in Plan when it is that plan, so
+        // its file has one writer; else the file.
+        let open = match &keeping.file {
+            Some(file) => self.plan_files.plans.file() == Some(file.as_path()),
+            None => !keeping.grown,
+        };
+        // The plan open in Plan, whatever show runs now.
+        let now = match (&keeping.file, open) {
+            (_, true) => Some(engine.plan_and_revision().0),
+            (Some(file), false) => Plan::load(file).ok(),
+            (None, false) => None,
+        };
+        // Planned on since the show ended, that plan isn't written over:
+        // what was done since would go. The show's plan is kept beside it.
+        let changed = match (&keeping.under, &now) {
+            (Some(under), Some(now)) => under.steps() != now.steps(),
+            _ => false,
+        };
+        if changed {
+            log("mode: the plan changed since the show; its changes are kept beside it");
+            let title = now.map_or_else(|| keeping.copy.title.clone(), |plan| plan.title);
+            keeping.copy.title = format!("{title}, as shown");
+            self.service.kept = Some(match self.plan_files.plans.store().adopt(keeping.copy) {
+                Ok(path) => format!(
+                    "“{title}” was changed since the show: its changes are kept as “{}”, beside it.",
+                    title_in(&path).unwrap_or_default()
+                ),
+                Err(err) => format!("The changes couldn't be kept: {err}"),
+            });
+            return Task::none();
+        }
+        if keeping.grown && !open {
             self.keep_grown(keeping.copy, keeping.file);
             return Task::none();
         }
-        let engine = self.engine.0.clone();
+        // Open in Plan, under the name it has there.
+        if open {
+            keeping.copy.title = engine.read_prepared(|plan| plan.title.clone());
+        }
         let title = keeping.copy.title.clone();
-        let open =
-            keeping.file.is_none() || self.plan_files.plans.file() == keeping.file.as_deref();
         let written = match (&keeping.file, open) {
             // The plan open in Plan is that plan: it takes them, and is
             // saved, so planning goes on from them.
