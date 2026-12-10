@@ -1099,11 +1099,12 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
 ///   a section moved into another and copied there; an empty one put in
 ///   and removed;
 /// - from [`spans_cut_down`]: a loop's last step removed from after a
-///   heading; its first step copied alone; a loop until a time, ending
-///   sharp, cut down to one step by a removal; a loop and a section's loop left half
+///   heading; its first step and its last copied alone; a loop until a
+///   time, ending sharp, cut down to one step by a removal; a loop and a section's loop left half
 ///   over each other by a heading; a loop with a heading among its steps
-///   carried stripped; a drawn order carried to where a section's loop
-///   begins; a join's last step made a heading;
+///   carried stripped; drawn orders older and newer than a section's
+///   loop carried to where it begins and where it ends; a drawn order's
+///   last step removed, leaving two; a join's last step made a heading;
 /// - from [`sections_three_deep`]: a section three deep; a heading
 ///   removed after sections at three depths that ran on to it; a section
 ///   copied with one of its steps, named first; a section put in with a
@@ -1689,12 +1690,13 @@ fn golden() -> Show {
 /// Edits to the end of [`golden`] that take spans apart. The hymn's
 /// loops both run until a time and end sharp. The copy's is grown to
 /// three steps and a heading, its last step removed from after the
-/// heading, its first step copied, the copy carried out, and its last
-/// step removed, leaving one. The original's is carried into the psalms,
-/// a step in it is made a heading that cuts the psalms short, and its
-/// steps are carried out stripped. Then a drawn order is carried to the
-/// start of a looped section and a step put in before it, and the
-/// copied join's last step is made a heading.
+/// heading, its first step and then its last copied alone, the first's
+/// copy carried out, and its last step removed, leaving one. The
+/// original's is carried into the psalms, a step in it is made a heading
+/// that cuts the psalms short, and its steps are carried out stripped.
+/// Then drawn orders older and newer than a looped section's loop are
+/// carried to its start and its end, the newer's last step is removed,
+/// leaving two, and the copied join's last step is made a heading.
 fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     let place = |index| Place {
         index,
@@ -1744,6 +1746,10 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     // Its first step alone, copied: the copy lands inside it, and no
     // loop is made for the copy, as the loop's last step isn't copied.
     edit(show, PlanCommand::DuplicateSteps { ids: vec![hymn] });
+    // And its last step alone: the copy lands after it, outside it, and
+    // again no loop is made for the copy.
+    let sursum = first_named(show, "Sursum corda");
+    edit(show, PlanCommand::DuplicateSteps { ids: vec![sursum] });
     // The copied hymn, cut loose: the loop holds two steps again.
     let plan = show.plan().unwrap();
     let copy = plan.steps()[plan.position(hymn).unwrap() + 1].id;
@@ -1757,7 +1763,6 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
     );
     // Its last step removed again: left with one step, as when carried
     // out, it comes once, so it ends as usual too, and goes.
-    let sursum = first_named(show, "Sursum corda");
     edit(show, PlanCommand::RemoveSteps { ids: vec![sursum] });
     // The original's steps, whole into the psalms between two of
     // theirs: the loop goes with them, inside the psalms' own.
@@ -1808,11 +1813,10 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
             how: Carry::Stripped,
         },
     );
-    // The copied drawn order, whole to the start of the copied psalms:
-    // it begins where their loop does, and is inside it, so both stay.
-    // Then a step before it there, so the loop begins before it: a plan
-    // is read back settled, and only now would a loop dropped as half
-    // over the drawn order show as gone.
+    // Drawn orders inside the copied psalms' loop, each beginning or
+    // ending where it does: inside it, so both stay, whichever is the
+    // newer. First the copied drawn order, whole to their start, then a
+    // step before it there.
     let drawn = vec![
         last_named(show, "Kyrie"),
         last_named(show, "Benedictus"),
@@ -1842,6 +1846,58 @@ fn spans_cut_down(show: &mut Show, edit: &impl Fn(&mut Show, PlanCommand)) {
             at: to,
         },
     );
+    // The original drawn order, older than the loop, whole to their end.
+    let drawn = vec![
+        last_named(show, "Kyrie"),
+        last_named(show, "Benedictus"),
+        last_named(show, "Sanctus"),
+    ];
+    let last = show.plan().unwrap().last_of(psalms).unwrap();
+    let to = Place {
+        index: after(show, &drawn, last),
+        section: Some(psalms),
+    };
+    edit(
+        show,
+        PlanCommand::MoveSteps {
+            ids: drawn,
+            to,
+            how: Carry::Whole,
+        },
+    );
+    // The copied drawn order copied again, newer than the loop: to their
+    // start, and then to their end.
+    let ids = vec![
+        first_named(show, "Kyrie"),
+        first_named(show, "Benedictus"),
+        first_named(show, "Sanctus"),
+    ];
+    edit(show, PlanCommand::DuplicateSteps { ids: ids.clone() });
+    let plan = show.plan().unwrap();
+    let at = plan.position(*ids.last().unwrap()).unwrap();
+    let copy: Vec<StepId> = plan.steps()[at + 1..at + 4]
+        .iter()
+        .map(|step| step.id)
+        .collect();
+    for to in [
+        after(show, &copy, psalms),
+        after(show, &copy, show.plan().unwrap().last_of(psalms).unwrap()),
+    ] {
+        edit(
+            show,
+            PlanCommand::MoveSteps {
+                ids: copy.clone(),
+                to: Place {
+                    index: to,
+                    section: Some(psalms),
+                },
+                how: Carry::Whole,
+            },
+        );
+    }
+    // The newer copy's last step removed: left with two steps, it keeps
+    // its draw, so the removal isn't refused for ending it.
+    edit(show, PlanCommand::RemoveSteps { ids: vec![copy[2]] });
     // The copied join's last step made a heading: a join ends at a step,
     // so it goes.
     edit(show, heading(show, last_named(show, "Postlude")));
@@ -2343,7 +2399,15 @@ fn a_format_1_log_reads_as_it_did() {
         let mut plans = Vec::new();
         let mut take = |at: &mut serde_json::Value| {
             let plan = at["plan"].take();
-            plans.push((!plan.is_null()).then(|| Plan::from_json(&plan.to_string()).unwrap()));
+            plans.push((!plan.is_null()).then(|| {
+                // Each copy reads back as it was written: settling it
+                // changes nothing. So a change to what settling keeps fails
+                // at the edit that makes the shape it rules on, not only
+                // once a later edit changes that shape.
+                let (plan, settled) = Plan::from_json_reported(&plan.to_string()).unwrap();
+                assert!(settled.is_empty(), "{settled:?}");
+                plan
+            }));
         };
         for after in folded["after"].as_array_mut().unwrap() {
             take(after);

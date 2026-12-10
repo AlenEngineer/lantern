@@ -118,21 +118,27 @@
 {"at":{"secs_since_epoch":1796812317,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Sursum corda","action":{"type":"note"}},{"id":0,"label":"Preface","action":{"type":"section"}}],"at":{"index":22,"section":null}}}
 {"at":{"secs_since_epoch":1796812318,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[32]}}
 {"at":{"secs_since_epoch":1796812319,"nanos_since_epoch":7000},"type":"edited","command":{"type":"duplicate_steps","ids":[31]}}
-{"at":{"secs_since_epoch":1796812320,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[63],"to":{"index":0,"section":null},"how":"cut_loose"}}
-{"at":{"secs_since_epoch":1796812321,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[61]}}
-{"at":{"secs_since_epoch":1796812322,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[5,6],"to":{"index":6,"section":13},"how":"whole"}}
-{"at":{"secs_since_epoch":1796812323,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Lift up your hearts","action":{"type":"note"}}],"at":{"index":7,"section":13}}}
-{"at":{"secs_since_epoch":1796812324,"nanos_since_epoch":7000},"type":"edited","command":{"type":"replace_step","step":{"id":64,"label":"Lift up your hearts","action":{"type":"section"}}}}
-{"at":{"secs_since_epoch":1796812325,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[5,6],"to":{"index":0,"section":null},"how":"stripped"}}
-{"at":{"secs_since_epoch":1796812326,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[44,45,46],"to":{"index":13,"section":50},"how":"whole"}}
-{"at":{"secs_since_epoch":1796812327,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Introit","action":{"type":"note"}}],"at":{"index":13,"section":50}}}
-{"at":{"secs_since_epoch":1796812328,"nanos_since_epoch":7000},"type":"edited","command":{"type":"replace_step","step":{"id":48,"label":"Postlude","action":{"type":"section"}}}}
-{"at":{"secs_since_epoch":1796812329,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Commission","action":{"type":"section"}}],"at":{"index":57,"section":60}}}
-{"at":{"secs_since_epoch":1796812330,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Dismissal","action":{"type":"section"}}],"at":{"index":58,"section":66}}}
-{"at":{"secs_since_epoch":1796812331,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Go in peace","action":{"type":"note"}}],"at":{"index":59,"section":67}}}
-{"at":{"secs_since_epoch":1796812332,"nanos_since_epoch":7000},"type":"edited","command":{"type":"create_section_with_steps","name":"Fellowship","steps":[{"id":0,"label":"Coffee","action":{"type":"note"}}],"at":{"index":60,"section":null}}}
+{"at":{"secs_since_epoch":1796812320,"nanos_since_epoch":7000},"type":"edited","command":{"type":"duplicate_steps","ids":[61]}}
+{"at":{"secs_since_epoch":1796812321,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[63],"to":{"index":0,"section":null},"how":"cut_loose"}}
+{"at":{"secs_since_epoch":1796812322,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[61]}}
+{"at":{"secs_since_epoch":1796812323,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[5,6],"to":{"index":6,"section":13},"how":"whole"}}
+{"at":{"secs_since_epoch":1796812324,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Lift up your hearts","action":{"type":"note"}}],"at":{"index":7,"section":13}}}
+{"at":{"secs_since_epoch":1796812325,"nanos_since_epoch":7000},"type":"edited","command":{"type":"replace_step","step":{"id":65,"label":"Lift up your hearts","action":{"type":"section"}}}}
+{"at":{"secs_since_epoch":1796812326,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[5,6],"to":{"index":0,"section":null},"how":"stripped"}}
+{"at":{"secs_since_epoch":1796812327,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[44,45,46],"to":{"index":13,"section":50},"how":"whole"}}
+{"at":{"secs_since_epoch":1796812328,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Introit","action":{"type":"note"}}],"at":{"index":13,"section":50}}}
+{"at":{"secs_since_epoch":1796812329,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[19,43,20],"to":{"index":23,"section":50},"how":"whole"}}
+{"at":{"secs_since_epoch":1796812330,"nanos_since_epoch":7000},"type":"edited","command":{"type":"duplicate_steps","ids":[44,45,46]}}
+{"at":{"secs_since_epoch":1796812331,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[67,68,69],"to":{"index":13,"section":50},"how":"whole"}}
+{"at":{"secs_since_epoch":1796812332,"nanos_since_epoch":7000},"type":"edited","command":{"type":"move_steps","ids":[67,68,69],"to":{"index":26,"section":50},"how":"whole"}}
 {"at":{"secs_since_epoch":1796812333,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[69]}}
-{"at":{"secs_since_epoch":1796812334,"nanos_since_epoch":7000},"type":"edited","command":{"type":"duplicate_steps","ids":[68,67]}}
-{"at":{"secs_since_epoch":1796812335,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Communion","action":{"type":"section"}},{"id":0,"label":"Bread","action":{"type":"show","resource":{"id":"test:loaf","title":"Loaf","subtitle":"Baked this morning","kind":"image","location":{"file":"/media/loaf.png"},"folder":{"root":"Media","path":["Table"]},"tags":["bread","communion"],"meta":{"duration_seconds":"30"}}}}],"at":{"index":63,"section":null}}}
-{"at":{"secs_since_epoch":1796812336,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Grace","action":{"type":"section"}}],"at":{"index":64,"section":73}}}
-{"at":{"secs_since_epoch":1796812337,"nanos_since_epoch":7000},"type":"ended"}
+{"at":{"secs_since_epoch":1796812334,"nanos_since_epoch":7000},"type":"edited","command":{"type":"replace_step","step":{"id":48,"label":"Postlude","action":{"type":"section"}}}}
+{"at":{"secs_since_epoch":1796812335,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Commission","action":{"type":"section"}}],"at":{"index":60,"section":60}}}
+{"at":{"secs_since_epoch":1796812336,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Dismissal","action":{"type":"section"}}],"at":{"index":61,"section":70}}}
+{"at":{"secs_since_epoch":1796812337,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Go in peace","action":{"type":"note"}}],"at":{"index":62,"section":71}}}
+{"at":{"secs_since_epoch":1796812338,"nanos_since_epoch":7000},"type":"edited","command":{"type":"create_section_with_steps","name":"Fellowship","steps":[{"id":0,"label":"Coffee","action":{"type":"note"}}],"at":{"index":63,"section":null}}}
+{"at":{"secs_since_epoch":1796812339,"nanos_since_epoch":7000},"type":"edited","command":{"type":"remove_steps","ids":[73]}}
+{"at":{"secs_since_epoch":1796812340,"nanos_since_epoch":7000},"type":"edited","command":{"type":"duplicate_steps","ids":[72,71]}}
+{"at":{"secs_since_epoch":1796812341,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Communion","action":{"type":"section"}},{"id":0,"label":"Bread","action":{"type":"show","resource":{"id":"test:loaf","title":"Loaf","subtitle":"Baked this morning","kind":"image","location":{"file":"/media/loaf.png"},"folder":{"root":"Media","path":["Table"]},"tags":["bread","communion"],"meta":{"duration_seconds":"30"}}}}],"at":{"index":66,"section":null}}}
+{"at":{"secs_since_epoch":1796812342,"nanos_since_epoch":7000},"type":"edited","command":{"type":"insert_steps","steps":[{"id":0,"label":"Grace","action":{"type":"section"}}],"at":{"index":67,"section":77}}}
+{"at":{"secs_since_epoch":1796812343,"nanos_since_epoch":7000},"type":"ended"}
