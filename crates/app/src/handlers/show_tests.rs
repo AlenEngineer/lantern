@@ -749,7 +749,7 @@ fn playing_the_plan_keeps_its_name_still_being_typed() {
 }
 
 #[test]
-fn keeping_a_shows_changes_never_undoes_a_look_set_since() {
+fn keeping_a_shows_changes_never_undoes_a_start_time_set_since() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
     app.engine
@@ -780,4 +780,73 @@ fn keeping_a_shows_changes_never_undoes_a_look_set_since() {
         "and the plan open isn't written over"
     );
     assert_eq!(lantern_engine::Plan::load(&file).unwrap().starts, starts);
+}
+
+/// A plan named, shown with an edit, then renamed and closed in Plan
+/// before the keep is answered; the answer comes after `rename`.
+fn shown_then_renamed(home: &std::path::Path, name: Option<&str>) -> (App, std::path::PathBuf) {
+    let mut app = app(home);
+    app.engine.0.add_resource(None, &still(home, "Welcome"));
+    if let Some(name) = name {
+        app.plan_files.plans.edit_name(&app.engine.0);
+        app.plan_files.plans.type_name(name.into());
+        app.plan_files.plans.submit_name(&app.engine.0);
+    }
+    saved(&mut app);
+    let file = app.plan_files.plans.file().expect("written").to_path_buf();
+    start(&mut app);
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Unlock);
+    app.engine.0.add_resource(None, &still(home, "Late"));
+    end(&mut app);
+    assert!(app.service.keeping.is_some());
+    app.plan_files.plans.edit_name(&app.engine.0);
+    app.plan_files.plans.type_name("Morning".into());
+    app.plan_files.plans.submit_name(&app.engine.0);
+    let _ = app.switch_plan(crate::plan::files::Switch::New);
+    let _ = app.update(Message::Mode(ModeMsg::Keep(true)));
+    (app, file)
+}
+
+#[test]
+fn keeping_a_shows_changes_keeps_a_name_given_since_in_a_plan_not_open() {
+    let home = tempfile::tempdir().unwrap();
+    let (_app, file) = shown_then_renamed(home.path(), Some("Evening"));
+    let kept = lantern_engine::Plan::load(&file).unwrap();
+    assert_eq!(kept.title, "Morning", "the name given since stays");
+    assert_eq!(labels(&kept), ["Welcome", "Late"]);
+}
+
+#[test]
+fn keeping_a_shows_changes_never_brings_back_a_plan_moved_since() {
+    let home = tempfile::tempdir().unwrap();
+    // An untitled plan's file moves when it is named.
+    let (app, file) = shown_then_renamed(home.path(), None);
+    assert!(!file.exists(), "the old file doesn't come back");
+    let plans: Vec<(String, Vec<String>)> = std::fs::read_dir(file.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .filter_map(|path| lantern_engine::Plan::load(&path).ok())
+        .map(|plan| (plan.title.clone(), labels(&plan)))
+        .collect();
+    assert!(
+        plans.contains(&("Morning".into(), vec!["Welcome".into()])),
+        "{plans:?}"
+    );
+    assert!(
+        plans
+            .iter()
+            .any(|(title, steps)| title.ends_with(", as shown") && steps == &["Welcome", "Late"]),
+        "the changes are kept beside it: {plans:?}"
+    );
+    assert!(
+        app.service
+            .kept
+            .as_deref()
+            .is_some_and(|said| said.contains("isn't where it was")),
+        "{:?}",
+        app.service.kept
+    );
 }
