@@ -159,9 +159,9 @@ impl App {
                     .picture()
                     .is_some_and(|scene| scene.resource.shows_same(resource))
                     && self.engine.0.current_step().is_some_and(|at| at.id == id);
-                match self.service.mode {
+                match self.plays_a_plan() {
                     // The step is on the projector: its slide goes on.
-                    mode::Mode::Run if on_stage => {
+                    true if on_stage => {
                         self.engine.0.goto_frame(slide);
                         self.searching.stepping = true;
                     }
@@ -662,7 +662,7 @@ impl App {
             }
             PlanEditMsg::Move(id, by) => {
                 // In a run, never up past the step the service is at.
-                let reached = (self.service.mode == mode::Mode::Run)
+                let reached = (self.plays_a_plan())
                     .then(|| self.engine.0.current_step())
                     .flatten();
                 self.engine.0.edit_plan_as(Edit::new("Move step"), |plan| {
@@ -919,7 +919,6 @@ mod tests {
     use crate::handlers::PointerMsg;
     use crate::handlers::tests::app;
     use crate::keys::Op;
-    use crate::mode::Mode;
     use crate::plan::edit::{NewStep, Part};
     use crate::{Clicked, Message};
 
@@ -976,7 +975,11 @@ mod tests {
         assert!(!app.plan_edit.folded.contains(&id));
         // In a service a name can't change: twice folds it, as it did.
         let _ = app.update(Message::PlanEdit(PlanEditMsg::EditStep(None)));
-        app.service.mode = Mode::Run;
+        app.engine
+            .0
+            .add(None, "Prayer", lantern_engine::Action::Blank);
+        let _ = app.start_service();
+        assert!(app.plays_a_plan());
         let _ = app.update(click());
         let _ = app.update(click());
         assert_eq!(app.plan_edit.editing, None);

@@ -1,5 +1,7 @@
 # Every kind of media the stage renders, and black for what it can't.
 # Fixtures come from scripts/e2e/fixtures.sh.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 show fixtures/image.png
 wait 800
 shot 1-image

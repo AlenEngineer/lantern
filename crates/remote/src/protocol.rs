@@ -161,9 +161,12 @@ fn under<'de, const END: u8, D: Deserializer<'de>>(from: D) -> Result<u8, D::Err
 pub struct Snapshot {
     /// The app's colours, so the page looks like it.
     pub colors: Colors,
-    /// The mode the computer is in. The phone is a remote in Run and
-    /// Live; in Plan it only says the computer is planning.
+    /// The mode the computer is in. The phone is a remote in Show; in
+    /// Plan it only says the computer is planning.
     pub mode: Mode,
+    /// In Show, whether a plan someone made plays: the phone is then its
+    /// clicker, with its steps. Without one it shows what is looked up.
+    pub planned: bool,
     /// When the plan starts, if it has a start time.
     pub starts: Option<Starts>,
     /// The open plan.
@@ -186,11 +189,12 @@ pub struct Snapshot {
     pub search: Option<Found>,
     /// The computer's sound, where the phone can change it.
     pub sound: Option<Sound>,
-    /// In Live, what to show from: a tile each.
+    /// In a show with no plan, what to show from: a tile each.
     pub sources: Vec<Source>,
-    /// In Live, the first Bible's books, for its picker.
+    /// In a show with no plan, the first Bible's books, for its picker.
     pub bible: Option<BibleBooks>,
-    /// In Live, what was shown since Live began, oldest first.
+    /// In a show with no plan, what was shown since it began, oldest
+    /// first.
     pub shown: Vec<Shown>,
     /// The folder the phone asked to list ([`Command::Browse`]).
     pub listed: Option<Listed>,
@@ -288,10 +292,9 @@ pub enum Mode {
     /// The plan is being made.
     #[default]
     Plan,
-    /// The plan is being run.
-    Run,
-    /// Things are shown as they're found.
-    Live,
+    /// In front of people: a plan plays, or things are shown as they're
+    /// found ([`Snapshot::planned`]).
+    Show,
 }
 
 /// When the plan starts.

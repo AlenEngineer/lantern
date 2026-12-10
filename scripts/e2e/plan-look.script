@@ -1,5 +1,7 @@
 # A plan with its own stage look. Run with LANTERN_CONFIG on a copy of
 # scripts/e2e/config.toml in the same folder: saving the settings writes it.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 rename Santa Cena
 press ctrl+s

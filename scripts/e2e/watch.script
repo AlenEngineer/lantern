@@ -1,6 +1,8 @@
 # A watched folder: a search on screen follows files added and removed,
 # with no reindex. The run copies cordero.png into the folder after about
 # 5 s and removes it after about 10 s (see the PR for the command).
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 type cordero
 wait 1000

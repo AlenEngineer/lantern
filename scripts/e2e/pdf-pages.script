@@ -2,6 +2,8 @@
 # pages, nor going into the PDF or out of it. Run with E2E_RECORD=1 to grab
 # the stage all through, and scripts/e2e/black-frames.sh says where it went
 # black: nowhere, after the first step goes on.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 add fixtures/image.png
 add fixtures/pages.pdf
 add fixtures/photo.jpg

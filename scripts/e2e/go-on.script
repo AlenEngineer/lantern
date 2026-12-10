@@ -1,5 +1,7 @@
 # Steps that go on by themselves. Image (3 s) → pdf (4 s over its pages)
 # → video (starts on its own, goes on when it ends) → image, which waits.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 add fixtures/image.png
 add fixtures/pages.pdf

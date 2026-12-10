@@ -243,7 +243,8 @@ A **`Show`** is a service as it was performed: an append-only log of
 `ShowEvent`s (took this from the plan, a search, the shelf or history; reached
 a step; moved to that frame or point; played, paused, played to the end; the
 stage found a timeline or its length; went black, cleared; back to the plan;
-edited the plan; ended), each with its time,
+edited the plan; ended; and the operator's answer about the copy's changes,
+kept or let go, the one kind taken after the end), each with its time,
 after a header naming when it started and a snapshot of the plan it ran. What
 the run needs is a pure fold of that log: where the service is (step, frame,
 media point, and playback: audio and video go on playing, as the stage plays
@@ -280,7 +281,9 @@ the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
 being written; `latest_unfinished` finds the newest show without an `Ended`
 to recover after a crash, and `resume` cuts a torn last line away before
-recording on.
+recording on. `waiting` lists the ended shows whose copy's changes aren't
+answered yet (`Show::waits_for_answer`), reading every show file in full,
+and `answer` appends an answer to one no recording holds.
 
 Two things the app shows are worked out here, with no screen in them:
 **`fill`** chooses, from lengths alone, the things that come to the time
@@ -385,8 +388,10 @@ kept in memory only, so rehearsing and looking at things leave no trace.
   `Plan::commands_to`'s: loops, drawn orders and joins, the look, the
   shelf, folders, Bibles, a note made) is refused and said once by
   `refused_edit`. The plan as prepared, and its file, stay as they were
-  before the service; `show_copy` is the copy, for a later "keep these
-  changes?". `plan_revision` counts the plan that runs; `prepared_revision`
+  before the service; whether to keep the copy's changes is the
+  operator's answer, recorded with `answer_show` (during the service for
+  a grown plan kept, else after its end, in its file), and `shows_waiting`
+  lists the shows still to ask about. `plan_revision` counts the plan that runs; `prepared_revision`
   and `plan_and_revision` the prepared one, which is what is saved.
 - Where it is, the way back, when each step was reached and the clock
   come from the show. A file that can't be written stops being written,
@@ -434,7 +439,7 @@ for the last, which is a reading of the format:
 - **Enter on a search result** (`on_enter`): shown at once where no plan
   someone made runs, or the step is a slot for searching
   (`Action::Live`); lined up for a second Enter while a made plan runs.
-- **A service with no plan** (`start_show_without_plan`, Live in the app)
+- **A service with no plan** (`start_show_without_plan`, Show with no plan in the app)
   grows one: its show starts with an empty, unnamed plan, and each thing
   taken off a step is recorded as an `Edited` command inserting a step for
   it after the current one, then a `Took` for that step (taken again
@@ -524,9 +529,10 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   page turned to is ready, what was on stays on.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
-- Each run of a plan, and each stay in Live, is a service with its show
-  kept in `<data>/lantern/shows/`. At start, the newest that never ended
-  is taken up again, in Run or Live, waiting to be picked up. What has
+- Show mode always runs a show, of a plan or of none, kept in
+  `<data>/lantern/shows/`; Lantern opens in Show. At start, the newest that
+  never ended is taken up again, waiting to be picked up, and otherwise a
+  show with no plan begins. What has
   been used, for the fill, is read from the shows (and from the `usage`
   file older versions wrote, which is no longer written).
 
@@ -631,7 +637,14 @@ These are short ADRs. Add new ones at the end.
     from that log, never kept beside it (except loop rounds, the draw
     seed and the undo of mid-service edits, which `Session` keeps and a
     crash loses). Edits made during the service change the show's copy of
-    the plan, so the plan's file never changes by being run. Each `Edited` holds its `PlanCommand` and the
+    the plan, so the plan's file never changes by being run. Whether to
+    keep the copy's changes is the operator's answer, and it is in the log
+    too: `Kept { into }` (the plan file it was written to) or `LetGo`, the
+    one kind a show takes after `Ended`. A show waits for an answer while
+    it has ended and its copy differs from what the last answer, or the
+    start, left (`Show::waits_for_answer`), so `ShowStore::waiting` lists
+    every show still to ask about, through crashes and restarts, and the
+    app keeps no ask of its own. Each `Edited` holds its `PlanCommand` and the
     whole copy the command made, and reading a log takes that copy without
     running the command. So what a log means never depends on what commands
     do (to spans, joins, drawn orders, sections): that can change without
@@ -645,7 +658,7 @@ These are short ADRs. Add new ones at the end.
     `schema_version` and settled, so a change to what settling keeps
     changes old plan files and old logs alike. Format 1 may still change in
     place until the first release whose app records shows (#396), and is
-    frozen from then on. A format 1 log with every kind of event
+    frozen from then on; the answers were added to it that way. A format 1 log with every kind of event
     and edit (`show/v1.jsonl`) must go on reading as it did; what commands
     do is pinned by the plan's own tests (`plan/tests/edit_run.rs`), whose
     expected plans are written again when a rule changes on purpose. Times

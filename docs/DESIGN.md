@@ -59,15 +59,14 @@ A warning never borrows a state's colour: amber is on stage and red is
 blackout, so a warning in either would read as one of them.
 
 Solid `primary` is kept for the play button, the progress bar of what
-plays, and the one call to action on a screen, such as Run's next step
+plays, and the one call to action on a screen, such as Show's next step
 (`widgets::primary_cta`, 44px tall, bold `on_primary` text). A state is
 never colour alone: the on-stage step has a ●, the next one a ○, and the
 chips say "live", "blackout" or "empty".
 
 On stage is `tertiary`, a pinned amber, not the red of a broadcast tally,
-because red is blackout's. On the mode switch Plan is solid `primary`,
-Run is on stage's tint, and Live is the `primary` tint: being in Live is
-no alarm.
+because red is blackout's. On the mode switch Plan is solid `primary`
+and Show is on stage's tint.
 
 ## Separation
 
@@ -147,11 +146,11 @@ in the middle, and come out on the stage on the right.
   picked, it closes. The step's row stays a row; in a run the picked
   step's settings are a card under it.
 
-Run and Live still draw the three cards described below.
+Show still draws the three cards described below.
 
 ## Shape and space
 
-- In Run and Live the window is a ground (`surface`, darkened) with three
+- In Show the window is a ground (`surface`, darkened) with three
   cards on it: the strip, the plan and the stage. A card is `surface` with
   22px corners (the strip is a pill), a hairline of light and a shadow,
   10px from its neighbours and 12px from the window's edge. No lines
@@ -209,8 +208,8 @@ behaviour and look stay aligned across every screen:
 - **Dismissal & focus:** `Escape` cancels any active pointer gesture first,
   then closes the topmost open surface. Inline edits and modal overlays block
   library key routing and row-drag arming.
-- **Two-press confirmation:** high-stakes acts (ending a service, closing the
-  stage during a run, starting from the mode switch) share
+- **Two-press confirmation:** high-stakes acts (ending a show, closing the
+  stage during a show, **Play the plan**) share
   `lantern_ui::ConfirmState` and show visible confirmation state.
 - **Layout stability:** scroll areas (`lantern_ui::scroll_area`) permanently
   reserve their scrollbar gutter so overflow never shifts right-aligned

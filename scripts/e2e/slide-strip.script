@@ -1,5 +1,7 @@
 # The slide strip under On stage: a passage's verses by number, a PDF's
 # pages, a long stanza's slides as 1a, 1b. Clicking one shows it.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 type !b juan 3 16-17
 wait 800

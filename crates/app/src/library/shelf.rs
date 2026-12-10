@@ -268,7 +268,7 @@ impl App {
             }
             Grip::Result(id) => {
                 let search = &self.searching.search;
-                let open = self.searching.open && self.service.mode != crate::mode::Mode::Run;
+                let open = self.searching.open && !self.plays_a_plan();
                 let result = search
                     .groups()
                     .iter()

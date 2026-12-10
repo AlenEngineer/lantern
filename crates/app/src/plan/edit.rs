@@ -200,7 +200,7 @@ impl App {
     /// Whether the selected step's row offers anything: not in a locked
     /// plan, nor in a run on a step the service has reached or passed.
     fn row_changes(&self, id: StepId) -> bool {
-        let running = self.service.mode == crate::mode::Mode::Run;
+        let running = self.plays_a_plan();
         self.can_edit() && !(running && !self.ahead(&self.engine.0.plan(), id))
     }
 

@@ -7,6 +7,8 @@
 #   image = "/abs/path/to/fixtures/image.png"
 #   text = "#fff4d6"
 #   font = "DejaVu Serif".
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 1500
 text "Cristo vive"
 wait 600

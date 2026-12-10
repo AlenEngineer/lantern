@@ -1,6 +1,8 @@
 # The ready check: a plan with a file that's there, one that's missing and
 # one the stage can't show. Each row says what's wrong and the plan sums it
 # up under its name.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 add fixtures/image.png
 add fixtures/missing.mp4
 add fixtures/page.html

@@ -2,6 +2,8 @@
 # While held, the carried rows leave the list, a gap opens where they'd
 # land and a card follows the pointer. A section carries its steps and
 # lands only between sections. Esc lets go without moving anything.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 add fixtures/image.png
 section 10 Alabanza

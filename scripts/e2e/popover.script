@@ -1,6 +1,8 @@
 # The popovers over the plan: a step's sound picked from the library's
 # sounds and videos, and a text slide written on several lines. Each has
 # the keyboard while it is open, and Escape closes it alone.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 press ctrl+n
 wait 800

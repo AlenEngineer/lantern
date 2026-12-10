@@ -1,3 +1,5 @@
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 type juan 3
 wait 2500

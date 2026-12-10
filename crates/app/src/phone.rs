@@ -854,7 +854,7 @@ impl App {
             },
             detail: self.remote_detail(&step),
         });
-        let in_live = self.service.mode == Mode::Live;
+        let in_live = self.unplanned();
         let starts = plan.starts.map(|at| Starts {
             at: at.to_string(),
             in_seconds: at
@@ -876,9 +876,9 @@ impl App {
             },
             mode: match self.service.mode {
                 Mode::Plan => lantern_remote::Mode::Plan,
-                Mode::Run => lantern_remote::Mode::Run,
-                Mode::Live => lantern_remote::Mode::Live,
+                Mode::Show => lantern_remote::Mode::Show,
             },
+            planned: self.plays_a_plan(),
             starts,
             plan: (!plan.is_empty() || !plan.title.is_empty()).then(|| Plan {
                 name: plan.title.clone(),

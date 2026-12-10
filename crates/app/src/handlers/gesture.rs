@@ -185,7 +185,7 @@ impl App {
     /// In a run, where the service is in `plan`: only what is after it
     /// can change.
     pub(crate) fn reached(&self, plan: &Plan) -> Option<usize> {
-        (self.service.mode == crate::mode::Mode::Run)
+        (self.plays_a_plan())
             .then(|| self.engine.0.current_step())
             .flatten()
             .and_then(|step| plan.position(step.id))

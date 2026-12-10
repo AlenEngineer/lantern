@@ -168,7 +168,7 @@ impl Motion {
             phone: None,
             refused: None,
             changed: None,
-            mode: Mode::Plan,
+            mode: Mode::Show,
             left: None,
             gap: None,
             closing: None,
@@ -692,13 +692,13 @@ mod tests {
     #[test]
     fn the_pill_slides_from_the_mode_it_left() {
         let mut motion = Motion::new();
-        motion.mode_is(Mode::Plan);
+        motion.mode_is(Mode::Show);
         assert!(motion.slide().is_none(), "it started there");
-        motion.mode_is(Mode::Live);
-        assert!(matches!(motion.slide(), Some((Mode::Plan, _))));
-        motion.mode_is(Mode::Live);
+        motion.mode_is(Mode::Plan);
+        assert!(matches!(motion.slide(), Some((Mode::Show, _))));
+        motion.mode_is(Mode::Plan);
         assert!(
-            matches!(motion.slide(), Some((Mode::Plan, _))),
+            matches!(motion.slide(), Some((Mode::Show, _))),
             "not started over"
         );
     }

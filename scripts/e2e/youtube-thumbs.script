@@ -2,6 +2,8 @@
 # cached without an extension. Needs the network. Searches through yt-dlp:
 # run with LANTERN_CONFIG=scripts/e2e/yt-dlp.toml (or a config with a
 # youtube_api_key).
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 type !yt himno 436
 press enter
 wait 12000

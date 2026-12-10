@@ -23,6 +23,7 @@ mod own;
 mod phone;
 mod plan;
 mod popover;
+mod press;
 mod run;
 mod script;
 mod settings;
@@ -520,6 +521,13 @@ impl App {
         app.check_palette();
         app.palette = app.bright;
         app.find_unfinished();
+        // The shows over whose changes to their plan aren't answered yet.
+        app.read_waiting();
+        // Lantern opens in Show: with no show to pick up, one with no plan,
+        // ready to show what is looked up.
+        if app.engine.0.show_id().is_none() {
+            app.begin_show(None);
+        }
         // The plan reopened at start may bring folders of its own.
         app.sync_library();
         // Only the dashboard: the stage opens when something can reach
@@ -808,7 +816,7 @@ impl App {
         }
         // In a service the tube to what is next fills as the step that
         // is on goes, whether or not it goes on by itself.
-        if self.service.mode == mode::Mode::Run && self.engine.0.current_step().is_some() {
+        if self.plays_a_plan() && self.engine.0.current_step().is_some() {
             subscriptions.push(
                 iced::time::every(Duration::from_millis(500))
                     .map(|_| Message::Feed(FeedMsg::Progress)),

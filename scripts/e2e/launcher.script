@@ -1,5 +1,7 @@
 # The launcher: the bangs on an empty box, completing one, a search limited
 # to one source, an unknown bang, and plan mode.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 1500
 shot 1-empty-offers-bangs
 type !

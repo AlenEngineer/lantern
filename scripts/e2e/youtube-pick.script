@@ -5,6 +5,8 @@
 # click inside YouTube's page, so `picked ID` tells lantern what such a
 # click would. Needs the network. The picker window is shot as
 # NAME-picker.png.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 1500
 type !yt sublime gracia
 press enter

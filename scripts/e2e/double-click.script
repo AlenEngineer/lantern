@@ -1,6 +1,8 @@
 # A single click lines a result up in Next; a double click puts it on the
 # stage. The same goes for plan steps. Clicks further apart than a double
 # click stay single.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 add fixtures/image.png
 add fixtures/pages.pdf

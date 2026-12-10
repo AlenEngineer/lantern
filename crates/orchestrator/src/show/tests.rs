@@ -578,6 +578,122 @@ fn an_ended_show_takes_nothing_more_and_its_clock_stops() {
         Refused::Ended
     );
     assert_eq!(show.events().len(), 2);
+    // But for the answer to its changes.
+    show.record(at(3602), EventKind::LetGo).unwrap();
+    assert_eq!(show.events().len(), 3);
+    assert_eq!(show.ended(), Some(at(3600)), "still ended then");
+}
+
+#[test]
+fn an_ended_show_waits_for_an_answer_while_its_changes_are_not_kept_or_let_go() {
+    let (mut kept, ids) = show();
+    let [move_note, set_target] = some_edits(ids);
+    // Changes, but not ended: nothing to ask yet.
+    kept.edit(at(1), move_note).unwrap();
+    assert!(kept.has_unanswered_changes());
+    assert!(!kept.waits_for_answer());
+    // Kept during the show: those changes are answered.
+    kept.record(
+        at(2),
+        EventKind::Kept {
+            into: "sunday.json".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(kept.kept_into(), Some(Path::new("sunday.json")));
+    assert_eq!(kept.settled(), kept.plan());
+    assert!(!kept.has_unanswered_changes());
+    // An edit after it is a change again, asked about at the end.
+    kept.edit(at(3), set_target).unwrap();
+    kept.record(at(4), EventKind::Ended).unwrap();
+    assert!(kept.waits_for_answer());
+    kept.record(at(5), EventKind::LetGo).unwrap();
+    assert!(!kept.waits_for_answer());
+    assert_eq!(
+        kept.kept_into(),
+        Some(Path::new("sunday.json")),
+        "kept stays"
+    );
+
+    // An edit undone leaves the copy as it started: nothing to ask.
+    let (mut show, [_, note, _]) = show();
+    let rename = |label: &str| PlanCommand::RenameStep {
+        id: note,
+        label: label.into(),
+    };
+    show.edit(at(1), rename("Hello")).unwrap();
+    show.edit(at(2), rename("Welcome")).unwrap();
+    show.record(at(3), EventKind::Ended).unwrap();
+    assert!(!show.waits_for_answer());
+
+    // A show with no plan has nothing to answer.
+    let mut bare = Show::new(at(0), None).unwrap();
+    assert_eq!(
+        bare.record(at(1), EventKind::LetGo).unwrap_err(),
+        Refused::NoPlan
+    );
+    bare.record(at(2), EventKind::Ended).unwrap();
+    assert!(!bare.waits_for_answer());
+}
+
+#[test]
+fn the_shows_waiting_are_read_from_their_files_and_answered_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    assert_eq!(store.waiting().unwrap().len(), 0);
+    let (plan, ids) = plan();
+    let [move_note, _] = some_edits(ids);
+    let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
+    // Ended with a change, twice; ended with none; changed, still running.
+    let mut ids = Vec::new();
+    for (secs, edit, end) in [(0, true, true), (100, false, true), (200, true, true)] {
+        let mut recording = store.create(start(secs)).unwrap();
+        if edit {
+            recording.edit(at(secs + 1), move_note.clone()).unwrap();
+        }
+        if end {
+            recording.record(at(secs + 2), EventKind::Ended).unwrap();
+        }
+        ids.push(recording.show().id().clone());
+    }
+    let mut running = store.create(start(300)).unwrap();
+    running.edit(at(301), move_note.clone()).unwrap();
+    let waiting = |store: &ShowStore| -> Vec<ShowId> {
+        store
+            .waiting()
+            .unwrap()
+            .iter()
+            .map(|show| show.id().clone())
+            .collect()
+    };
+    assert_eq!(
+        waiting(&store),
+        [ids[2].clone(), ids[0].clone()],
+        "newest first"
+    );
+
+    // The answer goes at the end of the show's file: read again, it holds.
+    let answered = store
+        .answer(&ids[2], at(400), Answer::Kept("sunday.json".into()))
+        .unwrap();
+    assert!(!answered.waits_for_answer());
+    assert_eq!(answered.kept_into(), Some(Path::new("sunday.json")));
+    assert_eq!(waiting(&store), [ids[0].clone()]);
+    let (read, report) = store.open(&ids[2]).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(
+        read.events().last().unwrap().kind,
+        EventKind::Kept {
+            into: "sunday.json".into()
+        }
+    );
+    store.answer(&ids[0], at(401), Answer::LetGo).unwrap();
+    assert_eq!(waiting(&store), []);
+    // One being recorded is answered by its recording.
+    assert!(matches!(
+        store.answer(running.show().id(), at(402), Answer::LetGo),
+        Err(ShowError::Busy(_))
+    ));
 }
 
 /// Every kind of event, as a show might have them.
@@ -1227,6 +1343,14 @@ fn golden() -> Show {
         },
     );
     record(&mut show, EventKind::Ended);
+    // The answers, after the end: each one stands for the copy as it is.
+    record(&mut show, EventKind::LetGo);
+    record(
+        &mut show,
+        EventKind::Kept {
+            into: "sunday.json".into(),
+        },
+    );
     show
 }
 
@@ -1274,6 +1398,8 @@ fn folded(show: &Show) -> serde_json::Value {
             "return_point": replay.return_point().map(|back| spot(back, event.at)),
             "black": replay.is_black(),
             "ended": replay.ended(),
+            "waits_for_answer": replay.waits_for_answer(),
+            "kept_into": replay.kept_into(),
             "rows": rows,
         }));
     }

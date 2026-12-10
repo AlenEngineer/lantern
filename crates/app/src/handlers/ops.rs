@@ -14,6 +14,7 @@ use crate::library::shelf;
 use crate::mode::ShowMsg;
 use crate::plan::files::Switch;
 use crate::plan::{edit, files, pane};
+use crate::press::NextPress;
 use crate::{App, Message, keys, log, mode, settings};
 
 impl App {
@@ -45,6 +46,88 @@ impl App {
             self.rows_changed(&before, &after);
         }
         task
+    }
+
+    /// The clicker's next press (PgDn, Space, →): what
+    /// [`next_press`](Self::next_press) says it does, as the Next button,
+    /// the call to action and the preview say it.
+    pub(crate) fn press_next(&mut self) -> Task<Message> {
+        let engine = self.engine.0.clone();
+        match self.next_press() {
+            // A service cut short is picked up where it was: what was on
+            // goes back on, at its slide, a video paused where it was.
+            NextPress::PickUp => {
+                engine.pick_up();
+                self.searching.stepping = true;
+                Task::batch([self.preload(), self.arrive()])
+            }
+            // From what a slide played, back to the slides: on to the one
+            // after, or back to the one it was on.
+            NextPress::BackToSlides { .. } => {
+                self.update(Message::Show(ShowMsg::BackToSlides { next: true }))
+            }
+            // Back to exactly where the plan was left: the step, its
+            // slide, a video paused where it was. Never on to the plan's
+            // next step from a detour.
+            NextPress::BackToPlan(_) => {
+                engine.back_to_plan();
+                self.searching.stepping = true;
+                Task::batch([self.preload(), self.arrive()])
+            }
+            // With no plan, at the last slide of what is on: nothing
+            // moves, and the arrows stay the stage's.
+            NextPress::Nothing => {
+                if self.stage.picture().is_some() {
+                    self.searching.stepping = true;
+                }
+                Task::none()
+            }
+            // The black lifted, or the next slide of what is on, off the
+            // plan as the operator works the stage. With no plan, the
+            // arrows are the stage's even at the last slide.
+            NextPress::Lift | NextPress::Frame { .. } if self.unplanned() => {
+                if engine.next_frame() || self.stage.picture().is_some() {
+                    self.searching.stepping = true;
+                }
+                Task::none()
+            }
+            // On a detour. Pressed faster than the dashboard heard of the
+            // last slide, that was the detour's last: back to the plan.
+            NextPress::Lift | NextPress::Frame { .. } if self.on_a_detour() => {
+                if !engine.next_frame() {
+                    engine.back_to_plan();
+                }
+                self.searching.stepping = true;
+                Task::batch([self.preload(), self.arrive()])
+            }
+            // The plan's press: its slides, the black lifted, Begin, the
+            // next step, and at its end what is on comes off.
+            NextPress::Lift
+            | NextPress::Frame { .. }
+            | NextPress::Begin
+            | NextPress::Step(_)
+            | NextPress::End => {
+                let moved = engine.next();
+                self.moved_on(moved)
+            }
+        }
+    }
+
+    /// After the plan was moved by a press: the step that was being
+    /// looked at lets go if the plan went on, or began to as the step
+    /// fades out, so the row on stage is the only one lit and Up next
+    /// shows what follows. A step going on by itself leaves the selection
+    /// alone: it may be mid-edit.
+    fn moved_on(&mut self, moved: lantern_engine::Moved) -> Task<Message> {
+        if matches!(
+            moved,
+            lantern_engine::Moved::Step(_) | lantern_engine::Moved::FadingOut(_)
+        ) && self.selected.take().is_some()
+            && self.searching.search.picked().is_none()
+        {
+            self.engine.0.clear_preview();
+        }
+        Task::batch([self.preload(), self.arrive()])
     }
 
     /// The rows that went from `before` to `after` close up where they
@@ -95,13 +178,7 @@ impl App {
         match op {
             // Behind the settings nothing of the switch is in sight.
             Op::Mode(_) if self.settings.is_some() => {}
-            Op::Mode(to) => {
-                return match (self.service.mode, to) {
-                    (mode::Mode::Plan, mode::Mode::Run) => self.ask_to_start(),
-                    (mode::Mode::Run, mode::Mode::Plan) => self.end_service(),
-                    (_, to) => self.set_mode(to),
-                };
-            }
+            Op::Mode(to) => return self.set_mode(to),
             Op::Unlock => self.toggle_unlock(),
             Op::Stage => self.toggle_stage(),
             Op::Pane => return self.switch_pane(),
@@ -158,25 +235,12 @@ impl App {
                     return self.update(Message::PlanEdit(PlanEditMsg::Select(*above)));
                 }
             }
-            // A service cut short is picked up where it was: what was on
-            // goes back on, at its slide, a video paused where it was.
-            Op::Next if engine.waits_to_pick_up() => {
-                engine.pick_up();
-                self.searching.stepping = true;
-                return Task::batch([self.preload(), self.arrive()]);
-            }
-            // In Live there is no plan to step through: Next and Prev
-            // turn the slides of what is on stage, and no more.
-            Op::Next | Op::Prev
-                if self.service.mode == mode::Mode::Live && !self.left_for_program() =>
-            {
-                let turned = match op {
-                    Op::Next => engine.next_frame(),
-                    _ => engine.prev_frame(),
-                };
-                // Next takes the arrows for the stage even at the last
-                // slide; Prev only when it turned one back.
-                if turned || (op == Op::Next && self.stage.picture().is_some()) {
+            // What the next press does is decided once, by what says it.
+            Op::Next => return self.press_next(),
+            // In a show with no plan there is no plan to step through:
+            // Prev turns back the slides of what is on stage, and no more.
+            Op::Prev if self.unplanned() && !self.left_for_program() => {
+                if engine.prev_frame() {
                     self.searching.stepping = true;
                 }
             }
@@ -326,33 +390,23 @@ impl App {
                     return self.preload();
                 }
             }
-            // From what a slide played, Next and Prev go back to the
-            // slides: on to the one after, or back to the one it was on.
-            Op::Next | Op::Prev if self.left_for_program() => {
-                return self.update(Message::Show(ShowMsg::BackToSlides {
-                    next: op == Op::Next,
-                }));
+            // From what a slide played, Prev goes back to the slide it was
+            // on.
+            Op::Prev if self.left_for_program() => {
+                return self.update(Message::Show(ShowMsg::BackToSlides { next: false }));
             }
-            Op::Next | Op::Prev => {
-                let moved = if op == Op::Next {
-                    engine.next()
-                } else {
-                    engine.prev()
-                };
-                // The operator moved the plan on, or began to as the step
-                // fades out: the step that was being looked at lets go, so
-                // the row on stage is the only one lit and Up next shows
-                // what follows. A step going on by itself leaves the
-                // selection alone: it may be mid-edit.
-                if matches!(
-                    moved,
-                    lantern_engine::Moved::Step(_) | lantern_engine::Moved::FadingOut(_)
-                ) && self.selected.take().is_some()
-                    && self.searching.search.picked().is_none()
-                {
-                    engine.clear_preview();
+            // Off the plan, Prev goes back through what was shown on the
+            // fly, and then back to exactly where the plan was left.
+            Op::Prev if self.on_a_detour() => {
+                if !engine.prev_frame() {
+                    engine.back_to_plan();
                 }
+                self.searching.stepping = true;
                 return Task::batch([self.preload(), self.arrive()]);
+            }
+            Op::Prev => {
+                let moved = engine.prev();
+                return self.moved_on(moved);
             }
             Op::PlayPause => {
                 engine.toggle_playback();
@@ -445,6 +499,8 @@ impl App {
             // Escape closes the topmost of what is open, and only that.
             Op::ClearSearch => return self.escape(),
             Op::Save if self.settings.is_some() => self.save_settings(),
+            // A show with no plan keeps the plan it grew.
+            Op::Save if self.unplanned() => return self.save_session(),
             // Closing with changes unsaved asks once: the first press says
             // so, the second discards them.
             Op::Settings
@@ -740,29 +796,21 @@ mod tests {
     }
 
     #[test]
-    fn in_a_run_or_live_the_stage_closes_only_on_the_second_press() {
-        for mode in [Mode::Run, Mode::Live] {
-            let (_home, mut app) = opened(mode);
-            press(&mut app);
-            assert!(
-                app.windows.stage.is_some(),
-                "{mode:?}: the first press arms"
-            );
-            assert!(
-                app.service.closing_stage.is_armed(Instant::now()),
-                "{mode:?}: it says so"
-            );
-            press(&mut app);
-            assert!(app.windows.stage.is_none(), "{mode:?}: the second closes");
-            assert!(
-                !app.windows.stage_lost,
-                "{mode:?}: closed by hand, no alarm"
-            );
-            assert!(
-                !app.service.closing_stage.is_armed(Instant::now()),
-                "{mode:?}: disarmed"
-            );
-        }
+    fn in_a_show_the_stage_closes_only_on_the_second_press() {
+        let (_home, mut app) = opened(Mode::Show);
+        press(&mut app);
+        assert!(app.windows.stage.is_some(), "the first press arms");
+        assert!(
+            app.service.closing_stage.is_armed(Instant::now()),
+            "it says so"
+        );
+        press(&mut app);
+        assert!(app.windows.stage.is_none(), "the second closes");
+        assert!(!app.windows.stage_lost, "closed by hand, no alarm");
+        assert!(
+            !app.service.closing_stage.is_armed(Instant::now()),
+            "disarmed"
+        );
     }
 
     #[test]
@@ -774,7 +822,7 @@ mod tests {
 
     #[test]
     fn the_stage_opens_on_one_press_in_every_mode() {
-        for mode in [Mode::Plan, Mode::Run, Mode::Live] {
+        for mode in Mode::ALL {
             let (_home, mut app) = opened(mode);
             app.windows.stage = None;
             app.windows.stage_wish = Some(false);
@@ -785,7 +833,7 @@ mod tests {
 
     #[test]
     fn a_first_press_to_close_the_stage_is_forgotten_after_a_while() {
-        let (_home, mut app) = opened(Mode::Run);
+        let (_home, mut app) = opened(Mode::Show);
         let long_ago = Instant::now().checked_sub(Duration::from_secs(5)).unwrap();
         app.service.closing_stage.arm(long_ago);
         press(&mut app);

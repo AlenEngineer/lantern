@@ -35,9 +35,7 @@ use crate::ui::look::{
     self, BODY, BOLD, Edge, HEADING, Icon, MEDIUM, META, PILL, PILL_SMALL, Tone,
 };
 use crate::ui::palette::Palette;
-use crate::ui::widgets::{
-    caption, chip, hinted, pill, primary_cta, rule, scrolling, single_line, wide,
-};
+use crate::ui::widgets::{caption, chip, hinted, pill, primary_cta, rule, scrolling, single_line};
 use crate::windows::WindowMsg;
 use crate::{App, Clicked, Message};
 
@@ -71,11 +69,11 @@ const STRIP_MIDDLE: f32 = 340.0;
 const STRIP_BANG: f32 = 40.0;
 /// How wide one of the strip's icon buttons is: its icon and padding.
 const TOOL: f32 = 39.0;
-/// The way into a service, in the strip while planning.
-const START: &str = "Start the service";
+/// The way to show the plan, in the strip while planning.
+const START: &str = "Play the plan";
 /// [`START`] once pressed: the start is armed, and asked again it starts.
 /// No wider than it, so the strip keeps its places.
-const AGAIN_TO_START: &str = "Again to start";
+const AGAIN_TO_START: &str = "Again to play";
 /// Blackout's button while the projector is black.
 const BLACKOUT_ON: &str = "● Blackout ON";
 /// How wide Blackout's button is, on or off: as wide as it is on.
@@ -222,8 +220,9 @@ struct Layout {
 impl Layout {
     /// Each mode's panes. While planning, things come from the library on
     /// the left, go into the plan, and come out on the stage on the right.
-    /// In a run the plan is beside the stage it drives.
-    fn of(mode: crate::mode::Mode) -> Layout {
+    /// In a show of a plan, `planned`, the plan is beside the stage it
+    /// drives; with none, what was shown is.
+    fn of(mode: crate::mode::Mode, planned: bool) -> Layout {
         // "plan" and "stage" are the names layouts were kept under before
         // each pane had its own.
         let running = |left: Pane, right: Pane| Layout {
@@ -263,9 +262,9 @@ impl Layout {
                 apart: Apart::Brightness,
                 strip: Strip::Planning,
             },
-            crate::mode::Mode::Run => running(Pane::Plan, Pane::Next),
+            crate::mode::Mode::Show if planned => running(Pane::Plan, Pane::Next),
             // What was shown has the plan's place, and its width.
-            crate::mode::Mode::Live => running(Pane::Session, Pane::Picked),
+            crate::mode::Mode::Show => running(Pane::Session, Pane::Picked),
         }
     }
 
@@ -354,7 +353,7 @@ const RESULT_THUMB: f32 = 96.0;
 impl App {
     /// The panes this mode has.
     fn layout(&self) -> Layout {
-        Layout::of(self.service.mode)
+        Layout::of(self.service.mode, self.plays_a_plan())
     }
 
     /// The side panes' widths inside their padding: as dragged, else as
@@ -395,7 +394,7 @@ impl App {
     /// beside the stage: in a run, where the live picture and what comes
     /// next stay in view while it's open.
     fn search_over_plan(&self) -> bool {
-        self.service.mode == crate::mode::Mode::Run
+        self.plays_a_plan()
     }
 
     /// The search panel's left and right edges: in a run from the card's
@@ -1166,7 +1165,7 @@ impl App {
             "" => TOOL,
             label => TOOL + 8.0 + crate::ui::widgets::steady(label, BODY),
         };
-        // Asked once to close in a run or Live: it says the next press
+        // Asked once to close in a show: it says the next press
         // closes it.
         let closing = self
             .service
@@ -1326,10 +1325,10 @@ impl App {
             tooltip::Position::Bottom,
         ));
         right = right.push(match layout.strip {
-            // The way into a service, in the stage's colour: an act, not
-            // a fourth mode.
+            // The way to show the plan, in the stage's colour: an act, not
+            // a third mode.
             Strip::Planning => {
-                let starts = self.op_in_mode(Op::Mode(crate::mode::Mode::Run)).is_ok();
+                let starts = self.has_steps();
                 // The same ask as the switch's Run: the first press arms it.
                 let armed = starts
                     && self
@@ -1356,16 +1355,14 @@ impl App {
                     .padding([9, 14])
                     .on_press_maybe(starts.then_some(Message::Mode(ModeMsg::Start)))
                     .style(look::pill(p, Tone::Live)),
-                    keys::with_key(
-                        match (starts, armed) {
-                            (true, true) => {
-                                "Press again to start: the plan waits at its first step"
-                            }
-                            (true, false) => "Asked twice, so a stray press never starts it",
-                            (false, _) => "Add a step to the plan before running",
-                        },
-                        Op::Mode(crate::mode::Mode::Run),
-                    ),
+                    match (starts, armed) {
+                        (true, true) => "Press again to play: the plan waits at its first step",
+                        (true, false) => {
+                            "Show this plan. Asked twice, so a stray press never starts it"
+                        }
+                        (false, _) => "Add a step to the plan before showing it",
+                    }
+                    .to_string(),
                     tooltip::Position::Bottom,
                 )
             }
@@ -1421,11 +1418,11 @@ impl App {
             keys::with_key("Settings", Op::Settings),
             tooltip::Position::Bottom,
         ));
-        // The plan's name and buttons, or in Live, where there is none,
-        // the app's.
-        let header: Element<'_, Message> = match self.service.mode {
-            crate::mode::Mode::Live => container(
-                text("Lantern")
+        // The plan's name and buttons, or in a show with none, that it is
+        // the show's own, unsaved.
+        let header: Element<'_, Message> = match self.unplanned() {
+            true => container(
+                text("Unsaved show")
                     .size(HEADING)
                     .font(BOLD)
                     .color(p.on_surface_variant),
@@ -1528,12 +1525,20 @@ impl App {
                 border: iced::Border::default(),
                 ..look::input(p)(theme, status)
             });
+        // In a show, what Enter does here, in its colour: the stage's
+        // where it goes straight on, the selection's where it lines up.
+        let enter: Element<'_, Message> = match self.enter_hint() {
+            Some((words, true)) => chip(p, &words, Tone::Live),
+            Some((words, false)) => chip(p, &words, Tone::Selected),
+            None => Space::new().into(),
+        };
         // The box keeps the focus, so its ring stays on.
         container(
             row![
                 look::icon(Icon::Search, 18.0, p.on_surface_variant),
                 scope,
-                input
+                input,
+                enter
             ]
             .spacing(10)
             .align_y(Alignment::Center),
@@ -1753,7 +1758,7 @@ impl App {
         // A result that can be shown can be pulled into the plan, as a
         // file of the library can: not in a run, where the search lies
         // over the plan and there is nowhere in sight to let it go.
-        if !ok || self.service.mode == crate::mode::Mode::Run {
+        if !ok || self.plays_a_plan() {
             return row.into();
         }
         let grip = crate::library::shelf::Grip::Result(resource.id.clone());
@@ -2202,10 +2207,25 @@ impl App {
         if let Some(apart) = self.apart_line() {
             section.push(apart);
         }
-        // Blackout is in the strip; what's left here empties the stage.
+        // Blackout is in the strip; what's left here empties the stage,
+        // and puts back what the last take took off, saying what.
+        let undo: Element<'_, Message> = match self.undo_take_words() {
+            Some(words) => pill(
+                p,
+                &words,
+                Tone::Plain,
+                PILL,
+                Some(Message::Key {
+                    op: Op::Undo,
+                    only_if_empty: false,
+                }),
+            )
+            .into(),
+            None => Space::new().into(),
+        };
         section.push(
             row![
-                Space::new().width(Fill),
+                container(undo).width(Fill).clip(true),
                 hinted(
                     p,
                     pill(
@@ -2227,7 +2247,7 @@ impl App {
         section
     }
 
-    /// What is being looked at, beside the stage in a run or Live and at
+    /// What is being looked at, beside the stage in a show and at
     /// the foot of the search panel: its picture, its name, and what can
     /// be done with it.
     fn preview_section(&self) -> Vec<Element<'_, Message>> {
@@ -2494,7 +2514,7 @@ impl App {
                 adds(Tone::Selected, &add_together, Op::AddToPlan)
             }
             (crate::mode::Mode::Plan, _) => adds(Tone::Selected, "Add to the plan", Op::Enter),
-            (crate::mode::Mode::Run, true) => column![show, adds(Tone::Plain, add, Op::AddToPlan)]
+            (crate::mode::Mode::Show, true) => column![show, adds(Tone::Plain, add, Op::AddToPlan)]
                 .spacing(4)
                 .into(),
             _ => show,
@@ -2583,7 +2603,7 @@ impl App {
         let Action::Show { resource: shown } = &step.action else {
             return None;
         };
-        let running = self.service.mode == crate::mode::Mode::Run;
+        let running = self.plays_a_plan();
         if !self.can_edit() || (running && !self.ahead(&plan, step.id)) {
             return None;
         }
@@ -2601,24 +2621,36 @@ impl App {
         // Off the plan, what matters is the way back: the step the plan is
         // waiting at, and a button that shows it again.
         if let Some(step) = self.engine.0.off_plan() {
-            let (label, moves) = self.next_label(self.engine.0.up_next().is_some());
-            return vec![
+            // One way on, on the clicker: through what is shown on the
+            // fly, then back to where the plan was left. While the detour
+            // has slides left, going straight back is a button of its own.
+            let (label, moves) = self.next_label();
+            let mut section = vec![
                 heading(p, "The plan is waiting"),
                 self.step_picture(&step, Edge::Ring(p.primary)),
                 single_line(step.label.clone()).size(BODY).font(BOLD).into(),
-                row![
-                    wide(pill(
-                        p,
-                        "Back to the plan",
-                        Tone::Selected,
-                        PILL,
-                        Some(Message::Show(ShowMsg::Resume))
-                    )),
-                    pill(p, &label, Tone::Plain, PILL, moves.then_some(op(Op::Next))),
-                ]
-                .spacing(4)
-                .into(),
             ];
+            let back = crate::press::NextPress::BackToPlan(String::new());
+            if !matches!(self.next_press(), crate::press::NextPress::BackToPlan(_)) {
+                section.push(
+                    pill(
+                        p,
+                        &back.words(),
+                        Tone::Plain,
+                        PILL,
+                        Some(Message::Show(ShowMsg::Resume)),
+                    )
+                    .width(Fill)
+                    .into(),
+                );
+            }
+            section.push(Space::new().height(Fill).into());
+            section.push(
+                primary_cta(p, None, &label, moves.then_some(op(Op::Next)))
+                    .width(Fill)
+                    .into(),
+            );
+            return section;
         }
         let next = self.engine.0.up_next();
         // Its heading wears the rail's mark for what is next, and counts
@@ -2680,7 +2712,7 @@ impl App {
         }
         // The one solid button of a run, at the foot of its pane where
         // the hand finds it.
-        let (label, moves) = self.next_label(next.is_some());
+        let (label, moves) = self.next_label();
         section.push(Space::new().height(Fill).into());
         section.push(
             primary_cta(p, None, &label, moves.then_some(op(Op::Next)))
@@ -2771,31 +2803,47 @@ impl App {
         Some(all.into())
     }
 
-    /// What PgDn does now, for its button, and whether it does anything:
-    /// the next slide or page of what's on stage while it has one, and
-    /// only then the plan's next step.
-    pub(crate) fn next_label(&self, has_next_step: bool) -> (String, bool) {
-        // From what a slide played, it goes back to the slides: on to the
-        // one after, or to the one it was on when that was the last.
-        if let Some(left) = self.left.as_ref().filter(|_| self.left_for_program()) {
-            let label = if left.more {
-                "Next slide".to_string()
-            } else {
-                format!("Back to slide {}", left.frame + 1)
-            };
-            return (keys::with_key(&label, Op::Next), true);
+    /// What Enter on a search result does in a show, as the search says
+    /// it, and whether it goes straight on the projector: the engine
+    /// decides ([`lantern_engine::Engine::on_enter`]). With no plan, or in
+    /// a plan's slot for searching, it shows it; in a show of a plan it
+    /// lines it up, and a second Enter shows what is lined up. `None`
+    /// while planning, where Enter adds to the plan.
+    pub(crate) fn enter_hint(&self) -> Option<(String, bool)> {
+        if self.service.mode != crate::mode::Mode::Show {
+            return None;
         }
-        // A service just started waits at its first step for this.
-        if self.waiting_to_begin() {
-            return (keys::with_key("Begin", Op::Next), has_next_step);
+        let key = keys::label(Op::Enter);
+        Some(match self.engine.0.on_enter() {
+            lantern_engine::Enter::Show => (format!("{key} shows it"), true),
+            lantern_engine::Enter::LineUp
+                if self.searching.search.picked().is_some() && self.stage.preview.is_some() =>
+            {
+                (format!("{key} again shows it"), false)
+            }
+            lantern_engine::Enter::LineUp => (format!("{key} lines it up"), false),
+        })
+    }
+
+    /// The undo of a take, as its button says it: "Undo take · put back
+    /// page 1 of Sermon Notes · Ctrl+Z". `None` where undo is not of
+    /// takes, or there is nothing to put back.
+    pub(crate) fn undo_take_words(&self) -> Option<String> {
+        if !self.undoes_takes() {
+            return None;
         }
-        match self.stage.picture().filter(|s| s.has_next_frame()) {
-            Some(scene) => (
-                keys::with_key(&format!("Next {}", unit(&scene.resource)), Op::Next),
-                true,
-            ),
-            None => (keys::with_key("Next step", Op::Next), has_next_step),
-        }
+        let what = self.engine.0.undo_take_label()?;
+        Some(keys::with_key(
+            &format!("Undo take · put back {what}"),
+            Op::Undo,
+        ))
+    }
+
+    /// What the next press does, as its button says it with its key, and
+    /// whether it does anything ([`App::next_press`]).
+    pub(crate) fn next_label(&self) -> (String, bool) {
+        let press = self.next_press();
+        (keys::with_key(&press.words(), Op::Next), press.moves())
     }
 
     /// A plan step as a monitor: its first slide or picture, or what kind
@@ -3853,8 +3901,8 @@ mod tests {
     fn the_side_panes_narrow_together_and_stop_at_their_least() {
         use super::Layout;
         use crate::mode::Mode;
-        for mode in [Mode::Run, Mode::Live] {
-            let panes = Layout::of(mode);
+        for planned in [true, false] {
+            let panes = Layout::of(Mode::Show, planned);
             assert_eq!(panes.widths(1920.0), (340.0, 280.0));
             assert_eq!(
                 panes.widths(1180.0),
@@ -3875,7 +3923,7 @@ mod tests {
     fn while_planning_the_plan_is_the_widest_pane_between_its_margins() {
         use super::{Layout, Pane};
         use crate::mode::Mode;
-        let planning = Layout::of(Mode::Plan);
+        let planning = Layout::of(Mode::Plan, false);
         assert_eq!(
             (planning.left.pane, planning.centre, planning.right.pane),
             (Pane::Library, Pane::Plan, Pane::Preview),
@@ -3897,7 +3945,7 @@ mod tests {
         );
         // A margin dragged while planning keeps its width apart from a
         // run's panes.
-        let run = Layout::of(Mode::Run);
+        let run = Layout::of(Mode::Show, true);
         for kept in [planning.left.kept, planning.right.kept] {
             assert!(![run.left.kept, run.right.kept].contains(&kept), "{kept}");
         }
@@ -3907,7 +3955,7 @@ mod tests {
     fn the_search_open_while_planning_never_squeezes_the_plan() {
         use super::{Layout, PLAN_LEAST, SEARCH_LEAST, SEARCH_PANEL};
         use crate::mode::Mode;
-        let planning = Layout::of(Mode::Plan);
+        let planning = Layout::of(Mode::Plan, false);
         // Down to a window narrower than half a 1920 screen.
         for window in [1920.0, 1280.0, 1100.0, 1008.0, 1000.0, 960.0, 800.0, 720.0] {
             let (left, _) = planning.widths(window);
@@ -3943,7 +3991,7 @@ mod tests {
     fn beside_the_stage_the_search_is_never_over_it_and_leaves_it_its_least() {
         use super::{CENTRE_LEAST, Layout};
         use crate::mode::Mode;
-        let live = Layout::of(Mode::Live);
+        let live = Layout::of(Mode::Show, false);
         for window in [1920.0, 1280.0, 1100.0, 1000.0] {
             let (left, _) = live.widths(window);
             let (panel, room) = live.search_widths(window, left);
@@ -3957,8 +4005,8 @@ mod tests {
     fn a_side_dragged_wide_leaves_the_centre_its_least_padding_and_all() {
         use super::{CENTRE_LEAST, Layout, PANE_MOST};
         use crate::mode::Mode;
-        for mode in [Mode::Plan, Mode::Run, Mode::Live] {
-            let panes = Layout::of(mode);
+        for (mode, planned) in [(Mode::Plan, false), (Mode::Show, true), (Mode::Show, false)] {
+            let panes = Layout::of(mode, planned);
             for window in [1920.0, 1280.0, 1100.0] {
                 let (_, right) = panes.widths(window);
                 // The left one dragged as wide as it goes.

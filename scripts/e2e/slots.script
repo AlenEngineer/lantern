@@ -1,6 +1,8 @@
 # Live slots: reaching one opens the search it carries, what's shown in it
 # is remembered, and once something's on stage the arrows step its slides
 # even with text still in the search box.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 section 15 Alabanza
 add fixtures/video.mp4
 slot !b juan 3:16-18

@@ -32,11 +32,7 @@ impl App {
             // on the projector and changes to the plan that couldn't be
             // saved: with either, it is asked twice.
             WindowMsg::CloseAsked(window) if self.windows.role(window) == Role::Dashboard => {
-                let showing = match self.service.mode {
-                    mode::Mode::Run => true,
-                    mode::Mode::Live => self.stage.program.is_some(),
-                    mode::Mode::Plan => false,
-                };
+                let showing = self.plays_a_plan() || self.stage.program.is_some();
                 let sure = self
                     .windows
                     .quitting
@@ -180,7 +176,7 @@ impl App {
         if self.windows.leaving {
             return;
         }
-        let running = self.service.mode == mode::Mode::Run;
+        let running = self.plays_a_plan();
         self.windows
             .desktop
             .keep_awake(!self.config.no_keep_awake && (running || self.stage.program.is_some()));
@@ -206,6 +202,25 @@ impl App {
         self.windows.leaving = true;
         // A name still being typed is kept, as Enter would.
         self.plan_files.plans.submit_name(&self.engine.0);
+        // A show with no plan ends with Lantern: only a show of a plan cut
+        // short is picked up at the next start. What it grew and nobody
+        // kept goes with it, as it always has (Keep it as a plan, Ctrl+S,
+        // keeps it): let go in its log, so it isn't asked about from then
+        // on.
+        if self.unplanned() {
+            let show = self.engine.0.show();
+            self.engine.0.end_show();
+            if show.has_unanswered_changes()
+                && let Err(err) = self
+                    .engine
+                    .0
+                    .answer_show(show.id(), lantern_engine::Answer::LetGo)
+            {
+                log(format!(
+                    "mode: the show left wasn't let go in its log: {err}"
+                ));
+            }
+        }
         if !self.plan_files.plans.flush(&self.engine.0) {
             log("plans: the plan's last changes couldn't be saved on closing");
         }
@@ -278,16 +293,21 @@ impl App {
 
     /// Whether the stage window should be open, by the mode and the
     /// screens: on the preferred screen whenever that is connected; on
-    /// another screen with a service or in Live; and not at all with
-    /// nowhere to put it. Where the screens can't be listed, the mode
-    /// alone decides.
+    /// another screen in Show; and not at all with nowhere to put it.
+    /// Where the screens can't be listed, the stage may be the only
+    /// screen, so it opens for a plan played or once something is shown,
+    /// never just because Lantern opened in Show; once open it stays, as
+    /// a show ends or the stage is cleared.
     pub(crate) fn stage_expected(&self) -> bool {
         let showing = self.service.mode != mode::Mode::Plan;
         match &self.windows.place {
             Some(outputs::Place::Preferred(_)) => true,
             Some(outputs::Place::Remembered(_) | outputs::Place::Spare(_)) => showing,
             Some(outputs::Place::Nowhere) => false,
-            None => showing,
+            None => {
+                self.plays_a_plan()
+                    || (showing && (self.stage.program.is_some() || self.windows.stage.is_some()))
+            }
         }
     }
 

@@ -2,6 +2,8 @@
 # YouTube Data API key and yt-dlp not chosen, as here, it says how to set
 # one up (youtube-thumbs.script lists results). !gi without an API key in
 # the config says how to add one.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 1500
 type !
 wait 300

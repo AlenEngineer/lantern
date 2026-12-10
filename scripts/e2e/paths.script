@@ -1,6 +1,8 @@
 # Path suggestions in the settings: an empty folder field lists the home
 # folder, typing narrows it, and Tab takes the first and goes inside. Run
 # it with LANTERN_CONFIG pointing at a copy, like settings.script.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 1500
 press ctrl+,
 wait 300

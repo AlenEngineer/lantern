@@ -1,5 +1,7 @@
 # Sections with budgets: a short worship section (20 s) with a 6 s video
 # and an image (guessed at 30 s, so it runs over), then the word (1 min).
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 section 0:20 Alabanza
 add fixtures/video.mp4
 add fixtures/image.png

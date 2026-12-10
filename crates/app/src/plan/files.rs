@@ -327,6 +327,12 @@ impl Store {
         }
     }
 
+    /// Writes `plan` over the saved plan at `path`, whole or not at all
+    /// (see [`write`](Self::write)).
+    pub fn rewrite(&self, path: &Path, plan: &Plan) -> io::Result<()> {
+        self.write(path, plan).map(|_| ())
+    }
+
     /// Writes beside the file and renames over it, so a crash mid-write
     /// never leaves half a plan. Returns the file as written, taken
     /// before the rename (which keeps it), so nothing written after it is

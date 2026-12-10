@@ -1,5 +1,7 @@
 # Templates: a saved plan starred as a template shows in its own group;
 # clicking it starts a new plan with its order, dated today.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
 wait 2500
 rename Domingo
 section 15 Alabanza
