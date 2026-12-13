@@ -158,12 +158,14 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use iced::event::Status;
     use iced::keyboard::{self, Key, Modifiers, key::Named};
-    use lantern_engine::{Action, StepId};
+    use lantern_engine::{Action, Kind, Location, Resource, ResourceId, SourceId, StepId};
 
     use super::InputScope;
-    use crate::handlers::tests::app;
+    use crate::handlers::tests::{app, booted};
     use crate::keys::{self, Op};
     use crate::library::search::SearchMsg;
     use crate::plan::files;
@@ -366,6 +368,70 @@ mod tests {
         letter(&mut app, " ", NONE);
         named(&mut app, Named::ArrowRight, NONE);
         assert_eq!(under(&app), before);
+    }
+
+    /// The keys that edit what is typed in the search box, each as the box
+    /// hands it on: used, where it acts on the text itself, and unused for
+    /// Ctrl+Z and Ctrl+Shift+Z, as it has no undo.
+    fn edit_the_typed_search(app: &mut App) {
+        for key in [
+            Named::Delete,
+            Named::Backspace,
+            Named::Home,
+            Named::End,
+            Named::ArrowLeft,
+            Named::ArrowRight,
+        ] {
+            press(app, Key::Named(key), NONE, Status::Captured);
+        }
+        press(
+            app,
+            Key::Named(Named::Delete),
+            Modifiers::SHIFT,
+            Status::Captured,
+        );
+        letter(app, "z", CTRL);
+        letter(app, "Z", CTRL | Modifiers::SHIFT);
+    }
+
+    #[test]
+    fn no_key_that_edits_a_typed_search_reaches_the_plan_or_the_stage() {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = planned(home.path());
+        let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+        let before = under(&app);
+        edit_the_typed_search(&mut app);
+        assert_eq!(under(&app), before, "no edit of the plan is taken back");
+
+        // With nothing typed there is nothing of the box's to take back.
+        let _ = app.update(Message::Search(SearchMsg::Query(String::new())));
+        letter(&mut app, "z", CTRL);
+        assert_eq!(app.engine.0.plan().steps().len(), 3, "the copy is undone");
+
+        // In a show Ctrl+Z puts back what was on the projector before.
+        let home = tempfile::tempdir().unwrap();
+        let mut app = booted(home.path());
+        let source = SourceId::new("test").unwrap();
+        for title in ["Welcome", "Verse"] {
+            let id = ResourceId::new(&source, title);
+            let words = Location::Inline(title.into());
+            let resource = Resource::new(id, title, Kind::Text, words);
+            app.engine.0.show_now(Arc::new(resource));
+        }
+        let on = |app: &App| {
+            let program = app.engine.0.stage().program;
+            program.map(|scene| scene.resource.title.clone())
+        };
+        let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+        edit_the_typed_search(&mut app);
+        assert_eq!(
+            on(&app).as_deref(),
+            Some("Verse"),
+            "the room sees no change"
+        );
+        let _ = app.update(Message::Search(SearchMsg::Query(String::new())));
+        letter(&mut app, "z", CTRL);
+        assert_eq!(on(&app).as_deref(), Some("Welcome"), "put back");
     }
 
     #[test]
