@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lantern_resource::{Kind, Location};
@@ -942,47 +941,47 @@ fn what_cant_be_written_is_not_recorded() {
 }
 
 #[test]
-fn a_cut_off_last_line_is_passed_over_and_resuming_cuts_it_away() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = ShowStore::new(dir.path());
-    let (show, [song, ..]) = show();
-    let id = show.id().clone();
-    let mut recording = store.create(show).unwrap();
-    for kind in [took("song", Some(song), Origin::Plan, 0), frame(2)] {
-        recording.record(at(1), kind).unwrap();
+fn a_last_line_cut_off_is_cut_away_and_one_missing_only_its_newline_is_kept() {
+    for whole in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ShowStore::new(dir.path());
+        let (mut show, [song, ..]) = show();
+        let id = show.id().clone();
+        for kind in [took("song", Some(song), Origin::Plan, 0), frame(2)] {
+            show.record(at(1), kind).unwrap();
+        }
+        // A crash in the next line: halfway through it, or after all of
+        // it but its newline.
+        let next = ShowEvent {
+            at: at(2),
+            kind: took("psalm", None, Origin::Search, 0),
+        };
+        let line = serde_json::to_vec(&next).unwrap();
+        let written = if whole { line.len() } else { line.len() / 2 };
+        let mut bytes = show.to_jsonl().unwrap();
+        bytes.extend(&line[..written]);
+        std::fs::write(store.path_of(&id), &bytes).unwrap();
+        if whole {
+            show.record(next.at, next.kind).unwrap();
+        }
+
+        let (read, report) = store.open(&id).unwrap();
+        assert_eq!(report.torn, !whole, "whole: {whole}");
+        assert!(report.bad.is_empty());
+        assert_same(&show, &read);
+
+        let (mut resumed, report) = store.resume(&id).unwrap();
+        assert_eq!(report.torn, !whole, "whole: {whole}");
+        assert_same(&show, resumed.show());
+        assert!(matches!(store.resume(&id), Err(ShowError::Busy(_))));
+        resumed.record(at(3), EventKind::Ended).unwrap();
+        show.record(at(3), EventKind::Ended).unwrap();
+        let (read, report) = store.open(&id).unwrap();
+        assert!(report.is_clean(), "whole: {whole}: {report:?}");
+        assert_same(&show, &read);
+        drop(resumed);
+        assert!(store.resume(&id).is_ok());
     }
-    let show = recording.show().clone();
-    drop(recording);
-    // A crash halfway through the next line.
-    let next = took("psalm", None, Origin::Search, 0);
-    let line = serde_json::to_string(&ShowEvent {
-        at: at(2),
-        kind: next,
-    })
-    .unwrap();
-    let mut file = std::fs::OpenOptions::new()
-        .append(true)
-        .open(store.path_of(&id))
-        .unwrap();
-    file.write_all(&line.as_bytes()[..line.len() / 2]).unwrap();
-    drop(file);
-
-    let (read, report) = store.open(&id).unwrap();
-    assert!(report.torn);
-    assert!(report.bad.is_empty());
-    assert_same(&show, &read);
-
-    let (mut resumed, report) = store.resume(&id).unwrap();
-    assert!(report.torn);
-    assert_same(&show, resumed.show());
-    assert!(matches!(store.resume(&id), Err(ShowError::Busy(_))));
-    resumed.record(at(3), EventKind::Ended).unwrap();
-    let (read, report) = store.open(&id).unwrap();
-    assert!(report.is_clean(), "{report:?}");
-    assert_eq!(read.events().len(), 3);
-    assert!(read.is_ended());
-    drop(resumed);
-    assert!(store.resume(&id).is_ok());
 }
 
 #[test]
@@ -1246,10 +1245,16 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
             Ok((read, report)) => {
                 assert!(cut >= header);
                 assert!(report.bad.is_empty(), "cut at {cut}: {report:?}");
-                let kept = read.events().len();
-                assert_eq!(read.events(), &show.events()[..kept]);
-                let whole = bytes[..cut].ends_with(b"\n");
-                assert_eq!(report.torn, !whole, "cut at {cut}");
+                // An event is kept once all of its line is in, with its
+                // newline or without: only a line cut partway is torn.
+                let kept = bytes[header..]
+                    .iter()
+                    .take(cut + 1 - header)
+                    .filter(|b| **b == b'\n')
+                    .count();
+                assert_eq!(read.events(), &show.events()[..kept], "cut at {cut}");
+                let at_an_end = bytes[..cut].ends_with(b"\n") || bytes.get(cut) == Some(&b'\n');
+                assert_eq!(report.torn, !at_an_end, "cut at {cut}");
             }
         }
     }
