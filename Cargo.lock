@@ -2921,6 +2921,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-app",
  "iced",
+ "iced_runtime",
  "iced_video_player",
  "if-addrs",
  "image",

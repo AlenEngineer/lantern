@@ -673,6 +673,104 @@ fn a_step_looked_at_lets_go_once_reached_or_passed_or_let_go_of() {
     }
 }
 
+/// Whether the search box has the keyboard once `task` is done: the
+/// focus it gives or takes, done on the box as iced does it.
+fn typing_after(task: iced::Task<Message>, typing: &mut bool) {
+    use iced::advanced::widget::Operation;
+    use iced::advanced::widget::operation::Focusable;
+    use iced::futures::{FutureExt, StreamExt};
+
+    struct SearchBox<'a>(&'a mut bool);
+    impl Focusable for SearchBox<'_> {
+        fn is_focused(&self) -> bool {
+            *self.0
+        }
+        fn focus(&mut self) {
+            *self.0 = true;
+        }
+        fn unfocus(&mut self) {
+            *self.0 = false;
+        }
+    }
+    let Some(mut actions) = iced_runtime::task::into_stream(task) else {
+        return;
+    };
+    let search = iced::advanced::widget::Id::from(crate::dashboard::SEARCH_BOX);
+    while let Some(Some(action)) = actions.next().now_or_never() {
+        if let iced_runtime::Action::Widget(mut operation) = action {
+            let bounds = iced::Rectangle::default();
+            operation.focusable(Some(&search), bounds, &mut SearchBox(typing));
+        }
+    }
+}
+
+/// Esc on the dashboard: the search box lets go of the keyboard first,
+/// as iced's text input does, then the app hears it.
+fn esc(app: &mut App, typing: &mut bool) {
+    *typing = false;
+    let task = app.update(Message::Key {
+        op: Op::ClearSearch,
+        only_if_empty: false,
+    });
+    app.stage = app.engine.0.stage();
+    typing_after(task, typing);
+}
+
+/// Space on the dashboard: the search box types it while it has the
+/// keyboard, as iced's text input does; otherwise the key listener has it.
+fn space(app: &mut App, typing: bool) {
+    use iced::keyboard::{Event, Key, Location, Modifiers, key};
+    let message = match typing {
+        true => {
+            let query = format!("{} ", app.searching.search.query);
+            Some(Message::Search(SearchMsg::Query(query)))
+        }
+        false => crate::keys::key_event(
+            iced::Event::Keyboard(Event::KeyPressed {
+                key: Key::Named(key::Named::Space),
+                modified_key: Key::Named(key::Named::Space),
+                physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                location: Location::Standard,
+                modifiers: Modifiers::empty(),
+                text: Some(" ".into()),
+                repeat: false,
+            }),
+            iced::event::Status::Ignored,
+            iced::window::Id::unique(),
+        ),
+    };
+    let _ = app.update(message.expect("Space is heard"));
+    app.stage = app.engine.0.stage();
+}
+
+#[test]
+fn space_goes_on_after_esc_lets_go_of_a_step_looked_at() {
+    // Its row clicked, or a search typed while it was looked at: Ctrl+K
+    // gave the box the keyboard, and the Esc that emptied it kept it.
+    for way in ["clicked", "searched"] {
+        let home = tempfile::tempdir().unwrap();
+        let (mut app, [_, _, _, photo]) = four_pictures(home.path());
+        let mut typing = false;
+        look_at(&mut app, photo);
+        if way == "searched" {
+            let search = app.update(Message::Key {
+                op: Op::Search,
+                only_if_empty: false,
+            });
+            typing_after(search, &mut typing);
+            let _ = app.update(Message::Search(SearchMsg::Query("vid".into())));
+            esc(&mut app, &mut typing);
+            assert!(typing, "Esc emptying the box leaves it the keyboard");
+            assert_eq!(app.selected, Some(photo), "and the look");
+        }
+        esc(&mut app, &mut typing);
+        assert_eq!(app.selected, None, "{way}: Esc lets go of it");
+        space(&mut app, typing);
+        assert_eq!(on(&app), Some(("Cross".into(), 0)), "{way}: Space goes on");
+        assert_eq!(app.searching.search.query, "", "{way}: nothing typed");
+    }
+}
+
 #[test]
 fn a_step_that_shows_nothing_looked_at_says_so_through_the_presses() {
     let home = tempfile::tempdir().unwrap();
