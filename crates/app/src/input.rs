@@ -306,7 +306,7 @@ mod tests {
         app.selected = Some(b);
         let _ = app.update(Message::Key {
             op: Op::Duplicate,
-            only_if_empty: false,
+            waits: keys::Waits::No,
         });
         assert_eq!(app.engine.0.plan().steps().len(), 4, "an edit to undo");
         assert!(app.engine.0.undo_label().is_some());

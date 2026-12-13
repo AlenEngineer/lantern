@@ -258,8 +258,9 @@ enum When {
     /// Even if the box used it: Ctrl keys but those it edits with
     /// ([`TEXT_BOX_KEYS`]), Escape, media keys.
     Always,
-    /// Only while the box is empty, or what it found just went on stage:
-    /// otherwise the key is the box's. Left and right move its cursor.
+    /// Only while the box is empty, or once a press has gone to the stage
+    /// since it was typed: otherwise the key is the box's. Left and right
+    /// move its cursor.
     EmptySearch,
     /// Only while the search is closed: open, the key types.
     Closed,
@@ -267,12 +268,11 @@ enum When {
 
 /// The keys a text box edits with: undo and redo, which the box can't do
 /// (it has no undo), and select all, copy, cut and paste. While a search
-/// is typed they are the box's whatever the keymap puts on them: each
-/// counts as [`When::EmptySearch`] at least ([`Action::waits_on`]), so
-/// nothing moved onto one takes back an edit of the plan, or what was on
-/// the projector, under the typing, and undo moved off them doesn't wait.
-/// The library's find box keeps them while it has the caret
-/// ([`crate::ui::typing`]).
+/// is typed they are the box's whatever the keymap puts on them
+/// ([`Waits::Edits`]), so nothing moved onto one takes back an edit of the
+/// plan, or what was on the projector, under the typing, and undo moved
+/// off them doesn't wait. The library's find box keeps them while it has
+/// the caret ([`crate::ui::typing`]).
 const TEXT_BOX_KEYS: [Bind; 6] = [
     ctrl('z'),
     Bind {
@@ -321,25 +321,50 @@ pub struct Action {
     pub about: &'static str,
 }
 
+/// Whether a key waits while a search is typed, and for what: the search
+/// box keeps it meanwhile
+/// ([`SearchState::holds`](crate::library::search::SearchState::holds)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waits {
+    /// It acts whatever the box holds: a button, a script, most keys.
+    No,
+    /// As the arrows and Backspace do ([`When::EmptySearch`]): until the
+    /// box is empty, or a press goes to the stage, which gives them to its
+    /// slides.
+    Arrows,
+    /// As the keys a text box edits with do ([`TEXT_BOX_KEYS`]): until the
+    /// box is empty, or a take (Enter, Show now, a double click) puts what
+    /// is lined up on stage, which spends what was typed. No other press
+    /// gives them back while the typing is in the box, not even one that
+    /// gives the arrows to the stage.
+    Edits,
+}
+
 impl Action {
-    /// Whether, on `key`, it waits while a search is typed: as the arrows
-    /// do ([`When::EmptySearch`]), or as any key the box edits with does
-    /// ([`TEXT_BOX_KEYS`]).
-    fn waits_on(&self, key: Bind) -> bool {
-        self.when == When::EmptySearch || key.edits_typing()
+    /// How, on `key`, it waits while a search is typed: as any key the box
+    /// edits with ([`TEXT_BOX_KEYS`]), whatever it does, or else as the
+    /// arrows if it is one of them.
+    fn waits_on(&self, key: Bind) -> Waits {
+        if key.edits_typing() {
+            Waits::Edits
+        } else if self.when == When::EmptySearch {
+            Waits::Arrows
+        } else {
+            Waits::No
+        }
     }
 
     /// What it does on `key`, for the settings. Where it waits
     /// ([`Action::waits_on`]) it says in which box: the library's find box
     /// holds only the keys a text box edits with ([`crate::ui::typing`]).
     pub fn about_on(&self, key: Bind) -> String {
-        match (self.waits_on(key), key.edits_typing()) {
-            (true, true) => format!(
+        match self.waits_on(key) {
+            Waits::Edits => format!(
                 "{} (not while typing in the search or find box)",
                 self.about
             ),
-            (true, false) => format!("{} (not while typing in the search box)", self.about),
-            (false, _) => self.about.to_string(),
+            Waits::Arrows => format!("{} (not while typing in the search box)", self.about),
+            Waits::No => self.about.to_string(),
         }
     }
 }
@@ -689,11 +714,11 @@ impl Keymap {
             .unwrap_or_default()
     }
 
-    /// Whether the first key that does `op` waits while a search is typed
+    /// How the first key that does `op` waits while a search is typed
     /// ([`Action::waits_on`]).
-    pub fn waits(&self, op: Op) -> bool {
+    pub fn waits(&self, op: Op) -> Waits {
         self.first(op)
-            .is_some_and(|(action, bind)| action.waits_on(bind))
+            .map_or(Waits::No, |(action, bind)| action.waits_on(bind))
     }
 
     /// The first of [`ACTIONS`] that does `op`, with its key.
@@ -862,9 +887,9 @@ pub fn with_key(what: &str, op: Op) -> String {
     format!("{what} · {}", label(op))
 }
 
-/// Whether the key that does `op` waits while a search is typed
+/// How the key that does `op` waits while a search is typed
 /// ([`Keymap::waits`]).
-pub fn waits(op: Op) -> bool {
+pub fn waits(op: Op) -> Waits {
     keymap().waits(op)
 }
 
@@ -935,7 +960,7 @@ pub fn key_event(
         let repeats = matches!(op, Op::PickNext | Op::PickPrev);
         return (repeats || !repeat).then_some(Message::Key {
             op,
-            only_if_empty: action.waits_on(bind),
+            waits: action.waits_on(bind),
         });
     }
     let typed = text.filter(|text| !text.chars().any(char::is_control))?;
@@ -965,9 +990,9 @@ mod tests {
         key_event(event, status, iced::window::Id::unique())
     }
 
-    fn op(message: Option<Message>) -> Option<(Op, bool)> {
+    fn op(message: Option<Message>) -> Option<(Op, Waits)> {
         match message {
-            Some(Message::Key { op, only_if_empty }) => Some((op, only_if_empty)),
+            Some(Message::Key { op, waits }) => Some((op, waits)),
             _ => None,
         }
     }
@@ -980,14 +1005,14 @@ mod tests {
     #[test]
     fn ctrl_keys_work_while_typing() {
         let ctrl = |c: &str| op(press(Key::Character(c.into()), CTRL, TYPING));
-        assert_eq!(ctrl("b"), Some((Op::Blackout, false)));
+        assert_eq!(ctrl("b"), Some((Op::Blackout, Waits::No)));
         // Ctrl+A is the search box's own: it selects what's typed.
         assert_eq!(ctrl("A"), None);
         assert_eq!(
             op(press(Key::Named(Named::Enter), CTRL, TYPING)),
-            Some((Op::AddToPlan, false))
+            Some((Op::AddToPlan, Waits::No))
         );
-        assert_eq!(ctrl("s"), Some((Op::Save, false)));
+        assert_eq!(ctrl("s"), Some((Op::Save, Waits::No)));
         assert_eq!(ctrl("q"), None);
         // Alt+Enter is standby; Ctrl+Enter, the plan.
         assert_eq!(
@@ -996,11 +1021,11 @@ mod tests {
                 keyboard::Modifiers::ALT,
                 TYPING
             )),
-            Some((Op::Standby, false))
+            Some((Op::Standby, Waits::No))
         );
         assert_eq!(
             op(press(Key::Named(Named::Space), CTRL, TYPING)),
-            Some((Op::PlayPause, false))
+            Some((Op::PlayPause, Waits::No))
         );
         assert_eq!(
             op(press(
@@ -1008,7 +1033,7 @@ mod tests {
                 keyboard::Modifiers::ALT,
                 TYPING
             )),
-            Some((Op::MoveUp, false))
+            Some((Op::MoveUp, Waits::No))
         );
     }
 
@@ -1044,7 +1069,7 @@ mod tests {
                 CTRL | keyboard::Modifiers::SHIFT,
                 TYPING
             )),
-            Some((Op::Clear, false)),
+            Some((Op::Clear, Waits::No)),
             "beside blackout, and not blackout"
         );
     }
@@ -1054,11 +1079,11 @@ mod tests {
         let _escape = ESCAPE_CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             op(press(Key::Named(Named::ArrowRight), NONE, TYPING)),
-            Some((Op::In, true))
+            Some((Op::In, Waits::Arrows))
         );
         assert_eq!(
             op(press(Key::Named(Named::PageDown), NONE, FREE)),
-            Some((Op::Next, false))
+            Some((Op::Next, Waits::No))
         );
         assert!(
             press(Key::Named(Named::Enter), NONE, TYPING).is_none(),
@@ -1066,11 +1091,11 @@ mod tests {
         );
         assert_eq!(
             op(press(Key::Named(Named::Escape), NONE, TYPING)),
-            Some((Op::ClearSearch, false))
+            Some((Op::ClearSearch, Waits::No))
         );
         assert_eq!(
             op(press(Key::Named(Named::Backspace), NONE, TYPING)),
-            Some((Op::DropBang, true)),
+            Some((Op::DropBang, Waits::Arrows)),
             "only an empty box gives up its chip"
         );
     }
@@ -1086,7 +1111,7 @@ mod tests {
         );
         assert_eq!(
             op(press(escape, NONE, TYPING)),
-            Some((Op::ClearSearch, false)),
+            Some((Op::ClearSearch, Waits::No)),
             "the next Escape, with no menu open, is the app's"
         );
     }

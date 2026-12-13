@@ -1600,7 +1600,7 @@ impl App {
                     PILL,
                     Some(Message::Key {
                         op: Op::ClearSearch,
-                        only_if_empty: false,
+                        waits: keys::Waits::No,
                     }),
                 ),
                 keys::with_key("Leave the settings", Op::ClearSearch),

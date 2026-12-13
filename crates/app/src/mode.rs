@@ -1392,7 +1392,7 @@ impl App {
                         PILL,
                         Some(Message::Key {
                             op: Op::Next,
-                            only_if_empty: false,
+                            waits: keys::Waits::No,
                         }),
                     )
                     .width(Fill),
@@ -1492,7 +1492,7 @@ impl App {
                 .padding([4, 10])
                 .on_press(Message::Key {
                     op: Op::Unlock,
-                    only_if_empty: false,
+                    waits: keys::Waits::No,
                 })
                 .style(look::pill(p, tone)),
                 keys::with_key(does, Op::Unlock),

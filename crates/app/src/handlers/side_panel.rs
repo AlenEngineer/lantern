@@ -157,7 +157,7 @@ mod tests {
         // Esc.
         let _ = app.update(Message::Key {
             op: Op::ClearSearch,
-            only_if_empty: false,
+            waits: crate::keys::Waits::No,
         });
         assert!(!naming(&app));
         assert!(matches!(app.side_panel.slot, LeftSlot::Library));

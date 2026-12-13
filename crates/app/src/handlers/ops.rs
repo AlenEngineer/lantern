@@ -18,21 +18,20 @@ use crate::press::NextPress;
 use crate::{App, Message, keys, log, mode, settings};
 
 impl App {
-    /// A key or button press. `only_if_empty`: the key is the search box's
-    /// while a search is typed
-    /// ([`SearchState::typed`](crate::library::search::SearchState::typed)),
-    /// as the arrows and the keys a text box edits with are
-    /// ([`keys::Action::waits_on`]).
+    /// A key or button press. `waits`: whether the key is the search box's
+    /// while a search is typed, as the arrows and the keys a text box edits
+    /// with are ([`keys::Waits`]), and the box holds it now
+    /// ([`SearchState::holds`](crate::library::search::SearchState::holds)).
     ///
     /// The topmost of what is open owns the keyboard ([`InputScope`](crate::input::InputScope)): a
     /// press it doesn't admit does nothing, so nothing hidden behind the
     /// settings or a ring is changed by it. (A script's `press` goes
     /// straight to [`App::op`]: it drives the app, as a test does.)
-    pub(crate) fn key(&mut self, op: Op, only_if_empty: bool) -> Task<Message> {
+    pub(crate) fn key(&mut self, op: Op, waits: keys::Waits) -> Task<Message> {
         if !self.input_scope().admits(op) {
             return Task::none();
         }
-        if !only_if_empty || !self.searching.typed() {
+        if !self.searching.holds(waits) {
             return self.op(op);
         }
         Task::none()
@@ -803,7 +802,7 @@ mod tests {
     fn press(app: &mut App) {
         let _ = app.update(Message::Key {
             op: Op::Stage,
-            only_if_empty: false,
+            waits: crate::keys::Waits::No,
         });
     }
 
@@ -883,7 +882,7 @@ mod tests {
         let open = |app: &mut App| {
             let _ = app.update(Message::Key {
                 op: Op::Open,
-                only_if_empty: false,
+                waits: crate::keys::Waits::No,
             });
         };
         open(&mut app);

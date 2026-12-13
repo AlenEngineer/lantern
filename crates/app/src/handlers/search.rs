@@ -292,7 +292,7 @@ mod tests {
     fn key(app: &mut App, op: Op) {
         let _ = app.update(Message::Key {
             op,
-            only_if_empty: false,
+            waits: crate::keys::Waits::No,
         });
     }
 

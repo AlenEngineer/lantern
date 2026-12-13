@@ -174,7 +174,7 @@ impl App {
                 PILL,
                 scene.is_some().then_some(Message::Key {
                     op: Op::Clear,
-                    only_if_empty: false,
+                    waits: keys::Waits::No,
                 })
             ),
             self.with_key("Take it off the projector; undo puts it back", Op::Undo),
@@ -492,7 +492,7 @@ impl App {
                 look::PILL_SMALL,
                 Some(Message::Key {
                     op: Op::Undo,
-                    only_if_empty: false,
+                    waits: keys::Waits::No,
                 }),
             )
         });
@@ -903,7 +903,7 @@ impl App {
                     look::PILL_SMALL,
                     moves.then_some(Message::Key {
                         op: Op::Next,
-                        only_if_empty: false,
+                        waits: keys::Waits::No,
                     }),
                 ),
             ]
