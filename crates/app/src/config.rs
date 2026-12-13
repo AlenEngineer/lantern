@@ -67,8 +67,9 @@ pub struct Config {
     /// Draw every change as it ends up, with nothing moving on the way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_motion: bool,
-    /// Don't ask the desktop to keep the screens on while a service runs
-    /// or something is on the projector.
+    /// Don't ask the desktop to keep the screens on while a show of a plan
+    /// runs, something is on the projector, or the stage is up in front of
+    /// the room.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_keep_awake: bool,
     /// With yt-dlp chosen ([`YoutubeMode::uses_yt_dlp`]): download every
@@ -83,14 +84,16 @@ pub struct Config {
     /// The port the remote listens on, when not [`REMOTE_PORT`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_port: Option<u16>,
-    /// A command to run as notifications start to be held (a service
-    /// starts or the stage window opens), such as the one that turns on
-    /// do-not-disturb. Lantern already asks the desktop to hold
-    /// notifications; this is for a desktop that can't be asked that way.
+    /// A command to run as notifications start to be held (a show of a
+    /// plan starts, or the stage goes up in front of the room), such as
+    /// the one that turns on do-not-disturb. Lantern already asks the
+    /// desktop to hold notifications; this is for a desktop that can't be
+    /// asked that way.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_service_start: Option<String>,
-    /// The command to run as notifications are let go (no service runs and
-    /// the stage window is closed), or as Lantern closes holding them.
+    /// The command to run as notifications are let go (no show of a plan
+    /// runs and the stage is no longer up in front of the room), or as
+    /// Lantern closes holding them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_service_end: Option<String>,
     #[serde(default)]

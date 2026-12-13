@@ -6,10 +6,14 @@
 //! `org.freedesktop.ScreenSaver`, the notifications' by the `Inhibit` that
 //! KDE added to `org.freedesktop.Notifications`. A desktop without one
 //! says so once in the log and nothing else happens. For notification
-//! daemons without `Inhibit`, the config names a command to run as a
-//! service starts and one as it ends.
+//! daemons without `Inhibit`, the config names a command to run as
+//! showing starts and one as it ends, run one after the other.
 
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use crate::config::Config;
 
 /// Something held from the desktop while Lantern needs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,14 +24,21 @@ enum Ask {
     Quiet,
 }
 
-/// What is held now, and the thread that asks for it. Asking never waits
-/// on the bus: the dashboard goes on while the desktop answers.
+/// What is held now, the thread that asks for it, and the commands the
+/// config names for it. Asking never waits on the bus or on a command:
+/// the dashboard goes on while the desktop answers.
 #[derive(Default)]
 pub struct Desktop {
     awake: bool,
     quiet: bool,
     to: Option<Sender<(Ask, bool)>>,
+    commands: Commands,
 }
+
+/// How long a command waits for the one asked for before it to end. One
+/// that sets something and returns takes a moment; one that goes on (a
+/// recorder started with the service) lets the next one go after this.
+const TURN: Duration = Duration::from_secs(5);
 
 impl Desktop {
     /// The screens stay on while `awake`.
@@ -38,21 +49,34 @@ impl Desktop {
         }
     }
 
-    /// Notifications wait while `quiet`. `true` when that just changed,
-    /// for the commands the config names.
-    pub fn keep_quiet(&mut self, quiet: bool) -> bool {
+    /// Notifications wait while `quiet`. As that changes, the command
+    /// `config` names for it runs: `on_service_start` as they start to
+    /// wait, `on_service_end` as they are let go.
+    pub fn keep_quiet(&mut self, quiet: bool, config: &Config) {
         if quiet == self.quiet {
-            return false;
+            return;
         }
         self.quiet = quiet;
         self.send(Ask::Quiet, quiet);
-        true
+        let command = match quiet {
+            true => &config.on_service_start,
+            false => &config.on_service_end,
+        };
+        if let Some(command) = command {
+            self.commands.run(command);
+        }
     }
 
     /// Whether notifications are held now.
     #[cfg(test)]
     pub fn quiet(&self) -> bool {
         self.quiet
+    }
+
+    /// Whether the screens are held on now.
+    #[cfg(test)]
+    pub fn awake(&self) -> bool {
+        self.awake
     }
 
     fn send(&mut self, ask: Ask, hold: bool) {
@@ -66,10 +90,72 @@ impl Desktop {
     }
 }
 
-/// Runs `command` in a shell (`sh`, or `cmd` on Windows), without waiting
-/// for it: a command that hangs holds nothing up, and one started as
-/// Lantern quits still ends.
-pub fn run(command: &str) {
+/// The commands the config names, each run in a shell (`sh`, or `cmd` on
+/// Windows) once the one asked for before it has ended, or after
+/// [`TURN`]: run side by side, an end and a start asked a moment apart
+/// could land in either order, and the one asked for last is the one that
+/// must hold. Only Lantern's process waits for them, as it ends, and only
+/// for them to start ([`wait_for_commands`]).
+#[derive(Default)]
+struct Commands {
+    /// Hangs up once the command asked for last has ended.
+    ran: Option<Receiver<()>>,
+}
+
+impl Commands {
+    fn run(&mut self, command: &str) {
+        let before = self.ran.take();
+        let (done, ran) = mpsc::channel::<()>();
+        self.ran = Some(ran);
+        let unstarted = unstarted();
+        let command = command.to_owned();
+        std::thread::spawn(move || {
+            if let Some(before) = before {
+                // Nothing is sent: the channel hangs up as that command ends.
+                let _ = before.recv_timeout(TURN);
+            }
+            let child = start(&command);
+            drop(unstarted);
+            if let Some(mut child) = child
+                && let Ok(status) = child.wait()
+                && !status.success()
+            {
+                crate::log(format!("desktop: the command ended with {status}"));
+            }
+            // Hung up here, not as `run` returns: the next one goes on.
+            drop(done);
+        });
+    }
+}
+
+/// Hangs up once every command asked for has started: until it starts, a
+/// command's thread holds a sender of it. Those threads end with Lantern's
+/// process, which waits for this as it ends.
+static STARTED: Mutex<Option<(Sender<()>, Receiver<()>)>> = Mutex::new(None);
+
+/// A sender of [`STARTED`], for a command to hold until it starts.
+fn unstarted() -> Sender<()> {
+    let mut started = STARTED.lock().unwrap_or_else(PoisonError::into_inner);
+    started.get_or_insert_with(mpsc::channel).0.clone()
+}
+
+/// Waits for every command asked for to start, each in its turn: Lantern's
+/// last act, once its windows are gone. Started, a command goes on after
+/// Lantern; one still waiting its turn would end with it.
+pub fn wait_for_commands() {
+    let started = STARTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some((kept, started)) = started {
+        drop(kept);
+        // Nothing is sent: it hangs up as the last of them starts.
+        let _ = started.recv();
+    }
+}
+
+/// Starts `command` in a shell.
+fn start(command: &str) -> Option<std::process::Child> {
     crate::log(format!("desktop: running `{command}`"));
     let (shell, flag) = match cfg!(windows) {
         true => ("cmd", "/C"),
@@ -80,16 +166,11 @@ pub fn run(command: &str) {
         .arg(command)
         .spawn()
     {
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                if let Ok(status) = child.wait()
-                    && !status.success()
-                {
-                    crate::log(format!("desktop: the command ended with {status}"));
-                }
-            });
+        Ok(child) => Some(child),
+        Err(error) => {
+            crate::log(format!("desktop: the command did not start: {error}"));
+            None
         }
-        Err(error) => crate::log(format!("desktop: the command did not start: {error}")),
     }
 }
 
@@ -101,8 +182,8 @@ mod bus {
 
     use super::Ask;
 
-    const WHY_AWAKE: &str = "Something is on the projector";
-    const WHY_QUIET: &str = "A service is running";
+    const WHY_AWAKE: &str = "The projector is in use";
+    const WHY_QUIET: &str = "Showing to the room";
 
     pub fn start() -> Sender<(Ask, bool)> {
         let (to, from) = mpsc::channel::<(Ask, bool)>();
@@ -197,19 +278,5 @@ mod bus {
     /// Nothing is asked: the messages go nowhere.
     pub fn start() -> Sender<(Ask, bool)> {
         mpsc::channel().0
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn says_only_when_quiet_changes() {
-        let mut desktop = Desktop::default();
-        assert!(!desktop.keep_quiet(false));
-        assert!(desktop.keep_quiet(true));
-        assert!(!desktop.keep_quiet(true));
-        assert!(desktop.keep_quiet(false));
     }
 }
