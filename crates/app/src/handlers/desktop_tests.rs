@@ -108,3 +108,78 @@ fn the_showing_commands_take_effect_in_the_order_they_were_asked_for() {
     assert!(app.windows.desktop.quiet(), "held again, the stage up");
     assert_eq!(lines_once(&said, 3), ["start", "end", "start"]);
 }
+
+/// Where the quitting test's Lantern keeps its home, set only in the
+/// process the test runs it in.
+#[cfg(unix)]
+const QUITS_IN: &str = "LANTERN_TEST_QUITS_IN";
+/// Set when that Lantern closes the stage before quitting.
+#[cfg(unix)]
+const STAGE_CLOSED_FIRST: &str = "LANTERN_TEST_STAGE_CLOSED_FIRST";
+
+/// Lantern quitting while its start command still runs, with the end
+/// command asked for before (the stage closed first) or by quitting (the
+/// stage still up). Its process then ends as the binary's does, and the
+/// threads that run commands end with it.
+#[cfg(unix)]
+fn quit_while_the_start_command_runs(home: &std::path::Path, stage_closed_first: bool) -> ! {
+    let mut app = with_projector(home);
+    let said = home.join("said");
+    app.config.on_service_start = Some(format!("sleep 2; echo start >> '{}'", said.display()));
+    app.config.on_service_end = Some(format!("echo end >> '{}'", said.display()));
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Show)));
+    assert!(app.windows.desktop.quiet(), "the stage is up: start runs");
+    if stage_closed_first {
+        for _ in 0..2 {
+            let _ = app.update(Message::Key {
+                op: Op::Stage,
+                only_if_empty: false,
+            });
+        }
+        assert!(!app.windows.desktop.quiet(), "closed: end waits its turn");
+    } else {
+        assert!(!one_close_quits(&mut app), "the stage up: asked again");
+    }
+    let quitting = std::time::Instant::now();
+    assert!(one_close_quits(&mut app));
+    assert!(
+        quitting.elapsed() < std::time::Duration::from_secs(1),
+        "the windows waited {:?} to go",
+        quitting.elapsed()
+    );
+    drop(app);
+    let _ = crate::ended(Ok(()));
+    std::process::exit(0)
+}
+
+#[cfg(unix)]
+#[test]
+fn quitting_with_the_start_command_running_goes_at_once_and_still_runs_the_end_command() {
+    if let Some(home) = std::env::var_os(QUITS_IN) {
+        let stage_closed_first = std::env::var_os(STAGE_CLOSED_FIRST).is_some();
+        quit_while_the_start_command_runs(std::path::Path::new(&home), stage_closed_first);
+    }
+    let (_, here) = module_path!().split_once("::").unwrap();
+    let name = format!(
+        "{here}::quitting_with_the_start_command_running_goes_at_once_and_still_runs_the_end_command"
+    );
+    for stage_closed_first in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let mut lantern = std::process::Command::new(std::env::current_exe().unwrap());
+        lantern.args(["--exact", &name]).env(QUITS_IN, home.path());
+        if stage_closed_first {
+            lantern.env(STAGE_CLOSED_FIRST, "1");
+        }
+        let ran = lantern.output().unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            ran.status.success(),
+            "stage closed first: {stage_closed_first}\n{said}"
+        );
+        assert_eq!(
+            lines_once(&home.path().join("said"), 2),
+            ["start", "end"],
+            "stage closed first: {stage_closed_first}"
+        );
+    }
+}
