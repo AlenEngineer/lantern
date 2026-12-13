@@ -103,15 +103,20 @@ impl App {
             InputScope::Popover
         } else if self.settings.is_some() {
             InputScope::Settings
-        } else if self.plan_edit.editing.is_some()
-            || self.plan_edit.target_typed.is_some()
-            || self.plan_edit.starts_typed.is_some()
-            || matches!(self.plan_files.plans.mode, files::Mode::Renaming(_))
-        {
+        } else if self.typing_in_a_field() {
             InputScope::InlineEdit
         } else {
             InputScope::Workspace
         }
+    }
+
+    /// Whether a field is being typed in its row: a step's name, a start
+    /// time, a target, or the plan's name.
+    pub(crate) fn typing_in_a_field(&self) -> bool {
+        self.plan_edit.editing.is_some()
+            || self.plan_edit.target_typed.is_some()
+            || self.plan_edit.starts_typed.is_some()
+            || matches!(self.plan_files.plans.mode, files::Mode::Renaming(_))
     }
 
     /// Escape: closes the topmost scope, and nothing under it.

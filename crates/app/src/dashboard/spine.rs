@@ -277,7 +277,7 @@ impl App {
 
     /// What the preview's chip says, and in which colour: what Enter does
     /// to what is looked at, or that it is what the next press shows.
-    fn preview_says(&self) -> (String, Tone) {
+    pub(crate) fn preview_says(&self) -> (String, Tone) {
         let picked = self.searching.search.picked().is_some() && self.stage.preview.is_some();
         match (picked, self.enter_hint()) {
             (true, Some((words, true))) => (format!("highlighted · {words}"), Tone::Live),
@@ -285,7 +285,11 @@ impl App {
                 (format!("lined up · {words}"), Tone::Selected)
             }
             (true, Some((words, false))) => (format!("highlighted · {words}"), Tone::Selected),
-            _ if self.stage.preview.is_some() => ("looked at".to_string(), Tone::Selected),
+            // A step that shows nothing is looked at with nothing lined
+            // up, as the preview draws it.
+            _ if self.stage.preview.is_some() || self.cued_alone().is_some() => {
+                ("looked at".to_string(), Tone::Selected)
+            }
             _ => (
                 format!("○ next press · {}", keys::label(Op::Next)),
                 Tone::Selected,

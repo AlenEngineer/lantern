@@ -387,6 +387,14 @@ impl App {
                             false => self.update(Message::Search(SearchMsg::Pick(id))),
                         }
                     }
+                    // On the spine a second click on the step looked at
+                    // lets go of it; twice at once still shows it.
+                    Clicked::Step(step)
+                        if !double && self.spine_shown() && self.selected == Some(step) =>
+                    {
+                        self.selected = None;
+                        Task::none()
+                    }
                     Clicked::Step(step) => {
                         self.update(Message::PlanEdit(PlanEditMsg::Select(step)))
                     }
