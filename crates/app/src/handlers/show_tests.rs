@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId};
 
 use super::tests::{app, booted};
+use crate::handlers::PlanEditMsg;
 use crate::keys::Op;
 use crate::library::search::SearchMsg;
 use crate::mode::{Mode, ModeMsg};
@@ -556,6 +557,37 @@ fn a_result_lined_up_waits_for_enter_while_the_clicker_follows_the_plan() {
 }
 
 #[test]
+fn a_step_clicked_to_look_at_stays_lined_up_until_it_goes_on() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    let [_, _, _, photo] = ["Welcome", "Cross", "Hymn", "Photo"]
+        .map(|title| app.engine.0.add_resource(None, &still(home.path(), title)));
+    let look_at = |app: &mut App, step| {
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(step)));
+        app.stage = app.engine.0.stage();
+    };
+    let lined_up = |app: &App| {
+        let preview = app.engine.0.stage().preview;
+        preview.map(|scene| scene.resource.title.clone())
+    };
+    start(&mut app);
+    key(&mut app, Op::Next);
+    look_at(&mut app, photo);
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Cross".into(), 0)));
+    assert_eq!(lined_up(&app).as_deref(), Some("Photo"), "Space keeps it");
+    // Enter shows it as the plan's step, not as a detour from Cross.
+    key(&mut app, Op::Enter);
+    assert_eq!(app.engine.0.current_step().map(|step| step.id), Some(photo));
+
+    key(&mut app, Op::Prev);
+    look_at(&mut app, photo);
+    key(&mut app, Op::Next);
+    assert_eq!(on(&app), Some(("Photo".into(), 0)));
+    assert_eq!(lined_up(&app), None, "on now: Up next is back");
+}
+
+#[test]
 fn in_a_slot_for_searching_enter_shows_it_at_once() {
     let home = tempfile::tempdir().unwrap();
     let mut app = app(home.path());
@@ -1056,6 +1088,29 @@ fn a_shows_plan_unlocked_for_a_change_has_its_search_dropped_from_the_strip() {
     key(&mut app, Op::Mode(Mode::Plan));
     key(&mut app, Op::Mode(Mode::Plan));
     assert!(!app.spine_shown(), "Plan has no spine");
+}
+
+#[test]
+fn a_name_being_typed_closes_as_the_plan_locks_again_whatever_locked_it() {
+    // The clicker going on, or Ctrl+E.
+    for lock in [Op::Next, Op::Unlock] {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let [_, _, hymn] = ["Welcome", "Cross", "Hymn"]
+            .map(|title| app.engine.0.add_resource(None, &still(home.path(), title)));
+        start(&mut app);
+        key(&mut app, Op::Next);
+        key(&mut app, Op::Unlock);
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(hymn)));
+        key(&mut app, Op::Rename);
+        assert_eq!(app.input_scope(), crate::input::InputScope::InlineEdit);
+        key(&mut app, lock);
+        assert!(!app.can_edit(), "{lock:?} locks it");
+        // → goes on, as it does with no field open.
+        let was = on(&app);
+        key(&mut app, Op::In);
+        assert_ne!(on(&app), was, "after {lock:?}, → goes on");
+    }
 }
 
 /// Picks the saved plan `file` in the list of plans on the spine.

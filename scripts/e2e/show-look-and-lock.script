@@ -1,0 +1,45 @@
+# A step clicked to look at in a show stays lined up as the clicker goes
+# on, until it is the step that goes on. A name opened to be typed with
+# the plan unlocked closes once the clicker locks the plan again.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
+add fixtures/image.png
+add fixtures/pages.pdf
+add fixtures/photo.jpg
+add fixtures/portrait.jpg
+add fixtures/video.mp4
+wait 1500
+mode start
+wait 1000
+# Begin: the picture is on. The portrait, two steps ahead, is clicked.
+press pagedown
+wait 1000
+step 4
+wait 800
+shot 1-portrait-looked-at
+# The PDF goes on: the portrait is still in the preview.
+press pagedown
+wait 1500
+shot 2-pdf-on-portrait-still-looked-at
+# Unlocked, the portrait's row is clicked and its name opened to be typed.
+press ctrl+e
+wait 500
+step 4
+wait 300
+press f2
+wait 800
+shot 3-unlocked-name-open
+# The PDF's two other pages, then the photo: the plan locks again, and
+# the name's field is gone with the lock.
+press pagedown
+wait 800
+press pagedown
+wait 800
+press pagedown
+wait 1500
+shot 4-photo-on-locked-no-field
+# The portrait goes on: the look is over, and Up next is back.
+press pagedown
+wait 1500
+shot 5-portrait-on-up-next-back
+quit
