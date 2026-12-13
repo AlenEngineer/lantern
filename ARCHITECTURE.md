@@ -357,7 +357,11 @@ the engine is the only way to change its stage.
   (`Show` → stage, `Blank` → clear, `Live`/`Note` → nothing). A step
   with a fade out that still has something on stage fades it out first.
   The renderer calls `faded(scene)` when it has, and the plan goes on.
-  `next()` again during the fade goes on at once.
+  `next()` again during the fade goes on at once. A step that goes on by
+  itself, its time up or its own sound or video ended, goes on with
+  `go_on_by_itself()`: the same, except that a document whose pages the
+  stage hasn't counted yet is one page, the one its time was given to,
+  so the plan never turns by itself to a page that may not be there.
 - `preview` / `take` / `show_now` handle off-plan content.
 - `clear`, `clear_preview`, `set_blackout`, `toggle_blackout`,
   `goto_frame`, `next_frame`, `prev_frame`, `play`, `pause`,

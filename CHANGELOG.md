@@ -1152,6 +1152,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Space or PgDn soon after a PDF or presentation goes on turns to its page
+  2, as it does once its pages show. While Lantern was still making the
+  pages, it took the file for a single page: it went on to the plan's next
+  step, skipping them, or, for one shown off the plan, back to the plan.
+  A step that goes on by itself still goes on when its time is up or its
+  sound ends: it turns no page of a file whose pages are still being made.
 - Ctrl+Z and Ctrl+Shift+Z no longer reach the plan, or the projector,
   while the operator is typing in the search or in the library's find
   box. They took back (or did again) the plan's last edit, and in a show

@@ -811,11 +811,28 @@ impl Engine {
     /// it has faded ([`faded`](Self::faded)). Pressed again while it
     /// fades, it goes on at once.
     pub fn next(&self) -> Moved {
+        self.step_on(true)
+    }
+
+    /// The plan going on by itself, a step's time up, its own sound or
+    /// video ended ([`report`](Self::report)) or a repeat cut off at its
+    /// time of day: as [`next`](Self::next), except that a document whose
+    /// pages the stage hasn't counted yet is one page, the one its step's
+    /// time was given to. It goes on, rather than turn to a page that may
+    /// not be there and couldn't show yet (#471).
+    pub fn go_on_by_itself(&self) -> Moved {
+        self.step_on(false)
+    }
+
+    /// [`next`](Self::next); `uncounted`: whether it turns a page of a
+    /// document the stage hasn't counted yet.
+    fn step_on(&self, uncounted: bool) -> Moved {
         self.operate(Doing::Plan, |act, stage| {
             if lift(stage) {
                 return Moved::Lifted;
             }
-            if stage.next_frame() {
+            let turns = uncounted || stage.state().picture().is_none_or(|on| !on.uncounted());
+            if turns && stage.next_frame() {
                 return Moved::Frame(current_frame(stage));
             }
             if stage.state().fading_out.is_none()
@@ -1091,8 +1108,10 @@ impl Engine {
     }
 
     /// Jumps to a stanza, page or slide. Returns `false` if it doesn't
-    /// exist. While the stage is black, it lifts the black onto it: what
-    /// the audience sees next is what was just chosen.
+    /// exist; any page may while a document's pages are still being
+    /// counted, and the count brings one past the end back to the last.
+    /// While the stage is black, it lifts the black onto it: what the
+    /// audience sees next is what was just chosen.
     pub fn goto_frame(&self, frame: usize) -> bool {
         self.control(|stage| {
             let went = stage.goto_frame(frame);
@@ -1181,7 +1200,7 @@ impl Engine {
         drop(stage);
         drop(run);
         if go_on {
-            self.next();
+            self.go_on_by_itself();
         }
         true
     }

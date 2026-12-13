@@ -2,16 +2,19 @@
 //! and one with none start and end, what Enter and the next press do in
 //! each, and what is asked at the end.
 
+use std::num::NonZeroUsize;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId, StepId};
+use lantern_engine::{FlowOf, Kind, Location, MediaReport, Resource, ResourceId, SourceId, StepId};
 
 use super::tests::{app, booted};
-use crate::handlers::{PlanEditMsg, PointerMsg, RemoteMsg};
+use crate::handlers::{FeedMsg, PlanEditMsg, PointerMsg, RemoteMsg};
 use crate::keys::Op;
 use crate::library::search::SearchMsg;
 use crate::mode::{Mode, ModeMsg, ShowMsg};
+use crate::plan::rail;
 use crate::{App, Clicked, Message};
 
 fn key(app: &mut App, op: Op) {
@@ -484,6 +487,65 @@ fn ending_a_show_whose_plan_was_changed_asks_and_keeps_the_changes_in_its_file()
 /// Words of three slides, as a passage of three verses is.
 fn passage(title: &str) -> Resource {
     hymn(title)
+}
+
+/// A PDF on disk in `home`, as the library has it. Nothing renders it in
+/// these tests, so the stage never counts its pages unless told to.
+fn pdf(home: &Path, title: &str) -> Resource {
+    let path = home.join(format!("{title}.pdf"));
+    std::fs::write(&path, b"").unwrap();
+    let source = SourceId::new("test").unwrap();
+    Resource::new(
+        ResourceId::new(&source, title),
+        title,
+        Kind::Document,
+        Location::File(path),
+    )
+}
+
+#[test]
+fn a_step_that_goes_on_by_itself_turns_no_page_that_is_not_counted_yet() {
+    // Its time up, a step that goes on by itself takes a PDF the stage
+    // hasn't counted yet as one page, as it was given its time for: on
+    // to the next step, or off a detour back to the plan, never on to a
+    // page that may not be there (#471). A counted PDF's pages turn.
+    for (detour, pages, then) in [
+        (false, None, ("Cross", 0)),
+        (false, Some(3), ("Notes", 1)),
+        (true, None, ("Cross", 0)),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        let (first, second) = match detour {
+            false => (pdf(home.path(), "Notes"), still(home.path(), "Cross")),
+            true => (still(home.path(), "Cross"), still(home.path(), "After")),
+        };
+        let step = app.engine.0.add_resource(None, &first);
+        app.engine.0.add_resource(None, &second);
+        let _ = app.update(Message::PlanEdit(PlanEditMsg::Length(step, "0:04".into())));
+        let _ = app.update(Message::Rail(rail::Act::SetJoined(
+            FlowOf::Step(step),
+            true,
+        )));
+        start(&mut app);
+        key(&mut app, Op::Next);
+        if detour {
+            app.engine.0.show_now(Arc::new(pdf(home.path(), "Notes")));
+            app.stage = app.engine.0.stage();
+        }
+        let scene = app.engine.0.stage().program.unwrap().id;
+        if let Some(pages) = pages {
+            let count = NonZeroUsize::new(pages).unwrap();
+            app.engine.0.report(scene, MediaReport::Frames(count));
+            app.stage = app.engine.0.stage();
+        }
+        // Its four seconds are up.
+        let since = Instant::now() - Duration::from_secs(5);
+        app.service.shown_since = Some((Some(scene), 0, since));
+        let _ = app.update(Message::Feed(FeedMsg::Progress));
+        let case = format!("detour: {detour}, pages: {pages:?}");
+        assert_eq!(on(&app), Some((then.0.into(), then.1)), "{case}");
+    }
 }
 
 #[test]

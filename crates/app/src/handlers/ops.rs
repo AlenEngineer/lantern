@@ -54,8 +54,32 @@ impl App {
     /// [`next_press`](Self::next_press) says it does, as the Next button,
     /// the call to action and the preview say it.
     pub(crate) fn press_next(&mut self) -> Task<Message> {
+        self.next_by(false)
+    }
+
+    /// The plan going on by itself, its step's time up or cut off at its
+    /// time of day ([`go_on`](Self::go_on)): what the clicker's press does,
+    /// except that a document whose pages the stage hasn't counted yet is
+    /// the one page its step's time was given to. It goes on rather than
+    /// turn to a page that may not be there (#471). When the step's own
+    /// sound or video ends, the engine goes on the same way by itself
+    /// ([`Engine::report`](lantern_engine::Engine::report)).
+    pub(crate) fn go_on_by_itself(&mut self) -> Task<Message> {
+        // In a rehearsal, as Space does.
+        if self.service.rehearsal.is_some() {
+            return self.rehearse_next();
+        }
+        // Where the mode refuses the clicker's Next, it refuses this too.
+        if self.op_or_refuse(Op::Next).is_none() {
+            return Task::none();
+        }
+        self.next_by(true)
+    }
+
+    /// Next, from the clicker or `by_itself`.
+    fn next_by(&mut self, by_itself: bool) -> Task<Message> {
         let engine = self.engine.0.clone();
-        match self.next_press() {
+        match self.next_press_as(by_itself) {
             // A service cut short is picked up where it was: what was on
             // goes back on, at its slide, a video paused where it was.
             NextPress::PickUp => {
@@ -109,7 +133,10 @@ impl App {
             | NextPress::Begin
             | NextPress::Step(_)
             | NextPress::End => {
-                engine.next();
+                match by_itself {
+                    true => engine.go_on_by_itself(),
+                    false => engine.next(),
+                };
                 Task::batch([self.preload(), self.arrive()])
             }
         }
@@ -146,19 +173,27 @@ impl App {
         }
     }
 
+    /// `op` as the mode in force has it ([`op_in_mode`](Self::op_in_mode)),
+    /// or `None` when the mode refuses it, saying why.
+    fn op_or_refuse(&mut self, op: Op) -> Option<Op> {
+        match self.op_in_mode(op) {
+            Ok(op) => Some(op),
+            Err(why) => {
+                log(format!("mode: {why}"));
+                self.refuse(why);
+                None
+            }
+        }
+    }
+
     pub(crate) fn op_now(&mut self, op: Op) -> Task<Message> {
         let engine = self.engine.0.clone();
         // In a rehearsal, Space moves it on as it would the service.
         if op == Op::Next && self.service.rehearsal.is_some() {
             return self.rehearse_next();
         }
-        let op = match self.op_in_mode(op) {
-            Ok(op) => op,
-            Err(why) => {
-                log(format!("mode: {why}"));
-                self.refuse(why);
-                return Task::none();
-            }
+        let Some(op) = self.op_or_refuse(op) else {
+            return Task::none();
         };
         match op {
             // Behind the settings nothing of the switch is in sight.
