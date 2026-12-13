@@ -17,7 +17,7 @@ fn held(app: &App) -> (bool, bool) {
 fn f7(app: &mut App) {
     let _ = app.update(Message::Key {
         op: Op::Stage,
-        only_if_empty: false,
+        waits: crate::keys::Waits::No,
     });
 }
 

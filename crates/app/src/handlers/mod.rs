@@ -60,7 +60,7 @@ impl App {
             Message::Window(window) => self.handle_window(window),
             Message::PlanFiles(files) => self.handle_plan_files(files),
             Message::Script(ui) => self.handle_script(ui),
-            Message::Key { op, only_if_empty } => self.key(op, only_if_empty),
+            Message::Key { op, waits } => self.key(op, waits),
             Message::Settings(edit) => self.settings_edit(edit),
             Message::KeyChecked(key, found) => {
                 self.key_checked(&key, found);

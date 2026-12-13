@@ -759,6 +759,9 @@ impl App {
         self.selected = None;
         self.searching.search.unpick();
         self.searching.open = false;
+        // A search typed before the show is no typing in it: the keys a
+        // text box edits with don't wait for it.
+        self.searching.typed = false;
         // A show with no plan ends here, what it put on the projector
         // staying on it.
         if self.service.mode == Mode::Show {
@@ -1395,7 +1398,7 @@ impl App {
                         PILL,
                         Some(Message::Key {
                             op: Op::Next,
-                            only_if_empty: false,
+                            waits: keys::Waits::No,
                         }),
                     )
                     .width(Fill),
@@ -1495,7 +1498,7 @@ impl App {
                 .padding([4, 10])
                 .on_press(Message::Key {
                     op: Op::Unlock,
-                    only_if_empty: false,
+                    waits: keys::Waits::No,
                 })
                 .style(look::pill(p, tone)),
                 keys::with_key(does, Op::Unlock),

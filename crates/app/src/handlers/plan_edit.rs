@@ -952,7 +952,7 @@ mod tests {
         });
         let _ = app.update(Message::Key {
             op: Op::Rename,
-            only_if_empty: false,
+            waits: crate::keys::Waits::No,
         });
         assert_eq!(app.plan_edit.editing, Some((id, Part::Name)));
         assert_eq!(app.rail.ring, None);
