@@ -1166,6 +1166,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
   kept the keys, so → and Ctrl+Z did nothing until Enter or Esc closed
   it. What was typed is kept, and the step is let go, so the Enter meant
   for its name puts nothing on.
+- Lantern no longer comes back in an older service in place of one a
+  newer Lantern kept. It can't read the newer one, and took it for no
+  service at all, so after a crash in a newer Lantern an older one picked
+  up the service before it. Now it picks up none, and its log says why. A
+  service whose plan is in a newer format, or that a newer Lantern changed
+  during the service, counts as a newer Lantern's too: one it changed was
+  picked up as it was before the changes.
+
+- After a crash, Lantern picks a service up at its last press even when
+  the last line of the service's log lost only its newline. That line was
+  taken for one cut off partway and cut away from the log, so the service
+  came back one press early and the press was gone for good.
+- The stage left up after a service is treated as in front of the room
+  until you close it: one stray close of the dashboard no longer quits and
+  drops the projector to the desktop (it asks again), one stray F7 no
+  longer closes it (the second press does, as in a show), and the screens
+  are kept on so they don't blank or lock over the stage. A stage open while
+  planning that no show has used, as a preferred screen opens it, no
+  longer holds notifications or runs the start command all session. The
+  start and end commands run one after the other, so closing and reopening
+  the stage quickly can't leave notifications paused or let go wrongly.
+
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was
   drawn, which left the stage black for up to half a second at each turn,

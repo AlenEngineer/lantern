@@ -522,20 +522,21 @@ impl App {
         } else {
             self.service.arming_start.sync(moment);
         }
-        if self.service.mode == Mode::Plan || self.windows.stage.is_none() {
-            self.service.closing_stage.disarm();
-        } else {
+        if self.stage_up() {
             self.service.closing_stage.sync(moment);
+        } else {
+            self.service.closing_stage.disarm();
         }
     }
 
-    /// Opens the stage window, or closes it. In a show closing it
-    /// is asked twice: the first press only arms it, so one stray F7
-    /// doesn't take the picture from in front of everyone. By hand, the
-    /// wish holds until the mode changes.
+    /// Opens the stage window, or closes it. Closing a stage up in front
+    /// of the room, in a show or left up after one, is asked twice: the
+    /// first press only arms it, so one stray F7 doesn't take the picture
+    /// from in front of everyone. By hand, the wish holds until the mode
+    /// changes.
     pub(crate) fn toggle_stage(&mut self) {
         let open = self.windows.stage.is_some();
-        if open && self.service.mode != Mode::Plan {
+        if self.stage_up() {
             if !self.service.closing_stage.press(Instant::now()) {
                 return;
             }

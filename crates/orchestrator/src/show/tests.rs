@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lantern_resource::{Kind, Location};
@@ -942,47 +941,47 @@ fn what_cant_be_written_is_not_recorded() {
 }
 
 #[test]
-fn a_cut_off_last_line_is_passed_over_and_resuming_cuts_it_away() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = ShowStore::new(dir.path());
-    let (show, [song, ..]) = show();
-    let id = show.id().clone();
-    let mut recording = store.create(show).unwrap();
-    for kind in [took("song", Some(song), Origin::Plan, 0), frame(2)] {
-        recording.record(at(1), kind).unwrap();
+fn a_last_line_cut_off_is_cut_away_and_one_missing_only_its_newline_is_kept() {
+    for whole in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ShowStore::new(dir.path());
+        let (mut show, [song, ..]) = show();
+        let id = show.id().clone();
+        for kind in [took("song", Some(song), Origin::Plan, 0), frame(2)] {
+            show.record(at(1), kind).unwrap();
+        }
+        // A crash in the next line: halfway through it, or after all of
+        // it but its newline.
+        let next = ShowEvent {
+            at: at(2),
+            kind: took("psalm", None, Origin::Search, 0),
+        };
+        let line = serde_json::to_vec(&next).unwrap();
+        let written = if whole { line.len() } else { line.len() / 2 };
+        let mut bytes = show.to_jsonl().unwrap();
+        bytes.extend(&line[..written]);
+        std::fs::write(store.path_of(&id), &bytes).unwrap();
+        if whole {
+            show.record(next.at, next.kind).unwrap();
+        }
+
+        let (read, report) = store.open(&id).unwrap();
+        assert_eq!(report.torn, !whole, "whole: {whole}");
+        assert!(report.bad.is_empty());
+        assert_same(&show, &read);
+
+        let (mut resumed, report) = store.resume(&id).unwrap();
+        assert_eq!(report.torn, !whole, "whole: {whole}");
+        assert_same(&show, resumed.show());
+        assert!(matches!(store.resume(&id), Err(ShowError::Busy(_))));
+        resumed.record(at(3), EventKind::Ended).unwrap();
+        show.record(at(3), EventKind::Ended).unwrap();
+        let (read, report) = store.open(&id).unwrap();
+        assert!(report.is_clean(), "whole: {whole}: {report:?}");
+        assert_same(&show, &read);
+        drop(resumed);
+        assert!(store.resume(&id).is_ok());
     }
-    let show = recording.show().clone();
-    drop(recording);
-    // A crash halfway through the next line.
-    let next = took("psalm", None, Origin::Search, 0);
-    let line = serde_json::to_string(&ShowEvent {
-        at: at(2),
-        kind: next,
-    })
-    .unwrap();
-    let mut file = std::fs::OpenOptions::new()
-        .append(true)
-        .open(store.path_of(&id))
-        .unwrap();
-    file.write_all(&line.as_bytes()[..line.len() / 2]).unwrap();
-    drop(file);
-
-    let (read, report) = store.open(&id).unwrap();
-    assert!(report.torn);
-    assert!(report.bad.is_empty());
-    assert_same(&show, &read);
-
-    let (mut resumed, report) = store.resume(&id).unwrap();
-    assert!(report.torn);
-    assert_same(&show, resumed.show());
-    assert!(matches!(store.resume(&id), Err(ShowError::Busy(_))));
-    resumed.record(at(3), EventKind::Ended).unwrap();
-    let (read, report) = store.open(&id).unwrap();
-    assert!(report.is_clean(), "{report:?}");
-    assert_eq!(read.events().len(), 3);
-    assert!(read.is_ended());
-    drop(resumed);
-    assert!(store.resume(&id).is_ok());
 }
 
 #[test]
@@ -995,8 +994,9 @@ fn garbled_and_refused_lines_are_reported_and_the_rest_kept() {
     let mut lines: Vec<Vec<u8>> = bytes.split(|b| *b == b'\n').map(<[u8]>::to_vec).collect();
     lines.pop();
     // Garbage, bytes that aren't UTF-8, a blank line, an unknown event and
-    // an edit whose plan is in a newer plan format, between the two events.
-    let newer = serde_json::to_string(&ShowEvent {
+    // an edit whose plan doesn't read (in plan format 0, which no plan is
+    // in), between the two events.
+    let damaged = serde_json::to_string(&ShowEvent {
         at: at(1),
         kind: EventKind::Edited {
             command: PlanCommand::SetTitle { title: "x".into() },
@@ -1004,9 +1004,9 @@ fn garbled_and_refused_lines_are_reported_and_the_rest_kept() {
         },
     })
     .unwrap()
-    .replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1);
-    assert!(newer.contains("9999"));
-    let refused = newer.into_bytes();
+    .replacen("\"schema_version\":", "\"schema_version\":0,\"was\":", 1);
+    assert!(damaged.contains("\"schema_version\":0,"));
+    let refused = damaged.into_bytes();
     let junk = [
         b"{\"at\": nope".to_vec(),
         vec![0xff, 0xfe, b'{'],
@@ -1031,7 +1031,7 @@ fn a_file_without_a_whole_header_is_not_a_show() {
     for bytes in [
         &b""[..],
         b"\n",
-        &header[..header.len() - 1],
+        &header[..header.len() - 2],
         b"{\"id\":\"20261209-103000-000\"}\n",
         b"{\"lantern_show\":\"one\"}\n",
         b"{\"lantern_show\":1,\"id\":\"../../x\",\"started\":{\"secs_since_epoch\":1,\"nanos_since_epoch\":0}}\n",
@@ -1051,19 +1051,100 @@ fn a_file_without_a_whole_header_is_not_a_show() {
     let newer = b"{\"lantern_show\":2,\"id\":\"x\"}\n";
     assert!(matches!(
         Show::from_jsonl(newer),
-        Err(ShowError::Newer { found: 2 })
+        Err(ShowError::Newer {
+            found: Format::Log(2)
+        })
     ));
 }
 
+/// `log` with the plan on its line `line` (from 0, the header) in plan
+/// format 9999, as a newer version saves one.
+fn newer_plan_on(log: &str, line: usize) -> String {
+    log.split_inclusive('\n')
+        .enumerate()
+        .map(|(n, text)| {
+            if n == line {
+                text.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1)
+            } else {
+                text.to_owned()
+            }
+        })
+        .collect()
+}
+
 #[test]
-fn a_plan_snapshot_newer_than_this_version_is_refused() {
-    let (show, _) = show();
-    let text = String::from_utf8(show.to_jsonl().unwrap()).unwrap();
-    let newer = text.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1);
-    assert!(matches!(
-        Show::from_jsonl(newer.as_bytes()),
-        Err(ShowError::NotAShow(_))
-    ));
+fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_place() {
+    let (plan, _) = plan();
+    let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
+    // A show started a minute after one cut short: by a version that
+    // writes a newer log, or a newer plan in a log of this format, or by
+    // this version and then picked up and edited by a newer one; each
+    // also as a crash can leave it, its last line without its newline.
+    let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
+    let mut edited = start(60);
+    edited
+        .edit(
+            at(61),
+            PlanCommand::SetTitle {
+                title: "Evening".into(),
+            },
+        )
+        .unwrap();
+    let edited = String::from_utf8(edited.to_jsonl().unwrap()).unwrap();
+    // Each with what its refusal says is newer: the log's format, or a
+    // plan's.
+    let logs = [
+        (
+            later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
+            "the show log is in format 2,",
+        ),
+        (
+            newer_plan_on(&later, 0),
+            "a plan in the show log is in format 9999,",
+        ),
+        (
+            newer_plan_on(&edited, 1),
+            "a plan in the show log is in format 9999,",
+        ),
+    ];
+    let logs = logs
+        .iter()
+        .flat_map(|(log, says)| [(log.clone(), *says), (log.trim_end().to_owned(), *says)]);
+    for (newer, says) in logs {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ShowStore::new(dir.path());
+        let cut_short = store.create(start(0)).unwrap().show().clone();
+        let id = ShowId::from_time(at(60));
+        std::fs::write(store.path_of(&id), &newer).unwrap();
+
+        let opened = store.open(&id).map(|(show, _)| show.id().clone());
+        assert!(matches!(opened, Err(ShowError::Newer { .. })), "{opened:?}");
+        let why = opened.unwrap_err().to_string();
+        assert!(why.starts_with(says), "{why}");
+        let listed: Vec<(ShowId, Listed)> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.id, entry.read))
+            .collect();
+        let older = Listed::Show {
+            started: at(0),
+            title: Some("Sunday".into()),
+            ended: None,
+        };
+        assert_eq!(
+            listed,
+            [(id, Listed::Newer), (cut_short.id().clone(), older)],
+            "{newer}"
+        );
+        let offered = store
+            .latest_unfinished()
+            .map(|found| found.map(|(show, _)| show.id().clone()));
+        assert!(
+            matches!(offered, Err(ShowError::Newer { .. })),
+            "not the show cut short before it: {offered:?}"
+        );
+    }
 }
 
 #[test]
@@ -1106,7 +1187,12 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
         .list()
         .unwrap()
         .into_iter()
-        .map(|entry| (entry.id, entry.ended.is_some()))
+        .map(|entry| {
+            (
+                entry.id,
+                matches!(entry.read, Listed::Show { ended: Some(_), .. }),
+            )
+        })
         .collect();
     assert_eq!(
         listed,
@@ -1116,6 +1202,26 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
             (crashed.id().clone(), false)
         ]
     );
+    // Newer still, shows a newer version wrote in a log of this format,
+    // that ended: one that ran a plan in a newer format, and one of this
+    // version's that a newer version picked up and edited. Whether they
+    // ended is read all the same, and they are passed over as ended.
+    let mut ran = start(4 * 86_400);
+    ran.record(at(4 * 86_400 + 5), EventKind::Ended).unwrap();
+    let mut edited = start(5 * 86_400);
+    edited
+        .edit(
+            at(5 * 86_400 + 1),
+            PlanCommand::SetTitle {
+                title: "Evening".into(),
+            },
+        )
+        .unwrap();
+    edited.record(at(5 * 86_400 + 5), EventKind::Ended).unwrap();
+    for (newer, line) in [(ran, 0), (edited, 1)] {
+        let log = String::from_utf8(newer.to_jsonl().unwrap()).unwrap();
+        std::fs::write(store.path_of(newer.id()), newer_plan_on(&log, line)).unwrap();
+    }
     let (found, report) = store.latest_unfinished().unwrap().unwrap();
     assert_eq!(found.id(), crashed.id());
     assert!(report.is_clean());
@@ -1241,15 +1347,23 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
     let header = bytes.iter().position(|b| *b == b'\n').unwrap() + 1;
     for cut in 0..=bytes.len() {
         match Show::from_jsonl(&bytes[..cut]) {
-            Err(ShowError::NotAShow(_)) => assert!(cut < header, "cut at {cut}"),
+            // The header is read once all of it is in, with its newline
+            // or without.
+            Err(ShowError::NotAShow(_)) => assert!(cut + 1 < header, "cut at {cut}"),
             Err(other) => panic!("cut at {cut}: {other}"),
             Ok((read, report)) => {
-                assert!(cut >= header);
+                assert!(cut + 1 >= header, "cut at {cut}");
                 assert!(report.bad.is_empty(), "cut at {cut}: {report:?}");
-                let kept = read.events().len();
-                assert_eq!(read.events(), &show.events()[..kept]);
-                let whole = bytes[..cut].ends_with(b"\n");
-                assert_eq!(report.torn, !whole, "cut at {cut}");
+                // An event is kept once all of its line is in, with its
+                // newline or without: only a line cut partway is torn.
+                let kept = bytes[header..]
+                    .iter()
+                    .take(cut + 1 - header)
+                    .filter(|b| **b == b'\n')
+                    .count();
+                assert_eq!(read.events(), &show.events()[..kept], "cut at {cut}");
+                let at_an_end = bytes[..cut].ends_with(b"\n") || bytes.get(cut) == Some(&b'\n');
+                assert_eq!(report.torn, !at_an_end, "cut at {cut}");
             }
         }
     }

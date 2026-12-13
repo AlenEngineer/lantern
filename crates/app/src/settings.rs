@@ -1449,7 +1449,7 @@ impl App {
                 hinted(
                     p,
                     wide_label("Keep the screens on"),
-                    "While a service runs or something is on the projector, the desktop is asked not to dim or lock.".to_string(),
+                    "While a show of a plan runs, something is on the projector, or the stage is up in front of the room, the desktop is asked not to dim or lock.".to_string(),
                     iced::widget::tooltip::Position::Bottom,
                 ),
                 awake,
@@ -1465,7 +1465,7 @@ impl App {
                 hinted(
                     p,
                     wide_label("As showing starts, run"),
-                    "A command, such as the one that turns on do-not-disturb, run as a service starts or the stage window opens. Lantern already asks the desktop to hold notifications; this is for a desktop that can't be asked that way.".to_string(),
+                    "A command, such as the one that turns on do-not-disturb, run as a show of a plan starts or the stage goes up in front of the room. Lantern already asks the desktop to hold notifications; this is for a desktop that can't be asked that way.".to_string(),
                     iced::widget::tooltip::Position::Bottom,
                 ),
                 field(p, "makoctl mode -a dnd", &draft.on_service_start, Edit::ServiceStart)
@@ -1477,7 +1477,7 @@ impl App {
                 hinted(
                     p,
                     wide_label("As showing ends, run"),
-                    "Run once no service runs and the stage window is closed, or as Lantern closes before then.".to_string(),
+                    "Run once no show of a plan runs and the stage is no longer up in front of the room, or as Lantern closes before then.".to_string(),
                     iced::widget::tooltip::Position::Bottom,
                 ),
                 field(p, "makoctl mode -r dnd", &draft.on_service_end, Edit::ServiceEnd)

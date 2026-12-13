@@ -28,6 +28,7 @@ use crate::timing::TimeOfDay;
 
 pub use command::{PlanCommand, PlanCommandError, PlanDelta, PlanEffect};
 pub use lantern_showman::Layout;
+pub(crate) use persist::newer_schema;
 pub use persist::{CURRENT_SCHEMA_VERSION, LEGACY_SCHEMA_VERSION};
 pub use report::{DepthClamped, DroppedSpan, LastCleared, SettleReport, SpanDropped};
 pub use step::{Action, Fade, Meets, Picture, Step, StepId, StepSound};
