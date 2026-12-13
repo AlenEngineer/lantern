@@ -205,6 +205,12 @@ impl Scene {
         }
     }
 
+    /// Whether it is in frames the stage hasn't counted yet: a document
+    /// still being read.
+    pub fn uncounted(&self) -> bool {
+        matches!(self.media, Media::Frames { count: None, .. })
+    }
+
     /// The text of the current frame, for inline text, split only at blank
     /// lines. A stage that measures uses [`Scene::text_fitting`].
     pub fn text(&self) -> Option<String> {

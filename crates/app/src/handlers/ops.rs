@@ -52,8 +52,26 @@ impl App {
     /// [`next_press`](Self::next_press) says it does, as the Next button,
     /// the call to action and the preview say it.
     pub(crate) fn press_next(&mut self) -> Task<Message> {
+        self.next_by(false)
+    }
+
+    /// The plan going on by itself, its step's time up or cut off at its
+    /// time of day ([`go_on`](Self::go_on)): what the clicker's press does,
+    /// except that a document whose pages the stage hasn't counted yet is
+    /// the one page its step's time was given to. It goes on rather than
+    /// turn to a page that may not be there (#471).
+    pub(crate) fn go_on_by_itself(&mut self) -> Task<Message> {
+        // In a rehearsal, as Space does.
+        if self.service.rehearsal.is_some() {
+            return self.rehearse_next();
+        }
+        self.next_by(true)
+    }
+
+    /// Next, from the clicker or `by_itself`.
+    fn next_by(&mut self, by_itself: bool) -> Task<Message> {
         let engine = self.engine.0.clone();
-        match self.next_press() {
+        match self.next_press_as(by_itself) {
             // A service cut short is picked up where it was: what was on
             // goes back on, at its slide, a video paused where it was.
             NextPress::PickUp => {
@@ -107,7 +125,10 @@ impl App {
             | NextPress::Begin
             | NextPress::Step(_)
             | NextPress::End => {
-                let moved = engine.next();
+                let moved = match by_itself {
+                    true => engine.go_on_by_itself(),
+                    false => engine.next(),
+                };
                 self.moved_on(moved)
             }
         }

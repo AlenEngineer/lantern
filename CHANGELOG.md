@@ -1156,6 +1156,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   2, as it does once its pages show. While Lantern was still making the
   pages, it took the file for a single page: it went on to the plan's next
   step, skipping them, or, for one shown off the plan, back to the plan.
+  A step that goes on by itself still goes on when its time is up: it
+  turns no page of a file whose pages are still being made.
 
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was

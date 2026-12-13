@@ -65,6 +65,13 @@ impl App {
 
     /// What the next press does now.
     pub(crate) fn next_press(&self) -> NextPress {
+        self.next_press_as(false)
+    }
+
+    /// What Next does now: the clicker's press, or `by_itself` the plan
+    /// going on by itself, to which a document whose pages aren't counted
+    /// yet is one page ([`Engine::go_on_by_itself`](lantern_engine::Engine::go_on_by_itself)).
+    pub(crate) fn next_press_as(&self, by_itself: bool) -> NextPress {
         let engine = &self.engine.0;
         if self.service.mode == crate::mode::Mode::Show && engine.waits_to_pick_up() {
             return NextPress::PickUp;
@@ -81,7 +88,10 @@ impl App {
         if self.stage.blackout {
             return NextPress::Lift;
         }
-        if let Some(scene) = self.stage.picture().filter(|scene| scene.has_next_frame()) {
+        let turns = |scene: &&lantern_engine::Scene| {
+            scene.has_next_frame() && !(by_itself && scene.uncounted())
+        };
+        if let Some(scene) = self.stage.picture().filter(turns) {
             return NextPress::Frame {
                 unit: unit(&scene.resource),
                 number: scene.frame() + 2,

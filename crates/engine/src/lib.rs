@@ -805,11 +805,27 @@ impl Engine {
     /// it has faded ([`faded`](Self::faded)). Pressed again while it
     /// fades, it goes on at once.
     pub fn next(&self) -> Moved {
+        self.step_on(true)
+    }
+
+    /// The plan going on by itself, a step's time up or a repeat cut off
+    /// at its time of day: as [`next`](Self::next), except that a document
+    /// whose pages the stage hasn't counted yet is one page, the one its
+    /// step's time was given to. It goes on, rather than turn to a page
+    /// that may not be there and couldn't show yet (#471).
+    pub fn go_on_by_itself(&self) -> Moved {
+        self.step_on(false)
+    }
+
+    /// [`next`](Self::next); `uncounted`: whether it turns a page of a
+    /// document the stage hasn't counted yet.
+    fn step_on(&self, uncounted: bool) -> Moved {
         self.operate(Doing::Plan, |act, stage| {
             if lift(stage) {
                 return Moved::Lifted;
             }
-            if stage.next_frame() {
+            let turns = uncounted || stage.state().picture().is_none_or(|on| !on.uncounted());
+            if turns && stage.next_frame() {
                 return Moved::Frame(current_frame(stage));
             }
             if stage.state().fading_out.is_none()

@@ -15,7 +15,6 @@ use lantern_engine::{
 };
 
 use crate::dashboard::SEARCH_BOX;
-use crate::keys::Op;
 use crate::media::{deck, yt_titles};
 use crate::output::pages::PageReady;
 use crate::plan::files;
@@ -501,7 +500,7 @@ impl App {
         // off when the time comes.
         let cut = self.plays_a_plan() && self.engine.0.cut_now();
         if cut || self.goes_on_in().is_some_and(|left| left.is_zero()) {
-            return self.op(Op::Next);
+            return self.go_on_by_itself();
         }
         Task::none()
     }
