@@ -1156,8 +1156,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   newer Lantern kept. It can't read the newer one, and took it for no
   service at all, so after a crash in a newer Lantern an older one picked
   up the service before it. Now it picks up none, and its log says why. A
-  service whose plan is in a newer format counts as a newer Lantern's
-  too.
+  service whose plan is in a newer format, or that a newer Lantern changed
+  during the service, counts as a newer Lantern's too: one it changed was
+  picked up as it was before the changes.
 
 - After a crash, Lantern picks a service up at its last press even when
   the last line of the service's log lost only its newline. That line was
