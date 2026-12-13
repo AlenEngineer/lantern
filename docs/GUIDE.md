@@ -877,10 +877,10 @@ on_service_end = "dunstctl set-paused false"
 
 They run in `sh`, one at a time in the order they were asked for: each
 waits for the one before it to end, for up to 5 seconds, so closing and
-opening the stage quickly can't leave them out of order. The dashboard
-never waits for them, except as Lantern quits: the end command then
-waits its turn before Lantern closes. If Lantern is killed mid-service,
-the end command never runs.
+opening the stage quickly can't leave them out of order. Lantern never
+waits for them: as you quit, its windows go at once, and the end command
+still runs in its turn, after a start command that hasn't ended yet. If
+Lantern is killed mid-service, the end command never runs.
 
 Lantern can't keep a popup off one screen by itself: on Wayland a
 notification daemon draws on a layer of its own, and most put it above

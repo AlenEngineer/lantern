@@ -179,15 +179,7 @@ impl App {
         let awake = !self.config.no_keep_awake && self.projector_in_use();
         self.windows.desktop.keep_awake(awake);
         let quiet = self.plays_a_plan() || self.stage_up();
-        if self.windows.desktop.keep_quiet(quiet) {
-            let command = match quiet {
-                true => &self.config.on_service_start,
-                false => &self.config.on_service_end,
-            };
-            if let Some(command) = command {
-                self.windows.desktop.run(command);
-            }
-        }
+        self.windows.desktop.keep_quiet(quiet, &self.config);
     }
 
     /// Whether the projector is in use: a show of a plan runs, something
@@ -207,12 +199,14 @@ impl App {
                 || self.windows.stage == self.windows.stage_used)
     }
 
-    /// Lantern is closing: the plan's last changes are saved, and what a
-    /// running service asked of the desktop by a command is taken back by
-    /// its other command. What was asked over the bus ends with the
-    /// connection. Changes that can't be saved were asked about when the
-    /// dashboard was asked to close; closed without asking, they are lost
-    /// and the log says so.
+    /// Lantern is closing: the plan's last changes are saved, and what was
+    /// held from the desktop is let go. What was asked over the bus ends
+    /// with the connection; what was asked by a command is taken back by
+    /// the end command. Its windows go at once: the end command waits its
+    /// turn after them, and Lantern's process ends once it has started
+    /// (`ended`, in main.rs). Changes that can't be saved were asked about
+    /// when the dashboard was asked to close; closed without asking, they
+    /// are lost and the log says so.
     pub(crate) fn leave(&mut self) -> Task<Message> {
         self.windows.leaving = true;
         // A name still being typed is kept, as Enter would.
@@ -240,11 +234,7 @@ impl App {
             log("plans: the plan's last changes couldn't be saved on closing");
         }
         self.windows.desktop.keep_awake(false);
-        if self.windows.desktop.keep_quiet(false)
-            && let Some(command) = &self.config.on_service_end
-        {
-            self.windows.desktop.run_last(command);
-        }
+        self.windows.desktop.keep_quiet(false, &self.config);
         iced::exit()
     }
 
