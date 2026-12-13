@@ -210,7 +210,7 @@ fn day_of(at: SystemTime) -> NaiveDate {
 #[cfg(test)]
 mod tests {
     use lantern_engine::{
-        EventKind, Kind, Location, Plan, PlanRef, Resource, Show, StepId, TakenFrom,
+        EventKind, Kind, Location, Plan, PlanCommand, PlanRef, Resource, Show, StepId, TakenFrom,
     };
 
     use super::*;
@@ -296,6 +296,53 @@ mod tests {
         let usage = Usage::open(dir.path(), &shows);
         assert_eq!(usage.times(&filled.id), 0);
         assert_eq!(usage.times(&chosen.id), 1);
+    }
+
+    #[test]
+    fn what_a_service_a_newer_lantern_ran_or_changed_took_is_used() {
+        let (hymn, psalm) = (thing("local:Himno 99"), thing("local:Salmo 23"));
+        let took = |resource: &Resource| EventKind::Took {
+            resource: resource.clone(),
+            step: None,
+            from: TakenFrom::Search,
+            frame: 0,
+        };
+        // The lines whose plans a newer Lantern saved: only the edit's, in a
+        // service of this version's that it picked up and changed between
+        // the two takes; every one, in a service it ran.
+        for newer in [&[2][..], &[0, 2]] {
+            let dir = tempfile::tempdir().unwrap();
+            let shows = ShowStore::new(dir.path().join("shows"));
+            let at = noon("2026-11-07");
+            let show = Show::new(at, Some(PlanRef::new(None, Plan::new("Sunday")))).unwrap();
+            let mut recording = shows.create(show).unwrap();
+            recording.record(at, took(&hymn)).unwrap();
+            let title = PlanCommand::SetTitle {
+                title: "Evening".into(),
+            };
+            recording.edit(at, title).unwrap();
+            recording.record(at, took(&psalm)).unwrap();
+            recording.record(at, EventKind::Ended).unwrap();
+            let file = recording.path().unwrap().to_owned();
+            drop(recording);
+            let log: String = std::fs::read_to_string(&file)
+                .unwrap()
+                .split_inclusive('\n')
+                .enumerate()
+                .map(|(line, text)| {
+                    if newer.contains(&line) {
+                        text.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1)
+                    } else {
+                        text.to_owned()
+                    }
+                })
+                .collect();
+            std::fs::write(&file, log).unwrap();
+
+            let usage = Usage::open(dir.path(), &shows);
+            assert_eq!(usage.times(&hymn.id), 1, "newer plans on lines {newer:?}");
+            assert_eq!(usage.times(&psalm.id), 1, "newer plans on lines {newer:?}");
+        }
     }
 
     #[test]
