@@ -9,7 +9,8 @@ use std::time::SystemTime;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
-use crate::{CURRENT_SCHEMA_VERSION, PlanCommand};
+use crate::PlanCommand;
+use crate::plan::newer_schema;
 
 use super::{
     Answer, EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId,
@@ -28,11 +29,11 @@ pub enum ShowError {
     /// or not a show's header.
     #[error("not a show log: {0}")]
     NotAShow(String),
-    /// The file was written by a newer version: the log, or the plan its
-    /// header holds, is in a format this one doesn't know.
+    /// The file was written by a newer version: the log, or a plan in it
+    /// (the header's or an edit's), is in a format this one doesn't know.
     #[error("the show is in a newer format ({found}); open it with a newer version")]
     Newer {
-        /// The format it says it is in: the log's, or its plan's.
+        /// The format it says it is in: the log's, or a plan's.
         found: u64,
     },
     /// A show with this id already has a file.
@@ -60,7 +61,7 @@ pub struct BadLine {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadReport {
     /// Lines that are not an event this show can take: garbled (an edit
-    /// whose plan doesn't read included), or refused (an event after the
+    /// whose plan is damaged included), or refused (an event after the
     /// end other than an answer, an edit in a show that runs no plan).
     pub bad: Vec<BadLine>,
     /// Whether the file ended partway through a line, as a crash while
@@ -98,7 +99,8 @@ struct HeaderOut<'a> {
 impl Show {
     /// Reads a show from the bytes of its file. Lines that are not events
     /// it can take, and a last line cut off partway, are passed over and
-    /// reported; only a missing or unreadable header fails it.
+    /// reported; only a missing or unreadable header, or a log or a plan
+    /// in it a newer version wrote ([`ShowError::Newer`]), fails it.
     pub fn from_jsonl(bytes: &[u8]) -> Result<(Show, ReadReport), ShowError> {
         read(bytes).map(|(show, report, _)| (show, report))
     }
@@ -121,7 +123,8 @@ impl Show {
 
 /// The show in `bytes`, what was passed over, and how many bytes of whole
 /// lines there are: the rest is a line cut off partway. A last line that
-/// is all there but its newline is whole.
+/// is all there but its newline is whole. Refused where a newer version
+/// wrote the log, or a plan in it.
 fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
     let ended = bytes
         .iter()
@@ -146,6 +149,11 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
             continue;
         }
         let event = serde_json::from_slice::<ShowEvent>(line).map_err(|e| e.to_string());
+        if event.is_err()
+            && let Some(found) = newer_plan(line)
+        {
+            return Err(ShowError::Newer { found });
+        }
         if let Err(why) = event.and_then(|event| show.apply(event).map_err(|e| e.to_string())) {
             report.bad.push(BadLine {
                 line: index + 1,
@@ -171,15 +179,19 @@ fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
     if format > u64::from(SHOW_FORMAT_VERSION) {
         return Err(ShowError::Newer { found: format });
     }
-    // A plan in a format newer than this version reads was written by a
-    // newer version too, whatever the log's own format.
-    let plan = value
-        .pointer("/plan/plan/schema_version")
-        .and_then(serde_json::Value::as_u64);
-    if let Some(found) = plan.filter(|found| *found > u64::from(CURRENT_SCHEMA_VERSION)) {
+    // A plan a newer version saved, here or in an edit, makes the show a
+    // newer version's whatever the log's own format (ADR 11).
+    if let Some(found) = value.pointer("/plan/plan").and_then(newer_schema) {
         return Err(ShowError::Newer { found });
     }
     serde_json::from_value(value).map_err(|e| not(e.to_string()))
+}
+
+/// The version the plan on an event's `line`, an edit's, says it is in,
+/// where a newer version saved it: such a line is no garbled one.
+fn newer_plan(line: &[u8]) -> Option<u64> {
+    let event: serde_json::Value = serde_json::from_slice(line).ok()?;
+    newer_schema(event.get("plan")?)
 }
 
 /// `value` as one line of JSON, with its newline.

@@ -17,23 +17,33 @@ pub(super) fn legacy_version() -> u32 {
     LEGACY_SCHEMA_VERSION
 }
 
-/// The version `saved` says it is in, checked: refused where it is one
-/// this version doesn't read. A version that isn't a number is left for
-/// reading the plan to refuse.
-fn check_version(saved: &serde_json::Value) -> Result<(), PlanError> {
-    let Some(found) = saved
+/// The version `saved`, a plan as its file holds it, says it is in, where
+/// that is newer than this version reads: a plan a newer version saved,
+/// whether in its own file or in a show's log.
+pub(crate) fn newer_schema(saved: &serde_json::Value) -> Option<u64> {
+    version(saved).filter(|found| *found > u64::from(CURRENT_SCHEMA_VERSION))
+}
+
+/// The version `saved` says it is in, where it says one as a number.
+fn version(saved: &serde_json::Value) -> Option<u64> {
+    saved
         .get("schema_version")
         .and_then(serde_json::Value::as_u64)
-    else {
-        return Ok(());
-    };
-    if (1..=u64::from(CURRENT_SCHEMA_VERSION)).contains(&found) {
-        return Ok(());
+}
+
+/// The version `saved` says it is in, checked: refused where it is one
+/// this version doesn't read, a newer one ([`newer_schema`]) or 0, which
+/// no plan is in. A version that isn't a number is left for reading the
+/// plan to refuse.
+fn check_version(saved: &serde_json::Value) -> Result<(), PlanError> {
+    let none = version(saved).filter(|found| *found == 0);
+    match newer_schema(saved).or(none) {
+        Some(found) => Err(PlanError::UnknownVersion {
+            found,
+            supported: CURRENT_SCHEMA_VERSION,
+        }),
+        None => Ok(()),
     }
-    Err(PlanError::UnknownVersion {
-        found,
-        supported: CURRENT_SCHEMA_VERSION,
-    })
 }
 
 /// In a plan saved before there were spans, a section could end at a
