@@ -489,18 +489,63 @@ mod tests {
         assert!(offers_ctrl_z(&app), "and Undo take offers Ctrl+Z");
         letter(&mut app, "z", CTRL);
         assert_eq!(on(&app).as_deref(), Some("Verse"), "which takes it off");
+
+        // Text the operator didn't type in this stretch holds nothing: a
+        // search left from planning when the show starts, and the query a
+        // slot for searching put in the box, still there once the slot is
+        // passed with nothing picked. Ctrl+Z puts back what was on before.
+        for (left, slot) in [
+            ("a search left from planning", false),
+            ("a slot's own query", true),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let mut app = crate::handlers::tests::app(home.path());
+            app.engine.0.edit_plan(|plan| {
+                plan.show(words("Welcome"));
+                if slot {
+                    plan.live("Request", Some(lantern_engine::Query::new("hymn")));
+                }
+                plan.show(words("Verse"));
+            });
+            if !slot {
+                let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+            }
+            let _ = app.start_service();
+            if app.service.starting.is_some() {
+                let _ = app.update(Message::Mode(crate::mode::ModeMsg::StartAnyway));
+            }
+            for _ in 0..2 + usize::from(slot) {
+                named(&mut app, Named::PageDown, NONE);
+                app.stage = app.engine.0.stage();
+            }
+            assert_eq!(on(&app).as_deref(), Some("Verse"), "{left}: on to Verse");
+            assert_eq!(app.searching.search.query, "hymn", "{left} is in the box");
+            assert!(
+                offers_ctrl_z(&app),
+                "Undo take offers Ctrl+Z with {left} in the box"
+            );
+            letter(&mut app, "z", CTRL);
+            assert_eq!(
+                on(&app).as_deref(),
+                Some("Welcome"),
+                "put back with {left} in the box"
+            );
+        }
+    }
+
+    /// Words of one slide, called `title`.
+    fn words(title: &str) -> Resource {
+        let source = SourceId::new("test").unwrap();
+        let id = ResourceId::new(&source, title);
+        Resource::new(id, title, Kind::Text, Location::Inline(title.into()))
     }
 
     /// A show with no plan, "Welcome" and then "Verse" shown, as the
     /// dashboard sees it.
     fn shown(home: &std::path::Path) -> App {
         let mut app = booted(home);
-        let source = SourceId::new("test").unwrap();
         for title in ["Welcome", "Verse"] {
-            let id = ResourceId::new(&source, title);
-            let words = Location::Inline(title.into());
-            let resource = Resource::new(id, title, Kind::Text, words);
-            app.engine.0.show_now(Arc::new(resource));
+            app.engine.0.show_now(Arc::new(words(title)));
         }
         app.stage = app.engine.0.stage();
         app
