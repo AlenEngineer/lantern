@@ -170,7 +170,7 @@ fn a_service_cut_short_comes_back_waiting_at_its_slide_with_its_clock() {
 
     // Ended, it is not offered again.
     end(&mut app);
-    assert!(app.engine.0.unfinished_show().is_none());
+    assert!(app.engine.0.unfinished_show().unwrap().is_none());
     let again = booted(after.path());
     assert!(again.unplanned(), "a show with no plan, as Lantern opens");
     assert!(!again.engine.0.waits_to_pick_up());
@@ -254,7 +254,10 @@ fn a_show_with_no_plan_is_a_show_of_its_own_from_entering_it_to_leaving_it() {
 
     let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
     assert!(app.engine.0.show_id().is_none());
-    assert!(app.engine.0.unfinished_show().is_none(), "it ended");
+    assert!(
+        app.engine.0.unfinished_show().unwrap().is_none(),
+        "it ended"
+    );
     let names = |home: &Path| -> Vec<String> {
         std::fs::read_dir(shows(home))
             .unwrap()

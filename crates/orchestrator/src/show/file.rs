@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
-use crate::PlanCommand;
+use crate::{CURRENT_SCHEMA_VERSION, PlanCommand};
 
 use super::{
     Answer, EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId,
@@ -28,11 +28,11 @@ pub enum ShowError {
     /// or not a show's header.
     #[error("not a show log: {0}")]
     NotAShow(String),
-    /// The file was written by a newer version, in a format this one
-    /// doesn't know.
-    #[error("the show log is in a newer format ({found}); open it with a newer version")]
+    /// The file was written by a newer version: the log, or the plan its
+    /// header holds, is in a format this one doesn't know.
+    #[error("the show is in a newer format ({found}); open it with a newer version")]
     Newer {
-        /// The format the file says it is in.
+        /// The format it says it is in: the log's, or its plan's.
         found: u64,
     },
     /// A show with this id already has a file.
@@ -170,6 +170,14 @@ fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
     }
     if format > u64::from(SHOW_FORMAT_VERSION) {
         return Err(ShowError::Newer { found: format });
+    }
+    // A plan in a format newer than this version reads was written by a
+    // newer version too, whatever the log's own format.
+    let plan = value
+        .pointer("/plan/plan/schema_version")
+        .and_then(serde_json::Value::as_u64);
+    if let Some(found) = plan.filter(|found| *found > u64::from(CURRENT_SCHEMA_VERSION)) {
+        return Err(ShowError::Newer { found });
     }
     serde_json::from_value(value).map_err(|e| not(e.to_string()))
 }
@@ -481,22 +489,27 @@ impl ShowStore {
         Ok(ids)
     }
 
-    /// The shows in the folder, newest first. A file that can't be read
-    /// as a show is left out.
+    /// The shows in the folder, newest first, a show a newer version
+    /// wrote among them ([`Listed::Newer`]). Any other file that can't be
+    /// read as a show is left out.
     pub fn list(&self) -> Result<Vec<ShowEntry>, ShowError> {
         Ok(self
             .ids()?
             .into_iter()
             .filter_map(|id| {
-                let (show, _) = self.open(&id).ok()?;
-                Some(ShowEntry {
-                    path: self.path_of(&id),
-                    id,
-                    read: Listed::Show {
+                let read = match self.open(&id) {
+                    Ok((show, _)) => Listed::Show {
                         started: show.started(),
                         title: show.plan_ref().map(|plan| plan.title().to_owned()),
                         ended: show.ended(),
                     },
+                    Err(ShowError::Newer { .. }) => Listed::Newer,
+                    Err(_) => return None,
+                };
+                Some(ShowEntry {
+                    path: self.path_of(&id),
+                    id,
+                    read,
                 })
             })
             .collect())
@@ -530,12 +543,19 @@ impl ShowStore {
     /// passed over. It may be old, or still being recorded by another
     /// Lantern ([`resume`](Self::resume) says so): whoever offers to go on
     /// with it decides by when it started.
+    ///
+    /// Refused with [`ShowError::Newer`] where a show a newer version
+    /// wrote comes first: whether it ended can't be read here, so no
+    /// older show is offered in its place.
     pub fn latest_unfinished(&self) -> Result<Option<(Show, ReadReport)>, ShowError> {
-        Ok(self
-            .ids()?
-            .iter()
-            .filter_map(|id| self.open(id).ok())
-            .find(|(show, _)| !show.is_ended()))
+        for id in self.ids()? {
+            match self.open(&id) {
+                Ok((show, report)) if !show.is_ended() => return Ok(Some((show, report))),
+                Err(newer @ ShowError::Newer { .. }) => return Err(newer),
+                _ => {}
+            }
+        }
+        Ok(None)
     }
 }
 

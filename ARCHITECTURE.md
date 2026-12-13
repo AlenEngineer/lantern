@@ -280,11 +280,15 @@ and each event is kept as its line reads back. It holds a lock on
 the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
 being written; `latest_unfinished` finds the newest show without an `Ended`
-to recover after a crash, and `resume` cuts a torn last line away before
+to recover after a crash, and stops at a show a newer version wrote
+(`ShowError::Newer`, a log or a plan in a newer format), whose end it can't
+read, so it never offers an older show in its place; `list` lists such a
+show as `Listed::Newer`. `resume` cuts a torn last line away before
 recording on. A last line that lost only its newline is whole: it is read,
-and `resume` gives it its newline back. `waiting` lists the ended shows whose copy's changes aren't
-answered yet (`Show::waits_for_answer`), reading every show file in full,
-and `answer` appends an answer to one no recording holds.
+and `resume` gives it its newline back. `waiting` lists the ended shows
+whose copy's changes aren't answered yet (`Show::waits_for_answer`),
+reading every show file in full, and `answer` appends an answer to one no
+recording holds.
 
 Two things the app shows are worked out here, with no screen in them:
 **`fill`** chooses, from lengths alone, the things that come to the time
@@ -398,7 +402,9 @@ kept in memory only, so rehearsing and looking at things leave no trace.
   come from the show. A file that can't be written stops being written,
   and the service goes on in memory (`show_trouble`).
 - `end_show` records `Ended`.
-- `unfinished_show` and `resume_show` take up a service a crash cut short.
+- `unfinished_show` and `resume_show` take up a service a crash cut short;
+  `unfinished_show` refuses with `ShowError::Newer` where a newer version's
+  service comes first.
   A timeline that was playing is recorded paused where the log last knew
   it to be (the time of its last event): the time down is no play. While
   something plays, `report` writes down the point it has reached each

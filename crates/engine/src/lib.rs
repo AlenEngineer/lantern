@@ -625,12 +625,18 @@ impl Engine {
     }
 
     /// The newest service that never ended, as a crash leaves it, kept
-    /// where services are ([`keep_shows`](Self::keep_shows)).
-    pub fn unfinished_show(&self) -> Option<Show> {
-        let store = self.show_store()?;
+    /// where services are ([`keep_shows`](Self::keep_shows)). Refused
+    /// where their folder can't be read, and with [`ShowError::Newer`]
+    /// where the newest that may not have ended was kept by a newer
+    /// version: it can't be picked up here, and no older one is offered
+    /// in its place.
+    pub fn unfinished_show(&self) -> Result<Option<Show>, ShowError> {
+        let Some(store) = self.show_store() else {
+            return Ok(None);
+        };
         let running = self.show_id();
-        let (show, _) = store.latest_unfinished().ok().flatten()?;
-        (Some(show.id()) != running.as_ref()).then_some(show)
+        let found = store.latest_unfinished()?.map(|(show, _)| show);
+        Ok(found.filter(|show| Some(show.id()) != running.as_ref()))
     }
 
     /// Whether a service of a plan someone made runs: not one with no

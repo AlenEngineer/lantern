@@ -325,10 +325,17 @@ impl App {
 
     /// At startup: if a service never ended, as a crash leaves it,
     /// Lantern comes back in it, its plan as its show left it, waiting
-    /// at its place. Nothing is shown until the operator says so.
+    /// at its place. Nothing is shown until the operator says so. A
+    /// newer Lantern's service can't be read here: the log says so, and
+    /// Lantern comes back in no older one in its place.
     pub(crate) fn find_unfinished(&mut self) {
-        let Some(show) = self.engine.0.unfinished_show() else {
-            return;
+        let show = match self.engine.0.unfinished_show() {
+            Ok(Some(show)) => show,
+            Ok(None) => return,
+            Err(err) => {
+                log(format!("mode: no service cut short is picked up: {err}"));
+                return;
+            }
         };
         let plan = show.plan_ref();
         // The plan it ran is the one open, for planning once it ends.
