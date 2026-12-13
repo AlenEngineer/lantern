@@ -1163,7 +1163,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   caret leaves the find box, they undo and redo as before. The rule is
   the key's: whatever is moved onto Ctrl+Z, Ctrl+Shift+Z, Ctrl+A, C, X or
   V waits the same way, undo moved to another key doesn't wait, and
-  Settings says which keys wait.
+  Settings says which keys wait, and in which box.
 
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was

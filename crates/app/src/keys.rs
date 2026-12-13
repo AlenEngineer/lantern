@@ -325,8 +325,22 @@ impl Action {
     /// Whether, on `key`, it waits while a search is typed: as the arrows
     /// do ([`When::EmptySearch`]), or as any key the box edits with does
     /// ([`TEXT_BOX_KEYS`]).
-    pub fn waits_on(&self, key: Bind) -> bool {
+    fn waits_on(&self, key: Bind) -> bool {
         self.when == When::EmptySearch || key.edits_typing()
+    }
+
+    /// What it does on `key`, for the settings. Where it waits
+    /// ([`Action::waits_on`]) it says in which box: the library's find box
+    /// holds only the keys a text box edits with ([`crate::ui::typing`]).
+    pub fn about_on(&self, key: Bind) -> String {
+        match (self.waits_on(key), key.edits_typing()) {
+            (true, true) => format!(
+                "{} (not while typing in the search or find box)",
+                self.about
+            ),
+            (true, false) => format!("{} (not while typing in the search box)", self.about),
+            (false, _) => self.about.to_string(),
+        }
     }
 }
 
