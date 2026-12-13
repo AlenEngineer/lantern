@@ -637,6 +637,7 @@ impl App {
             self.motion.went_on(was_at);
             self.service.road_rows.went_on();
             self.service.reading = true;
+            self.went_on();
         }
         // The road drawn again (the settings closed, the plan locked
         // again) is laid out from its top: what is on goes back to the line.

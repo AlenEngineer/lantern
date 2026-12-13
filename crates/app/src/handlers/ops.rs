@@ -107,27 +107,10 @@ impl App {
             | NextPress::Begin
             | NextPress::Step(_)
             | NextPress::End => {
-                let moved = engine.next();
-                self.moved_on(moved)
+                engine.next();
+                Task::batch([self.preload(), self.arrive()])
             }
         }
-    }
-
-    /// After the plan was moved by a press: the step that was being
-    /// looked at lets go if the plan went on, or began to as the step
-    /// fades out, so the row on stage is the only one lit and Up next
-    /// shows what follows. A step going on by itself leaves the selection
-    /// alone: it may be mid-edit.
-    fn moved_on(&mut self, moved: lantern_engine::Moved) -> Task<Message> {
-        if matches!(
-            moved,
-            lantern_engine::Moved::Step(_) | lantern_engine::Moved::FadingOut(_)
-        ) && self.selected.take().is_some()
-            && self.searching.search.picked().is_none()
-        {
-            self.engine.0.clear_preview();
-        }
-        Task::batch([self.preload(), self.arrive()])
     }
 
     /// The rows that went from `before` to `after` close up where they
@@ -404,8 +387,8 @@ impl App {
                 return Task::batch([self.preload(), self.arrive()]);
             }
             Op::Prev => {
-                let moved = engine.prev();
-                return self.moved_on(moved);
+                engine.prev();
+                return Task::batch([self.preload(), self.arrive()]);
             }
             Op::PlayPause => {
                 engine.toggle_playback();

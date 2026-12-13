@@ -28,6 +28,31 @@ impl App {
         }
     }
 
+    /// The plan went on to another step, however it went: a press, the
+    /// phone, a fade that ended. A step clicked to look at stays in the
+    /// preview, so what the operator went to see is still there, until
+    /// it is the step that went on. A selection the preview doesn't show
+    /// (one left by an edit, or by a show picked up) lets go, so the row
+    /// on stage is the only one lit. `sync_preview` then takes down what
+    /// the selection had lined up.
+    pub(crate) fn went_on(&mut self) {
+        let now = self.engine.0.current_step().map(|step| step.id);
+        if !self.looked_at() || self.cued().map(|step| step.id) == now {
+            self.selected = None;
+        }
+    }
+
+    /// Whether the preview shows the selected step, as a click on its row
+    /// leaves it: what it shows lined up there, or, for a step that shows
+    /// nothing, the step itself with nothing lined up.
+    fn looked_at(&self) -> bool {
+        match (self.cued_resource(), self.engine.0.stage().preview) {
+            (Some(cued), Some(scene)) => cued.0.shows_same(&scene.resource),
+            (None, None) => self.cued().is_some(),
+            _ => false,
+        }
+    }
+
     /// What the selected step lines up: the resource it shows, if any.
     pub(crate) fn cued_resource(&self) -> Option<Shows> {
         match self.cued()?.action {

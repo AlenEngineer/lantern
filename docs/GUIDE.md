@@ -702,7 +702,8 @@ in it.
 
 Clicking a step selects it and lines it up to look at; Enter (or **Show
 now**, or a double click) puts it on stage and moves the plan there, so
-nothing reaches the projector from a stray single click.
+nothing reaches the projector from a stray single click. In a show it
+stays lined up while the plan goes on, until it is the step that goes on.
 
 **Sections and time.** Split the plan into parts with a time budget, such as
 "Alabanza, 15 min" and "Palabra, 30 min": select a section and click its
