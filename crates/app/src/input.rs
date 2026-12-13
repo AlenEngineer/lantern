@@ -428,9 +428,71 @@ mod tests {
         letter(&mut app, "z", CTRL);
         assert_eq!(app.engine.0.plan().steps().len(), 3, "the copy is undone");
 
-        // In a show Ctrl+Z puts back what was on the projector before.
+        // In a show Ctrl+Z puts back what was on the projector before, but
+        // not while a search is typed: not even once a press gives the
+        // arrows to the stage, as a clicker's that moves nothing or the
+        // Undo take button's does, since typing still adds to the search.
+        let on = |app: &App| {
+            let program = app.engine.0.stage().program;
+            program.map(|scene| scene.resource.title.clone())
+        };
+        let offers_ctrl_z = |app: &App| {
+            app.undo_take_words()
+                .is_some_and(|words| words.ends_with("Ctrl+Z"))
+        };
+        let presses: [(&str, fn(&mut App), &str); 3] = [
+            ("nothing", |_| {}, "Welcome"),
+            (
+                "a clicker press that moves nothing",
+                |app| named(app, Named::PageDown, NONE),
+                "Welcome",
+            ),
+            (
+                "the Undo take button",
+                |app| {
+                    let _ = app.update(crate::dashboard::op(Op::Undo));
+                },
+                "Verse",
+            ),
+        ];
+        for (pressed, press, put_back) in presses {
+            let home = tempfile::tempdir().unwrap();
+            let mut app = shown(home.path());
+            let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+            press(&mut app);
+            let seen = on(&app);
+            edit_the_typed_search(&mut app);
+            assert_eq!(on(&app), seen, "the room sees no change after {pressed}");
+            assert!(
+                !offers_ctrl_z(&app),
+                "Undo take doesn't offer Ctrl+Z after {pressed}"
+            );
+            let _ = app.update(Message::Search(SearchMsg::Query(String::new())));
+            letter(&mut app, "z", CTRL);
+            assert_eq!(
+                on(&app).as_deref(),
+                Some(put_back),
+                "put back after {pressed}"
+            );
+        }
+
+        // Shown with Enter, what the search found spends what was typed:
+        // the next letter starts a new search, and Ctrl+Z takes it off.
         let home = tempfile::tempdir().unwrap();
-        let mut app = booted(home.path());
+        let mut app = shown(home.path());
+        let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+        let _ = app.update(Message::Search(SearchMsg::Picked("dQw4w9WgXcQ".into())));
+        named(&mut app, Named::Enter, NONE);
+        assert_ne!(on(&app).as_deref(), Some("Verse"), "what it found is on");
+        assert!(offers_ctrl_z(&app), "and Undo take offers Ctrl+Z");
+        letter(&mut app, "z", CTRL);
+        assert_eq!(on(&app).as_deref(), Some("Verse"), "which takes it off");
+    }
+
+    /// A show with no plan, "Welcome" and then "Verse" shown, as the
+    /// dashboard sees it.
+    fn shown(home: &std::path::Path) -> App {
+        let mut app = booted(home);
         let source = SourceId::new("test").unwrap();
         for title in ["Welcome", "Verse"] {
             let id = ResourceId::new(&source, title);
@@ -438,20 +500,8 @@ mod tests {
             let resource = Resource::new(id, title, Kind::Text, words);
             app.engine.0.show_now(Arc::new(resource));
         }
-        let on = |app: &App| {
-            let program = app.engine.0.stage().program;
-            program.map(|scene| scene.resource.title.clone())
-        };
-        let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
-        edit_the_typed_search(&mut app);
-        assert_eq!(
-            on(&app).as_deref(),
-            Some("Verse"),
-            "the room sees no change"
-        );
-        let _ = app.update(Message::Search(SearchMsg::Query(String::new())));
-        letter(&mut app, "z", CTRL);
-        assert_eq!(on(&app).as_deref(), Some("Welcome"), "put back");
+        app.stage = app.engine.0.stage();
+        app
     }
 
     #[test]
