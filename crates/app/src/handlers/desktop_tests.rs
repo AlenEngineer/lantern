@@ -51,8 +51,15 @@ fn the_stage_left_up_after_a_service_is_in_front_of_the_room_until_it_is_closed(
     );
     let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
     assert_eq!(held(&app), (true, true), "planning, its stage still up");
-    f7(&mut app);
-    assert_eq!(held(&app), (false, false), "the stage closed by hand");
+    // Closing it is asked twice, as in a show.
+    for _ in 0..2 {
+        f7(&mut app);
+    }
+    assert_eq!(
+        (app.windows.stage, held(&app)),
+        (None, (false, false)),
+        "the stage closed by hand"
+    );
     // Opened again while planning, it is a stage no show has used.
     f7(&mut app);
     assert!(app.windows.stage.is_some());

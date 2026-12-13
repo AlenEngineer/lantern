@@ -158,7 +158,13 @@ fn the_stage_stays_open_after_the_service_until_it_is_closed_by_hand() {
     // Planning goes on: it stays.
     settle(&mut app);
     assert_eq!(app.windows.stage, Some(stage));
-    // One press while planning closes it, and it stays closed.
+    // Closing it while planning is asked twice, as in a show: one stray
+    // F7 would take it from in front of the room. Then it stays closed.
+    let _ = app.update(Message::Key {
+        op: Op::Stage,
+        only_if_empty: false,
+    });
+    assert_eq!(app.windows.stage, Some(stage), "one press only arms");
     let _ = app.update(Message::Key {
         op: Op::Stage,
         only_if_empty: false,
@@ -218,10 +224,12 @@ fn a_stage_let_go_of_while_opening_after_the_service_still_closes() {
     let stage = app.windows.stage.unwrap();
     end(&mut app);
     // Closed by hand before iced said it was open: when it does, it goes.
-    let _ = app.update(Message::Key {
-        op: Op::Stage,
-        only_if_empty: false,
-    });
+    for _ in 0..2 {
+        let _ = app.update(Message::Key {
+            op: Op::Stage,
+            only_if_empty: false,
+        });
+    }
     assert_eq!(app.windows.stage, None);
     assert_eq!(app.windows.role(stage), crate::windows::Role::Stray);
     let task = app.update(Message::Window(crate::windows::WindowMsg::Opened(stage)));
