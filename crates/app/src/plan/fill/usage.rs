@@ -19,7 +19,7 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use chrono::NaiveDate;
-use lantern_engine::{Action, ResourceId, Show, ShowStore};
+use lantern_engine::{Action, ResourceId, Show, ShowError, ShowStore};
 use serde::Deserialize;
 
 /// The days each thing was used on, oldest first.
@@ -148,6 +148,9 @@ impl Usage {
                 for id in ids {
                     match shows.open(&id) {
                         Ok((show, _)) => usage.read_show(&show),
+                        Err(ShowError::Newer {
+                            read: Some(show), ..
+                        }) => usage.read_show(&show),
                         Err(error) => crate::log(format!("usage: show {id} not read: {error}")),
                     }
                 }
