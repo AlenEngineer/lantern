@@ -747,58 +747,81 @@ fn esc(app: &mut App, typing: &mut bool) {
     typing_after(task, typing);
 }
 
-/// Space on the dashboard: the search box types it while it has the
-/// keyboard, as iced's text input does; otherwise the key listener has it.
-fn space(app: &mut App, typing: bool) {
+/// Keys typed on the dashboard, one by one: the search box types each
+/// while it has the keyboard, as iced's text input does; otherwise the
+/// key listener has it. The focus each answer gives or takes is followed.
+fn typed(app: &mut App, typing: &mut bool, text: &str) {
     use iced::keyboard::{Event, Key, Location, Modifiers, key};
-    let message = match typing {
-        true => {
-            let query = format!("{} ", app.searching.search.query);
-            Some(Message::Search(SearchMsg::Query(query)))
-        }
-        false => crate::keys::key_event(
-            iced::Event::Keyboard(Event::KeyPressed {
-                key: Key::Named(key::Named::Space),
-                modified_key: Key::Named(key::Named::Space),
-                physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-                location: Location::Standard,
-                modifiers: Modifiers::empty(),
-                text: Some(" ".into()),
-                repeat: false,
-            }),
-            iced::event::Status::Ignored,
-            iced::window::Id::unique(),
-        ),
-    };
-    let _ = app.update(message.expect("Space is heard"));
-    app.stage = app.engine.0.stage();
+    for c in text.chars() {
+        let message = match *typing {
+            true => {
+                let query = format!("{}{c}", app.searching.search.query);
+                Some(Message::Search(SearchMsg::Query(query)))
+            }
+            false => {
+                let key = match c {
+                    ' ' => Key::Named(key::Named::Space),
+                    c => Key::Character(c.to_string().into()),
+                };
+                crate::keys::key_event(
+                    iced::Event::Keyboard(Event::KeyPressed {
+                        key: key.clone(),
+                        modified_key: key,
+                        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+                        location: Location::Standard,
+                        modifiers: Modifiers::empty(),
+                        text: Some(c.to_string().into()),
+                        repeat: false,
+                    }),
+                    iced::event::Status::Ignored,
+                    iced::window::Id::unique(),
+                )
+            }
+        };
+        let task = app.update(message.expect("the key is heard"));
+        app.stage = app.engine.0.stage();
+        typing_after(task, typing);
+    }
 }
 
 #[test]
-fn space_goes_on_after_esc_lets_go_of_a_step_looked_at() {
+fn after_esc_lets_go_of_a_look_space_goes_on_and_typing_searches() {
     // Its row clicked, or a search typed while it was looked at: Ctrl+K
     // gave the box the keyboard, and the Esc that emptied it kept it.
     for way in ["clicked", "searched"] {
-        let home = tempfile::tempdir().unwrap();
-        let (mut app, [_, _, _, photo]) = four_pictures(home.path());
-        let mut typing = false;
-        look_at(&mut app, photo);
-        if way == "searched" {
-            let search = app.update(Message::Key {
-                op: Op::Search,
-                only_if_empty: false,
-            });
-            typing_after(search, &mut typing);
-            let _ = app.update(Message::Search(SearchMsg::Query("vid".into())));
+        // Then Space, or a search typed with a pause longer than the one
+        // that lets a space between words go (`STRAY`).
+        for then in ["Space", "a search"] {
+            let home = tempfile::tempdir().unwrap();
+            let (mut app, [_, _, _, photo]) = four_pictures(home.path());
+            let mut typing = false;
+            look_at(&mut app, photo);
+            if way == "searched" {
+                let search = app.update(Message::Key {
+                    op: Op::Search,
+                    only_if_empty: false,
+                });
+                typing_after(search, &mut typing);
+                let _ = app.update(Message::Search(SearchMsg::Query("vid".into())));
+                esc(&mut app, &mut typing);
+                assert!(typing, "Esc emptying the box leaves it the keyboard");
+                assert_eq!(app.selected, Some(photo), "and the look");
+            }
             esc(&mut app, &mut typing);
-            assert!(typing, "Esc emptying the box leaves it the keyboard");
-            assert_eq!(app.selected, Some(photo), "and the look");
+            assert_eq!(app.selected, None, "{way}: Esc lets go of it");
+            if then == "Space" {
+                typed(&mut app, &mut typing, " ");
+                assert_eq!(on(&app), Some(("Cross".into(), 0)), "{way}: Space goes on");
+                assert_eq!(app.searching.search.query, "", "{way}: nothing typed");
+            } else {
+                typed(&mut app, &mut typing, "how");
+                std::thread::sleep(super::search::STRAY);
+                typed(&mut app, &mut typing, " great");
+                let still = Some(("Welcome".into(), 0));
+                assert_eq!(on(&app), still, "{way}: typing a search moves nothing");
+                assert_eq!(app.searching.search.query, "how great", "{way}: typed");
+            }
         }
-        esc(&mut app, &mut typing);
-        assert_eq!(app.selected, None, "{way}: Esc lets go of it");
-        space(&mut app, typing);
-        assert_eq!(on(&app), Some(("Cross".into(), 0)), "{way}: Space goes on");
-        assert_eq!(app.searching.search.query, "", "{way}: nothing typed");
     }
 }
 
