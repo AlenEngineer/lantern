@@ -139,6 +139,12 @@ fn main() -> ExitCode {
     .default_font(look::UI)
     .subscription(App::subscription)
     .run();
+    ended(result)
+}
+
+/// Lantern's windows are gone, and so is the app that drew them: how its
+/// process ends.
+fn ended(result: iced::Result) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
