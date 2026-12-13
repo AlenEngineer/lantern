@@ -194,13 +194,18 @@ impl Scene {
         }
     }
 
-    /// Whether there is a frame after the current one. An unknown count
-    /// behaves as one frame.
-    pub fn has_next_frame(&self) -> bool {
+    /// Whether it has frame `n`, counted from 0. An unknown count behaves
+    /// as one frame.
+    pub fn has_frame(&self, n: usize) -> bool {
         match self.media {
-            Media::Frames { frame, count } => frame + 1 < count.map_or(1, NonZeroUsize::get),
+            Media::Frames { count, .. } => n < count.map_or(1, NonZeroUsize::get),
             Media::Timed(_) | Media::Failed { .. } => false,
         }
+    }
+
+    /// Whether there is a frame after the current one.
+    pub fn has_next_frame(&self) -> bool {
+        self.has_frame(self.frame() + 1)
     }
 
     /// The text of the current frame, for inline text, split only at blank

@@ -597,13 +597,14 @@ impl Showman {
 
     /// Jumps to a frame. Returns `false` if it doesn't exist.
     pub fn goto_frame(&mut self, frame: usize) -> bool {
-        match self.state.picture().map(|scene| &scene.media) {
-            Some(Media::Frames { count, .. }) if frame < count.map_or(1, |n| n.get()) => {
-                self.emit(StageEvent::Frame { frame });
-                true
-            }
-            _ => false,
+        let there = self
+            .state
+            .picture()
+            .is_some_and(|scene| scene.has_frame(frame));
+        if there {
+            self.emit(StageEvent::Frame { frame });
         }
+        there
     }
 
     /// Plays the program. From `Ended`, replays from the start. Returns
