@@ -2644,7 +2644,7 @@ impl App {
         }
         let what = self.engine.0.undo_take_label()?;
         let words = format!("Undo take · put back {what}");
-        Some(match self.search_typed() && keys::waits(Op::Undo) {
+        Some(match self.searching.typed() && keys::waits(Op::Undo) {
             true => words,
             false => keys::with_key(&words, Op::Undo),
         })

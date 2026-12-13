@@ -239,7 +239,7 @@ enum Message {
         Result<lantern_source_youtube::key::KeyCheck, String>,
     ),
     /// A key, button or script press. `only_if_empty`: the key is the
-    /// search box's while a search is typed ([`App::search_typed`]): the
+    /// search box's while a search is typed ([`SearchState::typed`]): the
     /// arrows, Backspace, and the keys a text box edits with.
     Key {
         op: Op,

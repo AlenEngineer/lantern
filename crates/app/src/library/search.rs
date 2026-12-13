@@ -47,6 +47,12 @@ pub(crate) struct SearchState {
 }
 
 impl SearchState {
+    /// Whether a search is being typed: there is text in the box, and
+    /// nothing it found has gone on stage since it was typed.
+    pub(crate) fn typed(&self) -> bool {
+        !self.search.query.is_empty() && !self.stepping
+    }
+
     /// What text typed into the open search makes of the query: a new
     /// query once a result went on stage, else more of the one there.
     /// The arrows are the box's again.

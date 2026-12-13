@@ -5,10 +5,11 @@
 //! app's key listener, which would take back an edit of the plan under what
 //! is being typed. The search box has typing even without the caret, so
 //! the app holds those keys back while a search is typed
-//! ([`App::search_typed`](crate::App::search_typed)). Any other field has
-//! them only while it has the caret, which only the field knows: wrapped in
-//! [`keeps_its_keys`] it claims them ([`lantern_ui::claim`]), as an open
-//! menu claims its own, and the listener leaves them be.
+//! ([`SearchState::typed`](crate::library::search::SearchState::typed)).
+//! Any other field has them only while it has the caret, which only the
+//! field knows: wrapped in [`keeps_its_keys`] it claims them
+//! ([`lantern_ui::claim`]), as an open menu claims its own, and the
+//! listener leaves them be.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation::Focusable;
