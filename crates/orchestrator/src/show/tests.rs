@@ -994,8 +994,9 @@ fn garbled_and_refused_lines_are_reported_and_the_rest_kept() {
     let mut lines: Vec<Vec<u8>> = bytes.split(|b| *b == b'\n').map(<[u8]>::to_vec).collect();
     lines.pop();
     // Garbage, bytes that aren't UTF-8, a blank line, an unknown event and
-    // an edit whose plan is in a newer plan format, between the two events.
-    let newer = serde_json::to_string(&ShowEvent {
+    // an edit whose plan doesn't read (in plan format 0, which no plan is
+    // in), between the two events.
+    let damaged = serde_json::to_string(&ShowEvent {
         at: at(1),
         kind: EventKind::Edited {
             command: PlanCommand::SetTitle { title: "x".into() },
@@ -1003,9 +1004,9 @@ fn garbled_and_refused_lines_are_reported_and_the_rest_kept() {
         },
     })
     .unwrap()
-    .replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1);
-    assert!(newer.contains("9999"));
-    let refused = newer.into_bytes();
+    .replacen("\"schema_version\":", "\"schema_version\":0,\"was\":", 1);
+    assert!(damaged.contains("\"schema_version\":0,"));
+    let refused = damaged.into_bytes();
     let junk = [
         b"{\"at\": nope".to_vec(),
         vec![0xff, 0xfe, b'{'],
@@ -1054,20 +1055,41 @@ fn a_file_without_a_whole_header_is_not_a_show() {
     ));
 }
 
+/// `log` with the plan on its line `line` (from 0, the header) in plan
+/// format 9999, as a newer version saves one.
+fn newer_plan_on(log: &str, line: usize) -> String {
+    log.split_inclusive('\n')
+        .enumerate()
+        .map(|(n, text)| {
+            if n == line {
+                text.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1)
+            } else {
+                text.to_owned()
+            }
+        })
+        .collect()
+}
+
 #[test]
 fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_place() {
     let (plan, _) = plan();
     let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
-    // A show started a minute after one cut short, by a version that
-    // writes a newer log, or a newer plan in a log of this format; each
+    // A show started a minute after one cut short: by a version that
+    // writes a newer log, or a newer plan in a log of this format, or by
+    // this version and then picked up and edited by a newer one; each
     // also as a crash can leave it, its last line without its newline.
     let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
+    let mut edited = start(60);
+    edited
+        .edit(at(61), PlanCommand::SetTitle { title: "Evening".into() })
+        .unwrap();
+    let edited = String::from_utf8(edited.to_jsonl().unwrap()).unwrap();
     let logs = [
         later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
-        later.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1),
+        newer_plan_on(&later, 0),
+        newer_plan_on(&edited, 1),
     ];
     for newer in logs.iter().flat_map(|log| [log.clone(), log.trim_end().to_owned()]) {
-        assert_ne!(newer, later);
         let dir = tempfile::tempdir().unwrap();
         let store = ShowStore::new(dir.path());
         let cut_short = store.create(start(0)).unwrap().show().clone();
