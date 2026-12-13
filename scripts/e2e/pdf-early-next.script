@@ -1,0 +1,24 @@
+# PgDn on a PDF whose pages the stage hasn't counted yet turns to its page 2,
+# never on to the next step (#407). The stage counts a PDF's pages once it
+# has made all of them, so here the PDF is added to the plan as the service
+# runs, gone to at once, and PgDn pressed straight away: the stage shows its
+# page 2, not the photo after it.
+# Lantern opens in Show: this one starts from Plan.
+mode plan
+add fixtures/image.png
+wait 1500
+mode start
+wait 2500
+next
+wait 1000
+shot 0-picture
+# What is added during the service goes right after what is on: the photo,
+# then the PDF in front of it.
+add fixtures/photo.jpg
+add fixtures/pages.pdf
+next
+press pagedown
+# Long enough for the stage to make the PDF's pages.
+wait 10000
+shot 1-page-2
+quit
