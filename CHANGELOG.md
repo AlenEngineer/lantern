@@ -1152,11 +1152,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- Space or PgDn soon after a PDF or presentation goes on turns to its page
-  2, as it does once its pages show. While Lantern was still making the
-  pages, it took the file for a single page: it went on to the plan's next
-  step, skipping them, or, for one shown off the plan, back to the plan.
-
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was
   drawn, which left the stage black for up to half a second at each turn,

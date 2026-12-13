@@ -595,12 +595,10 @@ impl Showman {
         }
     }
 
-    /// Jumps to a frame. Returns `false` if it doesn't exist. Any frame
-    /// may while the count isn't known: [`MediaReport::Frames`] brings one
-    /// past the end back to the last.
+    /// Jumps to a frame. Returns `false` if it doesn't exist.
     pub fn goto_frame(&mut self, frame: usize) -> bool {
         match self.state.picture().map(|scene| &scene.media) {
-            Some(Media::Frames { count, .. }) if count.is_none_or(|n| frame < n.get()) => {
+            Some(Media::Frames { count, .. }) if frame < count.map_or(1, |n| n.get()) => {
                 self.emit(StageEvent::Frame { frame });
                 true
             }
@@ -821,6 +819,7 @@ mod tests {
         let mut stage = Showman::new();
         stage.show(document());
         let id = program_id(&stage);
+        assert!(!stage.next_frame());
         assert!(stage.report(id, pages(3)));
         assert!(stage.next_frame());
         assert!(stage.next_frame());
@@ -920,6 +919,7 @@ mod tests {
         stage.show(document());
         let feed = stage.subscribe();
         assert!(!stage.report(gone, pages(3)));
+        assert!(!stage.next_frame());
         assert_eq!(feed.events.try_iter().count(), 0);
     }
 

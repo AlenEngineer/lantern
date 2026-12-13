@@ -1085,10 +1085,8 @@ impl Engine {
     }
 
     /// Jumps to a stanza, page or slide. Returns `false` if it doesn't
-    /// exist; any page may while a document's pages are still being
-    /// counted, and the count brings one past the end back to the last.
-    /// While the stage is black, it lifts the black onto it: what the
-    /// audience sees next is what was just chosen.
+    /// exist. While the stage is black, it lifts the black onto it: what
+    /// the audience sees next is what was just chosen.
     pub fn goto_frame(&self, frame: usize) -> bool {
         self.control(|stage| {
             let went = stage.goto_frame(frame);
