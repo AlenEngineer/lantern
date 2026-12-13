@@ -59,7 +59,9 @@ impl App {
     /// time of day ([`go_on`](Self::go_on)): what the clicker's press does,
     /// except that a document whose pages the stage hasn't counted yet is
     /// the one page its step's time was given to. It goes on rather than
-    /// turn to a page that may not be there (#471).
+    /// turn to a page that may not be there (#471). When the step's own
+    /// sound or video ends, the engine goes on the same way by itself
+    /// ([`Engine::report`](lantern_engine::Engine::report)).
     pub(crate) fn go_on_by_itself(&mut self) -> Task<Message> {
         // In a rehearsal, as Space does.
         if self.service.rehearsal.is_some() {

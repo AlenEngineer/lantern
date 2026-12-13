@@ -1156,8 +1156,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   2, as it does once its pages show. While Lantern was still making the
   pages, it took the file for a single page: it went on to the plan's next
   step, skipping them, or, for one shown off the plan, back to the plan.
-  A step that goes on by itself still goes on when its time is up: it
-  turns no page of a file whose pages are still being made.
+  A step that goes on by itself still goes on when its time is up or its
+  sound ends: it turns no page of a file whose pages are still being made.
 - Lantern no longer comes back in an older service in place of one a
   newer Lantern kept. It can't read the newer one, and took it for no
   service at all, so after a crash in a newer Lantern an older one picked

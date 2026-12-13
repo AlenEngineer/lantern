@@ -814,11 +814,12 @@ impl Engine {
         self.step_on(true)
     }
 
-    /// The plan going on by itself, a step's time up or a repeat cut off
-    /// at its time of day: as [`next`](Self::next), except that a document
-    /// whose pages the stage hasn't counted yet is one page, the one its
-    /// step's time was given to. It goes on, rather than turn to a page
-    /// that may not be there and couldn't show yet (#471).
+    /// The plan going on by itself, a step's time up, its own sound or
+    /// video ended ([`report`](Self::report)) or a repeat cut off at its
+    /// time of day: as [`next`](Self::next), except that a document whose
+    /// pages the stage hasn't counted yet is one page, the one its step's
+    /// time was given to. It goes on, rather than turn to a page that may
+    /// not be there and couldn't show yet (#471).
     pub fn go_on_by_itself(&self) -> Moved {
         self.step_on(false)
     }
@@ -1199,7 +1200,7 @@ impl Engine {
         drop(stage);
         drop(run);
         if go_on {
-            self.next();
+            self.go_on_by_itself();
         }
         true
     }
