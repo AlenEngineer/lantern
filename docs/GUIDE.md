@@ -258,8 +258,8 @@ on a result or step only lines it up; a double click shows it at once.
 | Backspace | in an empty box, take the bang chip away |
 | Alt+↑ ↓ | move the selected step (or drag it: the list opens a gap where it'll land; a section brings its steps; Esc lets go) |
 | Alt+→ ← | put the selected section inside the one before it, or move it out a level (three levels deep); dragging a section left or right does the same |
-| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in Show, unless the plan is unlocked, put back what was on before the last thing shown (the button says what) |
-| Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew |
+| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in Show, unless the plan is unlocked, put back what was on before the last thing shown (the button says what). Only while the search box is empty, or once something's on stage until you type again: with a search typed, it does nothing |
+| Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew; like Ctrl+Z, not while a search is typed |
 | Ctrl+S, Ctrl+O | save the plan, list your plans (Esc goes back); in a show with no plan, Ctrl+S keeps it as a plan |
 | Ctrl+N | in the list of plans, a new plan; in a plan, **Add step**: ↑ ↓ choose the kind, Enter adds it |
 | Ctrl+E | in a show of a plan, unlock the plan for a change; again locks it |
