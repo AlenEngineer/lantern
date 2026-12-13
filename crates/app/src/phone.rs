@@ -643,12 +643,11 @@ impl App {
                 let Some(step) = plan.steps().iter().find(|s| s.id.get() == step) else {
                     return Task::none();
                 };
-                // As taking a step lined up on the dashboard does.
-                self.selected = None;
+                // As a press does: a step looked at on the dashboard stays
+                // until the plan reaches it (`keep_look`).
                 if let Err(err) = self.engine.0.go_to(step.id) {
                     log(format!("remote: {err}"));
                 }
-                self.engine.0.clear_preview();
                 Task::batch([self.preload(), self.arrive()])
             }
         }

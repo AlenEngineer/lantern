@@ -905,12 +905,18 @@ pub(crate) static ESCAPE_CLAIMS: std::sync::Mutex<()> = std::sync::Mutex::new(()
 /// picking), so holding Ctrl+B can't flicker the projector.
 ///
 /// A key that acts only with the search closed is sent as both the op and
-/// what it types, since only the app knows whether the search is open.
+/// what it types, since only the app knows whether the search is open,
+/// and is told once it is let go of.
 pub fn key_event(
     event: iced::Event,
     status: event::Status,
     _: iced::window::Id,
 ) -> Option<Message> {
+    // The search box types such a key again each time it repeats, held
+    // down, with no word of the repeat: the app goes by when it is let go.
+    if let iced::Event::Keyboard(keyboard::Event::KeyReleased { key, .. }) = &event {
+        return acts_if_closed(key).map(|_| Message::Search(SearchMsg::Released));
+    }
     let iced::Event::Keyboard(keyboard::Event::KeyPressed {
         key,
         modifiers,
@@ -967,6 +973,19 @@ pub fn key_event(
     }
     let typed = text.filter(|text| !text.chars().any(char::is_control))?;
     (!used && !ctrl && !alt).then(|| Message::Search(SearchMsg::Type(typed.to_string())))
+}
+
+/// What the key that typed `typed` does while the search is closed, when
+/// it acts only then (Space, which goes on): the op [`key_event`] sends
+/// for it when no field has the keyboard.
+pub fn if_closed(typed: &str) -> Option<Op> {
+    acts_if_closed(&Key::Character(typed.into()))
+}
+
+/// The op of `key` if it acts only while the search is closed.
+fn acts_if_closed(key: &Key) -> Option<Op> {
+    let (action, _) = keymap().lookup(key, false, false, false)?;
+    (action.when == When::Closed).then_some(action.op)
 }
 
 #[cfg(test)]

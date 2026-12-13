@@ -32,10 +32,10 @@ impl App {
 
     pub(crate) fn handle_show(&mut self, message: ShowMsg) -> Task<Message> {
         match message {
+            // As the press back to the plan does: what is looked at or
+            // lined up stays (`keep_look`).
             ShowMsg::Resume => {
                 self.engine.0.back_to_plan();
-                self.engine.0.clear_preview();
-                self.selected = None;
                 return Task::batch([self.preload(), self.arrive()]);
             }
             ShowMsg::Attachment(n) => {

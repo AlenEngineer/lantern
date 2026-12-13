@@ -71,6 +71,9 @@ socket2 = "0.6"
 
 # Dev-only
 tempfile = "3"
+# iced's runtime, so the app's tests can read what a task asks of the
+# window, such as which field has the keyboard. iced brings it in already.
+iced_runtime = "0.14"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

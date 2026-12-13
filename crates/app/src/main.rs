@@ -589,6 +589,7 @@ impl App {
         let was_at = self.engine.0.current_step().map(|step| step.id);
         let was_drawn = self.road_drawn();
         let (was_selected, was_cued) = (self.selected, self.cued_resource());
+        let was_typing = self.typing_in_a_field();
         // Under an open popover its own keys are its messages.
         let routed = match &message {
             Message::Key { op, .. } => self.popover_key(*op),
@@ -638,7 +639,8 @@ impl App {
                 self.motion.tipped_over(tipped);
             }
         }
-        if self.engine.0.current_step().map(|step| step.id) != was_at {
+        let went_on = self.engine.0.current_step().map(|step| step.id) != was_at;
+        if went_on {
             if let Some(of) = round {
                 self.motion.went_round(of);
             }
@@ -654,10 +656,13 @@ impl App {
         // Whatever put it there: something new on the projector rings.
         self.motion
             .stage_shows(self.stage.program.as_ref().map(|scene| scene.id));
+        // Locked again first, so a step looked at is kept or let go as the
+        // spine has it before the preview follows the selection.
+        self.sync_lock();
+        self.keep_look(went_on, was_typing);
         self.sync_preview(was_selected, was_cued);
         // The plan is saved a moment after it changes.
         self.plan_files.plans.keep(&self.engine.0, Instant::now());
-        self.sync_lock();
         self.sync_audition();
         // Warming the library waits while anything may be on the projector.
         let showing = self.service.mode != mode::Mode::Plan;
