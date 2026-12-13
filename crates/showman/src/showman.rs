@@ -825,6 +825,17 @@ mod tests {
         assert!(stage.next_frame());
         assert!(stage.report(id, pages(2)));
         assert_eq!(stage.program().unwrap().frame(), 1);
+
+        // A page opened out of its document is that page alone: there is
+        // nothing for the stage to count.
+        stage.show(Arc::new(document().page(1)));
+        assert_eq!(
+            stage.program().unwrap().media,
+            Media::Frames {
+                frame: 0,
+                count: NonZeroUsize::new(1)
+            }
+        );
     }
 
     #[test]

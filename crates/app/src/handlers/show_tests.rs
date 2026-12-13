@@ -2,11 +2,13 @@
 //! and one with none start and end, what Enter and the next press do in
 //! each, and what is asked at the end.
 
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId};
+use lantern_engine::{Kind, Location, MediaReport, Resource, ResourceId, SourceId, StageFeed};
 
+use super::FeedMsg;
 use super::tests::{app, booted};
 use crate::keys::Op;
 use crate::library::search::SearchMsg;
@@ -514,6 +516,60 @@ fn black_the_next_press_only_lifts_it_and_says_so() {
         Some(("Santo".into(), 0)),
         "nothing moved behind it"
     );
+}
+
+/// A PDF in `home`, as the library has it.
+fn pdf(home: &Path, title: &str) -> Resource {
+    let path = home.join(format!("{title}.pdf"));
+    std::fs::write(&path, b"").unwrap();
+    let source = SourceId::new("test").unwrap();
+    Resource::new(
+        ResourceId::new(&source, title),
+        title,
+        Kind::Document,
+        Location::File(path),
+    )
+}
+
+/// What the stage feed has brought since it was last read, handed to the
+/// app as its feed hands it.
+fn heard(app: &mut App, feed: &std::sync::mpsc::Receiver<lantern_engine::StageEvent>) {
+    for event in feed.try_iter() {
+        let _ = app.update(Message::Feed(FeedMsg::Stage(Box::new(event))));
+    }
+}
+
+#[test]
+fn a_press_before_a_pdfs_pages_are_counted_waits_for_the_count() {
+    // Pressed the moment the PDF goes on, before the stage has said how
+    // many pages it has (#407): page 2 if it has one, else the next step.
+    for (pages, then) in [(3, ("Notes", 1)), (1, ("Cross", 0))] {
+        let home = tempfile::tempdir().unwrap();
+        let mut app = app(home.path());
+        app.engine.0.add_resource(None, &pdf(home.path(), "Notes"));
+        app.engine
+            .0
+            .add_resource(None, &still(home.path(), "Cross"));
+        start(&mut app);
+        let StageFeed { state, events } = app.engine.0.subscribe();
+        let _ = app.update(Message::Feed(FeedMsg::Start(Box::new(state))));
+        let press = |app: &mut App| {
+            let _ = app.update(Message::Key {
+                op: Op::Next,
+                only_if_empty: false,
+            });
+        };
+        press(&mut app);
+        heard(&mut app, &events);
+        let notes = app.engine.0.stage().program.unwrap().id;
+
+        press(&mut app);
+        heard(&mut app, &events);
+        let count = NonZeroUsize::new(pages).unwrap();
+        app.engine.0.report(notes, MediaReport::Frames(count));
+        heard(&mut app, &events);
+        assert_eq!(on(&app), Some((then.0.into(), then.1)), "{pages} pages");
+    }
 }
 
 #[test]
