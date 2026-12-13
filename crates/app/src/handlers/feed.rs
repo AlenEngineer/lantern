@@ -554,7 +554,11 @@ impl App {
         } else {
             format!("{text} ")
         };
-        self.complete(text)
+        let searched = self.complete(text);
+        // The slot's own query, not typed: the keys a text box edits with
+        // don't wait for it. A letter typed still adds to it.
+        self.searching.typed = false;
+        searched
     }
 
     /// Puts the YouTube titles that came into the open plan, and keeps

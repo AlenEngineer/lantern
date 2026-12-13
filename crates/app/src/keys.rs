@@ -332,11 +332,13 @@ pub enum Waits {
     /// box is empty, or a press goes to the stage, which gives them to its
     /// slides.
     Arrows,
-    /// As the keys a text box edits with do ([`TEXT_BOX_KEYS`]): until the
-    /// box is empty, or a take (Enter, Show now, a double click) puts what
-    /// is lined up on stage, which spends what was typed. No other press
-    /// gives them back while the typing is in the box, not even one that
-    /// gives the arrows to the stage.
+    /// As the keys a text box edits with do ([`TEXT_BOX_KEYS`]): while the
+    /// operator's typing is in the box, until it is emptied or a take
+    /// (Enter, Show now, a double click) puts what is lined up on stage,
+    /// which spends what was typed. No other press gives them back while
+    /// the typing is in the box, not even one that gives the arrows to the
+    /// stage. Text the operator didn't type holds nothing: a slot's own
+    /// query, or a search typed before the show started.
     Edits,
 }
 

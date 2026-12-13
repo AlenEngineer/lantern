@@ -133,6 +133,8 @@ impl App {
         self.searching.open = true;
         self.end_inline_edit(true);
         self.searching.stepping = false;
+        // Typed, but for a live slot's own query (`arrive`).
+        self.searching.typed = true;
         // What was searched is on stage: typing starts the next search.
         let fresh = std::mem::take(&mut self.searching.spent)
             .then(|| typed_into(&self.searching.search.query, &query))

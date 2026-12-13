@@ -1157,16 +1157,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   box. They took back (or did again) the plan's last edit, and in a show
   put back what was on the projector before the last thing shown, while
   the operator was only typing. Neither box has an undo of its own, so
-  while the operator's text is in one they now do nothing, even after a
-  clicker press or Undo take, and while the search box holds them the
+  while what the operator typed is in one they now do nothing, even after
+  a clicker press or Undo take, and while the search box holds them the
   Undo take button, the ↶ ↷ hints, a removed step's undo hint and Clear
   the stage's hint don't offer them. In the search box they act again
-  once it is empty, or right after Enter, Show now or a double click
-  shows something (the next letter then starts a new search); in the
-  find box, once it is empty or the caret leaves it. The rule is the
-  key's: whatever is moved onto Ctrl+Z, Ctrl+Shift+Z, Ctrl+A, C, X or V
-  waits the same way, undo moved to another key doesn't wait, and
-  Settings says which keys wait, and in which box.
+  once it is empty, right after Enter, Show now or a double click shows
+  something (the next letter then starts a new search), or once the plan
+  starts playing, and a live slot's own search doesn't hold them until
+  the operator types in it; in the find box, once it is empty or the
+  caret leaves it. The rule is the key's: whatever is moved onto Ctrl+Z,
+  Ctrl+Shift+Z, Ctrl+A, C, X or V waits the same way, undo moved to
+  another key doesn't wait, and Settings says which keys wait, and in
+  which box.
 - Lantern no longer comes back in an older service in place of one a
   newer Lantern kept. It can't read the newer one, and took it for no
   service at all, so after a crash in a newer Lantern an older one picked

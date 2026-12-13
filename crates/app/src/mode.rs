@@ -753,6 +753,9 @@ impl App {
         self.selected = None;
         self.searching.search.unpick();
         self.searching.open = false;
+        // A search typed before the show is no typing in it: the keys a
+        // text box edits with don't wait for it.
+        self.searching.typed = false;
         // A show with no plan ends here, what it put on the projector
         // staying on it.
         if self.service.mode == Mode::Show {

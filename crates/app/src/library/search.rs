@@ -39,6 +39,10 @@ pub(crate) struct SearchState {
     /// typed next starts a new search instead of adding to the old one, and
     /// the keys a text box edits with no longer wait for what's there.
     pub(crate) spent: bool,
+    /// The operator typed what is in the box: the keys a text box edits
+    /// with wait for it. A slot's own query isn't typed, and a search
+    /// typed before the show stops counting once the show starts.
+    pub(crate) typed: bool,
     /// The library's change count the search last followed.
     pub(crate) index_changes: u64,
     /// The picker, YouTube's own site in a window, while it's open, and
@@ -50,14 +54,15 @@ pub(crate) struct SearchState {
 impl SearchState {
     /// Whether the box keeps a key that `waits` so for itself while there
     /// is text in it: the arrows until a press goes to the stage
-    /// ([`Self::stepping`]), the keys a text box edits with until a take
-    /// spends the text ([`Self::spent`]).
+    /// ([`Self::stepping`]), the keys a text box edits with while the text
+    /// is the operator's typing ([`Self::typed`]) and no take has spent it
+    /// ([`Self::spent`]).
     pub(crate) fn holds(&self, waits: Waits) -> bool {
         !self.search.query.is_empty()
             && match waits {
                 Waits::No => false,
                 Waits::Arrows => !self.stepping,
-                Waits::Edits => !self.spent,
+                Waits::Edits => self.typed && !self.spent,
             }
     }
 
