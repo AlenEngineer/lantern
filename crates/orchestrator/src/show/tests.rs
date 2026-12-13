@@ -1051,7 +1051,9 @@ fn a_file_without_a_whole_header_is_not_a_show() {
     let newer = b"{\"lantern_show\":2,\"id\":\"x\"}\n";
     assert!(matches!(
         Show::from_jsonl(newer),
-        Err(ShowError::Newer { found: 2 })
+        Err(ShowError::Newer {
+            found: Format::Log(2)
+        })
     ));
 }
 

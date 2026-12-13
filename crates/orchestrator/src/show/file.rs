@@ -1,6 +1,7 @@
 //! A show kept as a file: one JSON Lines file per show, the header first,
 //! then one line per event.
 
+use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -31,10 +32,10 @@ pub enum ShowError {
     NotAShow(String),
     /// The file was written by a newer version: the log, or a plan in it
     /// (the header's or an edit's), is in a format this one doesn't know.
-    #[error("the show is in a newer format ({found}); open it with a newer version")]
+    #[error("{found}, newer than this version reads; open it with a newer version")]
     Newer {
-        /// The format it says it is in: the log's, or a plan's.
-        found: u64,
+        /// The format it says it is in.
+        found: Format,
     },
     /// A show with this id already has a file.
     #[error("show {0} already exists")]
@@ -46,6 +47,29 @@ pub enum ShowError {
     /// The show can't take the event, or can't be written.
     #[error(transparent)]
     Refused(#[from] Refused),
+}
+
+/// A format a show's file is in, as [`ShowError::Newer`] names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// The log's own (`lantern_show`; [`SHOW_FORMAT_VERSION`] here).
+    /// Nothing more of a log in a newer one is read, not even whether it
+    /// ended.
+    Log(u64),
+    /// A plan's in the log, the header's or an edit's (`schema_version`;
+    /// [`CURRENT_SCHEMA_VERSION`](crate::CURRENT_SCHEMA_VERSION) here).
+    /// The log is in a format this version reads, so whether the show
+    /// ended can be read.
+    Plan(u64),
+}
+
+impl fmt::Display for Format {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Format::Log(found) => write!(f, "the show log is in format {found}"),
+            Format::Plan(found) => write!(f, "a plan in the show log is in format {found}"),
+        }
+    }
 }
 
 /// A line of a show's file that was passed over when it was read.
@@ -152,7 +176,9 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
         if event.is_err()
             && let Some(found) = newer_plan(line)
         {
-            return Err(ShowError::Newer { found });
+            return Err(ShowError::Newer {
+                found: Format::Plan(found),
+            });
         }
         if let Err(why) = event.and_then(|event| show.apply(event).map_err(|e| e.to_string())) {
             report.bad.push(BadLine {
@@ -177,12 +203,16 @@ fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
         return Err(not("its format is 0, which no show has".to_owned()));
     }
     if format > u64::from(SHOW_FORMAT_VERSION) {
-        return Err(ShowError::Newer { found: format });
+        return Err(ShowError::Newer {
+            found: Format::Log(format),
+        });
     }
     // A plan a newer version saved, here or in an edit, makes the show a
     // newer version's whatever the log's own format (ADR 11).
     if let Some(found) = value.pointer("/plan/plan").and_then(newer_schema) {
-        return Err(ShowError::Newer { found });
+        return Err(ShowError::Newer {
+            found: Format::Plan(found),
+        });
     }
     serde_json::from_value(value).map_err(|e| not(e.to_string()))
 }
@@ -362,7 +392,7 @@ pub enum Listed {
         ended: Option<SystemTime>,
     },
     /// A show a newer version wrote ([`ShowError::Newer`]): it is there,
-    /// but this version reads nothing of it, not even whether it ended.
+    /// but this version can't open it.
     Newer,
 }
 
@@ -556,18 +586,43 @@ impl ShowStore {
     /// Lantern ([`resume`](Self::resume) says so): whoever offers to go on
     /// with it decides by when it started.
     ///
-    /// Refused with [`ShowError::Newer`] where a show a newer version
-    /// wrote comes first: whether it ended can't be read here, so no
-    /// older show is offered in its place.
+    /// Refused with [`ShowError::Newer`] where the newest show that may
+    /// not have ended is one a newer version wrote, so no older show is
+    /// offered in its place. One whose plans are newer, in a log of a
+    /// format this version reads, is passed over once its log says it
+    /// ended; one in a newer log format may not have ended, as far as
+    /// this version can read.
     pub fn latest_unfinished(&self) -> Result<Option<(Show, ReadReport)>, ShowError> {
         for id in self.ids()? {
             match self.open(&id) {
                 Ok((show, report)) if !show.is_ended() => return Ok(Some((show, report))),
+                Err(ShowError::Newer {
+                    found: Format::Plan(_),
+                }) if self.says_ended(&id) => {}
                 Err(newer @ ShowError::Newer { .. }) => return Err(newer),
                 _ => {}
             }
         }
         Ok(None)
+    }
+
+    /// Whether the log of the show `id` says it ended, its lines read as
+    /// this version writes events: for a show whose plans a newer version
+    /// saved, in a log of a format this version reads, which
+    /// [`open`](Self::open) refuses.
+    fn says_ended(&self, id: &ShowId) -> bool {
+        let Ok(bytes) = std::fs::read(self.path_of(id)) else {
+            return false;
+        };
+        bytes.split(|b| *b == b'\n').skip(1).any(|line| {
+            matches!(
+                serde_json::from_slice(line),
+                Ok(ShowEvent {
+                    kind: EventKind::Ended,
+                    ..
+                })
+            )
+        })
     }
 }
 
