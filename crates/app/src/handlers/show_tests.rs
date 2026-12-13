@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime};
 
-use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId};
+use lantern_engine::{Format, Kind, Location, Resource, ResourceId, ShowError, SourceId};
 
 use super::tests::{app, booted};
 use crate::keys::Op;
@@ -202,6 +202,17 @@ fn a_service_a_newer_lantern_kept_is_not_taken_for_an_older_one_cut_short() {
     let app = booted(after.path());
     assert!(app.unplanned(), "not back in the older service");
     assert!(!app.engine.0.waits_to_pick_up());
+    let refused = app.engine.0.unfinished_show().map(|show| show.is_some());
+    assert!(
+        matches!(
+            refused,
+            Err(ShowError::Newer {
+                found: Format::Log(2),
+                ..
+            })
+        ),
+        "the engine says it is the log that is newer: {refused:?}"
+    );
 }
 
 #[test]
