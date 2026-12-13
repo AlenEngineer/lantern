@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use iced::{Task, window};
 
 use crate::handlers::pointer::DOUBLE_CLICK;
-use crate::output::{desktop, outputs};
+use crate::output::outputs;
 use crate::windows::{Role, WindowMsg};
 use crate::{App, Message, STAGE_APP_ID, log, mode, platform};
 
@@ -28,11 +28,11 @@ impl App {
                 }
             }
             WindowMsg::CheckOutputs => self.check_outputs(),
-            // Closing the dashboard ends Lantern, and with it whatever is
-            // on the projector and changes to the plan that couldn't be
-            // saved: with either, it is asked twice.
+            // Closing the dashboard ends Lantern, and with it the use of
+            // the projector and changes to the plan that couldn't be saved:
+            // with either, it is asked twice.
             WindowMsg::CloseAsked(window) if self.windows.role(window) == Role::Dashboard => {
-                let showing = self.plays_a_plan() || self.stage.program.is_some();
+                let showing = self.projector_in_use();
                 let sure = self
                     .windows
                     .quitting
@@ -51,7 +51,7 @@ impl App {
                 } else if showing && !sure {
                     self.windows.quitting = Some(Instant::now());
                     self.refuse("close again to quit");
-                    log("the dashboard was asked to close mid-service: asking again");
+                    log("the dashboard was asked to close with the projector in use: asking again");
                 } else {
                     log("the dashboard closed, exiting");
                     return self.leave();
@@ -165,31 +165,46 @@ impl App {
     }
 
     /// Asks of the desktop what the moment needs. The screens stay on
-    /// with a service running or anything on the projector: a still slide
-    /// through a sermon is no reason to turn them off. Notifications wait
-    /// for the length of a service and while the stage window is open, in
-    /// Live and after a service too: a popup there is in front of
-    /// everyone.
+    /// while the projector is in use: a still slide through a sermon, or
+    /// the empty stage after it, is no reason to turn them off or lock
+    /// them. Notifications wait for the length of a show of a plan and
+    /// while the stage is up in front of the room: a popup there is in
+    /// front of everyone.
     pub(crate) fn sync_desktop(&mut self) {
         // Closing, with the service still running: what was taken back
         // is not asked for again.
         if self.windows.leaving {
             return;
         }
-        let running = self.plays_a_plan();
-        self.windows
-            .desktop
-            .keep_awake(!self.config.no_keep_awake && (running || self.stage.program.is_some()));
-        let quiet = running || self.windows.stage.is_some();
+        let awake = !self.config.no_keep_awake && self.projector_in_use();
+        self.windows.desktop.keep_awake(awake);
+        let quiet = self.plays_a_plan() || self.stage_up();
         if self.windows.desktop.keep_quiet(quiet) {
             let command = match quiet {
                 true => &self.config.on_service_start,
                 false => &self.config.on_service_end,
             };
             if let Some(command) = command {
-                desktop::run(command);
+                self.windows.desktop.run(command);
             }
         }
+    }
+
+    /// Whether the projector is in use: a show of a plan runs, something
+    /// is on stage, or the stage is up in front of the room. Quitting then
+    /// is asked twice, and the screens are kept on.
+    pub(crate) fn projector_in_use(&self) -> bool {
+        self.plays_a_plan() || self.stage.program.is_some() || self.stage_up()
+    }
+
+    /// Whether the stage window is up in front of the room: open in Show,
+    /// or left open after a show played a plan in it or put something on
+    /// it, until it closes. A stage open while planning that no show has
+    /// used, as a preferred screen opens it, is not: nobody is watching.
+    pub(crate) fn stage_up(&self) -> bool {
+        self.windows.stage.is_some()
+            && (self.service.mode == mode::Mode::Show
+                || self.windows.stage == self.windows.stage_used)
     }
 
     /// Lantern is closing: the plan's last changes are saved, and what a
@@ -228,7 +243,7 @@ impl App {
         if self.windows.desktop.keep_quiet(false)
             && let Some(command) = &self.config.on_service_end
         {
-            desktop::run(command);
+            self.windows.desktop.run_last(command);
         }
         iced::exit()
     }
@@ -237,7 +252,8 @@ impl App {
     /// a service or in Live, and an open stage stays open, whatever the
     /// mode becomes, until it is closed by hand or Lantern quits, so the
     /// projector never drops to the desktop as a service ends. What the
-    /// operator did by hand holds until the mode changes.
+    /// operator did by hand holds until the mode changes. Notes the stage
+    /// a show has used, for [`stage_up`](Self::stage_up).
     pub(crate) fn sync_stage(&mut self) -> Task<Message> {
         if self.service.mode != self.windows.stage_mode {
             self.windows.stage_mode = self.service.mode;
@@ -245,7 +261,7 @@ impl App {
             self.windows.stage_lost = false;
         }
         let wanted = self.windows.stage_wish.unwrap_or(self.stage_expected());
-        match (wanted, self.windows.stage) {
+        let task = match (wanted, self.windows.stage) {
             (true, None) => {
                 // The dashboard is mapped first: on a single monitor,
                 // Hyprland drops a fullscreen window back to tiled when
@@ -288,7 +304,15 @@ impl App {
                 window::close(stage)
             }
             _ => Task::none(),
+        };
+        // Once a show plays a plan in the stage or puts something on it,
+        // the room is watching it, until it closes.
+        if let Some(stage) = self.windows.stage
+            && (self.plays_a_plan() || self.stage.program.is_some())
+        {
+            self.windows.stage_used = Some(stage);
         }
+        task
     }
 
     /// Whether the stage window should be open, by the mode and the

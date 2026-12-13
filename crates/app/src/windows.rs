@@ -34,6 +34,9 @@ pub(crate) struct WindowState {
     /// The stage window, while it is open: with a service or in Live, or
     /// opened by hand, and after either until it is closed by hand.
     pub(crate) stage: Option<window::Id>,
+    /// The stage window a show played a plan in or put something on: in
+    /// front of the room until it closes, whatever the mode.
+    pub(crate) stage_used: Option<window::Id>,
     /// The operator opened or closed the stage by hand, or it was open as
     /// the mode changed: it stays so until the mode or the screens change,
     /// whatever the mode would have it be.
@@ -115,6 +118,7 @@ impl WindowState {
             dashboard_size: iced::Size::new(1280.0, 720.0),
             blur_told: None,
             stage: None,
+            stage_used: None,
             stage_wish: None,
             stage_mode: Mode::Plan,
             stage_seen_on: None,

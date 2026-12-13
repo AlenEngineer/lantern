@@ -66,8 +66,10 @@ Plan: the projector shows the empty stage, never your desktop, until you
 close it (F7 or the button) or quit Lantern. The mouse pointer is never
 drawn on the stage. Closing the stage never closes Lantern: in Show its
 button turns red and the live picture says the stage is closed.
-Closing the dashboard quits; while the projector is in use it has to be
-closed twice within a few seconds. In Show the dashboard is one card.
+Closing the dashboard quits; while the projector is in use (a show of a
+plan, anything on it, or the stage up in front of the room, see *While it
+shows*) it has to be closed twice within a few seconds. In Show the
+dashboard is one card.
 Across the top, a **strip**: the plan's name (with no plan, **Unsaved show
 · Ctrl+O**, which lists your plans to play one), the mode switch and
 **End the show**, the running section's time and how the service stands
@@ -843,29 +845,41 @@ said about it.
 
 ### While it shows
 
-With a service running, or anything on the projector, Lantern asks the
-desktop not to turn the screens off: a still slide through a sermon is
-not idleness. It asks `org.freedesktop.ScreenSaver` on the session bus,
-which hypridle, KDE and GNOME answer. Nothing is asked while planning,
-and it ends when Lantern does. Settings → Screens → **Keep the screens
-on** switches this off (`no_keep_awake = true`).
+The stage is **up in front of the room** while its window is open in
+Show, and after a show that played a plan in it or put something on it,
+until you close it (F7 or the button) or quit: the empty stage after a
+service counts, in Show or in Plan. A stage open while you plan that no
+show has used, as the preferred screen opens it, doesn't: nobody is
+watching it.
 
-For the length of a show of a plan, and whenever the stage window is open
-(in Show, and after it until you close it), it also asks the
-notification service to hold its popups, with the `Inhibit` that KDE
-added to `org.freedesktop.Notifications`: a popup over a fullscreen
-window is in front of everyone. Most other notification daemons have no
-such call. For those, name a command to run as showing starts and one as
-it ends (once no service runs and the stage is closed, or as Lantern
-closes before then), under Settings → **Service** or in the config:
+With a show of a plan running, anything on the projector, or the stage
+up in front of the room, Lantern asks the desktop not to turn the screens
+off: a still slide through a sermon, or the empty stage after it, is not
+idleness, and a screen locker would draw over the stage. It asks
+`org.freedesktop.ScreenSaver` on the session bus, which hypridle, KDE and
+GNOME answer. While you plan nothing is asked, unless the stage is still
+up from a show, and it ends when Lantern does. Settings → Screens →
+**Keep the screens on** switches this off (`no_keep_awake = true`).
+
+For the length of a show of a plan, and while the stage is up in front of
+the room, it also asks the notification service to hold its popups, with
+the `Inhibit` that KDE added to `org.freedesktop.Notifications`: a popup
+over a fullscreen window is in front of everyone. Most other notification
+daemons have no such call. For those, name a command to run as showing
+starts and one as it ends (once no show of a plan runs and the stage is
+no longer up in front of the room, or as Lantern closes before then),
+under Settings → **Service** or in the config:
 
 ```toml
 on_service_start = "dunstctl set-paused true"
 on_service_end = "dunstctl set-paused false"
 ```
 
-They run in `sh`, and Lantern does not wait for them. If Lantern is
-killed mid-service, the end command never runs.
+They run in `sh`, one at a time in the order they were asked for: each
+waits for the one before it to end, for up to 5 seconds, so closing and
+opening the stage quickly can't leave them out of order. The dashboard
+never waits for them. If Lantern is killed mid-service, the end command
+never runs.
 
 Lantern can't keep a popup off one screen by itself: on Wayland a
 notification daemon draws on a layer of its own, and most put it above

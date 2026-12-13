@@ -1152,6 +1152,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The stage left up after a service is treated as in front of the room
+  until you close it: one stray close of the dashboard no longer quits and
+  drops the projector to the desktop (it asks again), and the screens are
+  kept on so they don't blank or lock over the stage. A stage open while
+  planning that no show has used, as a preferred screen opens it, no
+  longer holds notifications or runs the start command all session. The
+  start and end commands run one after the other, so closing and reopening
+  the stage quickly can't leave notifications paused or let go wrongly.
+
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was
   drawn, which left the stage black for up to half a second at each turn,

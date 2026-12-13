@@ -6,10 +6,11 @@
 //! `org.freedesktop.ScreenSaver`, the notifications' by the `Inhibit` that
 //! KDE added to `org.freedesktop.Notifications`. A desktop without one
 //! says so once in the log and nothing else happens. For notification
-//! daemons without `Inhibit`, the config names a command to run as a
-//! service starts and one as it ends.
+//! daemons without `Inhibit`, the config names a command to run as
+//! showing starts and one as it ends, run one after the other.
 
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
 
 /// Something held from the desktop while Lantern needs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +28,14 @@ pub struct Desktop {
     awake: bool,
     quiet: bool,
     to: Option<Sender<(Ask, bool)>>,
+    /// Hangs up once the command asked for last has ended.
+    ran: Option<Receiver<()>>,
 }
+
+/// How long a command waits for the one asked for before it to end. One
+/// that sets something and returns takes a moment; one that goes on (a
+/// recorder started with the service) lets the next one go after this.
+const TURN: Duration = Duration::from_secs(5);
 
 impl Desktop {
     /// The screens stay on while `awake`.
@@ -70,12 +78,49 @@ impl Desktop {
         let to = self.to.get_or_insert_with(bus::start);
         let _ = to.send((ask, hold));
     }
+
+    /// Runs `command` in a shell (`sh`, or `cmd` on Windows) once the one
+    /// asked for before it has ended, or after [`TURN`]: run side by side,
+    /// an end and a start asked a moment apart could land in either order,
+    /// and the one asked for last is the one that must hold. The dashboard
+    /// never waits for them.
+    pub fn run(&mut self, command: &str) {
+        let before = self.ran.take();
+        let (done, ran) = mpsc::channel::<()>();
+        self.ran = Some(ran);
+        let command = command.to_owned();
+        std::thread::spawn(move || {
+            after(before);
+            if let Some(mut child) = start(&command)
+                && let Ok(status) = child.wait()
+                && !status.success()
+            {
+                crate::log(format!("desktop: the command ended with {status}"));
+            }
+            // Hung up here, not as `run` returns: the next one goes on.
+            drop(done);
+        });
+    }
+
+    /// Runs `command` as Lantern closes: once the one before it has ended,
+    /// or after [`TURN`], and started from here, so it is running before
+    /// Lantern is gone. It ends on its own.
+    pub fn run_last(&mut self, command: &str) {
+        after(self.ran.take());
+        let _ = start(command);
+    }
 }
 
-/// Runs `command` in a shell (`sh`, or `cmd` on Windows), without waiting
-/// for it: a command that hangs holds nothing up, and one started as
-/// Lantern quits still ends.
-pub fn run(command: &str) {
+/// Waits for the command asked for before to end, for up to [`TURN`].
+fn after(before: Option<Receiver<()>>) {
+    if let Some(before) = before {
+        // Nothing is sent: the channel hangs up as that command ends.
+        let _ = before.recv_timeout(TURN);
+    }
+}
+
+/// Starts `command` in a shell.
+fn start(command: &str) -> Option<std::process::Child> {
     crate::log(format!("desktop: running `{command}`"));
     let (shell, flag) = match cfg!(windows) {
         true => ("cmd", "/C"),
@@ -86,16 +131,11 @@ pub fn run(command: &str) {
         .arg(command)
         .spawn()
     {
-        Ok(mut child) => {
-            std::thread::spawn(move || {
-                if let Ok(status) = child.wait()
-                    && !status.success()
-                {
-                    crate::log(format!("desktop: the command ended with {status}"));
-                }
-            });
+        Ok(child) => Some(child),
+        Err(error) => {
+            crate::log(format!("desktop: the command did not start: {error}"));
+            None
         }
-        Err(error) => crate::log(format!("desktop: the command did not start: {error}")),
     }
 }
 
