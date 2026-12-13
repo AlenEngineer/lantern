@@ -63,7 +63,8 @@ pub struct Scene {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Media {
-    /// Stanzas, pages or slides. A still image or a web page is one frame.
+    /// Stanzas, pages or slides. A still image, a web page, or a page
+    /// opened out of its document is one frame.
     Frames {
         /// Current frame, from 0. Below `count` whenever `count` is known.
         frame: usize,
@@ -248,6 +249,13 @@ impl Media {
                 frame: 0,
                 count: Some(NonZeroUsize::MIN),
             },
+            // A page opened out of its file is that page alone.
+            (_, Kind::Document | Kind::Presentation) if resource.page_of().is_some() => {
+                Media::Frames {
+                    frame: 0,
+                    count: Some(NonZeroUsize::MIN),
+                }
+            }
             (_, Kind::Document | Kind::Presentation | Kind::Text | Kind::Other(_)) => {
                 Media::Frames {
                     frame: 0,
