@@ -1052,7 +1052,8 @@ fn a_file_without_a_whole_header_is_not_a_show() {
     assert!(matches!(
         Show::from_jsonl(newer),
         Err(ShowError::Newer {
-            found: Format::Log(2)
+            found: Format::Log(2),
+            ..
         })
     ));
 }
@@ -1080,7 +1081,12 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
     // writes a newer log, or a newer plan in a log of this format, or by
     // this version and then picked up and edited by a newer one; each
     // also as a crash can leave it, its last line without its newline.
+    // A newer log whose lines read as an end may not have ended all the
+    // same: what its lines mean is for the newer version to say.
     let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
+    let mut ended = start(60);
+    ended.record(at(61), EventKind::Ended).unwrap();
+    let ended = String::from_utf8(ended.to_jsonl().unwrap()).unwrap();
     let mut edited = start(60);
     edited
         .edit(
@@ -1096,6 +1102,10 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
     let logs = [
         (
             later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
+            "the show log is in format 2,",
+        ),
+        (
+            ended.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
             "the show log is in format 2,",
         ),
         (

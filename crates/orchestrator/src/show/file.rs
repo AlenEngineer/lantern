@@ -36,6 +36,13 @@ pub enum ShowError {
     Newer {
         /// The format it says it is in.
         found: Format,
+        /// What this version reads of it where only plans in it are newer
+        /// ([`Format::Plan`]): every event but the edits that hold them,
+        /// and the copy of the plan as far as it reads, none where the
+        /// header's is newer. It says whether the show ended and what was
+        /// taken, but is no show to go on with. `None` for a newer log
+        /// ([`Format::Log`]), of which nothing more is read.
+        read: Option<Box<Show>>,
     },
     /// A show with this id already has a file.
     #[error("show {0} already exists")]
@@ -148,7 +155,7 @@ impl Show {
 /// The show in `bytes`, what was passed over, and how many bytes of whole
 /// lines there are: the rest is a line cut off partway. A last line that
 /// is all there but its newline is whole. Refused where a newer version
-/// wrote the log, or a plan in it.
+/// wrote the log, or a plan in it: then once the rest of the log is read.
 fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
     let ended = bytes
         .iter()
@@ -166,7 +173,7 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
     let Some((_, first)) = lines.next().filter(|_| whole > 0) else {
         return Err(ShowError::NotAShow("it has no whole first line".to_owned()));
     };
-    let header = parse_header(first)?;
+    let (header, mut newer) = parse_header(first)?;
     let mut show = Show::with_id(header.id, header.started, header.plan);
     for (index, line) in lines {
         if line.iter().all(u8::is_ascii_whitespace) {
@@ -176,9 +183,8 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
         if event.is_err()
             && let Some(found) = newer_plan(line)
         {
-            return Err(ShowError::Newer {
-                found: Format::Plan(found),
-            });
+            newer.get_or_insert(found);
+            continue;
         }
         if let Err(why) = event.and_then(|event| show.apply(event).map_err(|e| e.to_string())) {
             report.bad.push(BadLine {
@@ -187,12 +193,21 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
             });
         }
     }
+    if let Some(found) = newer {
+        return Err(ShowError::Newer {
+            found: Format::Plan(found),
+            read: Some(Box::new(show)),
+        });
+    }
     Ok((show, report, whole))
 }
 
-fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
+/// The header on `line`, and the version its plan says it is in where a
+/// newer version saved it: the header is then read without its plan.
+fn parse_header(line: &[u8]) -> Result<(Header, Option<u64>), ShowError> {
     let not = |why: String| ShowError::NotAShow(why);
-    let value: serde_json::Value = serde_json::from_slice(line).map_err(|e| not(e.to_string()))?;
+    let mut value: serde_json::Value =
+        serde_json::from_slice(line).map_err(|e| not(e.to_string()))?;
     let Some(format) = value.get("lantern_show") else {
         return Err(not("its first line is not a show's header".to_owned()));
     };
@@ -205,16 +220,19 @@ fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
     if format > u64::from(SHOW_FORMAT_VERSION) {
         return Err(ShowError::Newer {
             found: Format::Log(format),
+            read: None,
         });
     }
     // A plan a newer version saved, here or in an edit, makes the show a
     // newer version's whatever the log's own format (ADR 11).
-    if let Some(found) = value.pointer("/plan/plan").and_then(newer_schema) {
-        return Err(ShowError::Newer {
-            found: Format::Plan(found),
-        });
+    let newer = value.pointer("/plan/plan").and_then(newer_schema);
+    if newer.is_some()
+        && let Some(header) = value.as_object_mut()
+    {
+        header.remove("plan");
     }
-    serde_json::from_value(value).map_err(|e| not(e.to_string()))
+    let header = serde_json::from_value(value).map_err(|e| not(e.to_string()))?;
+    Ok((header, newer))
 }
 
 /// The version the plan on an event's `line`, an edit's, says it is in,
@@ -589,40 +607,21 @@ impl ShowStore {
     /// Refused with [`ShowError::Newer`] where the newest show that may
     /// not have ended is one a newer version wrote, so no older show is
     /// offered in its place. One whose plans are newer, in a log of a
-    /// format this version reads, is passed over once its log says it
-    /// ended; one in a newer log format may not have ended, as far as
-    /// this version can read.
+    /// format this version reads, is passed over once what this version
+    /// reads of it has ended; one in a newer log format may not have
+    /// ended, as far as this version can read.
     pub fn latest_unfinished(&self) -> Result<Option<(Show, ReadReport)>, ShowError> {
         for id in self.ids()? {
             match self.open(&id) {
                 Ok((show, report)) if !show.is_ended() => return Ok(Some((show, report))),
                 Err(ShowError::Newer {
-                    found: Format::Plan(_),
-                }) if self.says_ended(&id) => {}
+                    read: Some(show), ..
+                }) if show.is_ended() => {}
                 Err(newer @ ShowError::Newer { .. }) => return Err(newer),
                 _ => {}
             }
         }
         Ok(None)
-    }
-
-    /// Whether the log of the show `id` says it ended, its lines read as
-    /// this version writes events: for a show whose plans a newer version
-    /// saved, in a log of a format this version reads, which
-    /// [`open`](Self::open) refuses.
-    fn says_ended(&self, id: &ShowId) -> bool {
-        let Ok(bytes) = std::fs::read(self.path_of(id)) else {
-            return false;
-        };
-        bytes.split(|b| *b == b'\n').skip(1).any(|line| {
-            matches!(
-                serde_json::from_slice(line),
-                Ok(ShowEvent {
-                    kind: EventKind::Ended,
-                    ..
-                })
-            )
-        })
     }
 }
 
