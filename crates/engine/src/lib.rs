@@ -43,7 +43,7 @@ pub use lantern_orchestrator::{
     StepSound, UNDO_DEPTH, fill,
 };
 pub use lantern_orchestrator::{
-    Answer, EventKind, Listed, Origin as TakenFrom, PlanRef, Position, ReadReport,
+    Answer, EventKind, Format, Listed, Origin as TakenFrom, PlanRef, Position, ReadReport,
     SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
 };
 pub use lantern_resource::{
