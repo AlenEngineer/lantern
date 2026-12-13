@@ -2,9 +2,10 @@
 //! room, through the app: the screens kept on, notifications held, a close
 //! of the dashboard asked twice, and the commands the config names for it.
 
-use super::tests::{booted, feed, settle, started, with_projector};
+use super::tests::{booted, end, feed, settle, started, with_projector};
 use crate::keys::Op;
 use crate::mode::{Mode, ModeMsg};
+use crate::output::outputs::Place;
 use crate::{App, Message};
 
 /// What is held from the desktop: notifications, and the screens on.
@@ -49,12 +50,42 @@ fn the_stage_left_up_after_a_service_is_in_front_of_the_room_until_it_is_closed(
     assert_eq!(held(&app), (false, false), "the stage closed by hand");
 }
 
+/// The screens changed, as [`App::check_outputs`] finds: what was done
+/// by hand for the old ones is forgotten, and the stage goes to `place`.
+fn screens_changed(app: &mut App, place: Place) {
+    app.windows.stage_wish = None;
+    app.windows.place = Some(place);
+    settle(app);
+}
+
+#[test]
+fn a_stage_that_comes_back_with_its_screen_is_still_in_front_of_the_room() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    let projector = Place::Preferred("HDMI-A-1".into());
+    app.windows.place = Some(projector.clone());
+    started(&mut app);
+    end(&mut app);
+    assert_eq!(held(&app), (true, true), "planning, its stage up");
+    // The projector drops out and comes back: Lantern closes the stage,
+    // then opens it again on its screen.
+    screens_changed(&mut app, Place::Nowhere);
+    assert!(app.windows.stage.is_none());
+    screens_changed(&mut app, projector);
+    assert!(app.windows.stage.is_some());
+    assert_eq!(
+        (held(&app), one_close_quits(&mut app)),
+        ((true, true), false),
+        "back on its screen, it is the room's stage still"
+    );
+}
+
 #[test]
 fn a_stage_no_show_has_used_is_not_in_front_of_the_room_while_planning() {
     let home = tempfile::tempdir().unwrap();
     let mut app = booted(home.path());
     // The preferred screen is connected: the stage is up from the start.
-    app.windows.place = Some(crate::output::outputs::Place::Preferred("HDMI-A-1".into()));
+    app.windows.place = Some(Place::Preferred("HDMI-A-1".into()));
     settle(&mut app);
     assert!(app.windows.stage.is_some());
     assert!(app.windows.desktop.quiet(), "in Show it is");
