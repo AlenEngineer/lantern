@@ -1081,15 +1081,34 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
     let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
     let mut edited = start(60);
     edited
-        .edit(at(61), PlanCommand::SetTitle { title: "Evening".into() })
+        .edit(
+            at(61),
+            PlanCommand::SetTitle {
+                title: "Evening".into(),
+            },
+        )
         .unwrap();
     let edited = String::from_utf8(edited.to_jsonl().unwrap()).unwrap();
+    // Each with what its refusal says is newer: the log's format, or a
+    // plan's.
     let logs = [
-        later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
-        newer_plan_on(&later, 0),
-        newer_plan_on(&edited, 1),
+        (
+            later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
+            "the show log is in format 2,",
+        ),
+        (
+            newer_plan_on(&later, 0),
+            "a plan in the show log is in format 9999,",
+        ),
+        (
+            newer_plan_on(&edited, 1),
+            "a plan in the show log is in format 9999,",
+        ),
     ];
-    for newer in logs.iter().flat_map(|log| [log.clone(), log.trim_end().to_owned()]) {
+    let logs = logs
+        .iter()
+        .flat_map(|(log, says)| [(log.clone(), *says), (log.trim_end().to_owned(), *says)]);
+    for (newer, says) in logs {
         let dir = tempfile::tempdir().unwrap();
         let store = ShowStore::new(dir.path());
         let cut_short = store.create(start(0)).unwrap().show().clone();
@@ -1098,6 +1117,8 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
 
         let opened = store.open(&id).map(|(show, _)| show.id().clone());
         assert!(matches!(opened, Err(ShowError::Newer { .. })), "{opened:?}");
+        let why = opened.unwrap_err().to_string();
+        assert!(why.starts_with(says), "{why}");
         let listed: Vec<(ShowId, Listed)> = store
             .list()
             .unwrap()
@@ -1179,6 +1200,26 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
             (crashed.id().clone(), false)
         ]
     );
+    // Newer still, shows a newer version wrote in a log of this format,
+    // that ended: one that ran a plan in a newer format, and one of this
+    // version's that a newer version picked up and edited. Whether they
+    // ended is read all the same, and they are passed over as ended.
+    let mut ran = start(4 * 86_400);
+    ran.record(at(4 * 86_400 + 5), EventKind::Ended).unwrap();
+    let mut edited = start(5 * 86_400);
+    edited
+        .edit(
+            at(5 * 86_400 + 1),
+            PlanCommand::SetTitle {
+                title: "Evening".into(),
+            },
+        )
+        .unwrap();
+    edited.record(at(5 * 86_400 + 5), EventKind::Ended).unwrap();
+    for (newer, line) in [(ran, 0), (edited, 1)] {
+        let log = String::from_utf8(newer.to_jsonl().unwrap()).unwrap();
+        std::fs::write(store.path_of(newer.id()), newer_plan_on(&log, line)).unwrap();
+    }
     let (found, report) = store.latest_unfinished().unwrap().unwrap();
     assert_eq!(found.id(), crashed.id());
     assert!(report.is_clean());
