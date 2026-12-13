@@ -1158,6 +1158,26 @@ and the project uses [Semantic Versioning](https://semver.org/).
   step, skipping them, or, for one shown off the plan, back to the plan.
   A step that goes on by itself still goes on when its time is up or its
   sound ends: it turns no page of a file whose pages are still being made.
+- In a show, a step clicked to look at stays in the preview as the plan
+  goes on (Space, PgDn, PgUp, the clicker, the phone, a detour and the
+  way back): pressing on no longer throws away what you went to look at.
+  Enter or **Show now** still puts it on as the plan's step. It lets go,
+  and the preview shows Up next again, once the plan reaches it or goes
+  past it, once something else is lined up in its place, on Esc with the
+  search box empty, and on a second click on its row. A step that shows
+  nothing (a live slot, a black screen), looked at, is labelled "looked
+  at", not "next press".
+- In a show unlocked for a change, a step's name being typed closes when
+  the plan locks again as the show moves on. Its field stayed open and
+  kept the keys, so → and Ctrl+Z did nothing until Enter or Esc closed
+  it. What was typed is kept, and the step is let go, so the Enter meant
+  for its name puts nothing on.
+- In a show, Space goes on after the Esc that closes the search, as the
+  preview says. Esc gives the search box the keyboard for the next
+  search, and Space typed a space into it instead. Now a Space typed into
+  the closed search's empty box is the press, once however long it is
+  held, and letters still start a search. With the plan unlocked for a
+  change, Space there still types.
 - Lantern no longer comes back in an older service in place of one a
   newer Lantern kept. It can't read the newer one, and took it for no
   service at all, so after a crash in a newer Lantern an older one picked

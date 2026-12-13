@@ -12,7 +12,7 @@ use crate::handlers::plan_edit::typed_into;
 use crate::library::search::SearchMsg;
 use crate::media::{web_player, yt_titles};
 use crate::output::outputs;
-use crate::{App, Message, after, in_thread, log, stage};
+use crate::{App, Message, after, in_thread, keys, log, stage};
 
 impl App {
     pub(crate) fn handle_search(&mut self, message: SearchMsg) -> Task<Message> {
@@ -69,7 +69,26 @@ impl App {
                 }
             }
             SearchMsg::PickTitled(_, Err(err)) => log(format!("picker: {err}")),
-            SearchMsg::Query(query) => return self.query(query),
+            SearchMsg::Query(query) => {
+                // The box can have the keyboard with the search closed
+                // (after Esc, say). On the spine a key that acts only then,
+                // typed into the empty box, does what it does with the box
+                // let go: Space is the press, once however long it is held,
+                // and nothing is typed. Letters open the search.
+                if !self.searching.open
+                    && self.searching.search.query.is_empty()
+                    && self.spine_shown()
+                    && let Some(op) = keys::if_closed(&query)
+                {
+                    if std::mem::replace(&mut self.searching.held, true) {
+                        return Task::none();
+                    }
+                    let key = SearchMsg::KeyIfClosed { op, typed: query };
+                    return self.update(Message::Search(key));
+                }
+                return self.query(query);
+            }
+            SearchMsg::Released => self.searching.held = false,
             SearchMsg::Paused(edit) => {
                 if let Some(stream) = self.searching.search.start_live(edit, &self.engine.0) {
                     return live_search(stream);
