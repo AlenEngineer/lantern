@@ -1166,6 +1166,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   kept the keys, so → and Ctrl+Z did nothing until Enter or Esc closed
   it. What was typed is kept, and the step is let go, so the Enter meant
   for its name puts nothing on.
+- In a show, Space goes on after the Esc that closes the search, as the
+  preview says. Esc gives the search box the keyboard for the next
+  search, and Space typed a space into it instead. Now a Space typed into
+  the closed search's empty box is the press, once however long it is
+  held, and letters still start a search. With the plan unlocked for a
+  change, Space there still types.
 - Lantern no longer comes back in an older service in place of one a
   newer Lantern kept. It can't read the newer one, and took it for no
   service at all, so after a crash in a newer Lantern an older one picked

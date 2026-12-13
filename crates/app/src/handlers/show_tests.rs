@@ -747,40 +747,76 @@ fn esc(app: &mut App, typing: &mut bool) {
     typing_after(task, typing);
 }
 
-/// Keys typed on the dashboard, one by one: the search box types each
-/// while it has the keyboard, as iced's text input does; otherwise the
-/// key listener has it. The focus each answer gives or takes is followed.
-fn typed(app: &mut App, typing: &mut bool, text: &str) {
-    use iced::keyboard::{Event, Key, Location, Modifiers, key};
-    for c in text.chars() {
-        let message = match *typing {
-            true => {
-                let query = format!("{}{c}", app.searching.search.query);
-                Some(Message::Search(SearchMsg::Query(query)))
-            }
-            false => {
-                let key = match c {
-                    ' ' => Key::Named(key::Named::Space),
-                    c => Key::Character(c.to_string().into()),
-                };
-                crate::keys::key_event(
-                    iced::Event::Keyboard(Event::KeyPressed {
-                        key: key.clone(),
-                        modified_key: key,
-                        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
-                        location: Location::Standard,
-                        modifiers: Modifiers::empty(),
-                        text: Some(c.to_string().into()),
-                        repeat: false,
-                    }),
-                    iced::event::Status::Ignored,
-                    iced::window::Id::unique(),
-                )
-            }
-        };
-        let task = app.update(message.expect("the key is heard"));
+/// A key on the dashboard, as iced hands it out: the search box types its
+/// text while it has the keyboard, as iced's text input does, again at
+/// each repeat of a key held down; then the key listener hears it, as used
+/// if the box typed it. The focus each answer gives or takes is followed.
+fn keyboard(app: &mut App, typing: &mut bool, event: iced::keyboard::Event) {
+    let mut heard = Vec::new();
+    let mut status = iced::event::Status::Ignored;
+    if let iced::keyboard::Event::KeyPressed {
+        text: Some(text), ..
+    } = &event
+        && *typing
+    {
+        let query = format!("{}{text}", app.searching.search.query);
+        heard.push(Message::Search(SearchMsg::Query(query)));
+        status = iced::event::Status::Captured;
+    }
+    let event = iced::Event::Keyboard(event);
+    heard.extend(crate::keys::key_event(
+        event,
+        status,
+        iced::window::Id::unique(),
+    ));
+    for message in heard {
+        let task = app.update(message);
         app.stage = app.engine.0.stage();
         typing_after(task, typing);
+    }
+}
+
+/// The key that types `c`, as iced names it.
+fn named(c: char) -> iced::keyboard::Key {
+    use iced::keyboard::{Key, key::Named};
+    match c {
+        ' ' => Key::Named(Named::Space),
+        c => Key::Character(c.to_string().into()),
+    }
+}
+
+/// The key that types `c`, pressed; `repeat`: again, as a key held down
+/// repeats.
+fn pressed(c: char, repeat: bool) -> iced::keyboard::Event {
+    use iced::keyboard::{Event, Location, Modifiers, key};
+    Event::KeyPressed {
+        key: named(c),
+        modified_key: named(c),
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: Location::Standard,
+        modifiers: Modifiers::empty(),
+        text: Some(c.to_string().into()),
+        repeat,
+    }
+}
+
+/// The key that types `c`, let go of.
+fn released(c: char) -> iced::keyboard::Event {
+    use iced::keyboard::{Event, Location, Modifiers, key};
+    Event::KeyReleased {
+        key: named(c),
+        modified_key: named(c),
+        physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+        location: Location::Standard,
+        modifiers: Modifiers::empty(),
+    }
+}
+
+/// Keys typed on the dashboard one by one, each let go of before the next.
+fn typed(app: &mut App, typing: &mut bool, text: &str) {
+    for c in text.chars() {
+        keyboard(app, typing, pressed(c, false));
+        keyboard(app, typing, released(c));
     }
 }
 
@@ -789,9 +825,9 @@ fn after_esc_lets_go_of_a_look_space_goes_on_and_typing_searches() {
     // Its row clicked, or a search typed while it was looked at: Ctrl+K
     // gave the box the keyboard, and the Esc that emptied it kept it.
     for way in ["clicked", "searched"] {
-        // Then Space, or a search typed with a pause longer than the one
-        // that lets a space between words go (`STRAY`).
-        for then in ["Space", "a search"] {
+        // Then Space; a search typed with a pause longer than the one that
+        // lets a space between words go (`STRAY`); or Space held down.
+        for then in ["Space", "a search", "Space held"] {
             let home = tempfile::tempdir().unwrap();
             let (mut app, [_, _, _, photo]) = four_pictures(home.path());
             let mut typing = false;
@@ -809,17 +845,32 @@ fn after_esc_lets_go_of_a_look_space_goes_on_and_typing_searches() {
             }
             esc(&mut app, &mut typing);
             assert_eq!(app.selected, None, "{way}: Esc lets go of it");
-            if then == "Space" {
-                typed(&mut app, &mut typing, " ");
-                assert_eq!(on(&app), Some(("Cross".into(), 0)), "{way}: Space goes on");
-                assert_eq!(app.searching.search.query, "", "{way}: nothing typed");
-            } else {
-                typed(&mut app, &mut typing, "how");
-                std::thread::sleep(super::search::STRAY);
-                typed(&mut app, &mut typing, " great");
-                let still = Some(("Welcome".into(), 0));
-                assert_eq!(on(&app), still, "{way}: typing a search moves nothing");
-                assert_eq!(app.searching.search.query, "how great", "{way}: typed");
+            match then {
+                "Space" => {
+                    typed(&mut app, &mut typing, " ");
+                    assert_eq!(on(&app), Some(("Cross".into(), 0)), "{way}: Space goes on");
+                    assert_eq!(app.searching.search.query, "", "{way}: nothing typed");
+                }
+                "a search" => {
+                    typed(&mut app, &mut typing, "how");
+                    std::thread::sleep(super::search::STRAY);
+                    typed(&mut app, &mut typing, " great");
+                    let still = Some(("Welcome".into(), 0));
+                    assert_eq!(on(&app), still, "{way}: typing a search moves nothing");
+                    assert_eq!(app.searching.search.query, "how great", "{way}: typed");
+                }
+                _ => {
+                    for repeat in [false, true, true] {
+                        keyboard(&mut app, &mut typing, pressed(' ', repeat));
+                    }
+                    keyboard(&mut app, &mut typing, released(' '));
+                    let once = Some(("Cross".into(), 0));
+                    assert_eq!(on(&app), once, "{way}: held, Space goes on once");
+                    assert_eq!(app.searching.search.query, "", "{way}: nothing typed");
+                    typed(&mut app, &mut typing, " ");
+                    let again = Some(("Hymn".into(), 0));
+                    assert_eq!(on(&app), again, "{way}: let go of, it goes on again");
+                }
             }
         }
     }

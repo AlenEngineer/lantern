@@ -35,6 +35,10 @@ pub(crate) struct SearchState {
     /// When a letter was last typed with the search closed, where it goes
     /// nowhere.
     pub(crate) stray: Option<Instant>,
+    /// Space typed into the closed search's box went on, and isn't let go
+    /// of yet: the box types it again each time the held key repeats, and
+    /// that is no press.
+    pub(crate) held: bool,
     /// A search result just went on stage: what's typed next starts a new
     /// search instead of adding to the old one.
     pub(crate) spent: bool,
@@ -80,6 +84,8 @@ pub(crate) enum SearchMsg {
     /// A key that types while the search is open and acts once it is
     /// closed: Space, which goes on to what is next.
     KeyIfClosed { op: Op, typed: String },
+    /// That key was let go of.
+    Released,
     /// Time to see whether a watched folder changed the index.
     CheckIndex,
     /// Open the picker on YouTube's search for what's typed.
