@@ -5,7 +5,7 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use lantern_engine::{FlowOf, Kind, Location, MediaReport, Resource, ResourceId, SourceId};
 
@@ -174,10 +174,38 @@ fn a_service_cut_short_comes_back_waiting_at_its_slide_with_its_clock() {
 
     // Ended, it is not offered again.
     end(&mut app);
-    assert!(app.engine.0.unfinished_show().is_none());
+    assert!(app.engine.0.unfinished_show().unwrap().is_none());
     let again = booted(after.path());
     assert!(again.unplanned(), "a show with no plan, as Lantern opens");
     assert!(!again.engine.0.waits_to_pick_up());
+}
+
+#[test]
+fn a_service_a_newer_lantern_kept_is_not_taken_for_an_older_one_cut_short() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    start(&mut app);
+    // What a crash leaves of it, and after it a service a newer Lantern
+    // kept, in a format this one can't read.
+    let after = tempfile::tempdir().unwrap();
+    let dir = shows(after.path());
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = app.engine.0.show_file().unwrap();
+    std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    let newer = lantern_engine::ShowId::from_time(SystemTime::now() + Duration::from_secs(60));
+    std::fs::write(
+        dir.join(format!("{newer}.jsonl")),
+        format!("{{\"lantern_show\":2,\"id\":\"{newer}\"}}\n"),
+    )
+    .unwrap();
+
+    let app = booted(after.path());
+    assert!(app.unplanned(), "not back in the older service");
+    assert!(!app.engine.0.waits_to_pick_up());
 }
 
 #[test]
@@ -230,7 +258,10 @@ fn a_show_with_no_plan_is_a_show_of_its_own_from_entering_it_to_leaving_it() {
 
     let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
     assert!(app.engine.0.show_id().is_none());
-    assert!(app.engine.0.unfinished_show().is_none(), "it ended");
+    assert!(
+        app.engine.0.unfinished_show().unwrap().is_none(),
+        "it ended"
+    );
     let names = |home: &Path| -> Vec<String> {
         std::fs::read_dir(shows(home))
             .unwrap()
