@@ -440,7 +440,9 @@ mod tests {
             app.undo_take_words()
                 .is_some_and(|words| words.ends_with("Ctrl+Z"))
         };
-        let presses: [(&str, fn(&mut App), &str); 3] = [
+        // What is pressed, the press, and what Ctrl+Z then puts back.
+        type Press = (&'static str, fn(&mut App), &'static str);
+        let presses: [Press; 3] = [
             ("nothing", |_| {}, "Welcome"),
             (
                 "a clicker press that moves nothing",
