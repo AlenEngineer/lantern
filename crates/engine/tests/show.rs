@@ -418,7 +418,7 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
     };
     let engine = Engine::new();
     engine.keep_shows(store);
-    let show = engine.unfinished_show().expect("left unfinished");
+    let show = engine.unfinished_show().unwrap().expect("left unfinished");
     engine.resume_show(show.id()).unwrap();
     assert!(engine.waits_to_pick_up());
     assert!(engine.elapsed() >= ran, "the clock runs from the start");
@@ -450,7 +450,7 @@ fn a_crash_holds_a_playing_video_paused_where_it_was() {
     }
     let engine = Engine::new();
     engine.keep_shows(store);
-    let show = engine.unfinished_show().unwrap();
+    let show = engine.unfinished_show().unwrap().unwrap();
     engine.resume_show(show.id()).unwrap();
     assert!(engine.pick_up());
     let (playback, at) = timed(&engine).unwrap();
@@ -472,10 +472,10 @@ fn a_service_declined_after_a_crash_is_not_offered_again() {
     }
     let engine = Engine::new();
     engine.keep_shows(store);
-    let show = engine.unfinished_show().unwrap();
+    let show = engine.unfinished_show().unwrap().unwrap();
     engine.resume_show(show.id()).unwrap();
     engine.end_show();
-    assert!(engine.unfinished_show().is_none());
+    assert!(engine.unfinished_show().unwrap().is_none());
 }
 
 // ----- Steps removed during the service ------------------------------------
@@ -555,7 +555,7 @@ fn after_a_crash_a_way_back_to_a_removed_step_goes_to_the_one_before() {
     };
     let engine = Engine::new();
     engine.keep_shows(store);
-    let show = engine.unfinished_show().unwrap();
+    let show = engine.unfinished_show().unwrap().unwrap();
     engine.resume_show(show.id()).unwrap();
     assert_eq!(current(&engine), Some(welcome));
     assert!(engine.pick_up());
@@ -601,7 +601,7 @@ fn after_a_crash_a_way_back_removed_twice_goes_to_the_same_step() {
     let welcome = removed_twice(Some(store.clone())).1;
     let engine = Engine::new();
     engine.keep_shows(store);
-    let show = engine.unfinished_show().unwrap();
+    let show = engine.unfinished_show().unwrap().unwrap();
     engine.resume_show(show.id()).unwrap();
     assert!(engine.pick_up());
     assert_eq!(engine.back_to_plan(), Some(welcome));
@@ -650,7 +650,7 @@ fn a_way_back_removed_around_an_insert_goes_to_the_same_step_after_a_crash() {
     let hymn = removed_around_an_insert(Some(store.clone())).1;
     let engine = Engine::new();
     engine.keep_shows(store);
-    let show = engine.unfinished_show().unwrap();
+    let show = engine.unfinished_show().unwrap().unwrap();
     engine.resume_show(show.id()).unwrap();
     assert!(engine.pick_up());
     assert_eq!(engine.back_to_plan(), Some(hymn));
@@ -722,7 +722,7 @@ fn a_video_left_playing_is_written_down_as_it_plays() {
     }
     let engine = Engine::new();
     engine.keep_shows(store);
-    let show = engine.unfinished_show().unwrap();
+    let show = engine.unfinished_show().unwrap().unwrap();
     engine.resume_show(show.id()).unwrap();
     assert!(engine.pick_up());
     let (playback, at) = timed(&engine).unwrap();
