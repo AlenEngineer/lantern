@@ -182,21 +182,26 @@ impl App {
         self.windows.desktop.keep_quiet(quiet, &self.config);
     }
 
-    /// Whether the projector is in use: a show of a plan runs, something
-    /// is on stage, or the stage is up in front of the room. Quitting then
-    /// is asked twice, and the screens are kept on.
+    /// Whether the room is shown something: a show of a plan runs, or
+    /// something is on stage.
+    pub(crate) fn shows_something(&self) -> bool {
+        self.plays_a_plan() || self.stage.program.is_some()
+    }
+
+    /// Whether the projector is in use: the room is shown something, or
+    /// the stage is up in front of it. Quitting then is asked twice, and
+    /// the screens are kept on.
     pub(crate) fn projector_in_use(&self) -> bool {
-        self.plays_a_plan() || self.stage.program.is_some() || self.stage_up()
+        self.shows_something() || self.stage_up()
     }
 
     /// Whether the stage window is up in front of the room: open in Show,
-    /// or left open after a show played a plan in it or put something on
-    /// it, until it closes. A stage open while planning that no show has
-    /// used, as a preferred screen opens it, is not: nobody is watching.
+    /// or open after a show has used it, until the operator closes it. A
+    /// stage open while planning that no show has used, as a preferred
+    /// screen opens it, is not: nobody is watching.
     pub(crate) fn stage_up(&self) -> bool {
         self.windows.stage.is_some()
-            && (self.service.mode == mode::Mode::Show
-                || self.windows.stage == self.windows.stage_used)
+            && (self.service.mode == mode::Mode::Show || self.windows.stage_used)
     }
 
     /// Lantern is closing: the plan's last changes are saved, and what was
@@ -242,8 +247,8 @@ impl App {
     /// a service or in Live, and an open stage stays open, whatever the
     /// mode becomes, until it is closed by hand or Lantern quits, so the
     /// projector never drops to the desktop as a service ends. What the
-    /// operator did by hand holds until the mode changes. Notes the stage
-    /// a show has used, for [`stage_up`](Self::stage_up).
+    /// operator did by hand holds until the mode changes. Notes whether a
+    /// show has used the stage, for [`stage_up`](Self::stage_up).
     pub(crate) fn sync_stage(&mut self) -> Task<Message> {
         if self.service.mode != self.windows.stage_mode {
             self.windows.stage_mode = self.service.mode;
@@ -296,11 +301,12 @@ impl App {
             _ => Task::none(),
         };
         // Once a show plays a plan in the stage or puts something on it,
-        // the room is watching it, until it closes.
-        if let Some(stage) = self.windows.stage
-            && (self.plays_a_plan() || self.stage.program.is_some())
-        {
-            self.windows.stage_used = Some(stage);
+        // the room is watching it, until the operator closes it. Closed
+        // because its screen went, it is still the room's when it comes back.
+        if self.windows.stage.is_some() && self.shows_something() {
+            self.windows.stage_used = true;
+        } else if self.windows.stage_wish == Some(false) {
+            self.windows.stage_used = false;
         }
         task
     }
@@ -318,10 +324,7 @@ impl App {
             Some(outputs::Place::Preferred(_)) => true,
             Some(outputs::Place::Remembered(_) | outputs::Place::Spare(_)) => showing,
             Some(outputs::Place::Nowhere) => false,
-            None => {
-                self.plays_a_plan()
-                    || (showing && (self.stage.program.is_some() || self.windows.stage.is_some()))
-            }
+            None => showing && (self.shows_something() || self.windows.stage.is_some()),
         }
     }
 

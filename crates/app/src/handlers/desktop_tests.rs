@@ -13,6 +13,14 @@ fn held(app: &App) -> (bool, bool) {
     (app.windows.desktop.quiet(), app.windows.desktop.awake())
 }
 
+/// F7, as a hand would press it: the stage opens, or closes.
+fn f7(app: &mut App) {
+    let _ = app.update(Message::Key {
+        op: Op::Stage,
+        only_if_empty: false,
+    });
+}
+
 /// Whether one close of the dashboard quits, rather than asking again.
 fn one_close_quits(app: &mut App) -> bool {
     let dashboard = app.windows.dashboard;
@@ -43,11 +51,16 @@ fn the_stage_left_up_after_a_service_is_in_front_of_the_room_until_it_is_closed(
     );
     let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
     assert_eq!(held(&app), (true, true), "planning, its stage still up");
-    let _ = app.update(Message::Key {
-        op: Op::Stage,
-        only_if_empty: false,
-    });
+    f7(&mut app);
     assert_eq!(held(&app), (false, false), "the stage closed by hand");
+    // Opened again while planning, it is a stage no show has used.
+    f7(&mut app);
+    assert!(app.windows.stage.is_some());
+    assert_eq!(
+        held(&app),
+        (false, false),
+        "opened again while planning, nobody is watching it"
+    );
 }
 
 /// The screens changed, as [`App::check_outputs`] finds: what was done
@@ -131,10 +144,7 @@ fn the_showing_commands_take_effect_in_the_order_they_were_asked_for() {
     }
     // F7 three times at once: closed, as asked twice in Show, then open.
     for _ in 0..3 {
-        let _ = app.update(Message::Key {
-            op: Op::Stage,
-            only_if_empty: false,
-        });
+        f7(&mut app);
     }
     assert!(app.windows.desktop.quiet(), "held again, the stage up");
     assert_eq!(lines_once(&said, 3), ["start", "end", "start"]);
@@ -162,10 +172,7 @@ fn quit_while_the_start_command_runs(home: &std::path::Path, stage_closed_first:
     assert!(app.windows.desktop.quiet(), "the stage is up: start runs");
     if stage_closed_first {
         for _ in 0..2 {
-            let _ = app.update(Message::Key {
-                op: Op::Stage,
-                only_if_empty: false,
-            });
+            f7(&mut app);
         }
         assert!(!app.windows.desktop.quiet(), "closed: end waits its turn");
     } else {
