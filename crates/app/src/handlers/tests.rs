@@ -281,20 +281,106 @@ fn quitting_a_show_with_no_plan_is_no_crash_to_pick_up() {
     );
 }
 
+/// What is held from the desktop: notifications, and the screens on.
+fn held(app: &App) -> (bool, bool) {
+    (app.windows.desktop.quiet(), app.windows.desktop.awake())
+}
+
+/// Whether one close of the dashboard quits, rather than asking again.
+fn one_close_quits(app: &mut App) -> bool {
+    let dashboard = app.windows.dashboard;
+    let _ = app.update(Message::Window(crate::windows::WindowMsg::CloseAsked(
+        dashboard,
+    )));
+    app.windows.leaving
+}
+
 #[test]
-fn notifications_wait_while_the_stage_is_open_after_the_service() {
+fn the_stage_left_up_after_a_service_is_in_front_of_the_room_until_it_is_closed() {
     let home = tempfile::tempdir().unwrap();
     let mut app = with_projector(home.path());
-    assert!(!app.windows.desktop.quiet(), "planning, no stage");
+    assert_eq!(held(&app), (false, false), "planning, no stage");
     started(&mut app);
-    assert!(app.windows.desktop.quiet(), "a service");
-    end(&mut app);
-    assert!(app.windows.desktop.quiet(), "its stage, still open");
+    assert_eq!(held(&app), (true, true), "a service");
+    // End: Lantern goes on in Show with no plan, the stage up and empty.
+    for _ in 0..2 {
+        let _ = app.update(Message::Mode(ModeMsg::End));
+    }
+    feed(&mut app);
+    settle(&mut app);
+    assert!(app.windows.stage.is_some() && app.stage.program.is_none());
+    assert_eq!(
+        (held(&app), one_close_quits(&mut app)),
+        ((true, true), false),
+        "after End: notifications wait, the screens stay on, one close asks again"
+    );
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
+    assert_eq!(held(&app), (true, true), "planning, its stage still up");
     let _ = app.update(Message::Key {
         op: Op::Stage,
         only_if_empty: false,
     });
-    assert!(!app.windows.desktop.quiet(), "the stage closed by hand");
+    assert_eq!(held(&app), (false, false), "the stage closed by hand");
+}
+
+#[test]
+fn a_stage_no_show_has_used_is_not_in_front_of_the_room_while_planning() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = booted(home.path());
+    // The preferred screen is connected: the stage is up from the start.
+    app.windows.place = Some(crate::output::outputs::Place::Preferred("HDMI-A-1".into()));
+    settle(&mut app);
+    assert!(app.windows.stage.is_some());
+    assert!(app.windows.desktop.quiet(), "in Show it is");
+    // Planning on a weekday, with nothing ever shown on it.
+    let _ = app.update(Message::Mode(ModeMsg::Set(Mode::Plan)));
+    assert!(
+        app.windows.stage.is_some(),
+        "the preferred screen keeps it up"
+    );
+    assert_eq!(
+        (held(&app), one_close_quits(&mut app)),
+        ((false, false), true),
+        "nothing held for planning, and one close quits"
+    );
+}
+
+/// The lines `file` holds once it holds `count`, or after ten seconds.
+#[cfg(unix)]
+fn lines_once(file: &Path, count: usize) -> Vec<String> {
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        if text.lines().count() >= count || std::time::Instant::now() > until {
+            return text.lines().map(str::to_string).collect();
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_showing_commands_take_effect_in_the_order_they_were_asked_for() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = with_projector(home.path());
+    let said = home.path().join("said");
+    // The end command is the slower: run side by side, the start asked
+    // right after it would land first, and the end would undo it.
+    app.config.on_service_start = Some(format!("echo start >> '{}'", said.display()));
+    app.config.on_service_end = Some(format!("sleep 0.5; echo end >> '{}'", said.display()));
+    started(&mut app);
+    for _ in 0..2 {
+        let _ = app.update(Message::Mode(ModeMsg::End));
+    }
+    // F7 three times at once: closed, as asked twice in Show, then open.
+    for _ in 0..3 {
+        let _ = app.update(Message::Key {
+            op: Op::Stage,
+            only_if_empty: false,
+        });
+    }
+    assert!(app.windows.desktop.quiet(), "held again, the stage up");
+    assert_eq!(lines_once(&said, 3), ["start", "end", "start"]);
 }
 
 #[test]

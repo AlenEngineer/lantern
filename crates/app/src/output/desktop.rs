@@ -55,6 +55,12 @@ impl Desktop {
         self.quiet
     }
 
+    /// Whether the screens are held on now.
+    #[cfg(test)]
+    pub fn awake(&self) -> bool {
+        self.awake
+    }
+
     fn send(&mut self, ask: Ask, hold: bool) {
         // A test that starts a service would otherwise hold the screens
         // of whoever runs it.
