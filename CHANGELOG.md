@@ -1154,8 +1154,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - The stage left up after a service is treated as in front of the room
   until you close it: one stray close of the dashboard no longer quits and
-  drops the projector to the desktop (it asks again), and the screens are
-  kept on so they don't blank or lock over the stage. A stage open while
+  drops the projector to the desktop (it asks again), one stray F7 no
+  longer closes it (the second press does, as in a show), and the screens
+  are kept on so they don't blank or lock over the stage. A stage open while
   planning that no show has used, as a preferred screen opens it, no
   longer holds notifications or runs the start command all session. The
   start and end commands run one after the other, so closing and reopening

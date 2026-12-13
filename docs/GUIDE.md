@@ -266,7 +266,7 @@ on a result or step only lines it up; a double click shows it at once.
 | Ctrl+N | in the list of plans, a new plan; in a plan, **Add step**: ↑ ↓ choose the kind, Enter adds it |
 | Ctrl+E | in a show of a plan, unlock the plan for a change; again locks it |
 | Ctrl+1, Ctrl+2 | Plan mode (in a show of a plan, pressed twice, ends it), Show mode |
-| F7 | open or close the stage window |
+| F7 | open or close the stage window (up in front of the room, pressed twice to close) |
 | Ctrl+, | settings: folders, Bibles, image search key, colours |
 
 ### Changing keys
@@ -847,10 +847,13 @@ said about it.
 
 The stage is **up in front of the room** while its window is open in
 Show, and after a show that played a plan in it or put something on it,
-until you close it (F7 or the button) or quit: the empty stage after a
-service counts, in Show or in Plan. A stage open while you plan that no
-show has used, as the preferred screen opens it, doesn't: nobody is
-watching it.
+until you close it (F7 or the button) or quit, even if its screen drops
+out and comes back: the empty stage after a service counts, in Show or
+in Plan. A stage open while you plan that no show has used, as the
+preferred screen opens it, doesn't: nobody is watching it. Closing a
+stage that is up is asked twice: the first press of F7 or the button
+only arms it (the button says **Again to close**), so one stray press
+can't drop the projector to the desktop.
 
 With a show of a plan running, anything on the projector, or the stage
 up in front of the room, Lantern asks the desktop not to turn the screens
