@@ -261,6 +261,28 @@ fn a_late_page_count_only_reaches_its_scene() {
 }
 
 #[test]
+fn next_turns_the_pages_of_a_document_the_stage_has_not_counted_yet() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let notes = plan.show(document("Sermon notes"));
+    let closing = plan.show(image("Closing"));
+    engine.load_plan(plan);
+
+    // PgDn soon after Begin, while the stage is still rasterizing the PDF.
+    assert_eq!(engine.next(), Moved::Step(notes));
+    assert_eq!(engine.next(), Moved::Frame(1), "page 2, not the next step");
+    assert_eq!(engine.next(), Moved::Frame(2));
+    assert_eq!(engine.prev(), Moved::Frame(1));
+
+    // The count comes: the page turned to stays, and the last leads on.
+    let scene = engine.stage().program.unwrap().id;
+    assert!(engine.report(scene, pages(3)));
+    assert_eq!(engine.stage().program.unwrap().frame(), 1);
+    assert_eq!(engine.next(), Moved::Frame(2));
+    assert_eq!(engine.next(), Moved::Step(closing));
+}
+
+#[test]
 fn the_stage_reports_how_a_video_plays() {
     let engine = Engine::new();
     engine.show_now(Arc::new(video("Welcome")));
