@@ -2634,6 +2634,17 @@ impl App {
             && self.stage.preview.is_some()
     }
 
+    /// "Bring it back · Ctrl+Z", as [`keys::with_key`] says it, but
+    /// without the key while a typed search holds it back
+    /// ([`SearchState::typed`](crate::library::search::SearchState::typed),
+    /// [`keys::waits`]): a hint offers only a key that acts.
+    pub(crate) fn with_key(&self, what: &str, op: Op) -> String {
+        match self.searching.typed() && keys::waits(op) {
+            true => what.to_string(),
+            false => keys::with_key(what, op),
+        }
+    }
+
     /// The undo of a take, as its button says it: "Undo take · put back
     /// page 1 of Sermon Notes · Ctrl+Z", without the key while a typed
     /// search holds it back. `None` where undo is not of takes, or there
@@ -2643,11 +2654,7 @@ impl App {
             return None;
         }
         let what = self.engine.0.undo_take_label()?;
-        let words = format!("Undo take · put back {what}");
-        Some(match self.searching.typed() && keys::waits(Op::Undo) {
-            true => words,
-            false => keys::with_key(&words, Op::Undo),
-        })
+        Some(self.with_key(&format!("Undo take · put back {what}"), Op::Undo))
     }
 
     /// What the next press does, as its button says it with its key, and

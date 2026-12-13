@@ -1157,12 +1157,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   They took back (or did again) the plan's last edit, and in a show put
   back what was on the projector before the last thing shown, while the
   operator was only typing. Neither box has an undo of its own, so with
-  text in it they now do nothing, and the Undo take button stops offering
-  Ctrl+Z; with the box empty, once what the search found is on the
-  projector, or once the caret leaves the find box, they undo and redo as
-  before. The rule is the key's: whatever is moved onto Ctrl+Z,
-  Ctrl+Shift+Z, Ctrl+A, C, X or V waits the same way, undo moved to
-  another key doesn't wait, and Settings says which keys wait.
+  text in it they now do nothing, and while the search box holds them the
+  Undo take button and the undo and redo hints don't offer them; with the
+  box empty, once what the search found is on the projector, or once the
+  caret leaves the find box, they undo and redo as before. The rule is
+  the key's: whatever is moved onto Ctrl+Z, Ctrl+Shift+Z, Ctrl+A, C, X or
+  V waits the same way, undo moved to another key doesn't wait, and
+  Settings says which keys wait.
 
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was
