@@ -1170,8 +1170,8 @@ impl App {
             "" => TOOL,
             label => TOOL + 8.0 + crate::ui::widgets::steady(label, BODY),
         };
-        // Asked once to close in a show: it says the next press
-        // closes it.
+        // Asked once to close the stage up in front of the room: it says
+        // the next press closes it.
         let closing = self
             .service
             .closing_stage

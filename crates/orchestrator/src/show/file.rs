@@ -1,14 +1,17 @@
 //! A show kept as a file: one JSON Lines file per show, the header first,
 //! then one line per event.
 
+use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::PlanCommand;
+use crate::plan::newer_schema;
 
 use super::{
     Answer, EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId,
@@ -27,12 +30,12 @@ pub enum ShowError {
     /// or not a show's header.
     #[error("not a show log: {0}")]
     NotAShow(String),
-    /// The file was written by a newer version, in a format this one
-    /// doesn't know.
-    #[error("the show log is in a newer format ({found}); open it with a newer version")]
+    /// The file was written by a newer version: the log, or a plan in it
+    /// (the header's or an edit's), is in a format this one doesn't know.
+    #[error("{found}, newer than this version reads; open it with a newer version")]
     Newer {
-        /// The format the file says it is in.
-        found: u64,
+        /// The format it says it is in.
+        found: Format,
     },
     /// A show with this id already has a file.
     #[error("show {0} already exists")]
@@ -44,6 +47,29 @@ pub enum ShowError {
     /// The show can't take the event, or can't be written.
     #[error(transparent)]
     Refused(#[from] Refused),
+}
+
+/// A format a show's file is in, as [`ShowError::Newer`] names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// The log's own (`lantern_show`; [`SHOW_FORMAT_VERSION`] here).
+    /// Nothing more of a log in a newer one is read, not even whether it
+    /// ended.
+    Log(u64),
+    /// A plan's in the log, the header's or an edit's (`schema_version`;
+    /// [`CURRENT_SCHEMA_VERSION`](crate::CURRENT_SCHEMA_VERSION) here).
+    /// The log is in a format this version reads, so whether the show
+    /// ended can be read.
+    Plan(u64),
+}
+
+impl fmt::Display for Format {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Format::Log(found) => write!(f, "the show log is in format {found}"),
+            Format::Plan(found) => write!(f, "a plan in the show log is in format {found}"),
+        }
+    }
 }
 
 /// A line of a show's file that was passed over when it was read.
@@ -59,11 +85,12 @@ pub struct BadLine {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadReport {
     /// Lines that are not an event this show can take: garbled (an edit
-    /// whose plan doesn't read included), or refused (an event after the
+    /// whose plan is damaged included), or refused (an event after the
     /// end other than an answer, an edit in a show that runs no plan).
     pub bad: Vec<BadLine>,
     /// Whether the file ended partway through a line, as a crash while
-    /// writing leaves it. That part is passed over.
+    /// writing leaves it. That part is passed over. A last line that lost
+    /// only its newline is whole, and read as the others are.
     pub torn: bool,
 }
 
@@ -96,7 +123,8 @@ struct HeaderOut<'a> {
 impl Show {
     /// Reads a show from the bytes of its file. Lines that are not events
     /// it can take, and a last line cut off partway, are passed over and
-    /// reported; only a missing or unreadable header fails it.
+    /// reported; only a missing or unreadable header, or a log or a plan
+    /// in it a newer version wrote ([`ShowError::Newer`]), fails it.
     pub fn from_jsonl(bytes: &[u8]) -> Result<(Show, ReadReport), ShowError> {
         read(bytes).map(|(show, report, _)| (show, report))
     }
@@ -118,12 +146,18 @@ impl Show {
 }
 
 /// The show in `bytes`, what was passed over, and how many bytes of whole
-/// lines there are: the rest is a line cut off partway.
+/// lines there are: the rest is a line cut off partway. A last line that
+/// is all there but its newline is whole. Refused where a newer version
+/// wrote the log, or a plan in it.
 fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
-    let whole = bytes
+    let ended = bytes
         .iter()
         .rposition(|b| *b == b'\n')
         .map_or(0, |at| at + 1);
+    let whole = match serde_json::from_slice::<IgnoredAny>(&bytes[ended..]) {
+        Ok(_) => bytes.len(),
+        Err(_) => ended,
+    };
     let mut report = ReadReport {
         torn: whole < bytes.len(),
         ..ReadReport::default()
@@ -139,6 +173,13 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
             continue;
         }
         let event = serde_json::from_slice::<ShowEvent>(line).map_err(|e| e.to_string());
+        if event.is_err()
+            && let Some(found) = newer_plan(line)
+        {
+            return Err(ShowError::Newer {
+                found: Format::Plan(found),
+            });
+        }
         if let Err(why) = event.and_then(|event| show.apply(event).map_err(|e| e.to_string())) {
             report.bad.push(BadLine {
                 line: index + 1,
@@ -162,9 +203,25 @@ fn parse_header(line: &[u8]) -> Result<Header, ShowError> {
         return Err(not("its format is 0, which no show has".to_owned()));
     }
     if format > u64::from(SHOW_FORMAT_VERSION) {
-        return Err(ShowError::Newer { found: format });
+        return Err(ShowError::Newer {
+            found: Format::Log(format),
+        });
+    }
+    // A plan a newer version saved, here or in an edit, makes the show a
+    // newer version's whatever the log's own format (ADR 11).
+    if let Some(found) = value.pointer("/plan/plan").and_then(newer_schema) {
+        return Err(ShowError::Newer {
+            found: Format::Plan(found),
+        });
     }
     serde_json::from_value(value).map_err(|e| not(e.to_string()))
+}
+
+/// The version the plan on an event's `line`, an edit's, says it is in,
+/// where a newer version saved it: such a line is no garbled one.
+fn newer_plan(line: &[u8]) -> Option<u64> {
+    let event: serde_json::Value = serde_json::from_slice(line).ok()?;
+    newer_schema(event.get("plan")?)
 }
 
 /// `value` as one line of JSON, with its newline.
@@ -317,12 +374,26 @@ pub struct ShowEntry {
     pub id: ShowId,
     /// Its file.
     pub path: PathBuf,
-    /// When it started.
-    pub started: SystemTime,
-    /// The title of the plan it ran, if it ran one.
-    pub title: Option<String>,
-    /// When it ended; `None` for one still running, or cut off by a crash.
-    pub ended: Option<SystemTime>,
+    /// What this version reads of it.
+    pub read: Listed,
+}
+
+/// What [`ShowStore::list`] reads of a show's file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listed {
+    /// A show this version reads.
+    Show {
+        /// When it started.
+        started: SystemTime,
+        /// The title of the plan it ran, if it ran one.
+        title: Option<String>,
+        /// When it ended; `None` for one still running, or cut off by a
+        /// crash.
+        ended: Option<SystemTime>,
+    },
+    /// A show a newer version wrote ([`ShowError::Newer`]): it is there,
+    /// but this version can't open it.
+    Newer,
 }
 
 /// The folder shows are kept in, one file each, named by id:
@@ -390,8 +461,9 @@ impl ShowStore {
 
     /// Reads the show `id` to go on recording it, as after a crash. A line
     /// cut off partway at the end of its file is cut away, and the next
-    /// event goes after the last whole line. Refused while another
-    /// recording has it.
+    /// event goes after the last whole line, on a line of its own: a last
+    /// line that lost only its newline gets it back first. Refused while
+    /// another recording has it.
     pub fn resume(&self, id: &ShowId) -> Result<(Recording, ReadReport), ShowError> {
         let path = self.path_of(id);
         let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
@@ -404,13 +476,19 @@ impl ShowStore {
             file.sync_data()?;
         }
         file.seek(SeekFrom::Start(whole as u64))?;
+        let mut len = whole as u64;
+        if !bytes[..whole].ends_with(b"\n") {
+            file.write_all(b"\n")?;
+            file.sync_data()?;
+            len += 1;
+        }
         let recording = Recording {
             show,
             kept: Some(Kept {
                 file,
                 _lock: lock,
                 path,
-                len: whole as u64,
+                len,
             }),
         };
         Ok((recording, report))
@@ -453,20 +531,27 @@ impl ShowStore {
         Ok(ids)
     }
 
-    /// The shows in the folder, newest first. A file that can't be read
-    /// as a show is left out.
+    /// The shows in the folder, newest first, a show a newer version
+    /// wrote among them ([`Listed::Newer`]). Any other file that can't be
+    /// read as a show is left out.
     pub fn list(&self) -> Result<Vec<ShowEntry>, ShowError> {
         Ok(self
             .ids()?
             .into_iter()
             .filter_map(|id| {
-                let (show, _) = self.open(&id).ok()?;
+                let read = match self.open(&id) {
+                    Ok((show, _)) => Listed::Show {
+                        started: show.started(),
+                        title: show.plan_ref().map(|plan| plan.title().to_owned()),
+                        ended: show.ended(),
+                    },
+                    Err(ShowError::Newer { .. }) => Listed::Newer,
+                    Err(_) => return None,
+                };
                 Some(ShowEntry {
                     path: self.path_of(&id),
                     id,
-                    started: show.started(),
-                    title: show.plan_ref().map(|plan| plan.title().to_owned()),
-                    ended: show.ended(),
+                    read,
                 })
             })
             .collect())
@@ -500,12 +585,44 @@ impl ShowStore {
     /// passed over. It may be old, or still being recorded by another
     /// Lantern ([`resume`](Self::resume) says so): whoever offers to go on
     /// with it decides by when it started.
+    ///
+    /// Refused with [`ShowError::Newer`] where the newest show that may
+    /// not have ended is one a newer version wrote, so no older show is
+    /// offered in its place. One whose plans are newer, in a log of a
+    /// format this version reads, is passed over once its log says it
+    /// ended; one in a newer log format may not have ended, as far as
+    /// this version can read.
     pub fn latest_unfinished(&self) -> Result<Option<(Show, ReadReport)>, ShowError> {
-        Ok(self
-            .ids()?
-            .iter()
-            .filter_map(|id| self.open(id).ok())
-            .find(|(show, _)| !show.is_ended()))
+        for id in self.ids()? {
+            match self.open(&id) {
+                Ok((show, report)) if !show.is_ended() => return Ok(Some((show, report))),
+                Err(ShowError::Newer {
+                    found: Format::Plan(_),
+                }) if self.says_ended(&id) => {}
+                Err(newer @ ShowError::Newer { .. }) => return Err(newer),
+                _ => {}
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether the log of the show `id` says it ended, its lines read as
+    /// this version writes events: for a show whose plans a newer version
+    /// saved, in a log of a format this version reads, which
+    /// [`open`](Self::open) refuses.
+    fn says_ended(&self, id: &ShowId) -> bool {
+        let Ok(bytes) = std::fs::read(self.path_of(id)) else {
+            return false;
+        };
+        bytes.split(|b| *b == b'\n').skip(1).any(|line| {
+            matches!(
+                serde_json::from_slice(line),
+                Ok(ShowEvent {
+                    kind: EventKind::Ended,
+                    ..
+                })
+            )
+        })
     }
 }
 

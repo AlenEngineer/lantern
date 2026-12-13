@@ -11,7 +11,8 @@ use iced::Task;
 use iced::futures::{SinkExt, Stream, StreamExt};
 use iced::widget::operation;
 use lantern_engine::{
-    Action, Engine, Media, MediaReport, SceneId, StageEvent, StageFeed, StageState, Step, StepId,
+    Action, Engine, Media, MediaReport, SceneId, ShowError, StageEvent, StageFeed, StageState,
+    Step, StepId,
 };
 
 use crate::dashboard::SEARCH_BOX;
@@ -325,10 +326,24 @@ impl App {
 
     /// At startup: if a service never ended, as a crash leaves it,
     /// Lantern comes back in it, its plan as its show left it, waiting
-    /// at its place. Nothing is shown until the operator says so.
+    /// at its place. Nothing is shown until the operator says so. Where
+    /// the newest service that may not have ended is a newer Lantern's,
+    /// it can't be picked up here: the log says so, and Lantern comes
+    /// back in no older one in its place.
     pub(crate) fn find_unfinished(&mut self) {
-        let Some(show) = self.engine.0.unfinished_show() else {
-            return;
+        let show = match self.engine.0.unfinished_show() {
+            Ok(Some(show)) => show,
+            Ok(None) => return,
+            Err(err @ ShowError::Newer { .. }) => {
+                log(format!(
+                    "mode: no service is picked up, as a newer Lantern's may not have ended: {err}"
+                ));
+                return;
+            }
+            Err(err) => {
+                log(format!("mode: no service is picked up: {err}"));
+                return;
+            }
         };
         let plan = show.plan_ref();
         // The plan it ran is the one open, for planning once it ends.

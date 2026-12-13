@@ -280,10 +280,19 @@ and each event is kept as its line reads back. It holds a lock on
 the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
 being written; `latest_unfinished` finds the newest show without an `Ended`
-to recover after a crash, and `resume` cuts a torn last line away before
-recording on. `waiting` lists the ended shows whose copy's changes aren't
-answered yet (`Show::waits_for_answer`), reading every show file in full,
-and `answer` appends an answer to one no recording holds.
+to recover after a crash, and stops at a show a newer version wrote that
+may not have ended (`ShowError::Newer`: its log, or a plan in it, the
+header's or an edit's, is in a newer `Format`), so it never offers an older
+show in its place. A show whose plans only are newer is in a log this
+version reads, and is passed over once that log says it ended; a log in a
+newer format may not have ended, for all this version can read. `list`
+lists such a show as `Listed::Newer`. `resume` cuts a torn last line away
+before recording on. A last line that lost only its newline, the header
+included, is whole: it is read, and `resume` gives it its newline back.
+`waiting` lists the ended shows
+whose copy's changes aren't answered yet (`Show::waits_for_answer`),
+reading every show file in full, and `answer` appends an answer to one no
+recording holds.
 
 Two things the app shows are worked out here, with no screen in them:
 **`fill`** chooses, from lengths alone, the things that come to the time
@@ -397,7 +406,9 @@ kept in memory only, so rehearsing and looking at things leave no trace.
   come from the show. A file that can't be written stops being written,
   and the service goes on in memory (`show_trouble`).
 - `end_show` records `Ended`.
-- `unfinished_show` and `resume_show` take up a service a crash cut short.
+- `unfinished_show` and `resume_show` take up a service a crash cut short;
+  `unfinished_show` refuses with `ShowError::Newer` where a newer version's
+  service that may not have ended comes first.
   A timeline that was playing is recorded paused where the log last knew
   it to be (the time of its last event): the time down is no play. While
   something plays, `report` writes down the point it has reached each
@@ -543,8 +554,10 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   what they send as it would a key press.
 - Show mode always runs a show, of a plan or of none, kept in
   `<data>/lantern/shows/`; Lantern opens in Show. At start, the newest that
-  never ended is taken up again, waiting to be picked up, and otherwise a
-  show with no plan begins. What has
+  never ended is taken up again, waiting to be picked up. Where a newer
+  version's show that may not have ended comes first, none is taken up,
+  and the log says why. When none is taken up, a show with no plan
+  begins. What has
   been used, for the fill, is read from the shows (and from the `usage`
   file older versions wrote, which is no longer written).
 
