@@ -74,6 +74,12 @@ impl App {
                 self.searching.stepping = true;
                 Task::batch([self.preload(), self.arrive()])
             }
+            // Pressed before the stage has counted the pages of what is
+            // on: made once it has ([`App::stage_event`]).
+            NextPress::Counting(scene) => {
+                self.service.waiting_press = Some(scene);
+                Task::none()
+            }
             // With no plan, at the last slide of what is on: nothing
             // moves, and the arrows stay the stage's.
             NextPress::Nothing => {

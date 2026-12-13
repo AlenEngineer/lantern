@@ -60,6 +60,10 @@ pub(crate) struct ModeState {
     /// What's on stage (scene and frame) and since when, to move a still
     /// step that goes on by itself after its length.
     pub(crate) shown_since: Option<(Option<SceneId>, usize, Instant)>,
+    /// A press of Next made before the stage counted the pages of this
+    /// scene: it is made once they are counted, and dropped if the scene
+    /// goes or the black comes down first.
+    pub(crate) waiting_press: Option<SceneId>,
     /// Sections over in this service that the operator opened again.
     pub(crate) opened: HashSet<StepId>,
     /// Run's rail's rows, as they move while the service goes on.
@@ -146,6 +150,7 @@ impl ModeState {
             told_trouble: false,
             arrived_at: None,
             shown_since: None,
+            waiting_press: None,
             opened: HashSet::new(),
             road_rows: road::Rows::default(),
             rehearsal: None,

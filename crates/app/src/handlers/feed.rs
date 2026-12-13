@@ -173,6 +173,15 @@ impl App {
             // side of it are readied.
             StageEvent::Frame { .. } => return pages(self.media.frame_changed(&self.stage)),
             StageEvent::Blackout { .. } => self.media.sync_web(&self.stage),
+            // The count a press of Next waits for: the press is made now,
+            // unless that scene has gone or the black came down.
+            StageEvent::Media { scene, .. } if self.service.waiting_press == Some(*scene) => {
+                self.service.waiting_press = None;
+                let on = self.stage.picture().map(|picture| picture.id) == Some(*scene);
+                if on && !self.stage.blackout {
+                    return self.op(Op::Next);
+                }
+            }
             // The look is followed after every message (`sync_look`), and
             // a layout only draws differently.
             StageEvent::Media { .. } | StageEvent::Look { .. } | StageEvent::Layout { .. } => {}

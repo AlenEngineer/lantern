@@ -99,6 +99,15 @@ const PAGES_ROOM: usize = 96 * 1024 * 1024;
 /// How wide or tall a page is made, whichever is longer, in pixels.
 const PAGE_SIZE: usize = 1920;
 
+/// The longest `pdfinfo` may take to count a PDF's pages. It takes
+/// milliseconds; a file that has stopped answering would keep a press
+/// of Next waiting for the count.
+const COUNTING: Duration = Duration::from_secs(10);
+
+/// How long `pdftoppm` may go without making a page before it is taken
+/// to be stuck. A page of photos takes it seconds.
+const PAGE_PATIENCE: Duration = Duration::from_secs(60);
+
 /// About what a page takes decoded: an A4 page at [`PAGE_SIZE`], four
 /// bytes a pixel.
 const PAGE_BYTES: usize = PAGE_SIZE * (PAGE_SIZE * 707 / 1000) * 4;
@@ -318,6 +327,33 @@ impl Loader {
             }
         }
     }
+
+    /// Whether it shows a whole PDF or deck, whose pages are counted
+    /// apart from being made ([`counting`]).
+    fn counts(&self) -> bool {
+        matches!(self, Loader::Pdf(_, None) | Loader::Deck(_, None))
+    }
+
+    /// Blocks: how many pages its PDF has, read without making them, so
+    /// a press of Next knows at once whether there is a page 2 (#407). A
+    /// deck is made into a PDF first, once, as its load does.
+    fn count(&self) -> Result<NonZeroUsize, String> {
+        let pdf = match self {
+            Loader::Pdf(path, _) => existing(path)?.to_path_buf(),
+            Loader::Deck(path, _) => {
+                crate::media::deck::to_pdf(existing(path)?, &cache_dir().join("decks"))?
+            }
+            _ => return Err("it has no pages".into()),
+        };
+        count_pdf(&pdf)
+    }
+}
+
+/// Whether the stage counts the pages of `resource` once it goes on, apart
+/// from making them: a whole PDF or deck. Until it has, a press of Next
+/// waits for the count ([`NextPress::Counting`](crate::press::NextPress)).
+pub fn counts_pages(resource: &Resource) -> bool {
+    Loader::for_resource(resource).is_ok_and(|loader| loader.is_some_and(|loader| loader.counts()))
 }
 
 /// A player for `video` through yt-dlp: its download, or straight from
@@ -717,6 +753,9 @@ enum LoadOutcome {
     /// Its video was passed over before it started.
     PassedOver,
     Failed(String),
+    /// Its pages counted, or why they can't be, while they are still
+    /// being made: no load ended ([`counting`]).
+    Counted(Result<NonZeroUsize, String>),
 }
 
 impl From<Result<Content, String>> for LoadOutcome {
@@ -812,6 +851,65 @@ fn spawn(
             outcome: Mutex::new(Some(outcome)),
         })
     })
+}
+
+/// Counts a whole PDF's or deck's pages on a worker thread, beside the
+/// load that makes them: `None` for anything else.
+fn counting(resource: &ResourceId, loader: &Loader) -> Option<iced::Task<Arc<Loaded>>> {
+    if !loader.counts() {
+        return None;
+    }
+    let (resource, loader) = (resource.clone(), loader.clone());
+    Some(iced::Task::future(async move {
+        let (done, pages) = iced::futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(loader.count());
+        });
+        let pages = pages
+            .await
+            .unwrap_or_else(|_| Err("the page count crashed".into()));
+        Arc::new(Loaded {
+            resource,
+            outcome: Mutex::new(Some(LoadOutcome::Counted(pages))),
+        })
+    }))
+}
+
+/// A whole PDF's or deck's pages counted while they are still being
+/// made: the scene that shows it learns how many there are, or that it
+/// can't be shown. `true` when `loaded` was a count.
+///
+/// That scene is on program, or under a sound put on over it while it
+/// was loading. Its load says the same count again once the pages are
+/// made, or recovers it from a count that failed.
+fn counted(loaded: &Loaded, stage: &StageState, engine: &Engine) -> bool {
+    let counted =
+        loaded.outcome.lock().ok().and_then(|mut slot| {
+            slot.take_if(|outcome| matches!(outcome, LoadOutcome::Counted(_)))
+        });
+    let Some(LoadOutcome::Counted(pages)) = counted else {
+        return false;
+    };
+    let shows = [&stage.program, &stage.under]
+        .into_iter()
+        .flatten()
+        .filter(|scene| scene.resource.id == loaded.resource && scene.uncounted());
+    for scene in shows {
+        let report = match &pages {
+            Ok(count) => {
+                crate::log(format!("stage: {} has {count} pages", scene.id));
+                MediaReport::Frames(*count)
+            }
+            Err(reason) => {
+                crate::log(format!("stage: {} failed: {reason}", scene.id));
+                MediaReport::Failed {
+                    reason: reason.clone(),
+                }
+            }
+        };
+        engine.report(scene.id, report);
+    }
+    true
 }
 
 /// The program slot as the renderer sees it.
@@ -1256,7 +1354,7 @@ impl Stage {
                     which.part()
                 ));
             }
-            LoadOutcome::Done(_) | LoadOutcome::PassedOver => {}
+            LoadOutcome::Done(_) | LoadOutcome::PassedOver | LoadOutcome::Counted(_) => {}
             LoadOutcome::Failed(reason) => {
                 crate::log(format!("stage: {} can't play apart: {reason}", bed.scene));
                 engine.report(bed.scene, MediaReport::Failed { reason });
@@ -1687,12 +1785,15 @@ impl Stage {
             scene: scene.id,
             resource: resource.clone(),
         };
-        if self.loading.insert(resource.clone()) {
+        // A whole PDF's pages are counted at once, while they are made.
+        let count = counting(&resource, &loader).unwrap_or_else(iced::Task::none);
+        let load = if self.loading.insert(resource.clone()) {
             let how = self.how(&loader);
             spawn(resource, loader, self.downloads.clone(), how, None)
         } else {
             iced::Task::none()
-        }
+        };
+        iced::Task::batch([count, load])
     }
 
     /// A load finished: it goes on program if the program is waiting for
@@ -1706,7 +1807,7 @@ impl Stage {
         stage: &StageState,
         engine: &Engine,
     ) -> iced::Task<Arc<Loaded>> {
-        if self.bed_loaded(loaded, stage, engine) {
+        if counted(loaded, stage, engine) || self.bed_loaded(loaded, stage, engine) {
             return iced::Task::none();
         }
         self.loading.remove(&loaded.resource);
@@ -1718,6 +1819,8 @@ impl Stage {
         let result = match outcome {
             LoadOutcome::Done(content) => Ok(content),
             LoadOutcome::Failed(reason) => Err(reason),
+            // Taken by `counted`.
+            LoadOutcome::Counted(_) => return iced::Task::none(),
             LoadOutcome::PassedOver => {
                 let waited_for = matches!(&self.program, Program::Loading { resource, .. } if *resource == loaded.resource);
                 let Some(loader) =
@@ -2472,23 +2575,31 @@ fn render_pdf(path: &Path, cache: &Path) -> Result<Vec<Handle>, String> {
     if !done.exists() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|err| fail(&err))?;
-        let output = crate::media::programs::command("pdftoppm")
+        let mut pdftoppm = crate::media::programs::command("pdftoppm");
+        pdftoppm
             .args(["-png", "-scale-to", &PAGE_SIZE.to_string()])
             .arg(path)
-            .arg(dir.join("page"))
-            .output()
-            .map_err(|err| fail(&format!("pdftoppm: {err}")))?;
+            .arg(dir.join("page"));
+        // Stuck once PAGE_PATIENCE has gone by with no page made.
+        let (mut made, mut since) = (0, Instant::now());
+        let output = crate::media::programs::run(pdftoppm, || {
+            if since.elapsed() < PAGE_PATIENCE {
+                return false;
+            }
+            let now = pngs(&dir).count();
+            let stuck = now <= made;
+            (made, since) = (now, Instant::now());
+            stuck
+        })
+        .map_err(|err| fail(&format!("pdftoppm: {err}")))?
+        .ok_or_else(|| fail(&"pdftoppm made no page for a minute"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(fail(&format!("pdftoppm: {}", stderr.trim())));
         }
         std::fs::write(&done, "").map_err(|err| fail(&err))?;
     }
-    let mut pages: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .map_err(|err| fail(&err))?
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .filter(|page| page.extension().is_some_and(|ext| ext == "png"))
-        .collect();
+    let mut pages: Vec<PathBuf> = pngs(&dir).collect();
     // pdftoppm pads page numbers to the same width, so names sort as numbers.
     pages.sort();
     if pages.is_empty() {
@@ -2497,13 +2608,47 @@ fn render_pdf(path: &Path, cache: &Path) -> Result<Vec<Handle>, String> {
     Ok(pages.into_iter().map(Handle::from_path).collect())
 }
 
+/// The pages `pdftoppm` has made in `dir` so far.
+fn pngs(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|page| page.extension().is_some_and(|ext| ext == "png"))
+}
+
+/// How many pages the PDF at `path` has, as `pdfinfo` reads them: in
+/// milliseconds, without making any of them.
+fn count_pdf(path: &Path) -> Result<NonZeroUsize, String> {
+    let fail = |err: &dyn fmt::Display| format!("{}: {err}", path.display());
+    let mut pdfinfo = crate::media::programs::command("pdfinfo");
+    pdfinfo.arg(path);
+    let started = Instant::now();
+    let output = crate::media::programs::run(pdfinfo, || started.elapsed() > COUNTING)
+        .map_err(|err| fail(&format!("pdfinfo: {err}")))?
+        .ok_or_else(|| fail(&"pdfinfo took too long to read it"))?;
+    let info = String::from_utf8_lossy(&output.stdout);
+    let pages = info
+        .lines()
+        .find_map(|line| line.strip_prefix("Pages:"))
+        .and_then(|pages| pages.trim().parse().ok());
+    match pages {
+        Some(pages) if output.status.success() => Ok(pages),
+        _ => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let why = stderr.lines().last().unwrap_or("it has no pages");
+            Err(fail(&format!("pdfinfo: {}", why.trim())))
+        }
+    }
+}
+
 pub fn cache_dir() -> PathBuf {
     crate::config::xdg_dir(crate::config::env, "XDG_CACHE_HOME", ".cache")
 }
 
 #[cfg(test)]
 mod tests {
-    use lantern_engine::SourceId;
+    use lantern_engine::{Media, SourceId};
 
     use super::*;
 
@@ -2626,6 +2771,15 @@ mod tests {
         Loaded {
             resource: resource.id.clone(),
             outcome: Mutex::new(Some(result.into())),
+        }
+    }
+
+    /// The pages of `resource` counted, as the worker counting them would
+    /// send it.
+    fn counted_as(resource: &Resource, pages: Result<NonZeroUsize, String>) -> Loaded {
+        Loaded {
+            resource: resource.id.clone(),
+            outcome: Mutex::new(Some(LoadOutcome::Counted(pages))),
         }
     }
 
@@ -3413,6 +3567,74 @@ mod tests {
         assert_eq!(pages.len(), 3);
         let again = render_pdf(&fixture("pages.pdf"), cache.path()).unwrap();
         assert_eq!(again, pages);
+    }
+
+    #[test]
+    fn a_pdfs_pages_are_counted_without_making_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("broken.pdf");
+        std::fs::write(&broken, "not a PDF").unwrap();
+        let count = |path: PathBuf| {
+            let pdf = resource(Kind::Document, Location::File(path));
+            let loader = Loader::for_resource(&pdf).unwrap().unwrap();
+            assert!(counts_pages(&pdf));
+            loader.count()
+        };
+        assert_eq!(
+            count(fixture("pages.pdf")),
+            Ok(NonZeroUsize::new(3).unwrap())
+        );
+        let why = count(broken).unwrap_err();
+        assert!(why.contains("broken.pdf: pdfinfo"), "{why}");
+        // One page opened out of its file is that page: nothing to count.
+        let page = resource(Kind::Document, Location::File(fixture("pages.pdf"))).page(1);
+        assert!(!counts_pages(&page));
+    }
+
+    #[test]
+    fn a_pdfs_count_reaches_it_while_its_pages_are_made() {
+        // On program, and under a sound put on over it as it loads.
+        for over in [false, true] {
+            let source = SourceId::new("test").unwrap();
+            let named = |name: &str, kind| {
+                Resource::new(
+                    ResourceId::new(&source, name),
+                    name,
+                    kind,
+                    Location::File(fixture(name)),
+                )
+            };
+            let pdf = named("pages.pdf", Kind::Document);
+            let engine = Engine::new();
+            let mut stage = Stage::new(Downloads::new(PathBuf::from("/nowhere")));
+            engine.show_now(Arc::new(pdf.clone()));
+            let _load = stage.program_changed(&engine.stage(), &engine);
+            if over {
+                engine.show_now(Arc::new(named("a.mp3", Kind::Audio)));
+                let _load = stage.program_changed(&engine.stage(), &engine);
+            }
+            let three = NonZeroUsize::new(3).unwrap();
+            let _ = stage.loaded(&counted_as(&pdf, Ok(three)), &engine.stage(), &engine);
+            let state = engine.stage();
+            let scene = state.picture().unwrap();
+            assert_eq!(
+                scene.media,
+                Media::Frames {
+                    frame: 0,
+                    count: Some(three)
+                },
+                "over a sound: {over}"
+            );
+            // Its pages, made after: shown all the same.
+            let pages = (1..=3)
+                .map(|n| Handle::from_path(format!("/cache/pdf/page-{n}.png")))
+                .collect();
+            let _ = stage.loaded(&finished(&pdf, Ok(Content::Pages(pages))), &state, &engine);
+            assert!(
+                matches!(stage.content(scene.id), Some(Content::Pages(_))),
+                "over a sound: {over}"
+            );
+        }
     }
     #[test]
     fn a_page_opened_out_of_its_file_loads_alone() {

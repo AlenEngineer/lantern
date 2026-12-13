@@ -209,6 +209,11 @@ impl Scene {
         self.has_frame(self.frame() + 1)
     }
 
+    /// Whether it has frames the stage hasn't counted yet.
+    pub fn uncounted(&self) -> bool {
+        matches!(self.media, Media::Frames { count: None, .. })
+    }
+
     /// The text of the current frame, for inline text, split only at blank
     /// lines. A stage that measures uses [`Scene::text_fitting`].
     pub fn text(&self) -> Option<String> {

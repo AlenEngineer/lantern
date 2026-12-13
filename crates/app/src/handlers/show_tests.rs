@@ -543,7 +543,14 @@ fn heard(app: &mut App, feed: &std::sync::mpsc::Receiver<lantern_engine::StageEv
 fn a_press_before_a_pdfs_pages_are_counted_waits_for_the_count() {
     // Pressed the moment the PDF goes on, before the stage has said how
     // many pages it has (#407): page 2 if it has one, else the next step.
-    for (pages, then) in [(3, ("Notes", 1)), (1, ("Cross", 0))] {
+    // Pressed before the dashboard has heard it go on, the same. Black
+    // brought down while the press waits drops it.
+    for (pages, heard_first, black, then) in [
+        (3, true, false, ("Notes", 1)),
+        (1, true, false, ("Cross", 0)),
+        (3, false, false, ("Notes", 1)),
+        (3, true, true, ("Notes", 0)),
+    ] {
         let home = tempfile::tempdir().unwrap();
         let mut app = app(home.path());
         app.engine.0.add_resource(None, &pdf(home.path(), "Notes"));
@@ -553,22 +560,29 @@ fn a_press_before_a_pdfs_pages_are_counted_waits_for_the_count() {
         start(&mut app);
         let StageFeed { state, events } = app.engine.0.subscribe();
         let _ = app.update(Message::Feed(FeedMsg::Start(Box::new(state))));
-        let press = |app: &mut App| {
+        let press = |app: &mut App, op| {
             let _ = app.update(Message::Key {
-                op: Op::Next,
+                op,
                 only_if_empty: false,
             });
         };
-        press(&mut app);
-        heard(&mut app, &events);
+        press(&mut app, Op::Next);
+        if heard_first {
+            heard(&mut app, &events);
+        }
         let notes = app.engine.0.stage().program.unwrap().id;
 
-        press(&mut app);
+        press(&mut app, Op::Next);
+        if black {
+            press(&mut app, Op::Blackout);
+        }
         heard(&mut app, &events);
         let count = NonZeroUsize::new(pages).unwrap();
         app.engine.0.report(notes, MediaReport::Frames(count));
         heard(&mut app, &events);
-        assert_eq!(on(&app), Some((then.0.into(), then.1)), "{pages} pages");
+        let case = format!("{pages} pages, heard first: {heard_first}, black: {black}");
+        assert_eq!(on(&app), Some((then.0.into(), then.1)), "{case}");
+        assert_eq!(app.engine.0.stage().blackout, black, "{case}");
     }
 }
 

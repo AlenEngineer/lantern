@@ -367,6 +367,10 @@ impl App {
                     quiet("back onto what was on, as it was".to_string()),
                 ],
             ),
+            NextPress::Counting(_) => (
+                empty_monitor(p, "Counting its pages", ring),
+                vec![quiet("Next waits until they are counted".to_string())],
+            ),
             NextPress::PickUp => (
                 empty_monitor(p, "Pick up there", ring),
                 vec![title("Pick up there".to_string())],
@@ -884,6 +888,7 @@ impl App {
                 None => "begins the plan".to_string(),
             },
             NextPress::Lift => "only lifts the black, onto what was on".to_string(),
+            NextPress::Counting(_) => "waits until the pages are counted".to_string(),
             NextPress::BackToSlides { slide, .. } => format!("back to slide {slide}"),
             NextPress::Frame { unit, number } => format!("{unit} {number}"),
             NextPress::End => "ends the plan".to_string(),

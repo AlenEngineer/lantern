@@ -3,6 +3,8 @@
 //! ([`App::press_next`](crate::App::press_next)), and the dashboard's
 //! words for it (the Next button, the call to action, the hint) say it.
 
+use lantern_engine::{SceneId, StageState};
+
 use crate::App;
 use crate::dashboard::unit;
 
@@ -16,6 +18,10 @@ pub(crate) enum NextPress {
     /// The projector is black: the press only lifts the black, onto what
     /// is behind it. Nothing moves on behind the black.
     Lift,
+    /// The pages of what is on aren't counted yet, so whether there is a
+    /// next one isn't known: the press waits, and is made once the stage
+    /// has counted them or found it can't (#407).
+    Counting(SceneId),
     /// Back to the slides of the deck a slide played or linked to: on to
     /// the next slide, or back to `slide` (from 1) when it was the last.
     BackToSlides { slide: usize, more: bool },
@@ -46,7 +52,7 @@ impl NextPress {
             NextPress::Frame { unit, .. } => format!("Next {unit}"),
             NextPress::BackToPlan(_) => "Back to the plan".into(),
             NextPress::Step(_) | NextPress::End => "Next step".into(),
-            NextPress::Nothing => "Next".into(),
+            NextPress::Counting(_) | NextPress::Nothing => "Next".into(),
         }
     }
 
@@ -80,6 +86,15 @@ impl App {
         }
         if self.stage.blackout {
             return NextPress::Lift;
+        }
+        // As the engine has it, or as the dashboard last heard: either may
+        // be a moment behind the other.
+        let uncounted = |stage: &StageState| {
+            let scene = stage.picture()?;
+            (scene.uncounted() && crate::stage::counts_pages(&scene.resource)).then_some(scene.id)
+        };
+        if let Some(scene) = uncounted(&engine.stage()).or_else(|| uncounted(&self.stage)) {
+            return NextPress::Counting(scene);
         }
         if let Some(scene) = self.stage.picture().filter(|scene| scene.has_next_frame()) {
             return NextPress::Frame {
