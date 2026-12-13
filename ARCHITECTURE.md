@@ -284,8 +284,9 @@ to recover after a crash, and stops at a show a newer version wrote that
 may not have ended (`ShowError::Newer`: its log, or a plan in it, the
 header's or an edit's, is in a newer `Format`), so it never offers an older
 show in its place. A show whose plans only are newer is in a log this
-version reads, and is passed over once that log says it ended; a log in a
-newer format may not have ended, for all this version can read. `list`
+version reads: the refusal holds the rest of it (`read`), and it is passed
+over once that has ended. A log in a newer format may not have ended, for
+all this version can read. `list`
 lists such a show as `Listed::Newer`. `resume` cuts a torn last line away
 before recording on. A last line that lost only its newline, the header
 included, is whole: it is read, and `resume` gives it its newline back.
@@ -558,8 +559,9 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   version's show that may not have ended comes first, none is taken up,
   and the log says why. When none is taken up, a show with no plan
   begins. What has
-  been used, for the fill, is read from the shows (and from the `usage`
-  file older versions wrote, which is no longer written).
+  been used, for the fill, is read from the shows, a newer version's too as
+  far as this one reads it (and from the `usage` file older versions wrote,
+  which is no longer written).
 
 The app's modules are many and small; read `crates/app/src/main.rs` for
 the list. [docs/DESIGN.md](docs/DESIGN.md) says how the screens look, and
