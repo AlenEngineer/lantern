@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Plan, PlanCommand, PlanCommandError, StepId};
 
-pub use file::{BadLine, ReadReport, Recording, ShowEntry, ShowError, ShowStore};
+pub use file::{BadLine, Listed, ReadReport, Recording, ShowEntry, ShowError, ShowStore};
 
 /// The version of the show file format this build writes, and the newest
 /// it reads. A change to how an event or a [`PlanCommand`] is written, the

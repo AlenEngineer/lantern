@@ -1105,7 +1105,12 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
         .list()
         .unwrap()
         .into_iter()
-        .map(|entry| (entry.id, entry.ended.is_some()))
+        .map(|entry| {
+            (
+                entry.id,
+                matches!(entry.read, Listed::Show { ended: Some(_), .. }),
+            )
+        })
         .collect();
     assert_eq!(
         listed,

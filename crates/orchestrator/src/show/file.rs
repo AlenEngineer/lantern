@@ -324,12 +324,26 @@ pub struct ShowEntry {
     pub id: ShowId,
     /// Its file.
     pub path: PathBuf,
-    /// When it started.
-    pub started: SystemTime,
-    /// The title of the plan it ran, if it ran one.
-    pub title: Option<String>,
-    /// When it ended; `None` for one still running, or cut off by a crash.
-    pub ended: Option<SystemTime>,
+    /// What this version reads of it.
+    pub read: Listed,
+}
+
+/// What [`ShowStore::list`] reads of a show's file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listed {
+    /// A show this version reads.
+    Show {
+        /// When it started.
+        started: SystemTime,
+        /// The title of the plan it ran, if it ran one.
+        title: Option<String>,
+        /// When it ended; `None` for one still running, or cut off by a
+        /// crash.
+        ended: Option<SystemTime>,
+    },
+    /// A show a newer version wrote ([`ShowError::Newer`]): it is there,
+    /// but this version reads nothing of it, not even whether it ended.
+    Newer,
 }
 
 /// The folder shows are kept in, one file each, named by id:
@@ -478,9 +492,11 @@ impl ShowStore {
                 Some(ShowEntry {
                     path: self.path_of(&id),
                     id,
-                    started: show.started(),
-                    title: show.plan_ref().map(|plan| plan.title().to_owned()),
-                    ended: show.ended(),
+                    read: Listed::Show {
+                        started: show.started(),
+                        title: show.plan_ref().map(|plan| plan.title().to_owned()),
+                        ended: show.ended(),
+                    },
                 })
             })
             .collect())
