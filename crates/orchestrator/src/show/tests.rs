@@ -1030,7 +1030,7 @@ fn a_file_without_a_whole_header_is_not_a_show() {
     for bytes in [
         &b""[..],
         b"\n",
-        &header[..header.len() - 1],
+        &header[..header.len() - 2],
         b"{\"id\":\"20261209-103000-000\"}\n",
         b"{\"lantern_show\":\"one\"}\n",
         b"{\"lantern_show\":1,\"id\":\"../../x\",\"started\":{\"secs_since_epoch\":1,\"nanos_since_epoch\":0}}\n",
@@ -1059,12 +1059,14 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
     let (plan, _) = plan();
     let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
     // A show started a minute after one cut short, by a version that
-    // writes a newer log, or a newer plan in a log of this format.
+    // writes a newer log, or a newer plan in a log of this format; each
+    // also as a crash can leave it, its last line without its newline.
     let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
-    for newer in [
+    let logs = [
         later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
         later.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1),
-    ] {
+    ];
+    for newer in logs.iter().flat_map(|log| [log.clone(), log.trim_end().to_owned()]) {
         assert_ne!(newer, later);
         let dir = tempfile::tempdir().unwrap();
         let store = ShowStore::new(dir.path());
@@ -1280,10 +1282,12 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
     let header = bytes.iter().position(|b| *b == b'\n').unwrap() + 1;
     for cut in 0..=bytes.len() {
         match Show::from_jsonl(&bytes[..cut]) {
-            Err(ShowError::NotAShow(_)) => assert!(cut < header, "cut at {cut}"),
+            // The header is read once all of it is in, with its newline
+            // or without.
+            Err(ShowError::NotAShow(_)) => assert!(cut + 1 < header, "cut at {cut}"),
             Err(other) => panic!("cut at {cut}: {other}"),
             Ok((read, report)) => {
-                assert!(cut >= header);
+                assert!(cut + 1 >= header, "cut at {cut}");
                 assert!(report.bad.is_empty(), "cut at {cut}: {report:?}");
                 // An event is kept once all of its line is in, with its
                 // newline or without: only a line cut partway is torn.
