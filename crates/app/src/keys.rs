@@ -656,8 +656,43 @@ impl Keymap {
 static KEYMAP: RwLock<Option<Keymap>> = RwLock::new(None);
 
 fn keymap() -> Keymap {
+    #[cfg(test)]
+    if let Some(map) = MOVED.with(|moved| moved.borrow().clone()) {
+        return map;
+    }
     let map = KEYMAP.read().unwrap_or_else(|e| e.into_inner());
     map.clone().unwrap_or_else(Keymap::defaults)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The keys a test moved, for its own thread: [`KEYMAP`] is the whole
+    /// process's, and tests run side by side.
+    static MOVED: std::cell::RefCell<Option<Keymap>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The usual keys with `moved` (action name, key) over them, for the test
+/// on this thread until what this returns is dropped.
+#[cfg(test)]
+pub(crate) fn move_keys(moved: &[(&str, &str)]) -> MovedKeys {
+    let changed = moved
+        .iter()
+        .map(|(name, key)| (name.to_string(), key.to_string()))
+        .collect();
+    let map = Keymap::with(&changed).expect("the moved keys read");
+    MOVED.with(|moved| *moved.borrow_mut() = Some(map));
+    MovedKeys
+}
+
+/// Puts the usual keys back for the test's thread when dropped.
+#[cfg(test)]
+pub(crate) struct MovedKeys;
+
+#[cfg(test)]
+impl Drop for MovedKeys {
+    fn drop(&mut self) {
+        MOVED.with(|moved| moved.borrow_mut().take());
+    }
 }
 
 /// Uses the config's `[keys]`. On an entry that's wrong, says why and

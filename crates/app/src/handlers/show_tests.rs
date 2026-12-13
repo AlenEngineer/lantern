@@ -591,6 +591,12 @@ fn undo_says_what_it_puts_back() {
         app.undo_take_words().as_deref(),
         Some("Undo take · put back slide 2 of Santo · Ctrl+Z")
     );
+    // While a search is typed Ctrl+Z is the box's: the pill doesn't offer it.
+    let _ = app.update(Message::Search(SearchMsg::Query("phoo".into())));
+    assert_eq!(
+        app.undo_take_words().as_deref(),
+        Some("Undo take · put back slide 2 of Santo")
+    );
     // Unlocked, undo is of edits: the pill is gone.
     key(&mut app, Op::Unlock);
     assert_eq!(app.undo_take_words(), None);

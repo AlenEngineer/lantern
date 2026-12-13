@@ -396,14 +396,32 @@ mod tests {
 
     #[test]
     fn no_key_that_edits_a_typed_search_reaches_the_plan_or_the_stage() {
+        // The keys the box edits with are its own whatever the keymap puts
+        // on them, and undo moved off them isn't held.
+        for (moved, f9_undoes) in [
+            (&[][..], false),
+            (&[("undo", "f9"), ("move-up", "ctrl+z")][..], true),
+        ] {
+            let _moved = keys::move_keys(moved);
+            let home = tempfile::tempdir().unwrap();
+            let mut app = planned(home.path());
+            let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+            let before = under(&app);
+            edit_the_typed_search(&mut app);
+            assert_eq!(
+                under(&app),
+                before,
+                "no edit of the plan is made or taken back: {moved:?}"
+            );
+            named(&mut app, Named::F9, NONE);
+            let undone = app.engine.0.plan().steps().len() == 3;
+            assert_eq!(undone, f9_undoes, "F9 undoes only where undo is: {moved:?}");
+        }
+
+        // With nothing typed there is nothing of the box's to take back.
         let home = tempfile::tempdir().unwrap();
         let mut app = planned(home.path());
         let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
-        let before = under(&app);
-        edit_the_typed_search(&mut app);
-        assert_eq!(under(&app), before, "no edit of the plan is taken back");
-
-        // With nothing typed there is nothing of the box's to take back.
         let _ = app.update(Message::Search(SearchMsg::Query(String::new())));
         letter(&mut app, "z", CTRL);
         assert_eq!(app.engine.0.plan().steps().len(), 3, "the copy is undone");
