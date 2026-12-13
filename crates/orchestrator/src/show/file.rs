@@ -128,8 +128,8 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
         .rposition(|b| *b == b'\n')
         .map_or(0, |at| at + 1);
     let whole = match serde_json::from_slice::<IgnoredAny>(&bytes[ended..]) {
-        Ok(_) if ended > 0 => bytes.len(),
-        _ => ended,
+        Ok(_) => bytes.len(),
+        Err(_) => ended,
     };
     let mut report = ReadReport {
         torn: whole < bytes.len(),
