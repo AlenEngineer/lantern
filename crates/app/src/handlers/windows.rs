@@ -369,8 +369,8 @@ impl App {
     }
 }
 
-/// How long a close of the dashboard, asked for mid-service, waits to be
-/// asked again.
+/// How long a first close of the dashboard, with the projector in use or
+/// the plan's changes unsaved, waits to be asked again.
 pub(crate) const SURE_QUIT: Duration = Duration::from_secs(4);
 
 /// Puts the stage on `output` and logs where it ended up, read back from

@@ -94,8 +94,8 @@ impl Desktop {
 /// Windows) once the one asked for before it has ended, or after
 /// [`TURN`]: run side by side, an end and a start asked a moment apart
 /// could land in either order, and the one asked for last is the one that
-/// must hold. Nothing else waits for one, but Lantern's process as it
-/// ends, for it to start ([`wait_for_commands`]).
+/// must hold. Only Lantern's process waits for them, as it ends, and only
+/// for them to start ([`wait_for_commands`]).
 #[derive(Default)]
 struct Commands {
     /// Hangs up once the command asked for last has ended.
@@ -182,8 +182,8 @@ mod bus {
 
     use super::Ask;
 
-    const WHY_AWAKE: &str = "Something is on the projector";
-    const WHY_QUIET: &str = "A service is running";
+    const WHY_AWAKE: &str = "The projector is in use";
+    const WHY_QUIET: &str = "Showing to the room";
 
     pub fn start() -> Sender<(Ask, bool)> {
         let (to, from) = mpsc::channel::<(Ask, bool)>();
