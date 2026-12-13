@@ -742,9 +742,11 @@ impl App {
         }
         // On the spine, with nothing else to let go of, it lets go of the
         // step looked at: Up next is back.
-        if closing && !listed && self.plan_files.importing.is_none() && self.spine_shown() {
-            self.selected = None;
-        }
+        let let_go = closing
+            && !listed
+            && self.plan_files.importing.is_none()
+            && self.spine_shown()
+            && self.selected.take().is_some();
         self.plan_files.list_pick = None;
         self.plan_files.importing = None;
         if closing {
@@ -752,7 +754,13 @@ impl App {
         } else {
             self.searching.search.empty(&engine);
         }
-        operation::focus(SEARCH_BOX)
+        // The keyboard stays off the box then, so Space is the next press
+        // the preview says again, not a space typed into the box.
+        if let_go {
+            Task::none()
+        } else {
+            operation::focus(SEARCH_BOX)
+        }
     }
 }
 
