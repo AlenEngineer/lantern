@@ -1164,6 +1164,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the last line of the service's log lost only its newline. That line was
   taken for one cut off partway and cut away from the log, so the service
   came back one press early and the press was gone for good.
+- The stage left up after a service is treated as in front of the room
+  until you close it: one stray close of the dashboard no longer quits and
+  drops the projector to the desktop (it asks again), one stray F7 no
+  longer closes it (the second press does, as in a show), and the screens
+  are kept on so they don't blank or lock over the stage. A stage open while
+  planning that no show has used, as a preferred screen opens it, no
+  longer holds notifications or runs the start command all session. The
+  start and end commands run one after the other, so closing and reopening
+  the stage quickly can't leave notifications paused or let go wrongly.
 
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was

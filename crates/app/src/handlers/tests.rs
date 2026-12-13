@@ -108,7 +108,7 @@ fn a_stage_window_let_go_of_while_it_opened_never_sizes_the_dashboard() {
 
 /// An app with a second screen for the stage, the projector, whatever
 /// screens the machine running the test has.
-fn with_projector(home: &Path) -> App {
+pub(crate) fn with_projector(home: &Path) -> App {
     let mut app = app(home);
     app.windows.place = Some(crate::output::outputs::Place::Spare("HDMI-A-1".into()));
     app
@@ -116,13 +116,13 @@ fn with_projector(home: &Path) -> App {
 
 /// Something that changes nothing, after which the windows are matched
 /// to the mode again, as after any message.
-fn settle(app: &mut App) {
+pub(crate) fn settle(app: &mut App) {
     let _ = app.update(Message::Mods(iced::keyboard::Modifiers::default()));
 }
 
 /// Ends the show and goes back to planning: Ctrl+1 twice, as a hand
 /// would.
-fn end(app: &mut App) {
+pub(crate) fn end(app: &mut App) {
     for _ in 0..2 {
         let _ = app.update(Message::Key {
             op: Op::Mode(Mode::Plan),
@@ -133,7 +133,7 @@ fn end(app: &mut App) {
 }
 
 /// Starts a service on a plan of one step, through every check.
-fn started(app: &mut App) {
+pub(crate) fn started(app: &mut App) {
     app.engine.0.add(None, "Prayer", Action::Blank);
     for _ in 0..2 {
         let _ = app.update(Message::Mode(ModeMsg::Start));
@@ -158,7 +158,13 @@ fn the_stage_stays_open_after_the_service_until_it_is_closed_by_hand() {
     // Planning goes on: it stays.
     settle(&mut app);
     assert_eq!(app.windows.stage, Some(stage));
-    // One press while planning closes it, and it stays closed.
+    // Closing it while planning is asked twice, as in a show: one stray
+    // F7 would take it from in front of the room. Then it stays closed.
+    let _ = app.update(Message::Key {
+        op: Op::Stage,
+        only_if_empty: false,
+    });
+    assert_eq!(app.windows.stage, Some(stage), "one press only arms");
     let _ = app.update(Message::Key {
         op: Op::Stage,
         only_if_empty: false,
@@ -218,10 +224,12 @@ fn a_stage_let_go_of_while_opening_after_the_service_still_closes() {
     let stage = app.windows.stage.unwrap();
     end(&mut app);
     // Closed by hand before iced said it was open: when it does, it goes.
-    let _ = app.update(Message::Key {
-        op: Op::Stage,
-        only_if_empty: false,
-    });
+    for _ in 0..2 {
+        let _ = app.update(Message::Key {
+            op: Op::Stage,
+            only_if_empty: false,
+        });
+    }
     assert_eq!(app.windows.stage, None);
     assert_eq!(app.windows.role(stage), crate::windows::Role::Stray);
     let task = app.update(Message::Window(crate::windows::WindowMsg::Opened(stage)));
@@ -279,22 +287,6 @@ fn quitting_a_show_with_no_plan_is_no_crash_to_pick_up() {
         "{:?}",
         left.events().last()
     );
-}
-
-#[test]
-fn notifications_wait_while_the_stage_is_open_after_the_service() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = with_projector(home.path());
-    assert!(!app.windows.desktop.quiet(), "planning, no stage");
-    started(&mut app);
-    assert!(app.windows.desktop.quiet(), "a service");
-    end(&mut app);
-    assert!(app.windows.desktop.quiet(), "its stage, still open");
-    let _ = app.update(Message::Key {
-        op: Op::Stage,
-        only_if_empty: false,
-    });
-    assert!(!app.windows.desktop.quiet(), "the stage closed by hand");
 }
 
 #[test]
@@ -658,7 +650,7 @@ fn a_rehearsal_walks_the_plan_with_the_selection_and_ends_after_the_last() {
 }
 
 /// What the stage feed would bring the app after each change.
-fn feed(app: &mut App) {
+pub(crate) fn feed(app: &mut App) {
     app.stage = app.engine.0.stage();
 }
 

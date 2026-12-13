@@ -61,7 +61,7 @@ use crate::media::youtube::Downloads;
 use crate::media::{youtube, yt_titles};
 use crate::mode::{ModeMsg, ShowMsg};
 use crate::output::no_pointer::no_pointer;
-use crate::output::{fit, outputs};
+use crate::output::{desktop, fit, outputs};
 use crate::plan::drag::{Carry, Half};
 use crate::plan::files::{PlanFilesMsg, Plans, Store};
 use crate::plan::fill::{self, usage};
@@ -139,6 +139,13 @@ fn main() -> ExitCode {
     .default_font(look::UI)
     .subscription(App::subscription)
     .run();
+    ended(result)
+}
+
+/// Lantern's windows are gone, and so is the app that drew them: the
+/// commands it asked for start, each in its turn, and its process ends.
+fn ended(result: iced::Result) -> ExitCode {
+    desktop::wait_for_commands();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
