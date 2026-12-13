@@ -1152,6 +1152,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- After a crash, Lantern picks a service up at its last press even when
+  the last line of the service's log lost only its newline. That line was
+  taken for one cut off partway and cut away from the log, so the service
+  came back one press early and the press was gone for good.
+
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was
   drawn, which left the stage black for up to half a second at each turn,

@@ -281,7 +281,8 @@ the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
 being written; `latest_unfinished` finds the newest show without an `Ended`
 to recover after a crash, and `resume` cuts a torn last line away before
-recording on. `waiting` lists the ended shows whose copy's changes aren't
+recording on. A last line that lost only its newline is whole: it is read,
+and `resume` gives it its newline back. `waiting` lists the ended shows whose copy's changes aren't
 answered yet (`Show::waits_for_answer`), reading every show file in full,
 and `answer` appends an answer to one no recording holds.
 

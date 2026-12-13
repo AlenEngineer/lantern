@@ -6,6 +6,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::PlanCommand;
@@ -63,7 +64,8 @@ pub struct ReadReport {
     /// end other than an answer, an edit in a show that runs no plan).
     pub bad: Vec<BadLine>,
     /// Whether the file ended partway through a line, as a crash while
-    /// writing leaves it. That part is passed over.
+    /// writing leaves it. That part is passed over. A last line that lost
+    /// only its newline is whole, and read as the others are.
     pub torn: bool,
 }
 
@@ -118,12 +120,17 @@ impl Show {
 }
 
 /// The show in `bytes`, what was passed over, and how many bytes of whole
-/// lines there are: the rest is a line cut off partway.
+/// lines there are: the rest is a line cut off partway. A last line that
+/// is all there but its newline is whole.
 fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
-    let whole = bytes
+    let ended = bytes
         .iter()
         .rposition(|b| *b == b'\n')
         .map_or(0, |at| at + 1);
+    let whole = match serde_json::from_slice::<IgnoredAny>(&bytes[ended..]) {
+        Ok(_) if ended > 0 => bytes.len(),
+        _ => ended,
+    };
     let mut report = ReadReport {
         torn: whole < bytes.len(),
         ..ReadReport::default()
@@ -390,8 +397,9 @@ impl ShowStore {
 
     /// Reads the show `id` to go on recording it, as after a crash. A line
     /// cut off partway at the end of its file is cut away, and the next
-    /// event goes after the last whole line. Refused while another
-    /// recording has it.
+    /// event goes after the last whole line, on a line of its own: a last
+    /// line that lost only its newline gets it back first. Refused while
+    /// another recording has it.
     pub fn resume(&self, id: &ShowId) -> Result<(Recording, ReadReport), ShowError> {
         let path = self.path_of(id);
         let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
@@ -404,13 +412,19 @@ impl ShowStore {
             file.sync_data()?;
         }
         file.seek(SeekFrom::Start(whole as u64))?;
+        let mut len = whole as u64;
+        if !bytes[..whole].ends_with(b"\n") {
+            file.write_all(b"\n")?;
+            file.sync_data()?;
+            len += 1;
+        }
         let recording = Recording {
             show,
             kept: Some(Kept {
                 file,
                 _lock: lock,
                 path,
-                len: whole as u64,
+                len,
             }),
         };
         Ok((recording, report))
