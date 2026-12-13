@@ -733,7 +733,7 @@ impl App {
             false,
             Some(Message::Key {
                 op: crate::keys::Op::Settings,
-                only_if_empty: false,
+                waits: crate::keys::Waits::No,
             }),
         )]
         .spacing(4);

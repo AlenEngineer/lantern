@@ -6,6 +6,7 @@ pub(crate) mod length;
 pub(crate) mod look;
 pub(crate) mod motion;
 pub(crate) mod palette;
+pub(crate) mod typing;
 pub(crate) mod widgets;
 
 #[cfg(test)]

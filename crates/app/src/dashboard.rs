@@ -1400,7 +1400,7 @@ impl App {
                     .padding([9, 14])
                     .on_press(Message::Key {
                         op: Op::Blackout,
-                        only_if_empty: false,
+                        waits: keys::Waits::No,
                     })
                     .style(look::pill(
                         p,
@@ -2639,18 +2639,27 @@ impl App {
             && self.stage.preview.is_some()
     }
 
+    /// "Bring it back · Ctrl+Z", as [`keys::with_key`] says it, but
+    /// without the key while a typed search holds it back
+    /// ([`SearchState::holds`](crate::library::search::SearchState::holds),
+    /// [`keys::waits`]): a hint offers only a key that acts.
+    pub(crate) fn with_key(&self, what: &str, op: Op) -> String {
+        match self.searching.holds(keys::waits(op)) {
+            true => what.to_string(),
+            false => keys::with_key(what, op),
+        }
+    }
+
     /// The undo of a take, as its button says it: "Undo take · put back
-    /// page 1 of Sermon Notes · Ctrl+Z". `None` where undo is not of
-    /// takes, or there is nothing to put back.
+    /// page 1 of Sermon Notes · Ctrl+Z", without the key while a typed
+    /// search holds it back. `None` where undo is not of takes, or there
+    /// is nothing to put back.
     pub(crate) fn undo_take_words(&self) -> Option<String> {
         if !self.undoes_takes() {
             return None;
         }
         let what = self.engine.0.undo_take_label()?;
-        Some(keys::with_key(
-            &format!("Undo take · put back {what}"),
-            Op::Undo,
-        ))
+        Some(self.with_key(&format!("Undo take · put back {what}"), Op::Undo))
     }
 
     /// What the next press does, as its button says it with its key, and
@@ -3092,7 +3101,7 @@ impl App {
 pub(crate) fn op(op: Op) -> Message {
     Message::Key {
         op,
-        only_if_empty: false,
+        waits: keys::Waits::No,
     }
 }
 
@@ -3628,7 +3637,7 @@ mod tests {
         // Ctrl+Enter adds the first result, none picked.
         let _ = app.update(crate::Message::Key {
             op: Op::AddToPlan,
-            only_if_empty: false,
+            waits: crate::keys::Waits::No,
         });
         app.stage = app.engine.0.stage();
         let step = app.cued().expect("the step added is selected");

@@ -226,6 +226,16 @@ impl Bind {
         };
         self.parts("ctrl", "alt", "shift", key)
     }
+
+    /// Whether it is one of [`TEXT_BOX_KEYS`] (see [`edits_typing`]).
+    fn edits_typing(&self) -> bool {
+        TEXT_BOX_KEYS.iter().any(|typing| {
+            typing.key == self.key
+                && typing.ctrl == self.ctrl
+                && typing.alt == self.alt
+                && (self.shift || !typing.shift)
+        })
+    }
 }
 
 impl fmt::Display for Bind {
@@ -245,13 +255,59 @@ enum When {
     /// Only if the box didn't use it: Enter submits the box itself, and
     /// Tab, the up and down arrows and Page Up/Down pass through.
     Unused,
-    /// Even if the box used it: Ctrl keys, Escape, media keys.
+    /// Even if the box used it: Ctrl keys but those it edits with
+    /// ([`TEXT_BOX_KEYS`]), Escape, media keys.
     Always,
-    /// Only while the box is empty: left and right move the cursor
-    /// otherwise.
+    /// Only while the box is empty, or once a press has gone to the stage
+    /// since it was typed: otherwise the key is the box's. Left and right
+    /// move its cursor.
     EmptySearch,
     /// Only while the search is closed: open, the key types.
     Closed,
+}
+
+/// The keys a text box edits with: undo and redo, which the box can't do
+/// (it has no undo), and select all, copy, cut and paste. While a search
+/// is typed they are the box's whatever the keymap puts on them
+/// ([`Waits::Edits`]), so nothing moved onto one takes back an edit of the
+/// plan, or what was on the projector, under the typing, and undo moved
+/// off them doesn't wait. The library's find box keeps them while it has
+/// the caret ([`crate::ui::typing`]).
+const TEXT_BOX_KEYS: [Bind; 6] = [
+    ctrl('z'),
+    Bind {
+        shift: true,
+        ..ctrl('z')
+    },
+    ctrl('a'),
+    ctrl('c'),
+    ctrl('x'),
+    ctrl('v'),
+];
+
+/// Ctrl and a letter, as [`TEXT_BOX_KEYS`] names its keys.
+const fn ctrl(letter: char) -> Bind {
+    Bind {
+        ctrl: true,
+        alt: false,
+        shift: false,
+        key: Pressed::Char(letter),
+    }
+}
+
+/// Whether a press is one of [`TEXT_BOX_KEYS`]. The box's select all,
+/// copy, cut and paste don't mind Shift, so a key there without it counts
+/// with it.
+pub(crate) fn edits_typing(key: &Key, modifiers: keyboard::Modifiers) -> bool {
+    pressed(key).is_some_and(|key| {
+        Bind {
+            ctrl: modifiers.command(),
+            alt: modifiers.alt(),
+            shift: modifiers.shift(),
+            key,
+        }
+        .edits_typing()
+    })
 }
 
 /// Something a key does: its name in the config's `[keys]` table, the key
@@ -263,6 +319,56 @@ pub struct Action {
     pub op: Op,
     when: When,
     pub about: &'static str,
+}
+
+/// Whether a key waits while a search is typed, and for what: the search
+/// box keeps it meanwhile
+/// ([`SearchState::holds`](crate::library::search::SearchState::holds)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waits {
+    /// It acts whatever the box holds: a button, a script, most keys.
+    No,
+    /// As the arrows and Backspace do ([`When::EmptySearch`]): until the
+    /// box is empty, or a press goes to the stage, which gives them to its
+    /// slides.
+    Arrows,
+    /// As the keys a text box edits with do ([`TEXT_BOX_KEYS`]): while the
+    /// operator's typing is in the box, until it is emptied or a take
+    /// (Enter, Show now, a double click) puts what is lined up on stage,
+    /// which spends what was typed. No other press gives them back while
+    /// the typing is in the box, not even one that gives the arrows to the
+    /// stage. Text the operator didn't type holds nothing: a slot's own
+    /// query, or a search typed before the show started.
+    Edits,
+}
+
+impl Action {
+    /// How, on `key`, it waits while a search is typed: as any key the box
+    /// edits with ([`TEXT_BOX_KEYS`]), whatever it does, or else as the
+    /// arrows if it is one of them.
+    fn waits_on(&self, key: Bind) -> Waits {
+        if key.edits_typing() {
+            Waits::Edits
+        } else if self.when == When::EmptySearch {
+            Waits::Arrows
+        } else {
+            Waits::No
+        }
+    }
+
+    /// What it does on `key`, for the settings. Where it waits
+    /// ([`Action::waits_on`]) it says in which box: the library's find box
+    /// holds only the keys a text box edits with ([`crate::ui::typing`]).
+    pub fn about_on(&self, key: Bind) -> String {
+        match self.waits_on(key) {
+            Waits::Edits => format!(
+                "{} (not while typing in the search or find box)",
+                self.about
+            ),
+            Waits::Arrows => format!("{} (not while typing in the search box)", self.about),
+            Waits::No => self.about.to_string(),
+        }
+    }
 }
 
 const fn action(
@@ -338,14 +444,14 @@ pub const ACTIONS: &[Action] = &[
         "right",
         Op::In,
         When::EmptySearch,
-        "Next, while the search is empty; planning, open a section or folder",
+        "Next; planning, open a section or folder",
     ),
     action(
         "prev-arrow",
         "left",
         Op::Out,
         When::EmptySearch,
-        "Back, while the search is empty; planning, close a section or folder",
+        "Back; planning, close a section or folder",
     ),
     action(
         "pick-first",
@@ -380,7 +486,7 @@ pub const ACTIONS: &[Action] = &[
         "backspace",
         Op::DropBang,
         When::EmptySearch,
-        "Take the bang chip off an empty search",
+        "Take the bang chip off the search",
     ),
     action(
         "play-pause",
@@ -605,27 +711,36 @@ impl Keymap {
 
     /// The first key that does `op`, as a button shows it.
     pub fn label(&self, op: Op) -> String {
-        ACTIONS
-            .iter()
-            .zip(&self.0)
-            .find(|(action, _)| action.op == op)
+        self.first(op)
             .map(|(_, bind)| bind.to_string())
             .unwrap_or_default()
     }
 
-    fn lookup(&self, key: &Key, ctrl: bool, alt: bool, shift: bool) -> Option<(Op, When)> {
-        let pressed = match key.as_ref() {
-            Key::Named(named) => Pressed::Named(named),
-            Key::Character(text) => {
-                let mut chars = text.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(' '), None) => Pressed::Named(Named::Space),
-                    (Some(c), None) => Pressed::Char(c.to_lowercase().next().unwrap_or(c)),
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        };
+    /// How the first key that does `op` waits while a search is typed
+    /// ([`Action::waits_on`]).
+    pub fn waits(&self, op: Op) -> Waits {
+        self.first(op)
+            .map_or(Waits::No, |(action, bind)| action.waits_on(bind))
+    }
+
+    /// The first of [`ACTIONS`] that does `op`, with its key.
+    fn first(&self, op: Op) -> Option<(&'static Action, Bind)> {
+        ACTIONS
+            .iter()
+            .zip(&self.0)
+            .find(|(action, _)| action.op == op)
+            .map(|(action, bind)| (action, *bind))
+    }
+
+    /// What a pressed key does, with the key it has here.
+    fn lookup(
+        &self,
+        key: &Key,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+    ) -> Option<(&'static Action, Bind)> {
+        let pressed = pressed(key)?;
         let matches = |bind: &Bind, strict: bool| {
             bind.key == pressed
                 && bind.ctrl == ctrl
@@ -642,8 +757,25 @@ impl Keymap {
                 .iter()
                 .zip(&self.0)
                 .find(|(_, bind)| matches(bind, strict))
-                .map(|(action, _)| (action.op, action.when))
+                .map(|(action, bind)| (action, *bind))
         })
+    }
+}
+
+/// A pressed key as a [`Bind`] names it: a letter in lower case, Space by
+/// name. `None` for one no bind names.
+fn pressed(key: &Key) -> Option<Pressed> {
+    match key.as_ref() {
+        Key::Named(named) => Some(Pressed::Named(named)),
+        Key::Character(text) => {
+            let mut chars = text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(' '), None) => Some(Pressed::Named(Named::Space)),
+                (Some(c), None) => Some(Pressed::Char(c.to_lowercase().next().unwrap_or(c))),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 
@@ -652,8 +784,43 @@ impl Keymap {
 static KEYMAP: RwLock<Option<Keymap>> = RwLock::new(None);
 
 fn keymap() -> Keymap {
+    #[cfg(test)]
+    if let Some(map) = MOVED.with(|moved| moved.borrow().clone()) {
+        return map;
+    }
     let map = KEYMAP.read().unwrap_or_else(|e| e.into_inner());
     map.clone().unwrap_or_else(Keymap::defaults)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The keys a test moved, for its own thread: [`KEYMAP`] is the whole
+    /// process's, and tests run side by side.
+    static MOVED: std::cell::RefCell<Option<Keymap>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The usual keys with `moved` (action name, key) over them, for the test
+/// on this thread until what this returns is dropped.
+#[cfg(test)]
+pub(crate) fn move_keys(moved: &[(&str, &str)]) -> MovedKeys {
+    let changed = moved
+        .iter()
+        .map(|(name, key)| (name.to_string(), key.to_string()))
+        .collect();
+    let map = Keymap::with(&changed).expect("the moved keys read");
+    MOVED.with(|moved| *moved.borrow_mut() = Some(map));
+    MovedKeys
+}
+
+/// Puts the usual keys back for the test's thread when dropped.
+#[cfg(test)]
+pub(crate) struct MovedKeys;
+
+#[cfg(test)]
+impl Drop for MovedKeys {
+    fn drop(&mut self) {
+        MOVED.with(|moved| moved.borrow_mut().take());
+    }
 }
 
 /// Uses the config's `[keys]`. On an entry that's wrong, says why and
@@ -722,6 +889,12 @@ pub fn with_key(what: &str, op: Op) -> String {
     format!("{what} · {}", label(op))
 }
 
+/// How the key that does `op` waits while a search is typed
+/// ([`Keymap::waits`]).
+pub fn waits(op: Op) -> Waits {
+    keymap().waits(op)
+}
+
 /// Held by the tests that press Escape through [`key_event`]: one that
 /// has a menu claim it must not have its claim taken by another's press.
 #[cfg(test)]
@@ -773,7 +946,8 @@ pub fn key_event(
     let used = status == event::Status::Captured;
     let ctrl = modifiers.command();
     let alt = modifiers.alt();
-    if let Some((op, when)) = keymap().lookup(&key, ctrl, alt, modifiers.shift()) {
+    if let Some((action, bind)) = keymap().lookup(&key, ctrl, alt, modifiers.shift()) {
+        let (op, when) = (action.op, action.when);
         if when == When::Unused && used {
             return None;
         }
@@ -794,7 +968,7 @@ pub fn key_event(
         let repeats = matches!(op, Op::PickNext | Op::PickPrev);
         return (repeats || !repeat).then_some(Message::Key {
             op,
-            only_if_empty: when == When::EmptySearch,
+            waits: action.waits_on(bind),
         });
     }
     let typed = text.filter(|text| !text.chars().any(char::is_control))?;
@@ -810,10 +984,8 @@ pub fn if_closed(typed: &str) -> Option<Op> {
 
 /// The op of `key` if it acts only while the search is closed.
 fn acts_if_closed(key: &Key) -> Option<Op> {
-    match keymap().lookup(key, false, false, false)? {
-        (op, When::Closed) => Some(op),
-        _ => None,
-    }
+    let (action, _) = keymap().lookup(key, false, false, false)?;
+    (action.when == When::Closed).then_some(action.op)
 }
 
 #[cfg(test)]
@@ -839,9 +1011,9 @@ mod tests {
         key_event(event, status, iced::window::Id::unique())
     }
 
-    fn op(message: Option<Message>) -> Option<(Op, bool)> {
+    fn op(message: Option<Message>) -> Option<(Op, Waits)> {
         match message {
-            Some(Message::Key { op, only_if_empty }) => Some((op, only_if_empty)),
+            Some(Message::Key { op, waits }) => Some((op, waits)),
             _ => None,
         }
     }
@@ -854,14 +1026,14 @@ mod tests {
     #[test]
     fn ctrl_keys_work_while_typing() {
         let ctrl = |c: &str| op(press(Key::Character(c.into()), CTRL, TYPING));
-        assert_eq!(ctrl("b"), Some((Op::Blackout, false)));
+        assert_eq!(ctrl("b"), Some((Op::Blackout, Waits::No)));
         // Ctrl+A is the search box's own: it selects what's typed.
         assert_eq!(ctrl("A"), None);
         assert_eq!(
             op(press(Key::Named(Named::Enter), CTRL, TYPING)),
-            Some((Op::AddToPlan, false))
+            Some((Op::AddToPlan, Waits::No))
         );
-        assert_eq!(ctrl("s"), Some((Op::Save, false)));
+        assert_eq!(ctrl("s"), Some((Op::Save, Waits::No)));
         assert_eq!(ctrl("q"), None);
         // Alt+Enter is standby; Ctrl+Enter, the plan.
         assert_eq!(
@@ -870,11 +1042,11 @@ mod tests {
                 keyboard::Modifiers::ALT,
                 TYPING
             )),
-            Some((Op::Standby, false))
+            Some((Op::Standby, Waits::No))
         );
         assert_eq!(
             op(press(Key::Named(Named::Space), CTRL, TYPING)),
-            Some((Op::PlayPause, false))
+            Some((Op::PlayPause, Waits::No))
         );
         assert_eq!(
             op(press(
@@ -882,7 +1054,7 @@ mod tests {
                 keyboard::Modifiers::ALT,
                 TYPING
             )),
-            Some((Op::MoveUp, false))
+            Some((Op::MoveUp, Waits::No))
         );
     }
 
@@ -918,7 +1090,7 @@ mod tests {
                 CTRL | keyboard::Modifiers::SHIFT,
                 TYPING
             )),
-            Some((Op::Clear, false)),
+            Some((Op::Clear, Waits::No)),
             "beside blackout, and not blackout"
         );
     }
@@ -928,11 +1100,11 @@ mod tests {
         let _escape = ESCAPE_CLAIMS.lock().unwrap_or_else(|e| e.into_inner());
         assert_eq!(
             op(press(Key::Named(Named::ArrowRight), NONE, TYPING)),
-            Some((Op::In, true))
+            Some((Op::In, Waits::Arrows))
         );
         assert_eq!(
             op(press(Key::Named(Named::PageDown), NONE, FREE)),
-            Some((Op::Next, false))
+            Some((Op::Next, Waits::No))
         );
         assert!(
             press(Key::Named(Named::Enter), NONE, TYPING).is_none(),
@@ -940,11 +1112,11 @@ mod tests {
         );
         assert_eq!(
             op(press(Key::Named(Named::Escape), NONE, TYPING)),
-            Some((Op::ClearSearch, false))
+            Some((Op::ClearSearch, Waits::No))
         );
         assert_eq!(
             op(press(Key::Named(Named::Backspace), NONE, TYPING)),
-            Some((Op::DropBang, true)),
+            Some((Op::DropBang, Waits::Arrows)),
             "only an empty box gives up its chip"
         );
     }
@@ -960,7 +1132,7 @@ mod tests {
         );
         assert_eq!(
             op(press(escape, NONE, TYPING)),
-            Some((Op::ClearSearch, false)),
+            Some((Op::ClearSearch, Waits::No)),
             "the next Escape, with no menu open, is the app's"
         );
     }
@@ -1038,8 +1210,8 @@ mod tests {
         assert_eq!(map.label(Op::New), "Ctrl+T");
         assert_eq!(map.label(Op::Blackout), "F9");
         let ctrl = |c: &str| map.lookup(&Key::Character(c.into()), true, false, false);
-        assert_eq!(ctrl("t").map(|(op, _)| op), Some(Op::New));
-        assert_eq!(ctrl("n"), None, "the old key is free");
+        assert_eq!(ctrl("t").map(|(action, _)| action.op), Some(Op::New));
+        assert!(ctrl("n").is_none(), "the old key is free");
         assert_eq!(
             map.changed(),
             [("blackout", "f9"), ("new", "ctrl+t")]
@@ -1058,8 +1230,8 @@ mod tests {
         // Shift makes a different key of the same letter.
         let map = with(&[("plans", "ctrl+shift+n")]).unwrap();
         let n = |shift| map.lookup(&Key::Character("N".into()), true, false, shift);
-        assert_eq!(n(true).map(|(op, _)| op), Some(Op::Open));
-        assert_eq!(n(false).map(|(op, _)| op), Some(Op::New));
+        assert_eq!(n(true).map(|(action, _)| action.op), Some(Op::Open));
+        assert_eq!(n(false).map(|(action, _)| action.op), Some(Op::New));
         // A config from when Run and Live were modes still reads.
         let map = with(&[("run-mode", "f2"), ("live-mode", "f3"), ("new", "ctrl+t")]).unwrap();
         assert_eq!(map.label(Op::Mode(Mode::Show)), "F3");

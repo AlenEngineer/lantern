@@ -1335,8 +1335,11 @@ impl App {
             } else {
                 Space::new().width(28).into()
             };
+            let about = key
+                .parse()
+                .map_or_else(|_| action.about.to_string(), |bind| action.about_on(bind));
             keys = keys.push(line(row![
-                text(action.about).size(BODY).width(Fill),
+                text(about).size(BODY).width(Fill),
                 reset,
                 pill(
                     p,
@@ -1597,7 +1600,7 @@ impl App {
                     PILL,
                     Some(Message::Key {
                         op: Op::ClearSearch,
-                        only_if_empty: false,
+                        waits: keys::Waits::No,
                     }),
                 ),
                 keys::with_key("Leave the settings", Op::ClearSearch),

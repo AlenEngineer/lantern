@@ -1716,7 +1716,7 @@ impl App {
         let undo = hinted(
             p,
             pill(p, "Undo", Tone::Selected, PILL_SMALL, Some(op(Op::Undo))),
-            keys::with_key("Bring it back", Op::Undo),
+            self.with_key("Bring it back", Op::Undo),
             tooltip::Position::Top,
         );
         Some(
@@ -1750,7 +1750,7 @@ impl App {
                 },
             };
             let hint = match &label {
-                Some(label) => keys::with_key(&format!("{what}: {label}"), key),
+                Some(label) => self.with_key(&format!("{what}: {label}"), key),
                 None => format!("Nothing to {}", what.to_lowercase()),
             };
             hinted(

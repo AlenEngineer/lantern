@@ -17,7 +17,7 @@ use lantern_engine::{
     Bang, Engine, Hit, Kind, Origin, Query, Resource, ResourceId, Scope, SearchEvent, SearchStream,
 };
 
-use crate::keys::Op;
+use crate::keys::{Op, Waits};
 use crate::media::web_player::WebPlayer;
 use crate::media::yt_titles;
 
@@ -39,9 +39,14 @@ pub(crate) struct SearchState {
     /// of yet: the box types it again each time the held key repeats, and
     /// that is no press.
     pub(crate) held: bool,
-    /// A search result just went on stage: what's typed next starts a new
-    /// search instead of adding to the old one.
+    /// A take just put something on stage with text in the box: what's
+    /// typed next starts a new search instead of adding to the old one, and
+    /// the keys a text box edits with no longer wait for what's there.
     pub(crate) spent: bool,
+    /// The operator typed what is in the box: the keys a text box edits
+    /// with wait for it. A slot's own query isn't typed, and a search
+    /// typed before the show stops counting once the show starts.
+    pub(crate) typed: bool,
     /// The library's change count the search last followed.
     pub(crate) index_changes: u64,
     /// The picker, YouTube's own site in a window, while it's open, and
@@ -51,6 +56,20 @@ pub(crate) struct SearchState {
 }
 
 impl SearchState {
+    /// Whether the box keeps a key that `waits` so for itself while there
+    /// is text in it: the arrows until a press goes to the stage
+    /// ([`Self::stepping`]), the keys a text box edits with while the text
+    /// is the operator's typing ([`Self::typed`]) and no take has spent it
+    /// ([`Self::spent`]).
+    pub(crate) fn holds(&self, waits: Waits) -> bool {
+        !self.search.query.is_empty()
+            && match waits {
+                Waits::No => false,
+                Waits::Arrows => !self.stepping,
+                Waits::Edits => self.typed && !self.spent,
+            }
+    }
+
     /// What text typed into the open search makes of the query: a new
     /// query once a result went on stage, else more of the one there.
     /// The arrows are the box's again.

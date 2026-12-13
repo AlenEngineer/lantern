@@ -245,11 +245,12 @@ enum Message {
         String,
         Result<lantern_source_youtube::key::KeyCheck, String>,
     ),
-    /// A key, button or script press. `only_if_empty`: it only counts while
-    /// the search box is empty (the arrows, which otherwise move the cursor).
+    /// A key, button or script press. `waits`: whether the key is the
+    /// search box's while a search is typed, as the arrows, Backspace and
+    /// the keys a text box edits with are ([`SearchState::holds`]).
     Key {
         op: Op,
-        only_if_empty: bool,
+        waits: keys::Waits,
     },
     /// Time to see whether the colours file changed.
     CheckPalette,

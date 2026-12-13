@@ -17,7 +17,7 @@ use crate::{App, Clicked, Message};
 fn key(app: &mut App, op: Op) {
     let _ = app.update(Message::Key {
         op,
-        only_if_empty: false,
+        waits: crate::keys::Waits::No,
     });
     app.stage = app.engine.0.stage();
 }
@@ -741,7 +741,7 @@ fn esc(app: &mut App, typing: &mut bool) {
     *typing = false;
     let task = app.update(Message::Key {
         op: Op::ClearSearch,
-        only_if_empty: false,
+        waits: crate::keys::Waits::No,
     });
     app.stage = app.engine.0.stage();
     typing_after(task, typing);
@@ -835,7 +835,7 @@ fn after_esc_lets_go_of_a_look_space_goes_on_and_typing_searches() {
             if way == "searched" {
                 let search = app.update(Message::Key {
                     op: Op::Search,
-                    only_if_empty: false,
+                    waits: crate::keys::Waits::No,
                 });
                 typing_after(search, &mut typing);
                 let _ = app.update(Message::Search(SearchMsg::Query("vid".into())));
@@ -938,6 +938,12 @@ fn undo_says_what_it_puts_back() {
     assert_eq!(
         app.undo_take_words().as_deref(),
         Some("Undo take · put back slide 2 of Santo · Ctrl+Z")
+    );
+    // While a search is typed Ctrl+Z is the box's: the pill doesn't offer it.
+    let _ = app.update(Message::Search(SearchMsg::Query("phoo".into())));
+    assert_eq!(
+        app.undo_take_words().as_deref(),
+        Some("Undo take · put back slide 2 of Santo")
     );
     // Unlocked, undo is of edits: the pill is gone.
     key(&mut app, Op::Unlock);

@@ -14,7 +14,7 @@ use lantern_engine::{
 use crate::dashboard::Side;
 use crate::handlers::gesture::{Phase, PointerGesture};
 use crate::handlers::{PlanEditMsg, PointerMsg};
-use crate::keys::Op;
+use crate::keys::{Op, Waits};
 use crate::library::Library;
 use crate::library::search::SearchMsg;
 use crate::library::shelf::{Grip, ShelfMsg};
@@ -126,7 +126,7 @@ pub(crate) fn end(app: &mut App) {
     for _ in 0..2 {
         let _ = app.update(Message::Key {
             op: Op::Mode(Mode::Plan),
-            only_if_empty: false,
+            waits: Waits::No,
         });
     }
     assert_eq!(app.service.mode, Mode::Plan, "the show ended");
@@ -162,12 +162,12 @@ fn the_stage_stays_open_after_the_service_until_it_is_closed_by_hand() {
     // F7 would take it from in front of the room. Then it stays closed.
     let _ = app.update(Message::Key {
         op: Op::Stage,
-        only_if_empty: false,
+        waits: Waits::No,
     });
     assert_eq!(app.windows.stage, Some(stage), "one press only arms");
     let _ = app.update(Message::Key {
         op: Op::Stage,
-        only_if_empty: false,
+        waits: Waits::No,
     });
     assert_eq!(app.windows.stage, None, "closed by hand");
     settle(&mut app);
@@ -208,7 +208,7 @@ fn a_stage_closed_by_hand_in_a_service_stays_closed_once_it_ends() {
     for _ in 0..2 {
         let _ = app.update(Message::Key {
             op: Op::Stage,
-            only_if_empty: false,
+            waits: Waits::No,
         });
     }
     assert_eq!(app.windows.stage, None, "closed with two presses");
@@ -227,7 +227,7 @@ fn a_stage_let_go_of_while_opening_after_the_service_still_closes() {
     for _ in 0..2 {
         let _ = app.update(Message::Key {
             op: Op::Stage,
-            only_if_empty: false,
+            waits: Waits::No,
         });
     }
     assert_eq!(app.windows.stage, None);
@@ -727,7 +727,7 @@ fn playing_the_plan_is_asked_twice_and_waits_at_the_first_step() {
         // Begun: the first step goes on.
         let _ = app.update(Message::Key {
             op: Op::Next,
-            only_if_empty: false,
+            waits: Waits::No,
         });
         feed(&mut app);
         assert!(!app.waiting_to_begin(), "{way}");
@@ -803,7 +803,7 @@ fn still(home: &Path, title: &str) -> Resource {
 fn key(app: &mut App, op: Op) {
     let _ = app.update(Message::Key {
         op,
-        only_if_empty: false,
+        waits: Waits::No,
     });
     feed(app);
 }

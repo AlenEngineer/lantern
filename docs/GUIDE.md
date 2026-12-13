@@ -260,8 +260,8 @@ on a result or step only lines it up; a double click shows it at once.
 | Backspace | in an empty box, take the bang chip away |
 | Alt+↑ ↓ | move the selected step (or drag it: the list opens a gap where it'll land; a section brings its steps; Esc lets go) |
 | Alt+→ ← | put the selected section inside the one before it, or move it out a level (three levels deep); dragging a section left or right does the same |
-| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in Show, unless the plan is unlocked, put back what was on before the last thing shown (the button says what) |
-| Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew |
+| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in Show, unless the plan is unlocked, put back what was on before the last thing shown (the button says what). It does nothing while you type a search: in the search box until you empty it, show something with Enter, **Show now** or a double click (the next letter then starts a new search), or play the plan, and in the library's find box until you leave the box or empty it. The search a live slot opens with isn't your typing: Ctrl+Z works there until you type in the box |
+| Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew; like Ctrl+Z, not while you type a search |
 | Ctrl+S, Ctrl+O | save the plan, list your plans (Esc goes back); in a show with no plan, Ctrl+S keeps it as a plan |
 | Ctrl+N | in the list of plans, a new plan; in a plan, **Add step**: ↑ ↓ choose the kind, Enter adds it |
 | Ctrl+E | in a show of a plan, unlock the plan for a change; again locks it |
@@ -275,7 +275,11 @@ Every key in the table can be another: under **Keys** in Settings, click a
 key and press the new one (Esc gives up, ↺ puts the usual key back). A
 letter needs Ctrl or Alt, or it would type. In the config a key is written
 like `ctrl+t`, `alt+up`, `f9` or `pagedown`. Buttons and hints show
-the keys you chose. In `config.toml` it's the `[keys]` table, holding only
+the keys you chose. While you type a search, the keys a text box edits
+with (Ctrl+Z, Ctrl+Shift+Z, Ctrl+A, C, X and V) are the box's whatever
+you put on them: what you move onto one waits as Ctrl+Z does, and undo or
+redo moved to another key don't wait. Each key that waits says so in
+Settings. In `config.toml` it's the `[keys]` table, holding only
 what differs from the usual:
 
 ```toml

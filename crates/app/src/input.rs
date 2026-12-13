@@ -10,7 +10,9 @@
 //! Above all of these is an open dropdown menu. Only the menu itself knows
 //! it is open, so it owns its keys at the widget layer: it swallows plain
 //! keys and [claims](lantern_ui::claim) them, and the key listener drops
-//! a claimed key before it becomes an op ([`crate::keys::key_event`]).
+//! a claimed key before it becomes an op ([`crate::keys::key_event`]). The
+//! library's find box does the same with the keys it edits with, while it
+//! has the caret and text in it ([`crate::ui::typing`]).
 
 use iced::Task;
 
@@ -163,12 +165,14 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use iced::event::Status;
     use iced::keyboard::{self, Key, Modifiers, key::Named};
-    use lantern_engine::{Action, StepId};
+    use lantern_engine::{Action, Kind, Location, Resource, ResourceId, SourceId, StepId};
 
     use super::InputScope;
-    use crate::handlers::tests::app;
+    use crate::handlers::tests::{app, booted};
     use crate::keys::{self, Op};
     use crate::library::search::SearchMsg;
     use crate::plan::files;
@@ -307,7 +311,7 @@ mod tests {
         app.selected = Some(b);
         let _ = app.update(Message::Key {
             op: Op::Duplicate,
-            only_if_empty: false,
+            waits: keys::Waits::No,
         });
         assert_eq!(app.engine.0.plan().steps().len(), 4, "an edit to undo");
         assert!(app.engine.0.undo_label().is_some());
@@ -371,6 +375,185 @@ mod tests {
         letter(&mut app, " ", NONE);
         named(&mut app, Named::ArrowRight, NONE);
         assert_eq!(under(&app), before);
+    }
+
+    /// The keys that edit what is typed in the search box, each as the box
+    /// hands it on: used, where it acts on the text itself, and unused for
+    /// Ctrl+Z and Ctrl+Shift+Z, as it has no undo.
+    fn edit_the_typed_search(app: &mut App) {
+        for key in [
+            Named::Delete,
+            Named::Backspace,
+            Named::Home,
+            Named::End,
+            Named::ArrowLeft,
+            Named::ArrowRight,
+        ] {
+            press(app, Key::Named(key), NONE, Status::Captured);
+        }
+        press(
+            app,
+            Key::Named(Named::Delete),
+            Modifiers::SHIFT,
+            Status::Captured,
+        );
+        letter(app, "z", CTRL);
+        letter(app, "Z", CTRL | Modifiers::SHIFT);
+    }
+
+    #[test]
+    fn no_key_that_edits_a_typed_search_reaches_the_plan_or_the_stage() {
+        // The keys the box edits with are its own whatever the keymap puts
+        // on them, and undo moved off them isn't held.
+        for (moved, f9_undoes) in [
+            (&[][..], false),
+            (&[("undo", "f9"), ("move-up", "ctrl+z")][..], true),
+        ] {
+            let _moved = keys::move_keys(moved);
+            let home = tempfile::tempdir().unwrap();
+            let mut app = planned(home.path());
+            let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+            let before = under(&app);
+            edit_the_typed_search(&mut app);
+            assert_eq!(
+                under(&app),
+                before,
+                "no edit of the plan is made or taken back: {moved:?}"
+            );
+            named(&mut app, Named::F9, NONE);
+            let undone = app.engine.0.plan().steps().len() == 3;
+            assert_eq!(undone, f9_undoes, "F9 undoes only where undo is: {moved:?}");
+        }
+
+        // With nothing typed there is nothing of the box's to take back.
+        let home = tempfile::tempdir().unwrap();
+        let mut app = planned(home.path());
+        let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+        let _ = app.update(Message::Search(SearchMsg::Query(String::new())));
+        letter(&mut app, "z", CTRL);
+        assert_eq!(app.engine.0.plan().steps().len(), 3, "the copy is undone");
+
+        // In a show Ctrl+Z puts back what was on the projector before, but
+        // not while a search is typed: not even once a press gives the
+        // arrows to the stage, as a clicker's that moves nothing or the
+        // Undo take button's does, since typing still adds to the search.
+        let on = |app: &App| {
+            let program = app.engine.0.stage().program;
+            program.map(|scene| scene.resource.title.clone())
+        };
+        let offers_ctrl_z = |app: &App| {
+            app.undo_take_words()
+                .is_some_and(|words| words.ends_with("Ctrl+Z"))
+        };
+        // What is pressed, the press, and what Ctrl+Z then puts back.
+        type Press = (&'static str, fn(&mut App), &'static str);
+        let presses: [Press; 3] = [
+            ("nothing", |_| {}, "Welcome"),
+            (
+                "a clicker press that moves nothing",
+                |app| named(app, Named::PageDown, NONE),
+                "Welcome",
+            ),
+            (
+                "the Undo take button",
+                |app| {
+                    let _ = app.update(crate::dashboard::op(Op::Undo));
+                },
+                "Verse",
+            ),
+        ];
+        for (pressed, press, put_back) in presses {
+            let home = tempfile::tempdir().unwrap();
+            let mut app = shown(home.path());
+            let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+            press(&mut app);
+            let seen = on(&app);
+            edit_the_typed_search(&mut app);
+            assert_eq!(on(&app), seen, "the room sees no change after {pressed}");
+            assert!(
+                !offers_ctrl_z(&app),
+                "Undo take doesn't offer Ctrl+Z after {pressed}"
+            );
+            let _ = app.update(Message::Search(SearchMsg::Query(String::new())));
+            letter(&mut app, "z", CTRL);
+            assert_eq!(
+                on(&app).as_deref(),
+                Some(put_back),
+                "put back after {pressed}"
+            );
+        }
+
+        // Shown with Enter, what the search found spends what was typed:
+        // the next letter starts a new search, and Ctrl+Z takes it off.
+        let home = tempfile::tempdir().unwrap();
+        let mut app = shown(home.path());
+        let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+        let _ = app.update(Message::Search(SearchMsg::Picked("dQw4w9WgXcQ".into())));
+        named(&mut app, Named::Enter, NONE);
+        assert_ne!(on(&app).as_deref(), Some("Verse"), "what it found is on");
+        assert!(offers_ctrl_z(&app), "and Undo take offers Ctrl+Z");
+        letter(&mut app, "z", CTRL);
+        assert_eq!(on(&app).as_deref(), Some("Verse"), "which takes it off");
+
+        // Text the operator didn't type in this stretch holds nothing: a
+        // search left from planning when the show starts, and the query a
+        // slot for searching put in the box, still there once the slot is
+        // passed with nothing picked. Ctrl+Z puts back what was on before.
+        for (left, slot) in [
+            ("a search left from planning", false),
+            ("a slot's own query", true),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let mut app = crate::handlers::tests::app(home.path());
+            app.engine.0.edit_plan(|plan| {
+                plan.show(words("Welcome"));
+                if slot {
+                    plan.live("Request", Some(lantern_engine::Query::new("hymn")));
+                }
+                plan.show(words("Verse"));
+            });
+            if !slot {
+                let _ = app.update(Message::Search(SearchMsg::Query("hymn".into())));
+            }
+            let _ = app.start_service();
+            if app.service.starting.is_some() {
+                let _ = app.update(Message::Mode(crate::mode::ModeMsg::StartAnyway));
+            }
+            for _ in 0..2 + usize::from(slot) {
+                named(&mut app, Named::PageDown, NONE);
+                app.stage = app.engine.0.stage();
+            }
+            assert_eq!(on(&app).as_deref(), Some("Verse"), "{left}: on to Verse");
+            assert_eq!(app.searching.search.query, "hymn", "{left} is in the box");
+            assert!(
+                offers_ctrl_z(&app),
+                "Undo take offers Ctrl+Z with {left} in the box"
+            );
+            letter(&mut app, "z", CTRL);
+            assert_eq!(
+                on(&app).as_deref(),
+                Some("Welcome"),
+                "put back with {left} in the box"
+            );
+        }
+    }
+
+    /// Words of one slide, called `title`.
+    fn words(title: &str) -> Resource {
+        let source = SourceId::new("test").unwrap();
+        let id = ResourceId::new(&source, title);
+        Resource::new(id, title, Kind::Text, Location::Inline(title.into()))
+    }
+
+    /// A show with no plan, "Welcome" and then "Verse" shown, as the
+    /// dashboard sees it.
+    fn shown(home: &std::path::Path) -> App {
+        let mut app = booted(home);
+        for title in ["Welcome", "Verse"] {
+            app.engine.0.show_now(Arc::new(words(title)));
+        }
+        app.stage = app.engine.0.stage();
+        app
     }
 
     #[test]
