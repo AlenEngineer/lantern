@@ -277,7 +277,7 @@ impl App {
 
     /// What the preview's chip says, and in which colour: what Enter does
     /// to what is looked at, or that it is what the next press shows.
-    fn preview_says(&self) -> (String, Tone) {
+    pub(crate) fn preview_says(&self) -> (String, Tone) {
         let picked = self.searching.search.picked().is_some() && self.stage.preview.is_some();
         match (picked, self.enter_hint()) {
             (true, Some((words, true))) => (format!("highlighted · {words}"), Tone::Live),

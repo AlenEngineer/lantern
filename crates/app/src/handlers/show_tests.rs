@@ -5,14 +5,14 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId};
+use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId, StepId};
 
 use super::tests::{app, booted};
-use crate::handlers::PlanEditMsg;
+use crate::handlers::{PlanEditMsg, PointerMsg, RemoteMsg};
 use crate::keys::Op;
 use crate::library::search::SearchMsg;
-use crate::mode::{Mode, ModeMsg};
-use crate::{App, Message};
+use crate::mode::{Mode, ModeMsg, ShowMsg};
+use crate::{App, Clicked, Message};
 
 fn key(app: &mut App, op: Op) {
     let _ = app.update(Message::Key {
@@ -556,35 +556,148 @@ fn a_result_lined_up_waits_for_enter_while_the_clicker_follows_the_plan() {
     );
 }
 
-#[test]
-fn a_step_clicked_to_look_at_stays_lined_up_until_it_goes_on() {
-    let home = tempfile::tempdir().unwrap();
-    let mut app = app(home.path());
-    let [_, _, _, photo] = ["Welcome", "Cross", "Hymn", "Photo"]
-        .map(|title| app.engine.0.add_resource(None, &still(home.path(), title)));
-    let look_at = |app: &mut App, step| {
-        let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(step)));
-        app.stage = app.engine.0.stage();
-    };
-    let lined_up = |app: &App| {
-        let preview = app.engine.0.stage().preview;
-        preview.map(|scene| scene.resource.title.clone())
-    };
+/// A show of four pictures, begun: Welcome is on.
+fn four_pictures(home: &Path) -> (App, [StepId; 4]) {
+    let mut app = app(home);
+    let steps = ["Welcome", "Cross", "Hymn", "Photo"]
+        .map(|title| app.engine.0.add_resource(None, &still(home, title)));
     start(&mut app);
     key(&mut app, Op::Next);
-    look_at(&mut app, photo);
-    key(&mut app, Op::Next);
-    assert_eq!(on(&app), Some(("Cross".into(), 0)));
-    assert_eq!(lined_up(&app).as_deref(), Some("Photo"), "Space keeps it");
-    // Enter shows it as the plan's step, not as a detour from Cross.
-    key(&mut app, Op::Enter);
-    assert_eq!(app.engine.0.current_step().map(|step| step.id), Some(photo));
+    (app, steps)
+}
 
-    key(&mut app, Op::Prev);
-    look_at(&mut app, photo);
+/// A step clicked to look at.
+fn look_at(app: &mut App, step: StepId) {
+    let _ = app.update(Message::PlanEdit(PlanEditMsg::Select(step)));
+    app.stage = app.engine.0.stage();
+}
+
+/// What the preview holds.
+fn lined_up(app: &App) -> Option<String> {
+    let preview = app.engine.0.stage().preview;
+    preview.map(|scene| scene.resource.title.clone())
+}
+
+#[test]
+fn a_step_clicked_to_look_at_stays_lined_up_until_it_goes_on() {
+    // However the plan moves short of it: Space, the phone going to a
+    // step, a detour and the way back.
+    for way in ["Space", "the phone", "a detour"] {
+        let home = tempfile::tempdir().unwrap();
+        let (mut app, [_, cross, _, photo]) = four_pictures(home.path());
+        look_at(&mut app, photo);
+        match way {
+            "Space" => key(&mut app, Op::Next),
+            "the phone" => {
+                let go = lantern_remote::Command::Go { step: cross.get() };
+                let _ = app.update(Message::Remote(RemoteMsg::Command(go)));
+            }
+            _ => {
+                app.engine
+                    .0
+                    .show_now(std::sync::Arc::new(passage("Salmo 23")));
+                let _ = app.update(Message::Show(ShowMsg::Resume));
+            }
+        }
+        let at = if way == "a detour" {
+            "Welcome"
+        } else {
+            "Cross"
+        };
+        assert_eq!(on(&app), Some((at.into(), 0)), "{way}");
+        assert_eq!(lined_up(&app).as_deref(), Some("Photo"), "{way} keeps it");
+        // Enter shows it as the plan's step, not as a detour.
+        key(&mut app, Op::Enter);
+        assert_eq!(
+            app.engine.0.current_step().map(|step| step.id),
+            Some(photo),
+            "after {way}"
+        );
+    }
+}
+
+#[test]
+fn a_step_looked_at_lets_go_once_reached_or_passed_or_let_go_of() {
+    use super::pointer::DOUBLE_CLICK;
+    let click = |app: &mut App, step| {
+        let _ = app.update(Message::Pointer(PointerMsg::Click(Clicked::Step(step))));
+    };
+    // Its step goes on; the plan goes on past a step already shown; Esc;
+    // its row clicked again; a result lined up in its place.
+    for way in ["reached", "passed", "Esc", "clicked again", "replaced"] {
+        let home = tempfile::tempdir().unwrap();
+        let (mut app, [welcome, _, _, photo]) = four_pictures(home.path());
+        key(&mut app, Op::Next);
+        match way {
+            "reached" => {
+                look_at(&mut app, photo);
+                key(&mut app, Op::Next);
+                key(&mut app, Op::Next);
+                assert_eq!(on(&app), Some(("Photo".into(), 0)));
+            }
+            "passed" => {
+                look_at(&mut app, welcome);
+                key(&mut app, Op::Next);
+            }
+            "Esc" => {
+                look_at(&mut app, photo);
+                key(&mut app, Op::ClearSearch);
+            }
+            "clicked again" => {
+                click(&mut app, photo);
+                std::thread::sleep(DOUBLE_CLICK);
+                click(&mut app, photo);
+            }
+            _ => {
+                look_at(&mut app, photo);
+                key(&mut app, Op::Search);
+                let _ = app.update(Message::Search(SearchMsg::Picked("dQw4w9WgXcQ".into())));
+                let id = app.searching.search.groups()[0].hits[0].id.clone();
+                let _ = app.update(Message::Search(SearchMsg::Pick(id)));
+            }
+        }
+        assert_eq!(app.selected, None, "{way}: its row lets go");
+        if way != "replaced" {
+            assert_eq!(lined_up(&app), None, "{way}: Up next is back");
+        }
+        if way == "clicked again" {
+            std::thread::sleep(DOUBLE_CLICK);
+            click(&mut app, photo);
+            click(&mut app, photo);
+            assert_eq!(
+                app.engine.0.current_step().map(|step| step.id),
+                Some(photo),
+                "a double click shows it as the plan's step"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_step_that_shows_nothing_looked_at_says_so_through_the_presses() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine.0.add_resource(None, &hymn("Santo"));
+    let slot = app.engine.0.add(
+        None,
+        "Song request",
+        lantern_engine::Action::Live {
+            hint: Some(lantern_engine::Query::new("!yt")),
+            shown: Vec::new(),
+        },
+    );
+    start(&mut app);
     key(&mut app, Op::Next);
-    assert_eq!(on(&app), Some(("Photo".into(), 0)));
-    assert_eq!(lined_up(&app), None, "on now: Up next is back");
+    look_at(&mut app, slot);
+    assert_eq!(app.preview_says().0, "looked at");
+    key(&mut app, Op::Next);
+    key(&mut app, Op::Next);
+    assert_eq!(
+        on(&app),
+        Some(("Santo".into(), 2)),
+        "Space turns the slides"
+    );
+    assert_eq!(app.preview_says().0, "looked at", "not the next press");
 }
 
 #[test]
@@ -1106,8 +1219,11 @@ fn a_name_being_typed_closes_as_the_plan_locks_again_whatever_locked_it() {
         assert_eq!(app.input_scope(), crate::input::InputScope::InlineEdit);
         key(&mut app, lock);
         assert!(!app.can_edit(), "{lock:?} locks it");
-        // → goes on, as it does with no field open.
+        // The Enter meant for the name shows nothing.
         let was = on(&app);
+        key(&mut app, Op::Enter);
+        assert_eq!(on(&app), was, "after {lock:?}, Enter shows nothing");
+        // → goes on, as it does with no field open.
         key(&mut app, Op::In);
         assert_ne!(on(&app), was, "after {lock:?}, → goes on");
     }
