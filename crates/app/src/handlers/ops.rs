@@ -65,6 +65,10 @@ impl App {
         if self.service.rehearsal.is_some() {
             return self.rehearse_next();
         }
+        // Where the mode refuses the clicker's Next, it refuses this too.
+        if self.op_or_refuse(Op::Next).is_none() {
+            return Task::none();
+        }
         self.next_by(true)
     }
 
@@ -182,19 +186,27 @@ impl App {
         }
     }
 
+    /// `op` as the mode in force has it ([`op_in_mode`](Self::op_in_mode)),
+    /// or `None` when the mode refuses it, saying why.
+    fn op_or_refuse(&mut self, op: Op) -> Option<Op> {
+        match self.op_in_mode(op) {
+            Ok(op) => Some(op),
+            Err(why) => {
+                log(format!("mode: {why}"));
+                self.refuse(why);
+                None
+            }
+        }
+    }
+
     pub(crate) fn op_now(&mut self, op: Op) -> Task<Message> {
         let engine = self.engine.0.clone();
         // In a rehearsal, Space moves it on as it would the service.
         if op == Op::Next && self.service.rehearsal.is_some() {
             return self.rehearse_next();
         }
-        let op = match self.op_in_mode(op) {
-            Ok(op) => op,
-            Err(why) => {
-                log(format!("mode: {why}"));
-                self.refuse(why);
-                return Task::none();
-            }
+        let Some(op) = self.op_or_refuse(op) else {
+            return Task::none();
         };
         match op {
             // Behind the settings nothing of the switch is in sight.
