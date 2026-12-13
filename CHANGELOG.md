@@ -1152,6 +1152,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Ctrl+Z and Ctrl+Shift+Z no longer reach the plan, or the projector,
+  while something is typed in the search. They took back (or did again)
+  the plan's last edit, and in a show put back what was on the projector
+  before the last thing shown, while the operator was only typing. The
+  search box has no undo of its own, so with text in it they now do
+  nothing; with the box empty, or once what it found is on the
+  projector, they undo and redo as before.
+
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was
   drawn, which left the stage black for up to half a second at each turn,

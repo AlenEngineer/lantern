@@ -245,10 +245,14 @@ enum When {
     /// Only if the box didn't use it: Enter submits the box itself, and
     /// Tab, the up and down arrows and Page Up/Down pass through.
     Unused,
-    /// Even if the box used it: Ctrl keys, Escape, media keys.
+    /// Even if the box used it: Ctrl keys but its undo and redo, Escape,
+    /// media keys.
     Always,
-    /// Only while the box is empty: left and right move the cursor
-    /// otherwise.
+    /// Only while the box is empty, or what it found just went on stage:
+    /// otherwise the key is the box's. Left and right move its cursor,
+    /// and Ctrl+Z and Ctrl+Shift+Z would undo and redo its typing, which
+    /// it can't: they do nothing rather than take back an edit of the
+    /// plan, or what was on the projector, under what is being typed.
     EmptySearch,
     /// Only while the search is closed: open, the key types.
     Closed,
@@ -431,15 +435,15 @@ pub const ACTIONS: &[Action] = &[
         "undo",
         "ctrl+z",
         Op::Undo,
-        When::Always,
-        "Undo the last edit of the plan",
+        When::EmptySearch,
+        "Undo the last edit of the plan, while the search is empty",
     ),
     action(
         "redo",
         "ctrl+shift+z",
         Op::Redo,
-        When::Always,
-        "Redo the edit that was undone",
+        When::EmptySearch,
+        "Redo the edit that was undone, while the search is empty",
     ),
     action(
         "move-up",
