@@ -18,7 +18,7 @@ wait 1000
 press pagedown
 wait 1000
 step 4
-wait 800
+wait 1500
 shot 1-portrait-looked-at
 # The PDF goes on: the portrait is still in the preview.
 press pagedown
@@ -30,17 +30,18 @@ wait 800
 shot 3-esc-up-next-back
 # Clicked, and clicked again (not a double click): let go of.
 step 4
-wait 800
+wait 1500
+shot 4-clicked-looked-at
 step 4
-wait 800
-shot 4-clicked-again-up-next-back
+wait 1500
+shot 5-clicked-again-up-next-back
 # The live slot is clicked and the PDF turns a page: the slot is still
 # looked at, and its label says so.
 step 6
 wait 800
 press pagedown
 wait 1500
-shot 5-slot-looked-at-page-2
+shot 6-slot-looked-at-page-2
 # Unlocked, the portrait's row is clicked and its name opened to be typed.
 press ctrl+e
 wait 500
@@ -48,7 +49,7 @@ step 4
 wait 300
 press f2
 wait 800
-shot 6-unlocked-name-open
+shot 7-unlocked-name-open
 # The PDF's last page, then the photo: the plan locks again, the name's
 # field is gone with the lock, and the portrait is let go. Enter, meant
 # for the name, shows nothing.
@@ -58,9 +59,9 @@ press pagedown
 wait 1500
 press enter
 wait 1500
-shot 7-photo-on-locked-enter-showed-nothing
+shot 8-photo-on-locked-enter-showed-nothing
 # The portrait goes on: Up next is the video.
 press pagedown
 wait 1500
-shot 8-portrait-on-up-next-video
+shot 9-portrait-on-up-next-video
 quit
