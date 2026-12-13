@@ -1335,8 +1335,16 @@ impl App {
             } else {
                 Space::new().width(28).into()
             };
+            // A key that waits while a search is typed says so.
+            let about = match key
+                .parse::<keys::Bind>()
+                .is_ok_and(|bind| action.waits_on(bind))
+            {
+                true => format!("{} (not while typing a search)", action.about),
+                false => action.about.to_string(),
+            };
             keys = keys.push(line(row![
-                text(action.about).size(BODY).width(Fill),
+                text(about).size(BODY).width(Fill),
                 reset,
                 pill(
                     p,

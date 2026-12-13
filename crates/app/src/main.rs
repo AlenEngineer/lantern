@@ -238,8 +238,9 @@ enum Message {
         String,
         Result<lantern_source_youtube::key::KeyCheck, String>,
     ),
-    /// A key, button or script press. `only_if_empty`: it only counts while
-    /// the search box is empty (the arrows, which otherwise move the cursor).
+    /// A key, button or script press. `only_if_empty`: the key is the
+    /// search box's while a search is typed ([`App::search_typed`]): the
+    /// arrows, Backspace, and the keys a text box edits with.
     Key {
         op: Op,
         only_if_empty: bool,

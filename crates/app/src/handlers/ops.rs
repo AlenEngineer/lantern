@@ -18,8 +18,9 @@ use crate::press::NextPress;
 use crate::{App, Message, keys, log, mode, settings};
 
 impl App {
-    /// A key or button press. `only_if_empty`: it only counts while the
-    /// search box is empty.
+    /// A key or button press. `only_if_empty`: the key is the search box's
+    /// while a search is typed ([`App::search_typed`]), as the arrows and
+    /// the keys a text box edits with ([`keys::edits_typing`]) are.
     ///
     /// The topmost of what is open owns the keyboard ([`InputScope`](crate::input::InputScope)): a
     /// press it doesn't admit does nothing, so nothing hidden behind the
@@ -29,10 +30,16 @@ impl App {
         if !self.input_scope().admits(op) {
             return Task::none();
         }
-        if !only_if_empty || self.searching.search.query.is_empty() || self.searching.stepping {
+        if !only_if_empty || !self.search_typed() {
             return self.op(op);
         }
         Task::none()
+    }
+
+    /// Whether a search is being typed: there is text in the search box,
+    /// and nothing it found has gone on stage since it was typed.
+    pub(crate) fn search_typed(&self) -> bool {
+        !self.searching.search.query.is_empty() && !self.searching.stepping
     }
 
     pub(crate) fn op(&mut self, op: Op) -> Task<Message> {

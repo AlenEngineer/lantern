@@ -226,6 +226,19 @@ impl Bind {
         };
         self.parts("ctrl", "alt", "shift", key)
     }
+
+    /// Whether it is one of [`TYPING`] (see [`edits_typing`]).
+    fn edits_typing(&self) -> bool {
+        TYPING
+            .iter()
+            .map(|key| key.parse::<Bind>().expect("every typing key reads"))
+            .any(|typing| {
+                typing.key == self.key
+                    && typing.ctrl == self.ctrl
+                    && typing.alt == self.alt
+                    && (self.shift || !typing.shift)
+            })
+    }
 }
 
 impl fmt::Display for Bind {
@@ -245,17 +258,44 @@ enum When {
     /// Only if the box didn't use it: Enter submits the box itself, and
     /// Tab, the up and down arrows and Page Up/Down pass through.
     Unused,
-    /// Even if the box used it: Ctrl keys but its undo and redo, Escape,
-    /// media keys.
+    /// Even if the box used it: Ctrl keys but those it edits with
+    /// ([`TYPING`]), Escape, media keys.
     Always,
     /// Only while the box is empty, or what it found just went on stage:
-    /// otherwise the key is the box's. Left and right move its cursor,
-    /// and Ctrl+Z and Ctrl+Shift+Z would undo and redo its typing, which
-    /// it can't: they do nothing rather than take back an edit of the
-    /// plan, or what was on the projector, under what is being typed.
+    /// otherwise the key is the box's. Left and right move its cursor.
     EmptySearch,
     /// Only while the search is closed: open, the key types.
     Closed,
+}
+
+/// The keys a text box edits with: undo and redo, which the box can't do
+/// (it has no undo), and select all, copy, cut and paste. While a search
+/// is typed they are the box's whatever the keymap puts on them: each
+/// counts as [`When::EmptySearch`] at least, so nothing moved onto one
+/// takes back an edit of the plan, or what was on the projector, under
+/// the typing, and undo moved off them doesn't wait. The library's find
+/// box keeps them while it has the caret ([`crate::ui::typing`]).
+const TYPING: [&str; 6] = [
+    "ctrl+z",
+    "ctrl+shift+z",
+    "ctrl+a",
+    "ctrl+c",
+    "ctrl+x",
+    "ctrl+v",
+];
+
+/// Whether a press is one of [`TYPING`]. The box's select all, copy, cut
+/// and paste don't mind Shift, so a key there without it counts with it.
+pub(crate) fn edits_typing(key: &Key, modifiers: keyboard::Modifiers) -> bool {
+    pressed(key).is_some_and(|key| {
+        Bind {
+            ctrl: modifiers.command(),
+            alt: modifiers.alt(),
+            shift: modifiers.shift(),
+            key,
+        }
+        .edits_typing()
+    })
 }
 
 /// Something a key does: its name in the config's `[keys]` table, the key
@@ -267,6 +307,15 @@ pub struct Action {
     pub op: Op,
     when: When,
     pub about: &'static str,
+}
+
+impl Action {
+    /// Whether, on `key`, it waits while a search is typed: as the arrows
+    /// do ([`When::EmptySearch`]), or as any key the box edits with does
+    /// ([`TYPING`]).
+    pub fn waits_on(&self, key: Bind) -> bool {
+        self.when == When::EmptySearch || key.edits_typing()
+    }
 }
 
 const fn action(
@@ -342,14 +391,14 @@ pub const ACTIONS: &[Action] = &[
         "right",
         Op::In,
         When::EmptySearch,
-        "Next, while the search is empty; planning, open a section or folder",
+        "Next; planning, open a section or folder",
     ),
     action(
         "prev-arrow",
         "left",
         Op::Out,
         When::EmptySearch,
-        "Back, while the search is empty; planning, close a section or folder",
+        "Back; planning, close a section or folder",
     ),
     action(
         "pick-first",
@@ -384,7 +433,7 @@ pub const ACTIONS: &[Action] = &[
         "backspace",
         Op::DropBang,
         When::EmptySearch,
-        "Take the bang chip off an empty search",
+        "Take the bang chip off the search",
     ),
     action(
         "play-pause",
@@ -435,15 +484,15 @@ pub const ACTIONS: &[Action] = &[
         "undo",
         "ctrl+z",
         Op::Undo,
-        When::EmptySearch,
-        "Undo the last edit of the plan, while the search is empty",
+        When::Always,
+        "Undo the last edit of the plan",
     ),
     action(
         "redo",
         "ctrl+shift+z",
         Op::Redo,
-        When::EmptySearch,
-        "Redo the edit that was undone, while the search is empty",
+        When::Always,
+        "Redo the edit that was undone",
     ),
     action(
         "move-up",
@@ -618,18 +667,7 @@ impl Keymap {
     }
 
     fn lookup(&self, key: &Key, ctrl: bool, alt: bool, shift: bool) -> Option<(Op, When)> {
-        let pressed = match key.as_ref() {
-            Key::Named(named) => Pressed::Named(named),
-            Key::Character(text) => {
-                let mut chars = text.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(' '), None) => Pressed::Named(Named::Space),
-                    (Some(c), None) => Pressed::Char(c.to_lowercase().next().unwrap_or(c)),
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        };
+        let pressed = pressed(key)?;
         let matches = |bind: &Bind, strict: bool| {
             bind.key == pressed
                 && bind.ctrl == ctrl
@@ -648,6 +686,23 @@ impl Keymap {
                 .find(|(_, bind)| matches(bind, strict))
                 .map(|(action, _)| (action.op, action.when))
         })
+    }
+}
+
+/// A pressed key as a [`Bind`] names it: a letter in lower case, Space by
+/// name. `None` for one no bind names.
+fn pressed(key: &Key) -> Option<Pressed> {
+    match key.as_ref() {
+        Key::Named(named) => Some(Pressed::Named(named)),
+        Key::Character(text) => {
+            let mut chars = text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(' '), None) => Some(Pressed::Named(Named::Space)),
+                (Some(c), None) => Some(Pressed::Char(c.to_lowercase().next().unwrap_or(c))),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 
@@ -761,6 +816,17 @@ pub fn with_key(what: &str, op: Op) -> String {
     format!("{what} · {}", label(op))
 }
 
+/// Whether the key that does `op` waits while a search is typed
+/// ([`Action::waits_on`]).
+pub fn waits(op: Op) -> bool {
+    let map = keymap();
+    ACTIONS
+        .iter()
+        .zip(&map.0)
+        .find(|(action, _)| action.op == op)
+        .is_some_and(|(action, bind)| action.waits_on(*bind))
+}
+
 /// Held by the tests that press Escape through [`key_event`]: one that
 /// has a menu claim it must not have its claim taken by another's press.
 #[cfg(test)]
@@ -827,7 +893,7 @@ pub fn key_event(
         let repeats = matches!(op, Op::PickNext | Op::PickPrev);
         return (repeats || !repeat).then_some(Message::Key {
             op,
-            only_if_empty: when == When::EmptySearch,
+            only_if_empty: when == When::EmptySearch || edits_typing(&key, modifiers),
         });
     }
     let typed = text.filter(|text| !text.chars().any(char::is_control))?;

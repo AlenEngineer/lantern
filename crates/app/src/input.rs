@@ -10,7 +10,9 @@
 //! Above all of these is an open dropdown menu. Only the menu itself knows
 //! it is open, so it owns its keys at the widget layer: it swallows plain
 //! keys and [claims](lantern_ui::claim) them, and the key listener drops
-//! a claimed key before it becomes an op ([`crate::keys::key_event`]).
+//! a claimed key before it becomes an op ([`crate::keys::key_event`]). The
+//! library's find box does the same with the keys it edits with, while it
+//! has the caret and text in it ([`crate::ui::typing`]).
 
 use iced::Task;
 

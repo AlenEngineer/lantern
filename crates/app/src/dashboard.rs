@@ -2635,17 +2635,19 @@ impl App {
     }
 
     /// The undo of a take, as its button says it: "Undo take · put back
-    /// page 1 of Sermon Notes · Ctrl+Z". `None` where undo is not of
-    /// takes, or there is nothing to put back.
+    /// page 1 of Sermon Notes · Ctrl+Z", without the key while a typed
+    /// search holds it back. `None` where undo is not of takes, or there
+    /// is nothing to put back.
     pub(crate) fn undo_take_words(&self) -> Option<String> {
         if !self.undoes_takes() {
             return None;
         }
         let what = self.engine.0.undo_take_label()?;
-        Some(keys::with_key(
-            &format!("Undo take · put back {what}"),
-            Op::Undo,
-        ))
+        let words = format!("Undo take · put back {what}");
+        Some(match self.search_typed() && keys::waits(Op::Undo) {
+            true => words,
+            false => keys::with_key(&words, Op::Undo),
+        })
     }
 
     /// What the next press does, as its button says it with its key, and

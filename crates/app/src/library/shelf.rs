@@ -1664,12 +1664,15 @@ impl App {
             false => "Find something…",
         };
         iced::widget::stack![
-            text_input(hint, &self.shelf.filter)
-                .id(FILTER)
-                .on_input(|typed| Message::Shelf(ShelfMsg::Filter(typed)))
-                .size(META)
-                .padding(Padding::from([8, 12]).left(36.0))
-                .style(look::find(p)),
+            crate::ui::typing::keeps_its_keys(
+                !self.shelf.filter.is_empty(),
+                text_input(hint, &self.shelf.filter)
+                    .id(FILTER)
+                    .on_input(|typed| Message::Shelf(ShelfMsg::Filter(typed)))
+                    .size(META)
+                    .padding(Padding::from([8, 12]).left(36.0))
+                    .style(look::find(p)),
+            ),
             container(look::icon(Icon::Search, 15.0, p.on_surface_variant))
                 .padding(Padding::default().left(13.0))
                 .center_y(Fill),
