@@ -68,7 +68,8 @@ pub enum Media {
         /// Current frame, from 0. Below `count` whenever `count` is known.
         frame: usize,
         /// `None` until the stage reports it (documents, decks). Until then
-        /// the scene behaves as a single frame.
+        /// any frame can be turned to, and one past the end is brought back
+        /// to the last when the count comes.
         count: Option<NonZeroUsize>,
     },
     /// Audio or video on a timeline.
@@ -194,11 +195,12 @@ impl Scene {
         }
     }
 
-    /// Whether there is a frame after the current one. An unknown count
-    /// behaves as one frame.
+    /// Whether there is a frame after the current one. While the count
+    /// isn't known there may be: a document still being counted is not
+    /// taken for one page.
     pub fn has_next_frame(&self) -> bool {
         match self.media {
-            Media::Frames { frame, count } => frame + 1 < count.map_or(1, NonZeroUsize::get),
+            Media::Frames { frame, count } => count.is_none_or(|count| frame + 1 < count.get()),
             Media::Timed(_) | Media::Failed { .. } => false,
         }
     }

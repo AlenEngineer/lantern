@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use lantern_engine::{
-    Action, Capabilities, Engine, Kind, Location, MediaReport, Moved, Plan, Playback, Query,
+    Action, Capabilities, Engine, Kind, Location, Media, MediaReport, Moved, Plan, Playback, Query,
     Resource, ResourceId, ShowStore, Source, SourceError, SourceId, StageEvent, StageFeed,
     TakenFrom,
 };
@@ -377,7 +377,14 @@ fn a_preview_report_never_reaches_program() {
     let notes = stage.preview.unwrap().id;
 
     assert!(engine.report(notes, pages(3)));
-    assert_eq!(engine.next(), Moved::Nothing);
+    assert_eq!(
+        engine.stage().program.unwrap().media,
+        Media::Frames {
+            frame: 0,
+            count: None
+        },
+        "the bulletin's pages are still to be counted"
+    );
 
     assert!(engine.take());
     let on_air = engine.stage().program.unwrap();
