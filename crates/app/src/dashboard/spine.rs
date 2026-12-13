@@ -285,7 +285,11 @@ impl App {
                 (format!("lined up · {words}"), Tone::Selected)
             }
             (true, Some((words, false))) => (format!("highlighted · {words}"), Tone::Selected),
-            _ if self.stage.preview.is_some() => ("looked at".to_string(), Tone::Selected),
+            // A step that shows nothing is looked at with nothing lined
+            // up, as the preview draws it.
+            _ if self.stage.preview.is_some() || self.cued_alone().is_some() => {
+                ("looked at".to_string(), Tone::Selected)
+            }
             _ => (
                 format!("○ next press · {}", keys::label(Op::Next)),
                 Tone::Selected,

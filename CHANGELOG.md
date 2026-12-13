@@ -1153,14 +1153,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - In a show, a step clicked to look at stays in the preview as the plan
-  goes on (Space, PgDn, PgUp, the clicker): pressing on no longer throws
-  away what you went to look at. Enter or **Show now** still puts it on
-  as the plan's step. Once it is the step that goes on, the preview
-  shows Up next again.
+  goes on (Space, PgDn, PgUp, the clicker, the phone, a detour and the
+  way back): pressing on no longer throws away what you went to look at.
+  Enter or **Show now** still puts it on as the plan's step. It lets go,
+  and the preview shows Up next again, once the plan reaches it or goes
+  past it, once something else is lined up in its place, on Esc with the
+  search box empty, and on a second click on its row. A step that shows
+  nothing (a live slot, a black screen), looked at, is labelled "looked
+  at", not "next press".
 - In a show unlocked for a change, a step's name being typed closes when
   the plan locks again as the show moves on. Its field stayed open and
   kept the keys, so → and Ctrl+Z did nothing until Enter or Esc closed
-  it. What was typed is kept.
+  it. What was typed is kept, and the step is let go, so the Enter meant
+  for its name puts nothing on.
 - A PDF or a presentation turns its pages on the projector without black
   between them: the page turned to was read from its file only as it was
   drawn, which left the stage black for up to half a second at each turn,

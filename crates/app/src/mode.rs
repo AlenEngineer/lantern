@@ -504,8 +504,9 @@ impl App {
     /// Locks the plan again once the service has moved on from the step
     /// it was unlocked at: an unlock is for one change, not for the rest
     /// of the service. However it was locked, no field stays open on a
-    /// plan that can't be changed: what was typed in it stays, and the
-    /// keys are the show's again.
+    /// plan that can't be changed: what was typed in it stays, the keys
+    /// are the show's again, and [`keep_look`](Self::keep_look) lets go
+    /// of the step it was on.
     pub(crate) fn sync_lock(&mut self) {
         let now = self.engine.0.current_step().map(|step| step.id);
         if self.service.unlocked.is_some_and(|at| at != now) || !self.plays_a_plan() {

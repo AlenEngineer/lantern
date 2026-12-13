@@ -2336,8 +2336,13 @@ impl App {
         }
     }
 
-    /// The plan's step being looked at: the selected one, while the
-    /// preview shows it or nothing, and no search result is picked.
+    /// The plan's step whose name and buttons the preview panel draws:
+    /// the selected one, while the stage as drawn has it in the preview or
+    /// nothing there, and no search result is picked. It differs from
+    /// [`looked_at`](Self::looked_at), which Enter and **Show now** go by,
+    /// only as drawing does: the stage as drawn is a message behind the
+    /// engine, so a step clicked is named before its picture reaches the
+    /// preview, and a result picked is what is drawn.
     fn previewed_step(&self) -> Option<Step> {
         if self.searching.search.picked().is_some() {
             return None;

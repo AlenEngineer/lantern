@@ -1,6 +1,8 @@
 # A step clicked to look at in a show stays lined up as the clicker goes
-# on, until it is the step that goes on. A name opened to be typed with
-# the plan unlocked closes once the clicker locks the plan again.
+# on, until the plan reaches it; Esc, or a second click on its row, lets
+# go of it. A live slot looked at is called looked at. A name opened to be
+# typed with the plan unlocked closes once the clicker locks the plan
+# again, and its step is let go: Enter then shows nothing.
 # Lantern opens in Show: this one starts from Plan.
 mode plan
 add fixtures/image.png
@@ -8,6 +10,7 @@ add fixtures/pages.pdf
 add fixtures/photo.jpg
 add fixtures/portrait.jpg
 add fixtures/video.mp4
+slot amazing
 wait 1500
 mode start
 wait 1000
@@ -21,6 +24,23 @@ shot 1-portrait-looked-at
 press pagedown
 wait 1500
 shot 2-pdf-on-portrait-still-looked-at
+# Esc lets go of it: Up next is back.
+press escape
+wait 800
+shot 3-esc-up-next-back
+# Clicked, and clicked again (not a double click): let go of.
+step 4
+wait 800
+step 4
+wait 800
+shot 4-clicked-again-up-next-back
+# The live slot is clicked and the PDF turns a page: the slot is still
+# looked at, and its label says so.
+step 6
+wait 800
+press pagedown
+wait 1500
+shot 5-slot-looked-at-page-2
 # Unlocked, the portrait's row is clicked and its name opened to be typed.
 press ctrl+e
 wait 500
@@ -28,18 +48,19 @@ step 4
 wait 300
 press f2
 wait 800
-shot 3-unlocked-name-open
-# The PDF's two other pages, then the photo: the plan locks again, and
-# the name's field is gone with the lock.
-press pagedown
-wait 800
+shot 6-unlocked-name-open
+# The PDF's last page, then the photo: the plan locks again, the name's
+# field is gone with the lock, and the portrait is let go. Enter, meant
+# for the name, shows nothing.
 press pagedown
 wait 800
 press pagedown
 wait 1500
-shot 4-photo-on-locked-no-field
-# The portrait goes on: the look is over, and Up next is back.
+press enter
+wait 1500
+shot 7-photo-on-locked-enter-showed-nothing
+# The portrait goes on: Up next is the video.
 press pagedown
 wait 1500
-shot 5-portrait-on-up-next-back
+shot 8-portrait-on-up-next-video
 quit

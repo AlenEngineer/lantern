@@ -28,16 +28,29 @@ impl App {
         }
     }
 
-    /// The plan went on to another step, however it went: a press, the
-    /// phone, a fade that ended. A step clicked to look at stays in the
-    /// preview, so what the operator went to see is still there, until
-    /// it is the step that went on. A selection the preview doesn't show
-    /// (one left by an edit, or by a show picked up) lets go, so the row
-    /// on stage is the only one lit. `sync_preview` then takes down what
-    /// the selection had lined up.
-    pub(crate) fn went_on(&mut self) {
-        let now = self.engine.0.current_step().map(|step| step.id);
-        if !self.looked_at() || self.cued().map(|step| step.id) == now {
+    /// On the spine the selected step is a step looked at: lined up in the
+    /// preview, for Enter or **Show now** to put on as the plan's step. It
+    /// stays through whatever moves the plan short of it (a press, the
+    /// phone, a fade that ended, a detour and the way back), so what the
+    /// operator went to see is still there. It lets go once the plan
+    /// reaches it or goes past it (a look at a step already shown ends at
+    /// the next step), once the preview shows something else in its place,
+    /// and when the plan locks under a field being typed: that selection
+    /// was the field's, and the Enter meant for the field must not show
+    /// its step. Esc with nothing else to let go of, and a second click on
+    /// its row, let go of it too. `sync_preview` then takes down what it
+    /// lined up: Up next is back. `went_on` is whether the plan went on
+    /// to another step, `was_typing` whether a field was being typed
+    /// before.
+    pub(crate) fn keep_look(&mut self, went_on: bool, was_typing: bool) {
+        if self.selected.is_none() || !self.spine_shown() {
+            return;
+        }
+        let reached = went_on
+            && !self
+                .cued()
+                .is_some_and(|step| self.ahead(&self.engine.0.plan(), step.id));
+        if was_typing || reached || !self.looked_at() {
             self.selected = None;
         }
     }
@@ -45,7 +58,7 @@ impl App {
     /// Whether the preview shows the selected step, as a click on its row
     /// leaves it: what it shows lined up there, or, for a step that shows
     /// nothing, the step itself with nothing lined up.
-    fn looked_at(&self) -> bool {
+    pub(crate) fn looked_at(&self) -> bool {
         match (self.cued_resource(), self.engine.0.stage().preview) {
             (Some(cued), Some(scene)) => cued.0.shows_same(&scene.resource),
             (None, None) => self.cued().is_some(),

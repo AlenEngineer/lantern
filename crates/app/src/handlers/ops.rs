@@ -3,7 +3,7 @@
 
 use iced::Task;
 use iced::widget::{operation, scrollable};
-use lantern_engine::{Action, Plan, PlanCommand, StepId};
+use lantern_engine::{Plan, PlanCommand, StepId};
 
 use crate::dashboard::SEARCH_BOX;
 use crate::handlers::PlanEditMsg;
@@ -287,15 +287,7 @@ impl App {
             Op::Take => {
                 // The selected plan step, if it's what's lined up: going to
                 // it keeps the plan, the timer and PgDn in step.
-                let preview = engine.stage().preview;
-                let cued = self.cued().filter(|step| match (&step.action, &preview) {
-                    (Action::Show { resource }, Some(scene)) => {
-                        resource.shows_same(&scene.resource)
-                    }
-                    (_, Some(_)) => false,
-                    (action, None) => !matches!(action, Action::Show { .. }),
-                });
-                if let Some(step) = cued {
+                if let Some(step) = self.cued().filter(|_| self.looked_at()) {
                     self.selected = None;
                     self.searching.spent = !self.searching.search.query.is_empty();
                     if let Err(err) = engine.go_to(step.id) {
@@ -735,10 +727,10 @@ impl App {
         // for the plan that's open, or in a show with no plan for the
         // search.
         let idle = self.plan_files.importing.is_none() && !self.searching();
-        if idle
+        let listed = idle
             && matches!(self.plan_files.plans.mode, files::Mode::Browsing(_))
-            && (self.unplanned() || self.plan_files.plans.has_plan(&engine.plan()))
-        {
+            && (self.unplanned() || self.plan_files.plans.has_plan(&engine.plan()));
+        if listed {
             self.plan_files.plans.cancel();
         }
         // Esc empties the search and keeps its bang, for the next search
@@ -747,6 +739,11 @@ impl App {
         let closing = !self.searching.open || self.searching.search.query.is_empty();
         if closing {
             self.searching.open = false;
+        }
+        // On the spine, with nothing else to let go of, it lets go of the
+        // step looked at: Up next is back.
+        if closing && !listed && self.plan_files.importing.is_none() && self.spine_shown() {
+            self.selected = None;
         }
         self.plan_files.list_pick = None;
         self.plan_files.importing = None;
