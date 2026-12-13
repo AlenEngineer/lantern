@@ -1055,14 +1055,49 @@ fn a_file_without_a_whole_header_is_not_a_show() {
 }
 
 #[test]
-fn a_plan_snapshot_newer_than_this_version_is_refused() {
-    let (show, _) = show();
-    let text = String::from_utf8(show.to_jsonl().unwrap()).unwrap();
-    let newer = text.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1);
-    assert!(matches!(
-        Show::from_jsonl(newer.as_bytes()),
-        Err(ShowError::NotAShow(_))
-    ));
+fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_place() {
+    let (plan, _) = plan();
+    let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
+    // A show started a minute after one cut short, by a version that
+    // writes a newer log, or a newer plan in a log of this format.
+    let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
+    for newer in [
+        later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
+        later.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1),
+    ] {
+        assert_ne!(newer, later);
+        let dir = tempfile::tempdir().unwrap();
+        let store = ShowStore::new(dir.path());
+        let cut_short = store.create(start(0)).unwrap().show().clone();
+        let id = ShowId::from_time(at(60));
+        std::fs::write(store.path_of(&id), &newer).unwrap();
+
+        let opened = store.open(&id).map(|(show, _)| show.id().clone());
+        assert!(matches!(opened, Err(ShowError::Newer { .. })), "{opened:?}");
+        let listed: Vec<(ShowId, Listed)> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.id, entry.read))
+            .collect();
+        let older = Listed::Show {
+            started: at(0),
+            title: Some("Sunday".into()),
+            ended: None,
+        };
+        assert_eq!(
+            listed,
+            [(id, Listed::Newer), (cut_short.id().clone(), older)],
+            "{newer}"
+        );
+        let offered = store
+            .latest_unfinished()
+            .map(|found| found.map(|(show, _)| show.id().clone()));
+        assert!(
+            matches!(offered, Err(ShowError::Newer { .. })),
+            "not the show cut short before it: {offered:?}"
+        );
+    }
 }
 
 #[test]

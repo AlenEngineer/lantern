@@ -3,7 +3,7 @@
 //! each, and what is asked at the end.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use lantern_engine::{Kind, Location, Resource, ResourceId, SourceId};
 
@@ -174,6 +174,34 @@ fn a_service_cut_short_comes_back_waiting_at_its_slide_with_its_clock() {
     let again = booted(after.path());
     assert!(again.unplanned(), "a show with no plan, as Lantern opens");
     assert!(!again.engine.0.waits_to_pick_up());
+}
+
+#[test]
+fn a_service_a_newer_lantern_kept_is_not_taken_for_an_older_one_cut_short() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = app(home.path());
+    app.engine
+        .0
+        .add_resource(None, &still(home.path(), "Welcome"));
+    saved(&mut app);
+    start(&mut app);
+    // What a crash leaves of it, and after it a service a newer Lantern
+    // kept, in a format this one can't read.
+    let after = tempfile::tempdir().unwrap();
+    let dir = shows(after.path());
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = app.engine.0.show_file().unwrap();
+    std::fs::copy(&file, dir.join(file.file_name().unwrap())).unwrap();
+    let newer = lantern_engine::ShowId::from_time(SystemTime::now() + Duration::from_secs(60));
+    std::fs::write(
+        dir.join(format!("{newer}.jsonl")),
+        format!("{{\"lantern_show\":2,\"id\":\"{newer}\"}}\n"),
+    )
+    .unwrap();
+
+    let app = booted(after.path());
+    assert!(app.unplanned(), "not back in the older service");
+    assert!(!app.engine.0.waits_to_pick_up());
 }
 
 #[test]
