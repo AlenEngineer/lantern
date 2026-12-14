@@ -17,11 +17,12 @@ its "Report and persist".
 
 ## In
 
-- The findings: every open `needs-5whys` issue, one finding each
-  (`gh issue list --label needs-5whys --limit 200 --json number,title,body,labels`). Its body
-  names the PR it came from, where it is and how to see it.
+- The findings: every open `needs-5whys` and `candidate-root` issue, one finding each
+  (`gh issue list --label needs-5whys --limit 500 --json number,title,body,labels` and the same
+  for `candidate-root`). Its body names the PR it came from, where it is and how to see it.
 - The roots already known, so the findings they explain go to them:
-  `gh issue list --label type:root --state all`.
+  `gh issue list --label type:root --state all --limit 500 --json number,title,body,labels,state`
+  (write full bodies locally, never truncated, so slices see every existing checklist line).
 - The severity and the reach, for ranking, from each finding's `sev:` and `reach:` labels
   (`scripts/labels.sh` says what each means), scored as CONTRIBUTING.md, "Findings and root
   causes", step 3 says.
@@ -48,19 +49,27 @@ say so.
 
 - **A root already filed:** add the new findings to its checklist (`gh issue edit R
   --body-file <file>`), and comment with the links its chain gained.
-- **A new root:** one issue each, with the root form's sections (the chain, the fix at the
-  root, a first step, and the findings it explains as `- [ ] #N one line`):
+- **A new root:** filed when it meets the bar in CONTRIBUTING.md ("Findings and root causes",
+  step 2), or for a `cause:process` root found from how the work went. One issue each, with the
+  root form's sections (the chain, the fix at the root, a first step, and the findings it
+  explains as `- [ ] #N one line`):
 
       gh issue create --title "<the cause, in plain words>" --label type:root \
           --label cause:<one> --label area:<each> --body-file <file>
 
   One cause label, the closest of the `cause:` labels in `scripts/labels.sh`; the areas are
   its `area:` labels.
+- **A finding whose cause is below the bar:** parked as CONTRIBUTING.md step 2 says, so it does
+  not re-trigger the ten-issue gate:
+
+      gh issue edit N --add-label candidate-root --remove-label needs-5whys
+      gh issue comment N --body "Candidate root (<short cause>): parked until it repeats."
+
 - **Each finding a root explains:** closed as a duplicate of the root, so GitHub links the two
   and nobody reads it as fixed:
 
       gh issue close N --duplicate-of R --comment "Rooted in #R: <its link in the chain>."
-      gh issue edit N --add-label rooted --remove-label needs-5whys
+      gh issue edit N --add-label rooted --remove-label needs-5whys --remove-label candidate-root
 
 - **A finding that doesn't hold on main:** `gh issue close N --reason "not planned" --comment
   "Doesn't hold on main at <sha>: <what was checked>."`, and `needs-5whys` removed.
