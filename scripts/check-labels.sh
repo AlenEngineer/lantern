@@ -70,7 +70,7 @@ same "root.yml's area" "$want_area" "$(options root.yml area)"
 # Each area's paths, the fifth field, and the unmapped patterns
 # ("# unmapped: <pattern>: <why>"): an area has at least one path, and each
 # pattern matches a file.
-mapfile -t files < <(git ls-files)
+mapfile -d '' -t files < <(git ls-files -z)
 globs_all=()
 matches_a_file() { # PATTERN
     local file
