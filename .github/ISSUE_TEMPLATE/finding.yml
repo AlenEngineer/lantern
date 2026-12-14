@@ -35,8 +35,17 @@ body:
       description: A command, the steps, or a test that shows it.
     validations:
       required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario
+      description: >-
+        Who is hurt, and how it is reached in use: what the operator, or whoever meets it, is
+        doing when it happens. The severity and the reach below say the same in one word each.
+    validations:
+      required: true
   # A dropdown needs its options written out: GitHub can't read scripts/labels.sh. These copy
-  # its sev: and area: lines; change them together
+  # its sev:, reach: and area: lines; change them together
   # (scripts/check-labels.sh fails when they differ).
   - type: dropdown
     id: severity
@@ -47,6 +56,19 @@ body:
         - "sev:room: can change what the room sees, or lose or misdirect a go or back press"
         - "sev:operator: misleads the operator, blocks an action, or changes the plan unasked"
         - "sev:dev: developer-facing: code shape, docs, tests, the harness"
+    validations:
+      required: true
+  - type: dropdown
+    id: reach
+    attributes:
+      label: Reach
+      description: >-
+        What each level means is in scripts/labels.sh, and which are filed in CONTRIBUTING.md
+        ("Findings and root causes"). Its label is added when the issue is triaged.
+      options:
+        - "reach:normal: an operator doing their job hits it"
+        - "reach:unusual: real but uncommon: odd media, a crash, a slow disk or a mistyped key"
+        - "reach:contrived: only constructed inputs reach it, like year 99999 or two shows started in the same millisecond"
     validations:
       required: true
   - type: dropdown

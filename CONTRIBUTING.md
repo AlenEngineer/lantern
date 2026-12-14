@@ -18,9 +18,9 @@ is the one place they are written; the other docs and the agents' skills point h
 Every issue has one type: `type:bug` (it doesn't do what the guide or the code says),
 `type:feature` (something new), `type:finding` (noticed by a review or an agent, and not a
 must-fix) or `type:root` (a root cause found by five whys). The issue forms set it. Findings
-and root causes also get an area, and findings a severity. `scripts/labels.sh` is the one list
-of labels and what each means, severities worst first: read them there, change them there,
-then run it.
+and root causes also get an area, and findings a severity and a reach. `scripts/labels.sh` is
+the one list of labels and what each means, severities and reaches worst first: read them
+there, change them there, then run it.
 
 An idea or feature decided against is closed as not planned with a one-line reason and the
 `wontfix` label, never silently, so whoever has it next finds the answer.
@@ -35,6 +35,22 @@ An idea or feature decided against is closed as not planned with a one-line reas
 | Findings closed into a root cause (each root's own are on its checklist) | `gh issue list --state closed --label rooted` |
 | Ideas decided against | `gh issue list --state closed --label wontfix` |
 
+### Areas and scopes
+
+The areas are also the scopes. Each `area:` line in `scripts/labels.sh` gives what the area
+covers and the paths it lives in, so the one list says both. An area is a concern, not always
+a directory: two areas' paths can overlap, and a change can fall in two.
+
+- A commit's [Conventional Commits](https://www.conventionalcommits.org/) scope and a branch's
+  topic start with an area's name: `fix(show): …`, `fix/show-<topic>`. A change in two areas
+  takes the one it is about. `git diff --name-only origin/main... | scripts/areas.sh` names
+  the areas its paths fall in.
+- Each PR gets the `area:` labels of the paths it touches, from the same list, by
+  `.github/workflows/areas.yml`. It only adds; a wrong one is taken off by hand. No check
+  fails on an area or a scope.
+- A new directory, or a moved one, goes into an area's paths in the same PR:
+  `scripts/check-labels.sh` fails when a path matches no file.
+
 ## How a change gets merged
 
 One request is one PR, squash-merged. `main` takes no direct pushes: a ruleset requires a PR
@@ -43,9 +59,11 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 
 1. **Order.** Nothing comes first; say in the PR if the work depends on another PR.
    Planned work, and the root causes ranked for fixing, are in [docs/ROADMAP.md](docs/ROADMAP.md).
-2. **Branch** from `main`: `feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`.
-   Keep each commit focused and use [Conventional Commits](https://www.conventionalcommits.org/):
-   `feat: index local folders`, `fix(searcher): keep entries when a scan fails`.
+2. **Branch** from `main`: `feat/<area>-<topic>`, `fix/<area>-<topic>`, `docs/<area>-<topic>`,
+   `chore/<area>-<topic>`. Keep each commit focused and use
+   [Conventional Commits](https://www.conventionalcommits.org/), scoped by area
+   ([Areas and scopes](#areas-and-scopes)): `feat(sources): index local folders`,
+   `fix(search): keep entries when a scan fails`.
 3. **Check locally what you touched**: `cargo fmt --all`, then
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
    crate you changed (`--workspace` when you changed something many crates use). A change to
@@ -72,7 +90,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    main's, trying to break what the PR claims) and design (the repo's `design-reviewer`
    agent, `.claude/agents/design-reviewer.md`, against [ARCHITECTURE.md](ARCHITECTURE.md),
    and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Each reviewer reads the PR's
-   description and every comment on it, and sorts its findings so:
+   description and every comment on it. It writes each finding's scenario: who is hurt, as a
+   severity, and how it is reached in use, as a reach (both in `scripts/labels.sh`), with what
+   someone is doing when it happens. And it sorts its findings so:
    - **About the PR**: a line it adds or changes, its title or description, or a behaviour it
      claims or changes, even when an older bug is what breaks it.
    - **Must-fix**: a finding about the PR where the PR breaks or doesn't deliver what it
@@ -83,7 +103,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      and their answer is posted on the PR.
    - **Every other finding**, about the PR or not, is never fixed on the PR. It is filed as
      [Findings and root causes](#findings-and-root-causes) says, and listed in the PR's
-     Findings line.
+     Findings line. A `reach:contrived` one is not filed: it is listed there as "contrived,
+     not filed".
    - **Rounds.** Round 1 reviews the whole PR. When a round has must-fixes, both reviews run
      again once they are dealt with. From round 2 a review checks that each earlier finding
      was dealt with, reviews the lines changed since the last round, and raises any must-fix
@@ -106,26 +127,33 @@ A finding fixed where it was seen tends to come back somewhere else. So the find
 aren't must-fixes are collected, and fixed at the cause several of them share.
 
 1. **One issue per finding.** Search the open issues first: a duplicate gets a comment there.
-   Otherwise file it with the finding form: `type:finding`, `needs-5whys`, an area and a
-   severity, and a body that names the PR it came from, where it was seen and how to see it.
-   Agents use the `file-finding` skill.
+   Otherwise file it with the finding form: `type:finding`, `needs-5whys`, an area, a severity
+   and a reach, and a body that names the PR it came from, where it was seen, how to see it
+   and its scenario. A `reach:contrived` finding, one only constructed inputs reach, is not
+   filed. Agents use the `file-finding` skill.
 2. **Five whys** run over every open `needs-5whys` issue when ten or more are open, and
-   before each release (agents: the `root-causes` skill). Each root cause becomes a
-   `type:root` issue, or a checkbox on an open one with the same cause, with an area and one
-   `cause:` label (`scripts/labels.sh` says what each means). Its body holds the chain, the fix
-   at the root, a small first step, and a checklist of the findings it explains. Each finding
-   is then closed as a duplicate of its root, with the `rooted` label, or closed with the
-   reason it doesn't hold on `main`.
+   before each release (agents: the `root-causes` skill). First a triage gives each of them
+   a reach label, if it has none. A `reach:contrived` one is closed as not planned, with the
+   `wontfix` label and "Not reachable in use: <why>.", and goes no further. Each root cause
+   becomes a `type:root` issue, or a checkbox on an open one with the same cause, with an area
+   and one `cause:` label (`scripts/labels.sh` says what each means). Its body holds the chain,
+   the fix at the root, a small first step, and a checklist of the findings it explains. Each
+   finding is then closed as a duplicate of its root, with the `rooted` label, or closed with
+   the reason it doesn't hold on `main`.
 3. **Ranking.** Root causes are ranked in the [roadmap](docs/ROADMAP.md#root-causes), and
-   labelled `scheduled` once there; the first is next. A finding scores by its severity: the
-   worst level scores as many points as there are levels, the least 1 (3, 2 and 1 for three).
-   A root's score is the sum over its findings, and the higher score ranks first. A tie goes
-   to the root with the most severe finding, then to the one with more findings, then to the
-   older issue. Roots with no scored finding (usually `cause:process`, found from how the work
-   went) rank after every scored root, the one seen in more PRs first, then the older issue.
-   Each release fixes at least one ([Releasing](#releasing)).
+   labelled `scheduled` once there; the first is next. A finding scores its severity's points
+   times its reach's weight. The worst severity scores as many points as there are levels, the
+   least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
+   `reach:unusual` and 0 for `reach:contrived`. A root's score is the sum over its findings,
+   and the higher score ranks first. A tie goes to the root with the most severe finding, then
+   to the one with more findings, then to the older issue. Roots with no scored finding
+   (usually `cause:process`, found from how the work went) rank after every scored root, the
+   one seen in more PRs first, then the older issue. Each release fixes at least one
+   ([Releasing](#releasing)).
 4. **A root's fix** is an ordinary PR. Before its issue is closed, the fixer checks each
    finding on its checklist against `main`.
+5. **Working a finding on its own.** Nobody fixes a finding issue directly unless it has the
+   worst severity, `sev:room`, and `reach:normal`. Every other finding waits for its root.
 
 ## Running Lantern off your desktop
 

@@ -9,7 +9,10 @@ One finding, one issue. `CONTRIBUTING.md` ("Findings and root causes") has the r
 `scripts/labels.sh` the labels: read both first. A must-fix is never filed: it is fixed on its
 PR. For each finding:
 
-1. **Say it in one line**, as someone sees it: what is wrong, and where.
+1. **Say it in one line**, as someone sees it: what is wrong, and where. Then its scenario:
+   who is hurt (the `sev:` label whose meaning fits) and how it is reached in use (the
+   `reach:` label). A `reach:contrived` finding stops here: list it in the PR's Findings line
+   as "<the line>: contrived, not filed".
 2. **Search the open issues**, with two or three of its most distinctive words, then by area:
 
        gh issue list --search "<words>"
@@ -23,7 +26,7 @@ PR. For each finding:
 
        gh issue create --title "<what's wrong, as someone sees it>" \
            --label type:finding --label needs-5whys --label area:<one> --label sev:<one> \
-           --body-file <file>
+           --label reach:<one> --body-file <file>
 
    with this body:
 
@@ -35,10 +38,12 @@ PR. For each finding:
        ...
        ### How to see it
        A command, the steps, or a test.
+       ### Scenario
+       Who is hurt, and what they are doing in use when it happens.
 
-   The severity is the `sev:` label in `scripts/labels.sh` whose meaning fits; the area, the
-   closest `area:` label there. A label gh can't find means `scripts/labels.sh` hasn't been
-   run: say so, don't make the label up.
+   The severity and reach are step 1's; the area, the closest `area:` label in
+   `scripts/labels.sh`, by what it covers and its paths. A label gh can't find means
+   `scripts/labels.sh` hasn't been run: say so, don't make the label up.
 4. **List the issues** filed or commented on in the PR's Findings line.
 
 Never bundle findings in one issue, never fix one on the PR it came from, and never file one
