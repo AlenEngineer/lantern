@@ -13,7 +13,8 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-The first fourteen are from #477, ranked by how much each hurts an operator mid-service.
+The first fourteen are from #477, ranked by score: the sum of their findings' severities, as
+the `lantern-root-causes` skill ranks them.
 
 1. #480: Keyboard focus and key routing have no owner
 2. #481: A fact several screens need has no query, so each reader works it out its own way
@@ -27,7 +28,7 @@ The first fourteen are from #477, ranked by how much each hurts an operator mid-
 10. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner
 11. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it
 12. #491: No one place decides which show to offer after a crash
-13. #492: The app reaches the session bus, Hyprland and real data by default; isolation is opt-in *(first step: `scripts/isolated.sh`, #479)*
+13. #492: The app reaches the session bus, Hyprland and real data by default; isolation is opt-in
 14. #493: No test or script enters through the operator's keyboard and widgets
 
 How the work is done (`cause:process`), after those:
