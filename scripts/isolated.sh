@@ -41,8 +41,9 @@
 #   stage window open or not. A log whose stage opened with neither line,
 #   from a build older than that line, fails too. Write the app's log there
 #   to have it checked, as above.
-# - nothing the command started is left running: what is gets stopped
-#   before the proof.
+# - nothing the command started is left running: what is gets TERM, and
+#   KILL 3 s later, before the proof. What you start from a shell that
+#   sourced env.sh is yours, and left alone.
 #
 # $ISOLATED_RUN/env.sh sets the same environment in another shell: to drive
 # the app with wtype, swaymsg or grim while the command runs, as the
@@ -206,7 +207,7 @@ echo "isolated: in $run, display $display ($wayland), sound to $sink" >&2
 # command runs in the background, so the trap can pass the signal on, but
 # with Ctrl-C and its input as in the foreground: bash would have it ignore
 # SIGINT and SIGQUIT, and everything it starts would inherit that.
-env --default-signal=INT,QUIT "${isolated[@]}" "$@" <&0 &
+env --default-signal=INT,QUIT "${isolated[@]}" ISOLATED_COMMAND="$run" "$@" <&0 &
 child=$!
 trap 'kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
 status=0
@@ -217,16 +218,16 @@ while true; do
 done
 trap : HUP INT TERM # the proof runs to its end
 
-# What the command started and left running still runs in the run's
-# environment, after its sink and sway go: every process carrying this run's
-# ISOLATED_RUN is stopped before the proof.
+# What the command started and left running would go on in the run's
+# environment after its sink and sway go, so it is stopped before the proof:
+# every process carrying ISOLATED_COMMAND, which only the command gets (not
+# env.sh, so what you start from a shell that sourced it is left alone).
 left() {
     local environ pid
     for environ in /proc/[0-9]*/environ; do
         pid=${environ#/proc/}
         pid=${pid%/environ}
-        [[ $pid != "$sway" ]] || continue
-        grep -qzx "ISOLATED_RUN=$run" "$environ" 2>/dev/null && echo "$pid"
+        grep -qzxF "ISOLATED_COMMAND=$run" "$environ" 2>/dev/null && echo "$pid"
     done
     return 0
 }
@@ -234,10 +235,10 @@ mapfile -t stray < <(left)
 if ((${#stray[@]})); then
     echo "isolated: stopping what the command left running: ${stray[*]}" >&2
     kill -TERM "${stray[@]}" 2>/dev/null || true
-    for _ in $(seq 30); do
+    deadline=$((SECONDS + 3)) # then KILL
+    while ((${#stray[@]})) && ((SECONDS < deadline)); do
+        sleep 0.2
         mapfile -t stray < <(left)
-        ((${#stray[@]})) || break
-        sleep 0.1
     done
     if ((${#stray[@]})); then kill -KILL "${stray[@]}" 2>/dev/null || true; fi
 fi
