@@ -11,8 +11,8 @@ PR. For each finding:
 
 1. **Say it in one line**, as someone sees it: what is wrong, and where. Then its scenario:
    who is hurt (the `sev:` label whose meaning fits) and how it is reached in use (the
-   `reach:` label). A `reach:contrived` finding stops here: list it in the PR's Findings line
-   as "<the line>: contrived, not filed".
+   `reach:` label). A `reach:contrived` finding stops here: CONTRIBUTING's step 1 says where
+   it goes instead.
 2. **Search the open issues**, with two or three of its most distinctive words, then by area:
 
        gh issue list --search "<words>"

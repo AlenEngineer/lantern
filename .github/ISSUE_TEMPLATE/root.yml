@@ -61,6 +61,6 @@ body:
       label: Area
       description: Its labels are added when the issue is triaged.
       multiple: true
-      options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, docs, release]
+      options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, ui, docs, release]
     validations:
       required: true

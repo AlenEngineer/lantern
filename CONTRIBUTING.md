@@ -34,6 +34,7 @@ An idea or feature decided against is closed as not planned with a one-line reas
 | Root causes ranked (in the order of the [roadmap](docs/ROADMAP.md#root-causes)) | `gh issue list --label type:root --label scheduled` |
 | Findings closed into a root cause (each root's own are on its checklist) | `gh issue list --state closed --label rooted` |
 | Ideas decided against | `gh issue list --state closed --label wontfix` |
+| Findings closed as not reachable in use | `gh issue list --state closed --label reach:contrived` |
 
 ### Areas and scopes
 
@@ -48,8 +49,10 @@ a directory: two areas' paths can overlap, and a change can fall in two.
 - Each PR gets the `area:` labels of the paths it touches, from the same list, by
   `.github/workflows/areas.yml`. It only adds; a wrong one is taken off by hand. No check
   fails on an area or a scope.
-- A new directory, or a moved one, goes into an area's paths in the same PR:
-  `scripts/check-labels.sh` fails when a path matches no file.
+- A new file or directory, or a moved one, goes into an area's paths in the same PR, or onto
+  the unmapped list in `scripts/labels.sh` with the reason it is in no area:
+  `scripts/check-labels.sh` fails on a tracked file that is in neither, and on a path that
+  matches no file.
 
 ## How a change gets merged
 
@@ -59,11 +62,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 
 1. **Order.** Nothing comes first; say in the PR if the work depends on another PR.
    Planned work, and the root causes ranked for fixing, are in [docs/ROADMAP.md](docs/ROADMAP.md).
-2. **Branch** from `main`: `feat/<area>-<topic>`, `fix/<area>-<topic>`, `docs/<area>-<topic>`,
-   `chore/<area>-<topic>`. Keep each commit focused and use
-   [Conventional Commits](https://www.conventionalcommits.org/), scoped by area
-   ([Areas and scopes](#areas-and-scopes)): `feat(sources): index local folders`,
-   `fix(search): keep entries when a scan fails`.
+2. **Branch** from `main` as `feat/`, `fix/`, `docs/` or `chore/` and a topic, and keep each
+   commit focused. [Areas and scopes](#areas-and-scopes) says how the topic and each commit's
+   message are named.
 3. **Check locally what you touched**: `cargo fmt --all`, then
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
    crate you changed (`--workspace` when you changed something many crates use). A change to
@@ -103,8 +104,7 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      and their answer is posted on the PR.
    - **Every other finding**, about the PR or not, is never fixed on the PR. It is filed as
      [Findings and root causes](#findings-and-root-causes) says, and listed in the PR's
-     Findings line. A `reach:contrived` one is not filed: it is listed there as "contrived,
-     not filed".
+     Findings line.
    - **Rounds.** Round 1 reviews the whole PR. When a round has must-fixes, both reviews run
      again once they are dealt with. From round 2 a review checks that each earlier finding
      was dealt with, reviews the lines changed since the last round, and raises any must-fix
@@ -130,11 +130,13 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    Otherwise file it with the finding form: `type:finding`, `needs-5whys`, an area, a severity
    and a reach, and a body that names the PR it came from, where it was seen, how to see it
    and its scenario. A `reach:contrived` finding, one only constructed inputs reach, is not
-   filed. Agents use the `file-finding` skill.
+   filed: the PR's Findings line lists it as "contrived, not filed". Agents use the
+   `file-finding` skill.
 2. **Five whys** run over every open `needs-5whys` issue when ten or more are open, and
    before each release (agents: the `root-causes` skill). First a triage gives each of them
-   a reach label, if it has none. A `reach:contrived` one is closed as not planned, with the
-   `wontfix` label and "Not reachable in use: <why>.", and goes no further. Each root cause
+   a reach label, if it has none. A `reach:contrived` one is closed as not planned with
+   "Not reachable in use: <why>.", keeping its reach label and not `wontfix` (that is for
+   ideas decided against), and goes no further. Each root cause
    becomes a `type:root` issue, or a checkbox on an open one with the same cause, with an area
    and one `cause:` label (`scripts/labels.sh` says what each means). Its body holds the chain,
    the fix at the root, a small first step, and a checklist of the findings it explains. Each

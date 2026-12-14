@@ -40,13 +40,14 @@ body:
     attributes:
       label: Scenario
       description: >-
-        Who is hurt, and how it is reached in use: what the operator, or whoever meets it, is
-        doing when it happens. The severity and the reach below say the same in one word each.
+        Who is hurt, and how it is reached in use: what whoever the severity names (the operator,
+        or a developer) is doing when it happens. The severity and the reach below say the same
+        in one word each.
     validations:
       required: true
   # A dropdown needs its options written out: GitHub can't read scripts/labels.sh. These copy
-  # its sev:, reach: and area: lines; change them together
-  # (scripts/check-labels.sh fails when they differ).
+  # its sev:, reach: (but reach:contrived: CONTRIBUTING.md, "Findings and root causes", step 1)
+  # and area: lines; change them together (scripts/check-labels.sh fails when they differ).
   - type: dropdown
     id: severity
     attributes:
@@ -63,12 +64,11 @@ body:
     attributes:
       label: Reach
       description: >-
-        What each level means is in scripts/labels.sh, and which are filed in CONTRIBUTING.md
-        ("Findings and root causes"). Its label is added when the issue is triaged.
+        What each level means is in scripts/labels.sh. Its label is added when the issue is
+        triaged.
       options:
-        - "reach:normal: an operator doing their job hits it"
-        - "reach:unusual: real but uncommon: odd media, a crash, a slow disk or a mistyped key"
-        - "reach:contrived: only constructed inputs reach it, like year 99999 or two shows started in the same millisecond"
+        - "reach:normal: whoever the severity names (the operator; a developer for sev:dev) hits it doing their job"
+        - "reach:unusual: real but uncommon: odd media, after a crash, a slow disk or a mistyped key"
     validations:
       required: true
   - type: dropdown
@@ -76,6 +76,6 @@ body:
     attributes:
       label: Area
       description: Its label is added when the issue is triaged.
-      options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, docs, release]
+      options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, ui, docs, release]
     validations:
       required: true

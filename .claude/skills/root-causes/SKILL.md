@@ -34,9 +34,9 @@ each with a one-line reason, and write once they say so:
 
     gh issue edit N --add-label reach:<one>
 
-A `reach:contrived` finding goes no further:
+A `reach:contrived` finding goes no further, closed as CONTRIBUTING's step 2 says:
 
-    gh issue edit N --add-label reach:contrived --add-label wontfix --remove-label needs-5whys
+    gh issue edit N --add-label reach:contrived --remove-label needs-5whys
     gh issue close N --reason "not planned" --comment "Not reachable in use: <why>."
 
 The five whys then run over the findings that are left.
