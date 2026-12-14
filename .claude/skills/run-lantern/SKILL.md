@@ -5,66 +5,96 @@ description: Run the real Lantern app (or its tests) without touching the develo
 
 # Run Lantern
 
-Lantern reaches the desktop through whatever the environment hands it: the session bus (it asks the
-desktop to stay awake and hold notifications while a stage is up), Hyprland (it reads and moves real
-outputs), and the user's own config and shows. Every run here gets its own of each, and proves it.
+Lantern reaches the desktop through whatever the environment hands it: the Wayland display (its
+windows, the stage fullscreen), Hyprland (it reads and moves real outputs), the session bus (with a
+stage up it asks the desktop to stay awake and hold notifications), the sound output, and the
+user's own config, shows and cache. Every run here gets its own of each, and proves it.
 
-## 1. Isolate, then prove it
+## 1. The isolated environment
 
-Every way of running the app or its tests starts from this environment:
+Every way of running the app or its tests starts from this block, in the shell that runs it. Start
+the headless sway first (step 3, or let `scripts/e2e.sh` start its own) so `WAYLAND_DISPLAY` can
+name it.
 
-| Variable | Value | Why |
-|---|---|---|
-| `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` | under a fresh folder in `~/.cache/` | a run writes shows, settings and thumbnails; `/tmp` is RAM |
-| `DBUS_SESSION_BUS_ADDRESS` | `unix:path=<a path that does not exist>` | unset is not enough: the app then falls back to `$XDG_RUNTIME_DIR/bus`, the real bus |
-| `HYPRLAND_INSTANCE_SIGNATURE`, `SWAYSOCK`, `DISPLAY` | unset | with Hyprland's set, the app and its tests talk to the real compositor |
-| `PULSE_SINK` | a null sink | so no sound plays |
+    run=~/.cache/lantern-run/<name>            # never /tmp: it is RAM
+    mkdir -p "$run"/home/.cache/gstreamer-1.0
+    cp ~/.cache/gstreamer-1.0/registry.*.bin "$run"/home/.cache/gstreamer-1.0/  # rebuilding it takes 10 s
+    sink=$(pactl load-module module-null-sink sink_name=lantern_quiet)
+    unset HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK DISPLAY
+    export HOME=$run/home XDG_CONFIG_HOME=$run/home/.config XDG_DATA_HOME=$run/home/.local/share \
+        XDG_CACHE_HOME=$run/home/.cache XDG_STATE_HOME=$run/home/.local/state \
+        DBUS_SESSION_BUS_ADDRESS=unix:path=$run/no-bus \
+        PULSE_SINK=lantern_quiet \
+        WAYLAND_DISPLAY=<the headless sway's socket>
 
-Proof, before trusting the run: the app's log has `desktop: no session bus`, and nothing appeared
-under the real `~/.local/share/lantern` or `~/.config/lantern`.
+Why each one:
+- `WAYLAND_DISPLAY` as given is the developer's own screen: the windows open there.
+- `HYPRLAND_INSTANCE_SIGNATURE` set makes the app, and its tests, talk to the real Hyprland.
+- `DBUS_SESSION_BUS_ADDRESS` points at a path that doesn't exist. Unset is not enough: zbus then
+  falls back to `$XDG_RUNTIME_DIR/bus`, the real bus. A private bus (`dbus-run-session`) works too,
+  but one with service dirs starts desktop services that outlive it.
+- `HOME` and the `XDG_*` folders: a run writes shows, settings, thumbnails and downloads, and at
+  start it deletes cached YouTube videos unused for 30 days.
 
-`lantern` takes no arguments: `lantern --version`, or any argument, starts the full app, on real data
-unless the environment above is set.
+`lantern` takes no arguments: `lantern --version`, or any argument, starts the full app.
 
-For tests: `env -u HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS=unix:path=$HOME/.cache/no-bus cargo test -p lantern-app`.
+**Proof**, before trusting a run:
+- Put something on the stage, then read the app's log: `desktop: no session bus` (or, on a
+  private bus, `desktop: Awake can't be held here: …`). The bus is first asked when the stage opens,
+  so a run that never puts anything on stage never logs either line.
+- The windows are on the headless sway (`swaymsg -t get_tree` there lists them), and nothing new
+  showed on the developer's screen.
+- `~/.local/share/lantern`, `~/.config/lantern` and `~/.cache/lantern` in the real home have the
+  same listing and mtimes as before the run.
 
-## 2. Scripted: `scripts/e2e.sh`
+When done: `pactl unload-module "$sink"`, and step 4.
 
-`scripts/e2e.sh <script> <outdir>` builds the app, starts a headless sway of its own with a stage and
-a dashboard output, gives the app a fresh home under `<outdir>`, runs a `scripts/e2e/*.script` and
-screenshots both windows at each `shot NAME`. Read its header for the options (`E2E_NO_BUILD`,
-`E2E_DATA`, `E2E_RECORD`, `E2E_RELEASE`). It still passes the caller's bus through, so set the bus
-from step 1 on the command line:
+## 2. Tests
 
-    DBUS_SESSION_BUS_ADDRESS=unix:path=$HOME/.cache/no-bus scripts/e2e.sh scripts/e2e/show.script ~/.cache/lantern/e2e/show
+`cargo test -p lantern-app` from the block above (the test build of the app never asks the bus,
+but its tests read Hyprland's outputs, and the stage's cache and the phone's data folder come from
+the environment). Build under the machine's limits: `cargo` output never in `/tmp`.
 
-Then check `<outdir>/app.log` for `desktop: no session bus` and look at the screenshots.
+## 3. Scripted: `scripts/e2e.sh`
+
+`scripts/e2e.sh <script> <outdir>` builds the app, starts a headless sway of its own with a stage
+and a dashboard output, gives the app a fresh home under `<outdir>`, runs a `scripts/e2e/*.script`
+and screenshots both windows at each `shot NAME`. Read its header for the options. It sets the home
+and the display itself, but passes the bus and the sound output through, and without sway installed
+it silently uses the real Hyprland. So run it as:
+
+    E2E_COMPOSITOR=sway DBUS_SESSION_BUS_ADDRESS=unix:path=$HOME/.cache/no-bus PULSE_SINK=lantern_quiet \
+        scripts/e2e.sh scripts/e2e/show.script ~/.cache/lantern/e2e/show
+
+with the null sink from step 1 loaded. A prebuilt binary (a CI artifact) runs with `E2E_NO_BUILD=1`
+and `CARGO_TARGET_DIR` pointing at it. Then check `<outdir>/app.log` and the screenshots as in step 1.
 
 The script commands are `Command::parse` in `crates/app/src/script.rs`. Its known gaps, so a script
 that passes still proves what you meant:
 - `press` calls the action directly, past the keyboard and the search box. A change to what a key
-  does is checked with real keys (step 3), never with `press`.
-- The app opens in Show; a script that plays the plan from the start needs `mode start`, and
-  `mode start` after `mode end` starts a show with no plan.
+  does is checked with real keys (step 4), never with `press`.
+- A script that plays the plan from its start needs `mode start`; `mode start` after `mode end`
+  starts a show with no plan.
 - A script can't give a step its own sound or picture.
 - Nothing fails on its own: a script logs and screenshots, and you read them.
 - The stage window stays on the dashboard's output until the first `shot` moves it, so timings
   before the first shot (a first picture, a sound start) are the harness's, not the app's.
 
-## 3. By hand, with real keys
+## 4. By hand, with real keys
 
-For anything about keys, focus or timing, drive the real app through the `linux-computer-use`
-skill: read it in full; its default is a headless sway that never shows on the user's screen.
-Start it with two outputs, launch `target/debug/lantern` with the environment from step 1 plus
-`WAYLAND_DISPLAY` of that sway and `LANTERN_CONFIG=scripts/e2e/config.toml`, and copy the GStreamer
-registry into the fresh home as `scripts/e2e.sh` does (making it again takes ten seconds). Find
-the windows with `swaymsg -t get_tree` and move the stage to one output, the dashboard to the other.
+For anything about keys, focus or timing, drive the real app with the user-level
+`linux-computer-use` skill (`~/.claude/skills/linux-computer-use`; read it in full). Its default is
+a headless sway that never shows on the developer's screen. Start it with two outputs, set step 1's
+block with its `WAYLAND_DISPLAY`, and launch `target/debug/lantern` with
+`LANTERN_CONFIG=scripts/e2e/config.toml`. Find the windows with `swaymsg -t get_tree` and move the
+stage to one output, the dashboard to the other.
 
 Type with `wtype -s 150`: without the delay the first key is often dropped. A screenshot right after
-a mode switch can show the old frame; wait for the change before taking it. Record timing bugs
-with `wf-recorder`.
+a mode switch can show the old frame; wait for the change before taking it. Record timing bugs with
+`wf-recorder`.
 
-## 4. Finish
+## 5. Finish
 
-Stop the app and the sway session, remove null sinks and any private bus processes you started,
-and delete the run's folder. Keep the logs of anything you couldn't explain, and say where they are.
+Stop the app and the sway session, unload the null sink, kill any private bus you started and what
+it started, and delete the run's folder. Keep the logs of anything you couldn't explain, and say
+where they are.

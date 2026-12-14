@@ -24,7 +24,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 3. **Check locally what you touched**: `cargo fmt --all`, then
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
    crate you changed (`--workspace` when you changed something many crates use). A change to
-   the app's screens runs `scripts/e2e.sh` on the matching script in `scripts/e2e/`. CI runs
+   the app's screens runs `scripts/e2e.sh` on the matching script in `scripts/e2e/`. Run the
+   app, its tests and `scripts/e2e.sh` isolated from your desktop, as the
+   [End-to-end screenshots](docs/GUIDE.md#end-to-end-screenshots) section says. CI runs
    the full suite: the whole workspace on Linux, the app on Windows, and the engine crates
    (everything but `lantern-app`, which needs GStreamer) on Windows and macOS.
 4. **Update `CHANGELOG.md`** under *Unreleased*: CI requires a new line there for any change
@@ -38,14 +40,17 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    behaviour (CI's release build, the `lantern-linux` or `lantern-windows` artifact, against
    main's, trying to break what the PR claims) and design (the `design-reviewer` agent,
    against [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for
-   the app's look). A must-fix from either blocks the merge. A finding is a must-fix when the
+   the app's look). A must-fix from either blocks the merge. A finding about the PR (a line it
+   adds or changes, its title or description, a behaviour it claims) is a must-fix when the
    PR breaks or doesn't deliver what it claims, makes something worse than on `main` (a
    regression it introduces, however small), or can lose a user's data or work; every other
-   finding is a should-fix. A review's fixes cover only
+   finding about the PR is a should-fix. A review's fixes cover only
    what the PR adds and what that change affects. Anything else a reviewer finds, in code
    the PR neither changes nor affects, is an issue for a proper audit, never a fix on this
    PR. Fixes are new commits on the same PR, and both reviews run again. A pushed branch is never rebased or force-pushed;
-   bring `main` in with a merge commit. Should-fix items become issues.
+   bring `main` in with a merge commit. A clone with a `merge=union` driver for `CHANGELOG.md`
+   merges cleanly where GitHub still reports a conflict, so after another PR merges, check this
+   one's mergeability on GitHub. Should-fix items become issues.
 7. **Merge** with a squash once CI is green and both reviews have no must-fix. No one else
    has to approve it. The owner can say "hold" on any PR, and then it waits.
 

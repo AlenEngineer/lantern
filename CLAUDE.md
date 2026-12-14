@@ -2,12 +2,10 @@
 
 `CONTRIBUTING.md` is how a change gets merged, and the `ship` skill runs it.
 
-Never run `lantern` or `cargo test -p lantern-app` with the environment you were given: it reaches
-the developer's session bus, Hyprland and real shows. The `run-lantern` skill (`.claude/skills/`)
+Never run `lantern` or `cargo test -p lantern-app` in the environment you were given: the app
+opens its windows on the developer's screen, talks to their Hyprland and session bus, and writes
+to their real config, shows and cache; the tests talk to Hyprland. `.claude/skills/run-lantern`
 says how to run either isolated and how to prove it.
 
-Fix a finding at its cause. When findings issues pile up, look for the cause several share before
-fixing one (the `root-causes` skill does this), and search the open issues before filing one.
-
-A local `merge=union` for `CHANGELOG.md` in `.git/info/attributes` resolves merges GitHub still
-reports as conflicts: check a PR's mergeability on GitHub after a sibling merges.
+Fix a finding at its cause. When findings pile up, look for the cause several share before fixing
+one, and search the open issues before filing one.

@@ -8,7 +8,7 @@ end for it; see the [operator guide](GUIDE.md) for that, and
 ## Try the engine alone
 
 ```sh
-cargo test --workspace
+env -u HYPRLAND_INSTANCE_SIGNATURE cargo test --workspace  # the app's tests would read your Hyprland
 cargo run --example demo -- ~/Music ~/Videos ~/Pictures
 cargo run --example demo -- --bible es:sources/bible/fixtures/sample.tsv ~/Music
 ```

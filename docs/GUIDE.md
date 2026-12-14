@@ -908,6 +908,20 @@ both windows at every `shot`. With sway installed, the run gets a headless
 sway of its own, and nothing shows on your screen. Without it, or with
 `E2E_COMPOSITOR=hyprland`, it uses your Hyprland session.
 
+Keep a run off your desktop: `E2E_COMPOSITOR=sway` makes a missing sway stop
+the run instead of using Hyprland, and the script passes your session bus
+through, so point the app at one that doesn't exist (otherwise, while the
+stage is up, it asks your desktop to stay awake and hold notifications):
+
+```sh
+E2E_COMPOSITOR=sway DBUS_SESSION_BUS_ADDRESS=unix:path=$HOME/.cache/no-bus \
+    scripts/e2e.sh scripts/e2e/dashboard.script ~/.cache/lantern/e2e/dashboard
+```
+
+The commands below leave these out to stay short. The app's own tests
+(`cargo test -p lantern-app`) read your Hyprland's outputs: run them with
+`HYPRLAND_INSTANCE_SIGNATURE` unset.
+
 > **A Hyprland run changes your screens.** It adds two outputs to your
 > session and removes them at the end, and other apps see that: Steam's
 > window has crashed and reopened during runs. The stage window can also
