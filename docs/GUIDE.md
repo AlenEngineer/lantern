@@ -900,69 +900,6 @@ only on the dashboard's screen: in mako, `output=eDP-1` (your laptop's
 screen, as `hyprctl monitors` names it); in dunst, `follow = none` with
 `monitor =` that screen's number.
 
-### End-to-end screenshots
-
-`scripts/e2e.sh <script> <outdir>` runs the real app on two headless
-outputs, follows a script from `scripts/e2e/`, and saves a screenshot of
-both windows at every `shot`. With sway installed, the run gets a headless
-sway of its own, and nothing shows on your screen. Without it, or with
-`E2E_COMPOSITOR=hyprland`, it uses your Hyprland session.
-
-Keep a run off your desktop: `E2E_COMPOSITOR=sway` makes a missing sway stop
-the run instead of using Hyprland, and the script passes your session bus
-through, so point the app at one that doesn't exist (otherwise, while the
-stage is up, it asks your desktop to stay awake and hold notifications):
-
-```sh
-E2E_COMPOSITOR=sway DBUS_SESSION_BUS_ADDRESS=unix:path=$HOME/.cache/no-bus \
-    scripts/e2e.sh scripts/e2e/dashboard.script ~/.cache/lantern/e2e/dashboard
-```
-
-The commands below leave these out to stay short. The app's own tests
-(`cargo test -p lantern-app`) read your Hyprland's outputs: run them with
-`HYPRLAND_INSTANCE_SIGNATURE` unset.
-
-> **A Hyprland run changes your screens.** It adds two outputs to your
-> session and removes them at the end, and other apps see that: Steam's
-> window has crashed and reopened during runs. The stage window can also
-> show on your own screen for a moment before it moves to its headless
-> output. `basic`, `media`, `library`,
-`dashboard`, `launcher`, `plans`, `timer`, `settings` (run it with
-`LANTERN_CONFIG` pointing at a copy: it saves), `youtube-official`,
-`youtube` and `online` (these need the network) cover hymns, images,
-video, PDFs, Bible passages, the dashboard, bangs, plan files, YouTube's
-player, YouTube downloads and search, and image links. `youtube` and
-`youtube-thumbs` go through yt-dlp, so run them with
-`LANTERN_CONFIG=scripts/e2e/yt-dlp.toml`. `youtube-key` shows the key
-setup, and `youtube-pick` picking on YouTube's site; its header says which configs show which answer. The YouTube scripts
-play sound;
-to keep them quiet, play it into a null sink:
-
-```sh
-module=$(pactl load-module module-null-sink sink_name=e2e_quiet)
-PULSE_SINK=e2e_quiet scripts/e2e.sh scripts/e2e/youtube-official.script ~/.cache/lantern/e2e/yt
-pactl unload-module "$module"
-```
-
-A shot while planning has no stage picture: the stage window is closed
-then, and `windows.log` says so.
-
-```sh
-scripts/e2e.sh scripts/e2e/dashboard.script ~/.cache/lantern/e2e/dashboard
-```
-
-Each run gives the app a fresh home, `<outdir>/home`, so an export or a
-download never lands in yours, and saves plans in a fresh `<outdir>/data`. `reopen`
-checks that the next start reopens the plan `plans` saved, so it shares its
-data folder:
-
-```sh
-scripts/e2e.sh scripts/e2e/plans.script ~/.cache/lantern/e2e/plans
-E2E_DATA=~/.cache/lantern/e2e/plans/data \
-    scripts/e2e.sh scripts/e2e/reopen.script ~/.cache/lantern/e2e/reopen
-```
-
-
 ## Phone remote
 
 Lantern serves a small web page that runs the show from a phone: step
