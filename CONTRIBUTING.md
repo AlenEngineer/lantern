@@ -38,7 +38,10 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    behaviour (CI's release build, the `lantern-linux` or `lantern-windows` artifact, against
    main's, trying to break what the PR claims) and design (the `design-reviewer` agent,
    against [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for
-   the app's look). A must-fix from either blocks the merge. A review's fixes cover only
+   the app's look). A must-fix from either blocks the merge. A finding is a must-fix when the
+   PR breaks or doesn't deliver what it claims, makes something worse than on `main` (a
+   regression it introduces, however small), or can lose a user's data or work; every other
+   finding is a should-fix. A review's fixes cover only
    what the PR adds and what that change affects. Anything else a reviewer finds, in code
    the PR neither changes nor affects, is an issue for a proper audit, never a fix on this
    PR. Fixes are new commits on the same PR, and both reviews run again. A pushed branch is never rebased or force-pushed;
