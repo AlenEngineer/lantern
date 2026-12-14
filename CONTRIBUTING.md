@@ -89,7 +89,11 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    clone with a `merge=union` driver for `CHANGELOG.md` merges cleanly where GitHub still
    reports a conflict, so after another PR merges, check this one's mergeability on GitHub.
 7. **Merge** with a squash once CI is green and a round of both reviews has no must-fix. No
-   one else has to approve it. The owner can say "hold" on any PR, and then it waits.
+   one else has to approve it. The owner can say "hold" on any PR, and then it waits. Just
+   before the merge, whoever merges (for agents, the `ship` flow) fills in the end of the
+   description's Reviews section: how many rounds the reviews took, the time from opened to
+   merged, and the finding issues filed. It becomes the merged commit's message, so a later
+   five-whys pass can measure whether rounds converge.
 
 ## Findings and root causes
 
