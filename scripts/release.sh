@@ -11,9 +11,10 @@
 #   scripts/release.sh 0.8.0 --urgent "a PDF's pages go black on every turn"
 #
 # Each release fixes at least one root cause (CONTRIBUTING.md, "Releasing"):
-# this refuses unless a type:root issue was closed as completed since the
-# last tag, which it asks GitHub with gh, and names those in the commit.
-# --urgent releases without one, and writes the reason there instead.
+# scripts/release-root-check.sh refuses unless a type:root issue was closed
+# as completed since the last tag, which it asks GitHub with gh, and this
+# names those in the commit. --urgent releases without one, and writes the
+# reason there instead; a blank reason is refused.
 #
 # The version is a choice: before 1.0, a minor version for anything added
 # or changed, a patch for fixes alone.
@@ -21,12 +22,12 @@ set -euo pipefail
 
 usage="usage: $0 X.Y.Z [--urgent REASON]"
 version=
-urgent=
+root_args=()
 while (($#)); do
     case $1 in
     --urgent)
-        [[ -n ${2:-} ]] || { echo "$usage" >&2; exit 2; }
-        urgent=$2
+        (($# >= 2)) || { echo "$usage" >&2; exit 2; }
+        root_args=(--urgent "$2")
         shift 2
         ;;
     *)
@@ -45,24 +46,7 @@ cd "$(dirname "$0")/.."
 ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null || { echo "v$version already exists" >&2; exit 1; }
 grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "CHANGELOG.md has no Unreleased section" >&2; exit 1; }
 
-latest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1)
-if [[ -n $urgent ]]; then
-    note="Urgent, with no root cause fixed since ${latest:-the start}: $urgent"
-else
-    since=1970-01-01T00:00:00+00:00
-    [[ -z $latest ]] || since=$(git log -1 --format=%cI "$latest")
-    roots=$(gh issue list --state closed --label type:root --search "closed:>=$since" --limit 100 \
-        --json number,title,stateReason \
-        --jq '.[] | select(.stateReason == "COMPLETED") | "- #\(.number) \(.title)"') ||
-        { echo "can't ask GitHub which root causes were fixed since ${latest:-the start}" >&2; exit 1; }
-    if [[ -z $roots ]]; then
-        echo "no type:root issue was closed as completed since ${latest:-the start}, and each release fixes" \
-            "at least one root cause (CONTRIBUTING.md, \"Releasing\"): fix one first, or release with" \
-            "--urgent \"<reason>\"" >&2
-        exit 1
-    fi
-    note="Root causes fixed since ${latest:-the start}:"$'\n'"$roots"
-fi
+note=$(scripts/release-root-check.sh "${root_args[@]}") || exit 1
 
 sed -i "/^\[workspace.package\]/,/^\[/ s/^version = \".*\"/version = \"$version\"/" Cargo.toml
 cargo update --workspace --quiet
