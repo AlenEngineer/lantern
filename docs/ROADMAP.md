@@ -13,8 +13,9 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-The thirty-six scored roots below are from #477 and the 2026-12-14 five-whys pass, ranked by
-score (the sum, over a root's findings, of severity × reach), ties broken as
+The scored roots below are from #477 and the
+[2026-12-14 five-whys scoring record](https://github.com/AlenEngineer/lantern/pull/589#issuecomment-7709172341),
+ranked by score with ties broken as
 [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
 1. #481: A fact several screens need has no query, so each reader works it out its own way (73)
@@ -54,7 +55,7 @@ score (the sum, over a root's findings, of severity × reach), ties broken as
 35. #586: The release check prints claims it didn't check (2)
 36. #587: The scripts need tool versions nobody stated or checks (2)
 
-How the work is done (`cause:process`), with no scored findings, so after those:
+Roots with no scored finding (here all `cause:process`), after the scored roots:
 
 37. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
 38. #588: Findings filed from a PR's intermediate head are never re-checked at merge
