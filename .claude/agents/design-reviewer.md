@@ -64,8 +64,8 @@ reviews:
 1. **Verdict:** meets the standard / meets it once its must-fixes are dealt with / doesn't.
    Report an earlier must-fix again only when its failure still shows, or the showing that it
    was wrong doesn't hold.
-2. **Must-fix**, each with file and line, the question it fails, and the smallest change that
-   would meet the standard.
+2. **Must-fix**, each with file and line, the question it fails, the rule it breaks and every
+   path that reaches it, and the smallest change that meets the standard on all of them.
 3. **Everything else**, one line each with its place in the code and whether it is about the
    PR. The PR's author files each as its own issue; none is fixed in the PR. Leave out what an
    open issue already holds, and name that issue instead.

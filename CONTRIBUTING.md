@@ -75,8 +75,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      claims or changes, even when an older bug is what breaks it.
    - **Must-fix**: a finding about the PR where the PR breaks or doesn't deliver what it
      claims, makes anything worse than on `main` (a regression it introduces, however small),
-     or can lose a user's data or work. It is fixed on the PR as new commits, or shown wrong
-     in a PR comment.
+     or can lose a user's data or work. It is fixed on the PR as new commits, at its cause:
+     the rule it breaks, on every path that reaches it, not only the case the review saw. Or
+     it is shown wrong in a PR comment.
    - **Every other finding**, about the PR or not, is never fixed on the PR. It is filed as
      [Findings and root causes](#findings-and-root-causes) says, and listed in the PR's
      Findings line.
