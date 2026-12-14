@@ -39,6 +39,11 @@
 #   `desktop: no session bus`: the app first asks the bus as the stage
 #   opens. Write the app's log there to have it checked, as above.
 #
+# $ISOLATED_RUN/env.sh sets the same environment in another shell: to drive
+# the app with wtype, swaymsg or grim while the command runs, as the
+# run-lantern skill does. Sourced, it hides your gh login and your desktop's
+# bus, so run those outside it.
+#
 # Then the sway and the sink go, and so does the run folder unless --keep is
 # given or something failed: then it stays, and its path is printed. Exits
 # with the command's status, or 3 if the proof failed.
@@ -181,6 +186,15 @@ if [[ -n ${WAYLAND_DISPLAY:-} && $(socket "$wayland") -ef $(socket "$WAYLAND_DIS
     echo "isolated: WAYLAND_DISPLAY would still be yours ($WAYLAND_DISPLAY); not running" >&2
     exit 1
 fi
+
+# The same environment for other shells, to drive a command left running (see the header).
+for setting in "${isolated[@]}"; do
+    case $setting in
+    -u) ;;
+    *=*) printf 'export %s=%q\n' "${setting%%=*}" "${setting#*=}" ;;
+    *) printf 'unset %s\n' "$setting" ;;
+    esac
+done >"$run/env.sh"
 
 echo "isolated: in $run, display $display ($wayland), sound to $sink" >&2
 # A signal now ends the command, and the proof still runs.

@@ -6,58 +6,44 @@ description: Run the real Lantern app, or its tests, off the developer's desktop
 # Run Lantern
 
 CONTRIBUTING.md, "Running Lantern off your desktop", is the environment, its proof, the tests
-and `scripts/e2e.sh`. Read that section in full first. This is what an agent adds to it.
+and `scripts/e2e.sh`, all through `scripts/isolated.sh`. Read that section, and the script's
+header, in full first. This is what an agent adds to it.
 
-## Every Bash call is a new shell
-
-So everything a later call reads goes in two files, with every path written out (no `~`, no
-`$HOME`: inside the block `HOME` is the run's):
-
-- `"$run"/where.sh`: the `run=` line, and, by hand, `SKILL_DIR=` and `CU_STATE_FILE=` with
-  their real paths. It sets nothing else, so a call that needs your real login or config (`gh`,
-  `session.sh start` and `stop`) sources only this one.
-- `"$run"/env.sh`: `source` of `where.sh`, then, by hand, `source` of `$CU_STATE_FILE`, then
-  `sink=` with the module the null sink got, and the block's `unset` and `export` lines (with
-  `WAYLAND_DISPLAY=$CU_WAYLAND_DISPLAY` by hand). Source it at the start of every call that
-  runs the app, its tests or e2e, and at the end to unload the sink.
-
-Run the block's first lines (the run folder, the GStreamer registry, the null sink) once.
-Check `free -h` before anything builds.
+Check `free -h` before anything builds. Every Bash call is a new shell, so the app, its tests
+and e2e only ever run as the command of `scripts/isolated.sh`, never by sourcing its `env.sh`
+into a call of your own and launching from there: then nothing proves the run.
 
 ## A PR's build
 
-A behaviour review runs CI's build, never a local one. `gh` needs your real login, so the
-download sources only `where.sh`:
+A behaviour review runs CI's build, never a local one. `gh` runs in your own shell, outside
+`isolated.sh`, which would hide its login:
 
-    source <run folder>/where.sh
-    gh run download <run-id> -n lantern-linux -D "$run"/art/release
-    chmod +x "$run"/art/release/lantern "$run"/art/release/lantern-web
+    art=~/.cache/lantern-agents/<name>/art      # never /tmp: it is RAM
+    gh run download <run-id> -n lantern-linux -D "$art"/release
+    chmod +x "$art"/release/lantern "$art"/release/lantern-web
 
-Then run it through e2e as CONTRIBUTING says, with `"$run"/art` as `<dir>`, or launch
-`"$run"/art/release/lantern` by hand as below.
+Then run it through e2e as CONTRIBUTING says, with `"$art"` as `<dir>`, or by hand as below with
+`"$art"/release/lantern` in place of `target/debug/lantern`.
 
 ## By hand, with real keys
 
 For anything about keys, focus or timing:
 
-1. Before the block (the paths below use your real `HOME`), start a headless sway with two
-   outputs with the user-level `linux-computer-use` skill, which isn't in this repo
-   (`~/.claude/skills/linux-computer-use` or `~/.agents/skills/linux-computer-use`; read its
-   SKILL.md in full): `eval "$("$SKILL_DIR"/scripts/session.sh start 2)"`. It never shows on
-   the developer's screen.
-2. Write `SKILL_DIR=` and `CU_STATE_FILE=` into `where.sh`, and source `env.sh` from here on.
-3. Launch `target/debug/lantern` (or the CI build) with
-   `LANTERN_CONFIG=scripts/e2e/config.toml`, its log in `"$run"/app.log`.
-4. Find the windows with `SWAYSOCK=$CU_SWAYSOCK swaymsg -t get_tree`, and put the stage on one
-   output and the dashboard on the other:
-   `SWAYSOCK=$CU_SWAYSOCK swaymsg '[app_id="lantern-stage"] move to output HEADLESS-1'`, and
-   `lantern-dashboard` to `HEADLESS-2`.
-5. Type with `wtype -s 150`: without the delay the first key is often dropped. A screenshot
-   right after a mode switch can show the old frame; wait for the change before taking it.
-   Record timing bugs with `wf-recorder`.
+1. Start the app as CONTRIBUTING's "By hand" says, with `--keep`, as a background Bash call.
+   Its first line names the run folder: `isolated: in <run>, display headless (wayland-N), …`.
+2. In every later call, `source <run>/env.sh` first: it gives that call the run's
+   `WAYLAND_DISPLAY`, `SWAYSOCK` and home. Run nothing of your own (`gh`, git pushes) in such
+   a call.
+3. Put the stage on one output and the dashboard on the other:
+   `swaymsg '[app_id="lantern-stage"] move to output HEADLESS-1'`, and `lantern-dashboard` to
+   `HEADLESS-2`. `swaymsg -t get_tree` lists the windows.
+4. Type with `wtype -s 150`: without the delay the first key is often dropped. Screenshot with
+   `grim -o HEADLESS-1 <file>` (or `HEADLESS-2`); a shot right after a mode switch can show the
+   old frame, so wait for the change. Record timing bugs with `wf-recorder`.
+5. Put something on the stage before you finish, or the bus goes unchecked.
 
 ## Finish
 
-Do CONTRIBUTING's proof and its "When done", and stop the sway, in a call
-that sources only `where.sh`: `"$SKILL_DIR"/scripts/session.sh stop "$CU_STATE_FILE"`. Report what each proof line showed,
-and where the logs you kept are.
+Stop the app with `kill $(cat <run>/app.pid)`. `isolated.sh` then runs the
+proof and stops the sway and the sink. Read its last lines and report what each said, and
+where the run folder is. Delete the run folder once nothing in it needs explaining.
