@@ -1,6 +1,6 @@
 ---
 name: propose-idea
-description: Help someone with an idea for Lantern find out whether it is already planned, built, decided or turned down, then draft a feature issue for what is new. Use when a contributor says "I have an idea", "what if Lantern could...", "could we add...", or asks whether something is planned. Lantern's copy: the global skill of this name reads it first, and it holds where the two differ.
+description: Help someone with an idea for Lantern find out whether it is already planned, built, decided or turned down, then draft a feature issue for what is new. Use when a contributor says "I have an idea", "what if Lantern could...", "could we add...", or asks whether something is planned. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
 ---
 
 # Propose an idea

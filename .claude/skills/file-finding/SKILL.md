@@ -1,6 +1,6 @@
 ---
 name: file-finding
-description: File a Lantern finding that isn't a must-fix - from a review, an agent's run, or anything noticed in passing - as its own issue, or as a comment on the open issue it duplicates. Use after a review round lists findings that aren't must-fixes, or whenever you see a problem you won't fix in the change at hand. Lantern's copy: the global skill of this name reads it first, and it holds where the two differ.
+description: File a Lantern finding that isn't a must-fix - from a review, an agent's run, or anything noticed in passing - as its own issue, or as a comment on the open issue it duplicates. Use after a review round lists findings that aren't must-fixes, or whenever you see a problem you won't fix in the change at hand. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
 ---
 
 # File a finding
