@@ -32,7 +32,8 @@ order, and say what each place said:
    (`gh issue list --state all --label type:root`).
 
 A new idea goes through these, in this order, before it is proposed, and is then filed with the
-feature form. The `propose-idea` skill does both.
+feature form. The `propose-idea` skill does both. GitHub Discussions are off here: ideas, and
+the talk about them, live in `type:feature` issues.
 
 ## In this repo
 
