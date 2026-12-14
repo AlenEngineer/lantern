@@ -20,8 +20,9 @@ its "Report and persist".
   names the PR it came from, where it is and how to see it.
 - The roots already known, so the findings they explain go to them:
   `gh issue list --label type:root --state all`.
-- The severity, for ranking, from each finding's label: `sev:room` 3, `sev:operator` 2,
-  `sev:dev` 1. A root's score is the sum over its findings.
+- The severity, for ranking, from each finding's `sev:` label. `scripts/labels.sh` lists the
+  levels worst first, with what each means; the worst scores as many points as there are
+  levels, the least 1. A root's score is the sum over its findings.
 
 ## Out
 
@@ -36,8 +37,8 @@ say so.
       gh issue create --title "<the cause, in plain words>" --label type:root \
           --label cause:<one> --label area:<each> --body-file <file>
 
-  One cause label, the closest: `no-owner`, `rule-duplicated`, `unstated-assumption`,
-  `unbounded-dependency`, `harness-blind` or `process`.
+  One cause label, the closest of the `cause:` labels in `scripts/labels.sh`; the areas are
+  its `area:` labels.
 - **Each finding a root explains:** closed as a duplicate of the root, so GitHub links the two
   and nobody reads it as fixed:
 
@@ -48,5 +49,8 @@ say so.
   "Doesn't hold on main at <sha>: <what was checked>."`, and `needs-5whys` removed.
 - **A finding whose chain ran out of evidence:** left open with `needs-5whys`, and a comment
   saying what is missing.
-- **The ranking:** the new roots go into `docs/ROADMAP.md`'s "Root causes" by score, in a docs
-  PR, and are labelled `scheduled` once it merges.
+- **The ranking:** the new roots go into `docs/ROADMAP.md`'s "Root causes" in a docs PR, and
+  are labelled `scheduled` once it merges. The higher score ranks first. A tie goes to the root
+  with the most severe finding, then to the one with more findings, then to the older issue.
+  Roots with no scored finding (usually `cause:process`, found from how the work went) rank
+  after every scored root, the one seen in more PRs first, then the older issue.

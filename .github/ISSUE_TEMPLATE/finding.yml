@@ -35,11 +35,13 @@ body:
       description: A command, the steps, or a test that shows it.
     validations:
       required: true
+  # A dropdown needs its options written out: GitHub can't read scripts/labels.sh. These copy
+  # its sev: and area: lines; change them together.
   - type: dropdown
     id: severity
     attributes:
       label: Severity
-      description: Its label is added when the issue is triaged.
+      description: What each level means is in scripts/labels.sh. Its label is added when the issue is triaged.
       options:
         - "sev:room: can change what the room sees, or lose or misdirect a go or back press"
         - "sev:operator: misleads the operator, blocks an action, or changes the plan unasked"
