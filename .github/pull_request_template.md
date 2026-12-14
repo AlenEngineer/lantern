@@ -27,4 +27,5 @@ are filled in (CONTRIBUTING.md, "Merge"). -->
 - Design:
 - Rounds:
 - Opened → merged:
-- Findings: <!-- the issues filed or commented on from the reviews, one per finding, or "none" -->
+- Findings: <!-- the issues filed or commented on from the reviews, one per finding, or "none";
+  and the findings not filed (CONTRIBUTING.md, "Findings and root causes", step 1). -->

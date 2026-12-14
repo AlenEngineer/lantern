@@ -66,9 +66,11 @@ reviews:
    was wrong doesn't hold.
 2. **Must-fix**, each with file and line, the question it fails, the rule it breaks and every
    path that reaches it, and the smallest change that meets the standard on all of them.
-3. **Everything else**, one line each with its place in the code and whether it is about the
-   PR. The PR's author files each as its own issue; none is fixed in the PR. Leave out what an
-   open issue already holds, and name that issue instead.
+3. **Everything else**, one line each with its place in the code, whether it is about the
+   PR, and its scenario as CONTRIBUTING's step 6 says: who is hurt (a `sev:` label) and how it
+   is reached in use (a `reach:` label). The PR's author files each as CONTRIBUTING's
+   "Findings and root causes" says; none is fixed in the PR. Leave out what an open issue
+   already holds, and name that issue instead.
 4. What you read, and what you didn't.
 
 Every finding names its place: a file and line, or the sentence of the PR's title or

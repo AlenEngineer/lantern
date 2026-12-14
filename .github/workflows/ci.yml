@@ -123,8 +123,9 @@ jobs:
 
   # A PR that sets a new version (a release PR, scripts/release.sh) gives
   # CHANGELOG.md its section and goes up from the last tag; merging it
-  # releases (release.yml). Any other PR passes. The issue forms' dropdowns
-  # copy scripts/labels.sh, and check-labels.sh fails when they drift.
+  # releases (release.yml). Any other PR passes. check-labels.sh fails when
+  # the issue forms' dropdowns drift from scripts/labels.sh, or a tracked file
+  # is in no area and not on its unmapped list.
   release-check:
     name: release check
     if: github.event_name == 'pull_request'

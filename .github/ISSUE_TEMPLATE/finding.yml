@@ -35,9 +35,19 @@ body:
       description: A command, the steps, or a test that shows it.
     validations:
       required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Scenario
+      description: >-
+        Who is hurt, and how it is reached in use: what whoever the severity names (the operator,
+        or a developer) is doing when it happens. The severity and the reach below say the same
+        in one word each.
+    validations:
+      required: true
   # A dropdown needs its options written out: GitHub can't read scripts/labels.sh. These copy
-  # its sev: and area: lines; change them together
-  # (scripts/check-labels.sh fails when they differ).
+  # its sev:, reach: (but reach:contrived: CONTRIBUTING.md, "Findings and root causes", step 1)
+  # and area: lines; change them together (scripts/check-labels.sh fails when they differ).
   - type: dropdown
     id: severity
     attributes:
@@ -50,10 +60,22 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: reach
+    attributes:
+      label: Reach
+      description: >-
+        What each level means is in scripts/labels.sh. Its label is added when the issue is
+        triaged.
+      options:
+        - "reach:normal: whoever the severity names (the operator; a developer for sev:dev) hits it doing their job"
+        - "reach:unusual: real but uncommon: odd media, after a crash, a slow disk or a mistyped key"
+    validations:
+      required: true
+  - type: dropdown
     id: area
     attributes:
       label: Area
       description: Its label is added when the issue is triaged.
-      options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, docs, release]
+      options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, ui, docs, release]
     validations:
       required: true

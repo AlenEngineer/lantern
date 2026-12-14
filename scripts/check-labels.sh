@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Checks that the issue forms' dropdowns copy scripts/labels.sh, the one list
 # of labels: GitHub can't read that file, so the forms write the options out.
-# The finding form's severities ("sev:<level>: <its meaning>") and areas, and
-# the root form's causes and areas, must be labels.sh's sev:, area: and cause:
-# lines, in its order. CI runs it; it prints each difference and fails.
+# The finding form's severities ("sev:<level>: <its meaning>"), reaches
+# ("reach:<level>: <its meaning>", all but reach:contrived, as labels.sh says)
+# and areas, and the root form's causes and areas, must be labels.sh's sev:,
+# reach:, area: and cause: lines, in its order. And every tracked file is in an
+# area or on labels.sh's unmapped list, each area has paths, and each path and
+# unmapped pattern matches a file, so a new or moved directory can't quietly
+# go unlabelled. CI runs it; it prints each difference and fails.
 #
 #   scripts/check-labels.sh
 set -euo pipefail
@@ -42,19 +46,76 @@ same() { # WHAT WANT GOT
     fi
 }
 
-# A severity's option is its label and its meaning, the meaning starting lower case.
-want_sev=$(labels sev | while IFS='|' read -r name description; do
-    echo "$name: ${description,}"
-done)
+# A severity's or a reach's option is its label and its meaning, the meaning
+# starting lower case.
+meanings() {
+    labels "$1" | while IFS='|' read -r name description; do
+        echo "$name: ${description,}"
+    done
+}
+want_sev=$(meanings sev)
+want_reach=$(meanings reach | grep -v '^reach:contrived:')
 want_area=$(labels area | sed 's/^area:\([^|]*\)|.*/\1/')
 want_cause=$(labels cause | cut -d'|' -f1)
 
 same "finding.yml's severity" "$want_sev" "$(options finding.yml severity)"
+same "finding.yml's reach" "$want_reach" "$(options finding.yml reach)"
 same "finding.yml's area" "$want_area" "$(options finding.yml area)"
 same "root.yml's cause" "$want_cause" "$(options root.yml cause)"
 same "root.yml's area" "$want_area" "$(options root.yml area)"
 
-[[ -n $want_sev && -n $want_area && -n $want_cause ]] ||
-    { echo "scripts/labels.sh has no sev:, area: or cause: lines" >&2; fails=1; }
-((fails == 0)) && echo "the forms copy scripts/labels.sh"
+[[ -n $want_sev && -n $want_reach && -n $want_area && -n $want_cause ]] ||
+    { echo "scripts/labels.sh has no sev:, reach:, area: or cause: lines" >&2; fails=1; }
+
+# Each area's paths, the fifth field, and the unmapped patterns
+# ("# unmapped: <pattern>: <why>"): an area has at least one path, and each
+# pattern matches a file.
+mapfile -d '' -t files < <(git ls-files -z)
+globs_all=()
+matches_a_file() { # PATTERN
+    local file
+    for file in "${files[@]}"; do
+        # shellcheck disable=SC2053 # the pattern is meant to match as a glob
+        if [[ $file == $1 ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+while IFS='|' read -r name _ _ _ patterns; do
+    [[ $name == area:* ]] || continue
+    read -ra globs <<<"$patterns"
+    if ((${#globs[@]} == 0)); then
+        echo "$name has no paths in scripts/labels.sh" >&2
+        fails=1
+    fi
+    for pattern in "${globs[@]}"; do
+        if ! matches_a_file "$pattern"; then
+            echo "$name's path $pattern matches no file in the repo" >&2
+            fails=1
+        fi
+    done
+    globs_all+=("${globs[@]}")
+done <scripts/labels.sh
+while IFS= read -r pattern; do
+    if ! matches_a_file "$pattern"; then
+        echo "the unmapped pattern $pattern matches no file in the repo" >&2
+        fails=1
+    fi
+    globs_all+=("$pattern")
+done < <(sed -n 's/^# unmapped: \([^:]*\): .*/\1/p' scripts/labels.sh)
+
+# Every tracked file: in an area, or on the unmapped list.
+for file in "${files[@]}"; do
+    for pattern in "${globs_all[@]}"; do
+        # shellcheck disable=SC2053 # the pattern is meant to match as a glob
+        if [[ $file == $pattern ]]; then
+            continue 2
+        fi
+    done
+    echo "$file is in no area and not on the unmapped list in scripts/labels.sh" >&2
+    fails=1
+done
+
+((fails == 0)) && echo "the forms copy scripts/labels.sh, and every file is in an area or unmapped"
 exit $fails

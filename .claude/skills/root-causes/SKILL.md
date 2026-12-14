@@ -22,8 +22,24 @@ its "Report and persist".
   names the PR it came from, where it is and how to see it.
 - The roots already known, so the findings they explain go to them:
   `gh issue list --label type:root --state all`.
-- The severity, for ranking, from each finding's `sev:` label (`scripts/labels.sh` says what
-  each means), scored as CONTRIBUTING.md, "Findings and root causes", step 3 says.
+- The severity and the reach, for ranking, from each finding's `sev:` and `reach:` labels
+  (`scripts/labels.sh` says what each means), scored as CONTRIBUTING.md, "Findings and root
+  causes", step 3 says.
+
+## Triage, first
+
+Before any five whys, each finding with no `reach:` label gets one, from its body: how is it
+reached in use (`scripts/labels.sh` says what each level means)? Show the operator the list,
+each with a one-line reason, and write once they say so:
+
+    gh issue edit N --add-label reach:<one>
+
+A `reach:contrived` finding goes no further, closed as CONTRIBUTING's step 2 says:
+
+    gh issue edit N --add-label reach:contrived --remove-label needs-5whys
+    gh issue close N --reason "not planned" --comment "Not reachable in use: <why>."
+
+The five whys then run over the findings that are left.
 
 ## Out
 

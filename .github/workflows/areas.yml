@@ -1,0 +1,46 @@
+name: Areas
+
+# Labels each PR with the area: labels of the paths it touches: the one list
+# is scripts/labels.sh, and scripts/areas.sh matches the paths against it
+# (CONTRIBUTING.md, "Areas and scopes"). It only adds: a label someone added
+# by hand, or one whose paths a later push no longer touches, stays. Nothing
+# here fails on a wrong area or scope.
+#
+# pull_request_target, so that a PR from a fork gets its labels too: it runs
+# the base branch's workflow and scripts with a token that can write labels.
+# So it never checks out or runs the PR's code. The checkout is the base
+# branch (pull_request_target's default), and the PR's changed paths come
+# from the API, as text that areas.sh only compares.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: areas-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    name: area labels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A renamed file counts at its old path too.
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)' >"$RUNNER_TEMP/paths"
+          scripts/areas.sh <"$RUNNER_TEMP/paths" >"$RUNNER_TEMP/areas"
+          echo "areas: $(paste -sd' ' "$RUNNER_TEMP/areas")"
+          if [[ -s $RUNNER_TEMP/areas ]]; then
+            jq -Rn '{labels: [inputs]}' "$RUNNER_TEMP/areas" |
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --input - --silent
+          fi
