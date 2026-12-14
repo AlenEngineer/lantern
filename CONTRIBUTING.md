@@ -68,9 +68,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    are written from the titles. A user-visible change updates the README in the same PR.
 6. **Two reviews by two different agents, neither the PR's author**, posted on the PR:
    behaviour (CI's release build, the `lantern-linux` or `lantern-windows` artifact, against
-   main's, trying to break what the PR claims) and design (the `design-reviewer` agent,
-   against [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for
-   the app's look). Their findings are sorted so:
+   main's, trying to break what the PR claims) and design (the repo's `design-reviewer`
+   agent, `.claude/agents/design-reviewer.md`, against [ARCHITECTURE.md](ARCHITECTURE.md),
+   and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Their findings are sorted so:
    - **About the PR**: a line it adds or changes, its title or description, or a behaviour it
      claims or changes, even when an older bug is what breaks it.
    - **Must-fix**: a finding about the PR where the PR breaks or doesn't deliver what it
