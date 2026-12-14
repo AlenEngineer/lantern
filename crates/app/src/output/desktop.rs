@@ -188,8 +188,13 @@ mod bus {
     pub fn start() -> Sender<(Ask, bool)> {
         let (to, from) = mpsc::channel::<(Ask, bool)>();
         std::thread::spawn(move || {
+            // Every outcome is logged: scripts/isolated.sh proves a run stayed off
+            // the developer's bus by these lines.
             let bus = match Connection::session() {
-                Ok(bus) => bus,
+                Ok(bus) => {
+                    crate::log("desktop: on a session bus");
+                    bus
+                }
                 Err(error) => {
                     crate::log(format!("desktop: no session bus: {error}"));
                     return;

@@ -133,11 +133,11 @@ run in the environment you, or an agent, were given. They run through `scripts/i
 It gives the command a home, a bus that isn't there, a null sink for the sound and, with
 `--display headless`, a headless sway with a stage and a dashboard output (the default, `none`,
 is no display at all). After the command it proves the run stayed off: your own Lantern folders
-are unchanged, and every `app.log` in the run folder whose stage opened says
-`desktop: no session bus`. It exits 3 when the proof fails, and keeps the run folder. Its
+are unchanged, and no `app.log` in the run folder says the app reached a session bus (it logs
+each time it asks, whenever the projector is in use). It exits 3 when the proof fails, and keeps the run folder. Its
 header says what each setting is for, and is the one place they are written.
 
-Still yours inside it: `XDG_RUNTIME_DIR`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP`,
+Still yours inside it: `XDG_RUNTIME_DIR`, `TMPDIR`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP`,
 `LANTERN_CONFIG` if you set one, and, with the remote turned on, the network and port 7373.
 
 `lantern` takes no arguments: `lantern --version`, or any argument, starts the full app.
@@ -182,7 +182,6 @@ script that passes still proves what you meant:
   before the first shot (a first picture, a sound start) are the harness's, not the app's.
 
 **By hand.** Keys, focus and timing are checked with real keys:
-
 
     scripts/isolated.sh --display headless --keep -- sh -c 'echo $$ >"$ISOLATED_RUN/app.pid"
         LANTERN_CONFIG=scripts/e2e/config.toml exec target/debug/lantern 2>"$ISOLATED_RUN/app.log"'

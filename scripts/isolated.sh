@@ -4,7 +4,8 @@
 #   scripts/isolated.sh [--display headless|none] [--keep] -- <command...>
 #
 #   scripts/isolated.sh -- cargo test -p lantern-app
-#   scripts/isolated.sh --keep -- sh -c 'scripts/e2e.sh scripts/e2e/show.script "$ISOLATED_RUN/e2e"'
+#   scripts/isolated.sh --keep -- sh -c \
+#       'E2E_COMPOSITOR=sway scripts/e2e.sh scripts/e2e/show.script "$ISOLATED_RUN/e2e"'
 #   scripts/isolated.sh --display headless -- \
 #       sh -c 'target/debug/lantern 2>"$ISOLATED_RUN/app.log"'
 #   scripts/isolated.sh --display headless -- bash    # a shell to drive the app from
@@ -31,13 +32,14 @@
 # no Hyprland, sway or X server of yours. After the command, the proof, which
 # fails the run when it doesn't hold:
 #
-# - your ~/.config/lantern, ~/.local/share/lantern and ~/.cache/lantern (but
-#   its e2e folder, where scripts/e2e.sh runs go) list the same files, sizes
-#   and mtimes as before. A Lantern of yours running meanwhile, or anything
-#   else writing there, changes them too.
-# - every app.log in the run folder in which the stage opens says
-#   `desktop: no session bus`: the app first asks the bus as the stage
-#   opens. Write the app's log there to have it checked, as above.
+# - your ~/.config/lantern, ~/.local/share/lantern and ~/.cache/lantern list
+#   the same files, sizes and mtimes as before. A Lantern of yours running
+#   meanwhile, or anything else writing there, changes them too.
+# - no app.log in the run folder says the app reached a session bus. The app
+#   logs the outcome each time it asks (`desktop: no session bus` or
+#   `desktop: on a session bus`), which is whenever the projector is in use,
+#   stage window open or not. Write the app's log there to have it checked,
+#   as above.
 #
 # $ISOLATED_RUN/env.sh sets the same environment in another shell: to drive
 # the app with wtype, swaymsg or grim while the command runs, as the
@@ -82,12 +84,12 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}
 mine=("${XDG_CONFIG_HOME:-$HOME/.config}/lantern" "${XDG_DATA_HOME:-$HOME/.local/share}/lantern"
     "$cache/lantern")
 
-# Every file and folder in yours, with its size and mtime, but e2e.sh's outputs.
+# Every file and folder in yours, with its size and mtime.
 listing() {
     local dir
     for dir in "${mine[@]}"; do
         if [[ -e $dir ]]; then
-            find "$dir" -path "$cache/lantern/e2e" -prune -o -printf '%p %s %T@\n' || true
+            find "$dir" -printf '%p %s %T@\n' || true
         else
             echo "$dir: none"
         fi
@@ -197,10 +199,19 @@ for setting in "${isolated[@]}"; do
 done >"$run/env.sh"
 
 echo "isolated: in $run, display $display ($wayland), sound to $sink" >&2
-# A signal now ends the command, and the proof still runs.
-trap : HUP INT TERM
+# A signal to this script ends the command, and the proof still runs. The
+# command runs in the background so the trap can pass the signal on; its
+# input stays this script's.
+env "${isolated[@]}" "$@" <&0 &
+child=$!
+trap 'kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
 status=0
-env "${isolated[@]}" "$@" || status=$?
+while true; do
+    wait "$child" && status=0 || status=$?
+    # wait returns early when a trapped signal arrives; the child may still be running.
+    kill -0 "$child" 2>/dev/null || break
+done
+trap - HUP INT TERM
 
 held=1
 listing >"$run/after"
@@ -213,13 +224,13 @@ fi
 logs=0
 while IFS= read -r -d '' log; do
     logs=$((logs + 1))
-    if ! grep -q 'stage: the window opens' "$log"; then
-        echo "isolated: $log: the stage never opened, so the bus went unchecked" >&2
-    elif grep -q 'desktop: no session bus' "$log"; then
-        echo "isolated: $log: the stage opened, and the app found no session bus" >&2
-    else
-        echo "isolated: PROOF FAILED: $log: the stage opened, but no 'desktop: no session bus'" >&2
+    if grep -q 'desktop: on a session bus' "$log"; then
+        echo "isolated: PROOF FAILED: $log: the app reached a session bus" >&2
         held=
+    elif grep -q 'desktop: no session bus' "$log"; then
+        echo "isolated: $log: the app asked for the session bus and found none" >&2
+    else
+        echo "isolated: $log: the app never asked for the session bus" >&2
     fi
 done < <(find "$run" -name app.log -print0)
 if ((logs == 0)); then

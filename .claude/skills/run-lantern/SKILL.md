@@ -16,14 +16,16 @@ into a call of your own and launching from there: then nothing proves the run.
 ## A PR's build
 
 A behaviour review runs CI's build, never a local one. `gh` runs in your own shell, outside
-`isolated.sh`, which would hide its login:
+`isolated.sh`, which would hide its login. Pick a folder under `~/.cache` (never /tmp: it is RAM)
+and write its full path, `/home/…/art` below, into every command, since no variable outlives
+the call that set it:
 
-    art=~/.cache/lantern-agents/<name>/art      # never /tmp: it is RAM
-    gh run download <run-id> -n lantern-linux -D "$art"/release
-    chmod +x "$art"/release/lantern "$art"/release/lantern-web
+    gh run download <run-id> -n lantern-linux -D /home/…/art/release
+    chmod +x /home/…/art/release/lantern /home/…/art/release/lantern-web
 
-Then run it through e2e as CONTRIBUTING says, with `"$art"` as `<dir>`, or by hand as below with
-`"$art"/release/lantern` in place of `target/debug/lantern`.
+Then run it through e2e as CONTRIBUTING says, with `CARGO_TARGET_DIR=/home/…/art` inside the
+`sh -c`, or by hand as below with `/home/…/art/release/lantern` in place of
+`target/debug/lantern`.
 
 ## By hand, with real keys
 
@@ -40,7 +42,10 @@ For anything about keys, focus or timing:
 4. Type with `wtype -s 150`: without the delay the first key is often dropped. Screenshot with
    `grim -o HEADLESS-1 <file>` (or `HEADLESS-2`); a shot right after a mode switch can show the
    old frame, so wait for the change. Record timing bugs with `wf-recorder`.
-5. Put something on the stage before you finish, or the bus goes unchecked.
+5. Write files you keep (screenshots, notes) to full paths outside the run folder: after
+   `source <run>/env.sh`, `~` is the run's home, deleted with it.
+6. Put something on the stage before you finish: the app asks the bus only once the projector
+   is in use, so otherwise the bus goes unchecked.
 
 ## Finish
 
