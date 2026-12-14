@@ -10,6 +10,13 @@ environment you were given: they reach the developer's desktop and data. CONTRIB
 [Running Lantern off your desktop](CONTRIBUTING.md#running-lantern-off-your-desktop) says how,
 and the `run-lantern` skill adds what an agent needs.
 
+## What to do next
+
+Asked "what should we do", "what's next" or "where are we", run the `whats-next` skill: it reads
+the open PRs, findings, root causes and release state live, and recommends by CONTRIBUTING's
+rules and its own order for weighing them. A doc's "next" line or an earlier session's summary
+is never the answer alone: check it against the live state.
+
 ## Where to look
 
 To answer "is X planned, was X decided, how does X work, why is X like this", look in this
@@ -40,7 +47,8 @@ the talk about them, live in `type:feature` issues.
 - Skills (`.claude/skills/`): `file-finding` (one issue per finding, or a comment on its
   duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue) and
   `root-causes` (five whys over the `needs-5whys` issues, filing `type:root` issues) are the ones
-  to follow here. Claude Code runs a personal skill before a project skill of the same name, so
+  to follow here, with the global `whats-next` (where the tracked work stands, and what to do
+  next). Claude Code runs a personal skill before a project skill of the same name, so
   the global skills of these names read the repo's copy first; an older global copy that
   doesn't, read the repo's by hand. `run-lantern` (run the app off the desktop, and prove it) is
   Lantern's alone. The `ship` skill is the global one.
