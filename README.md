@@ -85,6 +85,8 @@ in the [operator guide](docs/GUIDE.md).
 - [ARCHITECTURE.md](ARCHITECTURE.md#using-the-engine-on-its-own): the engine alone, and embedding it.
 - [docs/ROADMAP.md](docs/ROADMAP.md): what's planned next.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how a change gets merged, and how releases are made.
+- [AGENTS.md](AGENTS.md): where to find whether an idea is planned, decided or turned down,
+  for contributors and their agents.
 
 ## What you show, and the services it comes from
 
