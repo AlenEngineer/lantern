@@ -37,10 +37,9 @@ the talk about them, live in `type:feature` issues.
 
 ## In this repo
 
-- Global skills: `ship` (CONTRIBUTING's merge steps), `file-finding` (one issue per finding,
-  or a comment on its duplicate) and `propose-idea` (is it planned, decided or turned down;
-  then a feature issue). A copy in `.claude/skills/` under the same name would replace one.
-- Lantern's own skills (`.claude/skills/`): `run-lantern` (run the app off the desktop, and
-  prove it) and `lantern-root-causes` (five whys over the `needs-5whys` issues, filing
-  `type:root` issues; used here in place of the global `root-causes`).
+- Skills (`.claude/skills/`): `file-finding` (one issue per finding, or a comment on its
+  duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue) and
+  `root-causes` (five whys over the `needs-5whys` issues, filing `type:root` issues) replace the
+  global skills of the same name; `run-lantern` (run the app off the desktop, and prove it) is
+  Lantern's alone. The `ship` skill is the global one.
 - Agents (`.claude/agents/`): `design-reviewer`, the design review of CONTRIBUTING's step 6.

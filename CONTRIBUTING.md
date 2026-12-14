@@ -71,14 +71,16 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    behaviour (CI's release build, the `lantern-linux` or `lantern-windows` artifact, against
    main's, trying to break what the PR claims) and design (the repo's `design-reviewer`
    agent, `.claude/agents/design-reviewer.md`, against [ARCHITECTURE.md](ARCHITECTURE.md),
-   and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Their findings are sorted so:
+   and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Each reviewer reads the PR's
+   description and every comment on it, and sorts its findings so:
    - **About the PR**: a line it adds or changes, its title or description, or a behaviour it
      claims or changes, even when an older bug is what breaks it.
    - **Must-fix**: a finding about the PR where the PR breaks or doesn't deliver what it
      claims, makes anything worse than on `main` (a regression it introduces, however small),
      or can lose a user's data or work. It is fixed on the PR as new commits, at its cause:
      the rule it breaks, on every path that reaches it, not only the case the review saw. Or
-     it is shown wrong in a PR comment.
+     it is shown wrong in a PR comment. One that needs the owner's call goes to the owner,
+     and their answer is posted on the PR.
    - **Every other finding**, about the PR or not, is never fixed on the PR. It is filed as
      [Findings and root causes](#findings-and-root-causes) says, and listed in the PR's
      Findings line.
@@ -108,7 +110,7 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    severity, and a body that names the PR it came from, where it was seen and how to see it.
    Agents use the `file-finding` skill.
 2. **Five whys** run over every open `needs-5whys` issue when ten or more are open, and
-   before each release (agents: the `lantern-root-causes` skill). Each root cause becomes a
+   before each release (agents: the `root-causes` skill). Each root cause becomes a
    `type:root` issue, or a checkbox on an open one with the same cause, with an area and one
    `cause:` label (`scripts/labels.sh` says what each means). Its body holds the chain, the fix
    at the root, a small first step, and a checklist of the findings it explains. Each finding
