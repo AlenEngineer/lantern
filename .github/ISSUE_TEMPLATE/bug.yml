@@ -1,0 +1,46 @@
+name: Bug
+description: Lantern does something wrong, or not what the guide says it does.
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: The guide's words, if it says.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      placeholder: |
+        1. In Show, with the plan "Sunday" playing,
+        2. press PgDn on its PDF step...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Lantern version
+      description: The release, or for a build from source the commit (`git rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Linux with Hyprland, Linux on another desktop, Windows]
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: What Lantern printed
+      description: If you started it from a terminal, what it printed there around the problem.
+      render: text

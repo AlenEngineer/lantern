@@ -68,8 +68,8 @@ The full design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Linux builds are attached to each
 [release](https://github.com/AlenEngineer/lantern/releases). To build from
-source you need Rust 1.100 or newer, GStreamer (base, good, and `gst-libav`),
-and `pdftoppm` (poppler):
+source, install what the [operator guide](docs/GUIDE.md#run-the-app) lists,
+then:
 
 ```sh
 cargo build --release -p lantern-app -p lantern-web
@@ -82,9 +82,11 @@ in the [operator guide](docs/GUIDE.md).
 ## More
 
 - [docs/GUIDE.md](docs/GUIDE.md): using the app, configuring it, the phone remote.
-- [docs/ENGINE.md](docs/ENGINE.md): the engine alone, and embedding it.
+- [ARCHITECTURE.md](ARCHITECTURE.md#using-the-engine-on-its-own): the engine alone, and embedding it.
 - [docs/ROADMAP.md](docs/ROADMAP.md): what's planned next.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how a change gets merged, and how releases are made.
+- [AGENTS.md](AGENTS.md): where to find whether an idea is planned, decided or turned down,
+  for contributors and their agents.
 
 ## What you show, and the services it comes from
 
