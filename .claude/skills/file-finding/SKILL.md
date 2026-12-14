@@ -46,5 +46,6 @@ PR. For each finding:
    `scripts/labels.sh` hasn't been run: say so, don't make the label up.
 4. **List the issues** filed or commented on in the PR's Findings line.
 
-Never bundle findings in one issue, never fix one on the PR it came from, and never file one
-without its place (a file and line, or a screen): without one it is an opinion.
+Never bundle findings in one issue, handle non-must-fixes on the PR only as CONTRIBUTING's
+step 6 ("Every other finding") allows, and never file one without its place (a file and line,
+or a screen): without one it is an opinion.

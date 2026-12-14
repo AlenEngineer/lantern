@@ -30,6 +30,7 @@ An idea or feature decided against is closed as not planned with a one-line reas
 | Issues with no type yet | `gh issue list --search '-label:"type:bug" -label:"type:feature" -label:"type:finding" -label:"type:root"'` |
 | Bugs, features | `gh issue list --label type:bug`, `gh issue list --label type:feature` |
 | Findings waiting for five whys | `gh issue list --label needs-5whys` |
+| Findings parked for a repeating root | `gh issue list --label candidate-root` |
 | Root causes not ranked yet | `gh issue list --label type:root --search '-label:scheduled'` |
 | Root causes ranked (in the order of the [roadmap](docs/ROADMAP.md#root-causes)) | `gh issue list --label type:root --label scheduled` |
 | Findings closed into a root cause (each root's own are on its checklist) | `gh issue list --state closed --label rooted` |
@@ -102,12 +103,15 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      the rule it breaks, on every path that reaches it, not only the case the review saw. Or
      it is shown wrong in a PR comment. One that needs the owner's call goes to the owner,
      and their answer is posted on the PR.
-   - **Every other finding**, about the PR or not: small, localized should-fixes on lines the PR
-     itself adds or changes (a doc typo, a missing re-export, a one-line nit, splitting a helper
-     the PR just added) may be fixed alongside a must-fix round instead of being filed. Everything
-     else — wider refactors and anything outside the PR's new lines — is never fixed on the PR;
-     it is filed as [Findings and root causes](#findings-and-root-causes) says, and listed in the
-     PR's Findings line.
+   - **Every other finding**, about the PR or not: a small, localized non-must-fix on lines the
+     PR itself adds or changes (a doc typo, a missing re-export, a one-line nit, splitting a
+     helper the PR just added) may be fixed alongside a must-fix round instead of being filed,
+     and listed in the PR's Findings line as `fixed in round N: <one line>` so the class stays
+     visible. Only rounds that already have a must-fix do this, so a zero-must-fix round still
+     merges immediately. Everything else — wider refactors and anything outside the PR's new
+     lines — is never fixed on the PR; it is filed as
+     [Findings and root causes](#findings-and-root-causes) says, and listed in the PR's
+     Findings line.
    - **Rounds.** Round 1 reviews the whole PR. When a round has must-fixes, both reviews run
      again once they are dealt with. From round 2 a review checks that each earlier finding
      was dealt with, reviews the lines changed since the last round, and raises any must-fix
@@ -119,12 +123,13 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 7. **Merge** with a squash once CI is green and a round of both reviews has no must-fix. No
    one else has to approve it. The owner can say "hold" on any PR, and then it waits. Just
    before the merge, read the description once more so it promises nothing still to come, and
-   re-check every finding issue filed during this PR's earlier review rounds against the final
-   head: close any that later commits fixed (`not planned`, removing `needs-5whys`) and update
-   stale file/line references. Then whoever merges (for agents, the `ship` flow) fills in the
-   end of the description's Reviews section: how many rounds the reviews took, the time from
-   opened to merged, and the finding issues filed. It becomes the merged commit's message, so a
-   later five-whys pass can measure whether rounds converge.
+   re-check every finding issue filed or commented on during this PR's earlier review rounds
+   against the final head: close any that later commits fixed (`not planned`, removing
+   `needs-5whys`, commenting `Doesn't hold on main at <sha>: <what was checked>.`), and update
+   stale file/line references to the final head. Then whoever merges (for agents, the `ship`
+   flow) fills in the end of the description's Reviews section: how many rounds the reviews
+   took, the time from opened to merged, and the finding issues filed. It becomes the merged
+   commit's message, so a later five-whys pass can measure whether rounds converge.
 
 ## Findings and root causes
 
@@ -137,18 +142,26 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    and its scenario. A `reach:contrived` finding, one only constructed inputs reach, is not
    filed: the PR's Findings line lists it as "contrived, not filed". Agents use the
    `file-finding` skill.
-2. **Five whys** run over every open `needs-5whys` issue when ten or more are open, and
-   before each release (agents: the `root-causes` skill). First a triage gives each of them
-   a reach label, if it has none. A `reach:contrived` one is closed as not planned with
-   "Not reachable in use: <why>.", keeping its reach label and not `wontfix` (that is for
-   ideas decided against), and goes no further. Each repeating root cause — 3 or more findings,
-   or 2+ findings that include `sev:room` or `sev:operator` — becomes a `type:root` issue, or a
-   checkbox on an open one with the same cause, with an area and one `cause:` label
-   (`scripts/labels.sh` says what each means). A 1–2 finding `sev:dev` cause, or a single
-   undecided intent, stays open in `needs-5whys` with a comment naming the candidate cause until
-   it repeats. A root's body holds the chain, the fix at the root, a small first step, and a
-   checklist of the findings it explains. Each finding is then closed as a duplicate of its root,
-   with the `rooted` label, or closed with the reason it doesn't hold on `main`.
+2. **Five whys** run when ten or more `needs-5whys` issues are open, and before each release
+   (agents: the `root-causes` skill). A pass reads every open `needs-5whys` and `candidate-root`
+   issue together (the ten-issue trigger counts only `needs-5whys`). First a triage gives each
+   untriaged finding a reach label, if it has none. A `reach:contrived` one is closed as not
+   planned with "Not reachable in use: <why>.", keeping its reach label and not `wontfix` (that
+   is for ideas decided against), and goes no further.
+   - A finding explained by an **existing open `type:root`** is always added to its checklist.
+   - A **new `type:root`** built from finding issues (counting both `needs-5whys` and earlier
+     `candidate-root` findings) is filed when the cause repeats: **3 or more findings**, or
+     **2+ findings that include `sev:room` or `sev:operator`**. The bar applies only to new
+     roots built from finding issues; a `cause:process` root found from how the work went is
+     filed as before.
+   - **Any other cause** below that bar moves from `needs-5whys` to `candidate-root` with a
+     comment naming the candidate cause, so it does not re-trigger the ten-issue gate and is
+     re-checked in the next pass.
+   Each new `type:root` gets an area and one `cause:` label (`scripts/labels.sh` says what each
+   means); its body holds the chain, the fix at the root, a small first step, and a checklist
+   of the findings it explains. Each rooted finding is then closed as a duplicate of its root,
+   with the `rooted` label (removing `needs-5whys` or `candidate-root`), or closed with the
+   reason it doesn't hold on `main`.
 3. **Ranking.** Root causes are ranked in the [roadmap](docs/ROADMAP.md#root-causes), and
    labelled `scheduled` once there; the first is next. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
