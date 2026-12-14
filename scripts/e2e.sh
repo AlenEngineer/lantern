@@ -9,11 +9,14 @@
 # LANTERN_CONFIG names another config. It has a fresh home of its own,
 # <outdir>/home, so what it saves or caches (an export, a download, a
 # thumbnail) never lands in yours. Plans are saved in a fresh
-# <outdir>/data, or in E2E_DATA to share them between runs:
+# <outdir>/data, or in E2E_DATA to share them between runs. It still reaches
+# your session bus and your speakers, so run it through scripts/isolated.sh
+# (CONTRIBUTING.md, "Running Lantern off your desktop"):
 #
-#   scripts/e2e.sh scripts/e2e/plans.script ~/.cache/lantern/e2e/plans
-#   E2E_DATA=~/.cache/lantern/e2e/plans/data \
-#       scripts/e2e.sh scripts/e2e/reopen.script ~/.cache/lantern/e2e/reopen
+#   scripts/isolated.sh --keep -- sh -c \
+#       'E2E_COMPOSITOR=sway scripts/e2e.sh scripts/e2e/plans.script "$ISOLATED_RUN"/plans'
+#   scripts/isolated.sh --keep -- sh -c 'E2E_COMPOSITOR=sway \
+#       E2E_DATA=<the first run folder>/plans/data scripts/e2e.sh scripts/e2e/reopen.script "$ISOLATED_RUN"/reopen'
 #
 # E2E_COMPOSITOR picks where the app runs:
 #
@@ -28,7 +31,7 @@
 #   during runs. The stage window can also show on your own screen for a
 #   moment before it's moved to its headless one.
 #
-# Sound plays through your speakers on either.
+# Sound plays through your speakers on either, unless isolated.sh runs it.
 #
 # E2E_NO_BUILD=1 runs the binary already built, without building it first.
 # E2E_RECORD=1 grabs the stage's output all through the run into

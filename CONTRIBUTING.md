@@ -125,70 +125,41 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
 Lantern reaches the desktop through whatever environment it starts in: the Wayland display
 (its windows, the stage fullscreen), Hyprland (it reads and moves real outputs), the session
 bus (with a stage up it asks the desktop to stay awake and hold notifications), the sound
-output, and your own config, shows and cache. So the app, its tests and `scripts/e2e.sh`
-never run in the environment you, or an agent, were given. Every run below starts from this
-block, in the shell that runs it:
+output, and your own config, shows and cache. So the app, its tests and `scripts/e2e.sh` never
+run in the environment you, or an agent, were given. They run through `scripts/isolated.sh`:
 
-    run=~/.cache/lantern-run/<name>            # never /tmp: it is RAM
-    mkdir -p "$run"/home/.cache/gstreamer-1.0
-    cp ~/.cache/gstreamer-1.0/registry.*.bin "$run"/home/.cache/gstreamer-1.0/  # making it again takes 10 s
-    sink=$(pactl load-module module-null-sink sink_name=lantern_quiet)
-    unset HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK DISPLAY
-    export CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
-    export HOME=$run/home XDG_CONFIG_HOME=$run/home/.config XDG_DATA_HOME=$run/home/.local/share \
-        XDG_CACHE_HOME=$run/home/.cache XDG_STATE_HOME=$run/home/.local/state \
-        DBUS_SESSION_BUS_ADDRESS=unix:path=$run/no-bus \
-        PULSE_SINK=lantern_quiet \
-        WAYLAND_DISPLAY=<a sway of its own>
+    scripts/isolated.sh [--display headless|none] [--keep] -- <command...>
 
-Why each one:
-- `WAYLAND_DISPLAY` as given is your own screen: the windows would open there. `scripts/e2e.sh`
-  starts a headless sway of its own. By hand, start one first, with an empty config so none of
-  your own sway's autostarts run in it: `sway -c /dev/null` from your desktop opens in a window
-  you can watch and type into, and with `WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2
-  WLR_LIBINPUT_NO_DEVICES=1` in front, as e2e.sh runs it, nothing shows. Its socket is the
-  `wayland-N` it adds in `$XDG_RUNTIME_DIR`, and `swaymsg` reaches it with
-  `SWAYSOCK=$XDG_RUNTIME_DIR/sway-ipc.$UID.<its pid>.sock`.
-- `HYPRLAND_INSTANCE_SIGNATURE` set makes the app, and its tests, talk to the real Hyprland.
-- `DBUS_SESSION_BUS_ADDRESS` points at a path that doesn't exist. Unset is not enough: zbus then
-  falls back to `$XDG_RUNTIME_DIR/bus`, the real bus. A private bus (`dbus-run-session`) works
-  too, but one with service dirs starts desktop services that outlive it.
-- `PULSE_SINK` plays the sound into the null sink, so none comes out of the speakers.
-- `HOME` and the `XDG_*` folders: a run writes shows, settings, thumbnails and downloads, and at
-  start it deletes cached YouTube videos unused for 30 days. `CARGO_HOME` and `RUSTUP_HOME`
-  keep cargo finding its toolchain once `HOME` has moved.
+It gives the command a home, a bus that isn't there, a null sink for the sound and, with
+`--display headless`, a headless sway with a stage and a dashboard output (the default, `none`,
+is no display at all). After the command it proves the run stayed off: your own Lantern folders
+are unchanged, and no `app.log` in the run folder says the app reached a session bus (it logs
+the outcome once, when the projector is first in use). It exits 3 when the proof fails, and
+keeps the run folder. Its header says what each setting is for, and is the one place they are
+written.
+
+Still yours inside it: `XDG_RUNTIME_DIR`, `TMPDIR`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP`,
+`LANTERN_CONFIG` if you set one, and, with the remote turned on, the network and port 7373.
 
 `lantern` takes no arguments: `lantern --version`, or any argument, starts the full app.
 
-**Proof**, before trusting a run:
-- Put something on the stage, then read the app's log: `desktop: no session bus` (or, on a
-  private bus, `desktop: Awake can't be held here: …`). The bus is first asked when the stage
-  opens, so a run that never puts anything on stage never logs either line.
-- The windows are on that sway (`swaymsg -t get_tree`, with its `SWAYSOCK`, lists them), and
-  nothing new showed on your screen.
-- `~/.local/share/lantern`, `~/.config/lantern` and `~/.cache/lantern` in your real home have
-  the same listing and mtimes as before the run.
-
-**When done**, stop the app and the sway, `pactl unload-module "$sink"`, kill any private bus
-you started and what it started, and delete `$run`. Keep the logs of anything you couldn't
-explain, and say where they are.
-
-**Tests.** `cargo test -p lantern-app`, or `--workspace`, which includes it, runs from the
-block: the app's test build never asks the bus, but its tests read Hyprland's outputs, and the
-stage's cache and the phone's data folder come from the environment.
+**Tests.** `scripts/isolated.sh -- cargo test -p lantern-app` (or `--workspace`): the app's test
+build never asks the bus, but its tests read Hyprland's outputs, and the stage's cache and the
+phone's data folder come from the environment.
 
 **Scripted.** `scripts/e2e.sh <script> <outdir>` builds the app, runs it on two headless
 outputs, follows a script from `scripts/e2e/` and screenshots both windows at every `shot`;
 its header says the rest, and the options. It gives the app a home and a display of its own,
 but passes the bus and the sound output through, and without sway it quietly uses your
-Hyprland. So it runs from the block, with sway forced:
+Hyprland. So it runs through `isolated.sh`, with sway forced:
 
-    E2E_COMPOSITOR=sway scripts/e2e.sh scripts/e2e/dashboard.script "$run"/e2e/dashboard
+    scripts/isolated.sh --keep -- sh -c \
+        'E2E_COMPOSITOR=sway scripts/e2e.sh scripts/e2e/dashboard.script "$ISOLATED_RUN"/e2e/dashboard'
 
 A prebuilt binary, such as CI's `lantern-linux` artifact, runs with
 `E2E_NO_BUILD=1 E2E_RELEASE=1`, its binaries in `<dir>/release/` (made executable again:
 artifacts lose the bit), and `CARGO_TARGET_DIR=<dir>`. Then read `<outdir>/app.log` and the
-screenshots as the proof says.
+screenshots; `isolated.sh` checks the log's bus line itself.
 
 `basic`, `media`, `library`, `dashboard`, `launcher`, `plans`, `timer`, `settings` (run it with
 `LANTERN_CONFIG` pointing at a copy: it saves), `youtube-official`, `youtube` and `online`
@@ -211,9 +182,14 @@ script that passes still proves what you meant:
 - The stage window stays on the dashboard's output until the first `shot` moves it, so timings
   before the first shot (a first picture, a sound start) are the harness's, not the app's.
 
-**By hand.** Keys, focus and timing are checked with real keys: launch `target/debug/lantern`
-from the block, with `LANTERN_CONFIG=scripts/e2e/config.toml` for the scripts' library, in a
-sway you can see. Agents drive it with the `run-lantern` skill.
+**By hand.** Keys, focus and timing are checked with real keys:
+
+    scripts/isolated.sh --display headless --keep -- sh -c 'echo $$ >"$ISOLATED_RUN/app.pid"
+        LANTERN_CONFIG=scripts/e2e/config.toml exec target/debug/lantern 2>"$ISOLATED_RUN/app.log"'
+
+`LANTERN_CONFIG` gives it the scripts' library. Other shells drive it after sourcing
+`$ISOLATED_RUN/env.sh`, and stop it with `kill $(cat "$ISOLATED_RUN/app.pid")`; agents do so
+with the `run-lantern` skill.
 
 ## Releasing
 
