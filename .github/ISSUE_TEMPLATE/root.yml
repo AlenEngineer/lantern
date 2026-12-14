@@ -38,18 +38,21 @@ body:
       value: "- [ ] #"
     validations:
       required: true
+  # A dropdown needs its options written out: GitHub can't read scripts/labels.sh. These copy
+  # its cause: and area: lines; change them together
+  # (scripts/check-labels.sh fails when they differ).
   - type: dropdown
     id: cause
     attributes:
       label: Kind of cause
-      description: Its label is added when the issue is triaged.
+      description: What each kind means is in scripts/labels.sh. Its label is added when the issue is triaged.
       options:
-        - "cause:no-owner: no single owner for a state or a decision"
-        - "cause:rule-duplicated: one rule written in several places"
-        - "cause:unstated-assumption: an assumption never written down"
-        - "cause:unbounded-dependency: a dependency whose time or cost has no bound"
-        - "cause:harness-blind: the checks can't see it"
-        - "cause:process: how the work is done"
+        - cause:no-owner
+        - cause:rule-duplicated
+        - cause:unstated-assumption
+        - cause:unbounded-dependency
+        - cause:harness-blind
+        - cause:process
     validations:
       required: true
   - type: dropdown

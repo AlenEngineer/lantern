@@ -1,13 +1,15 @@
 ---
-name: lantern-root-causes
-description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap. Use in the Lantern repo when ten or more needs-5whys issues are open, before a release, or for "five whys" or /root-causes here. It runs the generic root-causes method with Lantern's inputs, labels and outputs.
+name: root-causes
+description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap. Use in the Lantern repo when ten or more needs-5whys issues are open, before a release, or for "five whys" or /root-causes here. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
 ---
 
 # Root causes, for Lantern
 
-CONTRIBUTING.md, "Findings and root causes", says when this runs and what it leaves behind. The
-method is the user-level `root-causes` skill (`~/.claude/skills/root-causes`): five whys per
-finding, an investigator per slice, one synthesis. Where it isn't installed: for each finding,
+CONTRIBUTING.md, "Findings and root causes", says when this runs and what it leaves behind.
+Where this and the global `root-causes` skill differ, this one holds. For the method itself (five
+whys per finding, an investigator per slice, one synthesis), use the global skill's steps 2-4
+(`~/.claude/skills/root-causes/SKILL.md`), not its own pointer back here. Where it isn't
+installed: for each finding,
 first confirm it still holds on `main`, then ask why from what someone sees, answering from
 the code, `git log -S`, blame and PR discussions, until a cause that, fixed, prevents the whole
 class; say how sure each answer is. This skill replaces the method's gathering of findings and
@@ -20,8 +22,8 @@ its "Report and persist".
   names the PR it came from, where it is and how to see it.
 - The roots already known, so the findings they explain go to them:
   `gh issue list --label type:root --state all`.
-- The severity, for ranking, from each finding's label: `sev:room` 3, `sev:operator` 2,
-  `sev:dev` 1. A root's score is the sum over its findings.
+- The severity, for ranking, from each finding's `sev:` label (`scripts/labels.sh` says what
+  each means), scored as CONTRIBUTING.md, "Findings and root causes", step 3 says.
 
 ## Out
 
@@ -36,8 +38,8 @@ say so.
       gh issue create --title "<the cause, in plain words>" --label type:root \
           --label cause:<one> --label area:<each> --body-file <file>
 
-  One cause label, the closest: `no-owner`, `rule-duplicated`, `unstated-assumption`,
-  `unbounded-dependency`, `harness-blind` or `process`.
+  One cause label, the closest of the `cause:` labels in `scripts/labels.sh`; the areas are
+  its `area:` labels.
 - **Each finding a root explains:** closed as a duplicate of the root, so GitHub links the two
   and nobody reads it as fixed:
 
@@ -48,5 +50,6 @@ say so.
   "Doesn't hold on main at <sha>: <what was checked>."`, and `needs-5whys` removed.
 - **A finding whose chain ran out of evidence:** left open with `needs-5whys`, and a comment
   saying what is missing.
-- **The ranking:** the new roots go into `docs/ROADMAP.md`'s "Root causes" by score, in a docs
-  PR, and are labelled `scheduled` once it merges.
+- **The ranking:** the new roots go into `docs/ROADMAP.md`'s "Root causes", ranked as
+  CONTRIBUTING.md, "Findings and root causes", step 3 says, in a docs PR, and are labelled
+  `scheduled` once it merges.

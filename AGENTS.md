@@ -37,8 +37,11 @@ the talk about them, live in `type:feature` issues.
 
 ## In this repo
 
-- Skills (`.claude/skills/`): `run-lantern` (run the app off the desktop, and prove it),
-  `file-finding` (one issue per finding, or a comment on its duplicate), `propose-idea` (is it
-  planned, decided or turned down; then a feature issue), `lantern-root-causes` (five whys over
-  the `needs-5whys` issues, filing `type:root` issues).
+- Skills (`.claude/skills/`): `file-finding` (one issue per finding, or a comment on its
+  duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue) and
+  `root-causes` (five whys over the `needs-5whys` issues, filing `type:root` issues) are the ones
+  to follow here. Claude Code runs a personal skill before a project skill of the same name, so
+  the global skills of these names read the repo's copy first; an older global copy that
+  doesn't, read the repo's by hand. `run-lantern` (run the app off the desktop, and prove it) is
+  Lantern's alone. The `ship` skill is the global one.
 - Agents (`.claude/agents/`): `design-reviewer`, the design review of CONTRIBUTING's step 6.

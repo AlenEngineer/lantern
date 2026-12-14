@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/release-check.sh, scripts/release.sh's one root fix per
-# release and scripts/check-changelog.sh on small made-up changelogs and
-# changes, without the network. CI runs it.
+# release (scripts/release-root-check.sh) and scripts/check-changelog.sh on
+# small made-up changelogs and changes, without the network. CI runs it.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
@@ -37,7 +37,7 @@ expect "a version below the last tag fails" "fail" "$(release 0.2.9 $'## [0.2.9]
 # a cargo with nothing to update stands in for cargo.
 rs=$dir/rs
 mkdir -p "$rs/scripts" "$dir/fake"
-cp "$repo/scripts/release.sh" "$repo/scripts/release-check.sh" "$rs/scripts/"
+cp "$repo"/scripts/{release,release-check,release-root-check}.sh "$rs/scripts/"
 printf '#!/bin/sh\ncat "%s/fake/roots"\n' "$dir" >"$dir/fake/gh"
 printf '#!/bin/sh\n' >"$dir/fake/cargo"
 chmod +x "$dir/fake/gh" "$dir/fake/cargo"
@@ -65,9 +65,11 @@ expect "no root cause fixed since the last tag refuses" refused "$(released '' 0
 expect "a root cause fixed is named in the release commit" \
     $'chore(release): v0.4.0\n\nRoot causes fixed since v0.3.0:\n- #480 One rule, one owner' \
     "$(released '- #480 One rule, one owner' 0.4.0)"
-expect "--urgent releases with none, and says why" \
+expect "--urgent releases with none, and says why, trimmed" \
     $'chore(release): v0.4.0\n\nUrgent, with no root cause fixed since v0.3.0: the stage goes black' \
-    "$(released '' 0.4.0 --urgent 'the stage goes black')"
+    "$(released '' 0.4.0 --urgent '  the stage goes black ')"
+# With a root to fall back on, so a blank reason taken as no --urgent would release.
+expect "--urgent with a blank reason refuses" refused "$(released '- #480 One rule, one owner' 0.4.0 --urgent '   ')"
 
 changelog() { # BODY: the Unreleased section's contents
     printf '# Changelog\n\n## [Unreleased]\n\n%s\n\n## [0.3.0] - 2026-11-13\n\n### Added\n\n- Old.\n' "$1" >"$dir/CHANGELOG.md"

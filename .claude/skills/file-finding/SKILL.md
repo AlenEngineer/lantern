@@ -1,12 +1,13 @@
 ---
 name: file-finding
-description: File a Lantern finding that isn't a must-fix - from a review, an agent's run, or anything noticed in passing - as its own issue, or as a comment on the open issue it duplicates. Use after a review round lists should-fixes or "everything else", or whenever you see a problem you won't fix in the change at hand.
+description: File a Lantern finding that isn't a must-fix - from a review, an agent's run, or anything noticed in passing - as its own issue, or as a comment on the open issue it duplicates. Use after a review round lists findings that aren't must-fixes, or whenever you see a problem you won't fix in the change at hand. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
 ---
 
 # File a finding
 
-One finding, one issue (CONTRIBUTING.md, "Findings and root causes"). A must-fix is never
-filed: it is fixed on its PR. For each finding:
+One finding, one issue. `CONTRIBUTING.md` ("Findings and root causes") has the rules, and
+`scripts/labels.sh` the labels: read both first. A must-fix is never filed: it is fixed on its
+PR. For each finding:
 
 1. **Say it in one line**, as someone sees it: what is wrong, and where.
 2. **Search the open issues**, with two or three of its most distinctive words, then by area:
@@ -17,7 +18,8 @@ filed: it is fixed on its PR. For each finding:
    Read the likely ones. A finding already filed gets a comment on that issue with what is
    new (the PR it came from, where it was seen this time, how to see it), not a second issue.
    A closed issue that matches is linked from the new one: "seen again after #N".
-3. **Otherwise file it**, with the finding form's sections, so a five-whys pass can read it:
+3. **Otherwise file it**, with the finding form's sections
+   (`.github/ISSUE_TEMPLATE/finding.yml`), so a five-whys pass can read it:
 
        gh issue create --title "<what's wrong, as someone sees it>" \
            --label type:finding --label needs-5whys --label area:<one> --label sev:<one> \
@@ -34,9 +36,9 @@ filed: it is fixed on its PR. For each finding:
        ### How to see it
        A command, the steps, or a test.
 
-   The severity is CONTRIBUTING's `sev:room`, `sev:operator` or `sev:dev`; the area, the
-   closest one. A label gh can't find means `scripts/labels.sh` hasn't been run: say so,
-   don't make the label up.
+   The severity is the `sev:` label in `scripts/labels.sh` whose meaning fits; the area, the
+   closest `area:` label there. A label gh can't find means `scripts/labels.sh` hasn't been
+   run: say so, don't make the label up.
 4. **List the issues** filed or commented on in the PR's Findings line.
 
 Never bundle findings in one issue, never fix one on the PR it came from, and never file one

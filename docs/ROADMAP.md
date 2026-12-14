@@ -13,8 +13,8 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-The first fourteen are from #477, ranked by score: the sum of their findings' severities, as
-the `lantern-root-causes` skill ranks them.
+The first fourteen are from #477, ranked by score (the sum of their findings' severities),
+ties broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
 1. #480: Keyboard focus and key routing have no owner
 2. #481: A fact several screens need has no query, so each reader works it out its own way
@@ -31,7 +31,7 @@ the `lantern-root-causes` skill ranks them.
 13. #492: The app reaches the session bus, Hyprland and real data by default; isolation is opt-in
 14. #493: No test or script enters through the operator's keyboard and widgets
 
-How the work is done (`cause:process`), after those:
+How the work is done (`cause:process`), with no scored findings, so after those:
 
 15. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path
 16. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it

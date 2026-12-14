@@ -123,7 +123,8 @@ jobs:
 
   # A PR that sets a new version (a release PR, scripts/release.sh) gives
   # CHANGELOG.md its section and goes up from the last tag; merging it
-  # releases (release.yml). Any other PR passes.
+  # releases (release.yml). Any other PR passes. The issue forms' dropdowns
+  # copy scripts/labels.sh, and check-labels.sh fails when they drift.
   release-check:
     name: release check
     if: github.event_name == 'pull_request'
@@ -133,6 +134,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: scripts/release-check.sh
+      - run: scripts/check-labels.sh
 
   # The one check the main-branch ruleset requires: it passes only when every
   # job above passed or was skipped (the PR-only jobs, on a push to main).
