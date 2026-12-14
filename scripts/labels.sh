@@ -62,7 +62,7 @@ area:remote|bfd4f2|The phone remote||crates/remote/* crates/app/src/phone.rs cra
 area:sources|bfd4f2|Sources: folders, Bibles, links, clocks, text, YouTube and image search||sources/* crates/resource/* crates/app/src/library/* crates/app/src/own.rs crates/app/src/config.rs crates/app/src/settings.rs crates/app/src/handlers/settings.rs crates/app/src/handlers/shelf.rs
 area:harness|bfd4f2|scripts/e2e.sh, its scripts and the tests' helpers||scripts/e2e.sh scripts/e2e/* scripts/isolated.sh scripts/windows/shot.* crates/app/src/script.rs crates/app/src/handlers/script_driver.rs .claude/skills/run-lantern/*
 area:ui|bfd4f2|The shared widgets, theme, fonts and renderer patch||crates/ui/* crates/app/src/ui/* crates/app/fonts/* vendor/*
-area:docs|bfd4f2|The docs, the skills and the agents||README.md AGENTS.md CLAUDE.md CONTRIBUTING.md ARCHITECTURE.md docs/* .claude/* .github/ISSUE_TEMPLATE/* .github/pull_request_template.md scripts/labels.sh scripts/check-labels.sh scripts/areas.sh crates/engine/examples/*
+area:docs|bfd4f2|The docs, the skills and the agents||README.md AGENTS.md CLAUDE.md CONTRIBUTING.md ARCHITECTURE.md docs/* .claude/* .agents/* scripts/antigravity-agents.sh .github/ISSUE_TEMPLATE/* .github/pull_request_template.md scripts/labels.sh scripts/check-labels.sh scripts/areas.sh crates/engine/examples/*
 area:release|bfd4f2|Releasing, CI and the changelog||.github/workflows/* .github/actions/* scripts/release.sh scripts/release-check.sh scripts/release-root-check.sh scripts/test-release.sh scripts/check-changelog.sh scripts/changelog-draft.sh scripts/windows/* Cargo.toml
 
 # The root Cargo.toml is in release: a release PR sets the version there, and
