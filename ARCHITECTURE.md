@@ -78,7 +78,7 @@ other lantern crate: the app tells it what to show and what a command does.
 `web` links neither the engine nor the app, only `web-protocol` and `link`.
 
 How to run it is in the [operator guide](docs/GUIDE.md), how to embed the
-engine without the app in [docs/ENGINE.md](docs/ENGINE.md), and what is
+engine without the app [below](#using-the-engine-on-its-own), and what is
 planned in the [roadmap](docs/ROADMAP.md).
 
 ## Core concepts
@@ -712,6 +712,57 @@ These are short ADRs. Add new ones at the end.
     controls on glass have nothing under them. Glass over a picture it is
     handed (`Glass::new`, the stage's lower third) needs none of this.
 
+## Using the engine on its own
+
+The engine is the part of Lantern a UI embeds: sources, search, plans and
+the stage model, with no window of its own. The desktop app is one front
+end for it; see the [operator guide](docs/GUIDE.md) for that.
+
+### Try the engine alone
+
+```sh
+cargo test --workspace --exclude lantern-app  # the app's tests: CONTRIBUTING.md, "Running Lantern off your desktop"
+cargo run -p lantern-engine --example demo -- ~/Music ~/Videos ~/Pictures
+cargo run -p lantern-engine --example demo -- --bible es:sources/bible/fixtures/sample.tsv ~/Music
+```
+
+The demo is a small terminal "dashboard". A background thread acts as the
+stage window and prints what the audience would see. Type a word to search,
+paste a YouTube link, or type a reference like `jn 3 16-17`. Then try
+`:pre 0`, `:take`, `:add 0`, `:n`, `:plan`, or `:help` for everything else.
+
+#### Bible translations
+
+No translation text is bundled, because most modern translations are
+copyrighted. Use a file you're allowed to use: Reina-Valera 1909 and the King
+James Version are public domain. The source reads a JSON layout (an array of
+66 books, each with `chapters`) and a simple TSV (`book⇥chapter⇥verse⇥text`).
+See the `lantern-source-bible` crate docs. `sources/bible/fixtures/sample.tsv`
+has a handful of verses to play with.
+
+### Embedding it
+
+```rust
+use std::sync::Arc;
+use lantern_engine::{Engine, Query, SourceId};
+use lantern_source_local::{Folder, LocalSource};
+
+let engine = Arc::new(Engine::new());
+engine.add_source(
+    LocalSource::new(SourceId::new("local")?, "Media")
+        .with_folder(Folder::new("/media/church/Videos"))
+        .with_folder(Folder::new("/media/church/Music").labeled("Música")),
+)?;
+engine.reindex();
+
+let feed = engine.subscribe(); // the stage window starts from feed.state
+
+let hits = engine.search_index(&Query::new("cancion"));
+engine.preview(hits[0].resource.clone()); // operator checks it
+engine.take();                            // audience sees it
+engine.next();                            // next stanza or next step
+```
+
 ## Writing a new source
 
 1. Create `sources/<name>/` with a crate named `lantern-source-<name>`
@@ -729,6 +780,45 @@ These are short ADRs. Add new ones at the end.
    configured.
 6. Add unit tests that need no network. Put network tests behind
    `#[ignore]`.
+
+## Glossary
+
+The words the code, the docs and the issues use, with the old names still found in issues
+and the changelog.
+
+- **Operator**: the person running the screen. **The room**: the audience.
+- **Dashboard**: the operator's window. **Stage**: the audience's fullscreen window, on the
+  projector.
+- **Program** and **preview**: what the room sees, and what the operator has lined up. To
+  **take** moves the preview to program; to **line up** puts something in the preview, for a
+  second Enter to show.
+- **Resource**: anything that can go on stage. A **source** finds resources; a **bang** (`!b`,
+  `!yt`) searches one source.
+- **Plan**: an ordered list of steps made ahead; a **template** is a plan new ones start from.
+  A **step** shows something, is a **live slot** (filled by a search on the spot), goes black
+  or is a note. A **section** is a heading over steps, with a time budget. **Standby** (the
+  shelf) holds things kept ready outside the plan's order.
+- **Plan mode** and **Show mode**: Plan makes plans and puts nothing on the projector; Show
+  is in front of people. **Run** and **Live** were two modes for that until #423 made them
+  one, Show: Run for a plan, Live for looking things up.
+- **Show**, or **service**: one performance, kept as the append-only log it is folded from
+  (ADR 11). Show mode always runs one, of a plan or of none. **Pick up**: put back what was on
+  after a crash cut a show short.
+- **`Run`** (in the engine): the plan as prepared, its show, and the **session** that walks it,
+  which keeps the place, loop rounds, the seed of drawn orders and undo.
+- **The spine**: Show mode's screen since #424, the plan down the middle with what is on, what
+  the next press does and the way back.
+- **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step joined
+  to the next moves on when its time is up or what it plays has ended.
+- **Detour**: something shown off the plan. **Back to the plan** returns to where the plan was
+  left, frame and point included.
+- **Blackout**: the stage black, without forgetting what is on. **Clear**: what is on taken off.
+- **Scene**: one thing on stage, with an id of its own. A **frame** is one of its slides, pages,
+  verses or stanzas.
+- **Look**: the stage's background and how its text is set. **Layout**: what is seen and where:
+  alone, beside a second thing, or over a band across its foot (a **lower third**).
+- **Rehearse**: walk a plan or a section on a clock of its own, with nothing on the projector.
+  **Fill**: let Lantern choose things to fill a section's time or count.
 
 ## Future work
 

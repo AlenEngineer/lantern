@@ -82,7 +82,7 @@ in the [operator guide](docs/GUIDE.md).
 ## More
 
 - [docs/GUIDE.md](docs/GUIDE.md): using the app, configuring it, the phone remote.
-- [docs/ENGINE.md](docs/ENGINE.md): the engine alone, and embedding it.
+- [ARCHITECTURE.md](ARCHITECTURE.md#using-the-engine-on-its-own): the engine alone, and embedding it.
 - [docs/ROADMAP.md](docs/ROADMAP.md): what's planned next.
 - [CONTRIBUTING.md](CONTRIBUTING.md): how a change gets merged, and how releases are made.
 

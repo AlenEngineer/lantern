@@ -1,8 +1,8 @@
 # Lantern operator guide
 
 How to install, run and configure the Lantern desktop app. The
-[README](../README.md) is the short version; the engine on its own is in
-[ENGINE.md](ENGINE.md), and the design in [ARCHITECTURE.md](../ARCHITECTURE.md).
+[README](../README.md) is the short version; the design, and the engine on its
+own, are in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Run the app
 
