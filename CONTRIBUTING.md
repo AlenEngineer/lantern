@@ -134,8 +134,9 @@ It gives the command a home, a bus that isn't there, a null sink for the sound a
 `--display headless`, a headless sway with a stage and a dashboard output (the default, `none`,
 is no display at all). After the command it proves the run stayed off: your own Lantern folders
 are unchanged, and no `app.log` in the run folder says the app reached a session bus (it logs
-each time it asks, whenever the projector is in use). It exits 3 when the proof fails, and keeps the run folder. Its
-header says what each setting is for, and is the one place they are written.
+the outcome once, when the projector is first in use). It exits 3 when the proof fails, and
+keeps the run folder. Its header says what each setting is for, and is the one place they are
+written.
 
 Still yours inside it: `XDG_RUNTIME_DIR`, `TMPDIR`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP`,
 `LANTERN_CONFIG` if you set one, and, with the remote turned on, the network and port 7373.

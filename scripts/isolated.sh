@@ -36,10 +36,13 @@
 #   the same files, sizes and mtimes as before. A Lantern of yours running
 #   meanwhile, or anything else writing there, changes them too.
 # - no app.log in the run folder says the app reached a session bus. The app
-#   logs the outcome each time it asks (`desktop: no session bus` or
-#   `desktop: on a session bus`), which is whenever the projector is in use,
-#   stage window open or not. Write the app's log there to have it checked,
-#   as above.
+#   logs the outcome once, the first time it asks (`desktop: no session bus`
+#   or `desktop: on a session bus`): when the projector is first in use,
+#   stage window open or not. A log whose stage opened with neither line,
+#   from a build older than that line, fails too. Write the app's log there
+#   to have it checked, as above.
+# - nothing the command started is left running: what is gets stopped
+#   before the proof.
 #
 # $ISOLATED_RUN/env.sh sets the same environment in another shell: to drive
 # the app with wtype, swaymsg or grim while the command runs, as the
@@ -200,9 +203,10 @@ done >"$run/env.sh"
 
 echo "isolated: in $run, display $display ($wayland), sound to $sink" >&2
 # A signal to this script ends the command, and the proof still runs. The
-# command runs in the background so the trap can pass the signal on; its
-# input stays this script's.
-env "${isolated[@]}" "$@" <&0 &
+# command runs in the background, so the trap can pass the signal on, but
+# with Ctrl-C and its input as in the foreground: bash would have it ignore
+# SIGINT and SIGQUIT, and everything it starts would inherit that.
+env --default-signal=INT,QUIT "${isolated[@]}" "$@" <&0 &
 child=$!
 trap 'kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
 status=0
@@ -211,7 +215,32 @@ while true; do
     # wait returns early when a trapped signal arrives; the child may still be running.
     kill -0 "$child" 2>/dev/null || break
 done
-trap - HUP INT TERM
+trap : HUP INT TERM # the proof runs to its end
+
+# What the command started and left running still runs in the run's
+# environment, after its sink and sway go: every process carrying this run's
+# ISOLATED_RUN is stopped before the proof.
+left() {
+    local environ pid
+    for environ in /proc/[0-9]*/environ; do
+        pid=${environ#/proc/}
+        pid=${pid%/environ}
+        [[ $pid != "$sway" ]] || continue
+        grep -qzx "ISOLATED_RUN=$run" "$environ" 2>/dev/null && echo "$pid"
+    done
+    return 0
+}
+mapfile -t stray < <(left)
+if ((${#stray[@]})); then
+    echo "isolated: stopping what the command left running: ${stray[*]}" >&2
+    kill -TERM "${stray[@]}" 2>/dev/null || true
+    for _ in $(seq 30); do
+        mapfile -t stray < <(left)
+        ((${#stray[@]})) || break
+        sleep 0.1
+    done
+    if ((${#stray[@]})); then kill -KILL "${stray[@]}" 2>/dev/null || true; fi
+fi
 
 held=1
 listing >"$run/after"
@@ -229,6 +258,10 @@ while IFS= read -r -d '' log; do
         held=
     elif grep -q 'desktop: no session bus' "$log"; then
         echo "isolated: $log: the app asked for the session bus and found none" >&2
+    elif grep -q 'stage: the window opens' "$log"; then
+        # With the stage up the app asks; a build from before it logged a bus it reached says nothing.
+        echo "isolated: PROOF FAILED: $log: the stage opened, but the log doesn't say what the bus answered" >&2
+        held=
     else
         echo "isolated: $log: the app never asked for the session bus" >&2
     fi
