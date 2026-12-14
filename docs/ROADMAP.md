@@ -13,7 +13,29 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-None is filed as its own issue yet: #477 ranks the first fourteen.
+The first fourteen are from #477, ranked by score: the sum of their findings' severities, as
+the `lantern-root-causes` skill ranks them.
+
+1. #480: Keyboard focus and key routing have no owner
+2. #481: A fact several screens need has no query, so each reader works it out its own way
+3. #482: Going on by itself has no operation of its own; it borrows the operator's Next
+4. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF
+5. #484: The show log is the authority, but copies kept beside it are bridged case by case
+6. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary
+7. #486: The layer that keeps a rule is optional, so most code takes the raw path around it
+8. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes
+9. #488: What must happen when something changes is written at each call site, not tied to the change
+10. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner
+11. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it
+12. #491: No one place decides which show to offer after a crash
+13. #492: The app reaches the session bus, Hyprland and real data by default; isolation is opt-in
+14. #493: No test or script enters through the operator's keyboard and widgets
+
+How the work is done (`cause:process`), after those:
+
+15. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path
+16. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
+17. #506: Run cleanup deletes the logs of something nobody has explained, and the quit path logs too little to place a stall
 
 ## Stage appearance
 
