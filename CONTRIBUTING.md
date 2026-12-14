@@ -102,9 +102,12 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      the rule it breaks, on every path that reaches it, not only the case the review saw. Or
      it is shown wrong in a PR comment. One that needs the owner's call goes to the owner,
      and their answer is posted on the PR.
-   - **Every other finding**, about the PR or not, is never fixed on the PR. It is filed as
-     [Findings and root causes](#findings-and-root-causes) says, and listed in the PR's
-     Findings line.
+   - **Every other finding**, about the PR or not: small, localized should-fixes on lines the PR
+     itself adds or changes (a doc typo, a missing re-export, a one-line nit, splitting a helper
+     the PR just added) may be fixed alongside a must-fix round instead of being filed. Everything
+     else — wider refactors and anything outside the PR's new lines — is never fixed on the PR;
+     it is filed as [Findings and root causes](#findings-and-root-causes) says, and listed in the
+     PR's Findings line.
    - **Rounds.** Round 1 reviews the whole PR. When a round has must-fixes, both reviews run
      again once they are dealt with. From round 2 a review checks that each earlier finding
      was dealt with, reviews the lines changed since the last round, and raises any must-fix
@@ -115,11 +118,13 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    reports a conflict, so after another PR merges, check this one's mergeability on GitHub.
 7. **Merge** with a squash once CI is green and a round of both reviews has no must-fix. No
    one else has to approve it. The owner can say "hold" on any PR, and then it waits. Just
-   before the merge, read the description once more: it promises nothing still to come. Then
-   whoever merges (for agents, the `ship` flow) fills in the end of the description's Reviews
-   section: how many rounds the reviews took, the time from opened to merged, and the finding
-   issues filed. It becomes the merged commit's message, so a later five-whys pass can measure
-   whether rounds converge.
+   before the merge, read the description once more so it promises nothing still to come, and
+   re-check every finding issue filed during this PR's earlier review rounds against the final
+   head: close any that later commits fixed (`not planned`, removing `needs-5whys`) and update
+   stale file/line references. Then whoever merges (for agents, the `ship` flow) fills in the
+   end of the description's Reviews section: how many rounds the reviews took, the time from
+   opened to merged, and the finding issues filed. It becomes the merged commit's message, so a
+   later five-whys pass can measure whether rounds converge.
 
 ## Findings and root causes
 
@@ -136,12 +141,14 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    before each release (agents: the `root-causes` skill). First a triage gives each of them
    a reach label, if it has none. A `reach:contrived` one is closed as not planned with
    "Not reachable in use: <why>.", keeping its reach label and not `wontfix` (that is for
-   ideas decided against), and goes no further. Each root cause
-   becomes a `type:root` issue, or a checkbox on an open one with the same cause, with an area
-   and one `cause:` label (`scripts/labels.sh` says what each means). Its body holds the chain,
-   the fix at the root, a small first step, and a checklist of the findings it explains. Each
-   finding is then closed as a duplicate of its root, with the `rooted` label, or closed with
-   the reason it doesn't hold on `main`.
+   ideas decided against), and goes no further. Each repeating root cause — 3 or more findings,
+   or 2+ findings that include `sev:room` or `sev:operator` — becomes a `type:root` issue, or a
+   checkbox on an open one with the same cause, with an area and one `cause:` label
+   (`scripts/labels.sh` says what each means). A 1–2 finding `sev:dev` cause, or a single
+   undecided intent, stays open in `needs-5whys` with a comment naming the candidate cause until
+   it repeats. A root's body holds the chain, the fix at the root, a small first step, and a
+   checklist of the findings it explains. Each finding is then closed as a duplicate of its root,
+   with the `rooted` label, or closed with the reason it doesn't hold on `main`.
 3. **Ranking.** Root causes are ranked in the [roadmap](docs/ROADMAP.md#root-causes), and
    labelled `scheduled` once there; the first is next. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the

@@ -18,10 +18,11 @@ its "Report and persist".
 ## In
 
 - The findings: every open `needs-5whys` issue, one finding each
-  (`gh issue list --label needs-5whys --limit 200 --json number,title,body,labels`). Its body
+  (`gh issue list --label needs-5whys --limit 500 --json number,title,body,labels`). Its body
   names the PR it came from, where it is and how to see it.
 - The roots already known, so the findings they explain go to them:
-  `gh issue list --label type:root --state all`.
+  `gh issue list --label type:root --state all --limit 500 --json number,title,body,labels,state`
+  (write full bodies locally, never truncated, so slices see every existing checklist line).
 - The severity and the reach, for ranking, from each finding's `sev:` and `reach:` labels
   (`scripts/labels.sh` says what each means), scored as CONTRIBUTING.md, "Findings and root
   causes", step 3 says.
@@ -48,8 +49,12 @@ say so.
 
 - **A root already filed:** add the new findings to its checklist (`gh issue edit R
   --body-file <file>`), and comment with the links its chain gained.
-- **A new root:** one issue each, with the root form's sections (the chain, the fix at the
-  root, a first step, and the findings it explains as `- [ ] #N one line`):
+- **A new root:** filed only when a cause repeats — **3 or more findings**, or **2+ findings
+  that include `sev:room` or `sev:operator`** (CONTRIBUTING.md, "Findings and root causes",
+  step 2). A 1–2 finding `sev:dev` cause or a single undecided intent stays open with
+  `needs-5whys` and a comment naming the candidate cause (or asking the operator) until it
+  repeats. One issue each, with the root form's sections (the chain, the fix at the root, a
+  first step, and the findings it explains as `- [ ] #N one line`):
 
       gh issue create --title "<the cause, in plain words>" --label type:root \
           --label cause:<one> --label area:<each> --body-file <file>
