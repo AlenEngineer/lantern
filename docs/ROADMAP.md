@@ -3,15 +3,19 @@
 What's planned next, split by where the work lives: the **core** (the
 `lantern-*` crates: resources, plans, the stage model, the engine), which
 any front end can use, and the **app** (the iced dashboard and stage
-window). Each item says what it needs from each side.
+window). Each item says what it needs from each side. What is done is in
+the [changelog](../CHANGELOG.md).
+
+## Root causes
+
+The causes behind many findings at once, from the five-whys passes
+([CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes)), ranked for
+fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
+once it is listed here, and each release fixes at least one.
+
+None is filed as its own issue yet: #477 ranks the first fourteen.
 
 ## Stage appearance
-
-Done: one stage look for the whole app (Settings → Stage, `[stage]` in the
-config): background colour and image, text colour, font, and text set as
-large as fits between a smallest and largest size, measured by the
-renderer at the real size. A plan can carry its own look (`Plan::look`). Text that still doesn't fit is split into more
-slides. Still to do below.
 
 **Themes with layers.** *(background colour and image done, app-wide)* A stage theme is a stack of layers, drawn bottom to
 top: a background (colour, image or looping video), the content, and
@@ -22,60 +26,39 @@ optional overlays (a lower third with the reference or song title, a logo).
 - App: the stage window renders the layers; the plan gets a theme editor;
   Settings holds the default theme.
 
-**Fonts.** The family and a size range per theme. *(done, app-wide)*
-- Core: `font`, `max_size`, `min_size` in the theme.
-- App: load the family (system fonts through iced), pick it in the editor.
-
-**Text that fits.** *(done)* The size is an upper limit: the text grows to fill its
-box up to `max_size`, and shrinks for long text down to `min_size`. Text
-that still doesn't fit at `min_size` is split into more slides, at line or
-sentence breaks, and those slides step like verses.
-- Core: slides are already frames; splitting needs a measure of the text,
-  which only the renderer has. The renderer reports how many slides a
-  text needed (like it reports a PDF's page count), and the stage model
-  steps through them. Stays testable with a fake measure.
-- App: measure with iced's text layout at the stage's real size, binary
-  search the size between the limits, then split.
-
-## Stepping through passages
-
-`juan 3 1-16` already gives one slide per verse, stepped with PgDn/PgUp and
-←/→. The arrows only step while the search box is empty, though, and after
-a search it isn't, so stepping feels impossible.
-- App (done with the live slots): once something goes on stage, ← → step
-  its slides even with text in the search box, until you type again; the
-  search stays, so a slow `!yt` search isn't lost.
-- App: the slide strip of what's on stage (verse numbers), click one to
-  jump to it. *(done)*
-
 ## Plan
 
-- **Live slots** carry a search (`!yt`, `!b`, a folder's bang); reaching one
-  opens the search ready, and what was shown is kept in the slot. *(done)*
-- **Progress** in each plan row: slide or page of what's on stage. *(done)*
-- **Ready check** before the service: downloads done, files present, kinds
-  the stage can show, image links downloaded. *(done; reading every PDF
-  ahead is still to do)*
-- **Templates:** start a plan from a saved order of service. *(done)*
+- **Ready check:** reading every PDF ahead is still to do.
 
 Left over from the Plan mode rebuild, against its mockup
 (`.audit/plan-mode-rebuild/mockup-render.png`, from
 `.audit/plan-mode-rebuild/mockup.html`), checked with
 `scripts/e2e/gaps.script`:
 
-- **A step's time of day** left of its dot, from the plan's start and the
-  lengths before it, only when the plan has a start time. *(done)*
-- **A text step's picture:** its first slide drawn small; the filmstrip
-  draws each slide so. *(done)*
-- **The library's soft warning** is the ⚠ on the picture only, its words
-  on hover. *(done)*
-- The preview's picture fills its frame; the plan's title line is at the
-  top of the plan. *(done)*
 - Still unlike the mockup: a step's second line says only its kind
   ("text") where the mockup has where it is from and how many slides
   ("himnario · Himno 2 · 4 slides").
 
+## Outputs and sources
+
+- **Multiple outputs**: named outputs (main stage, stage display for
+  musicians showing the next stanza, livestream overlay) with their own
+  program and blackout.
+- **Web pages on the stage.**
+- **Hymnal source** (hymns are a built-in sample today).
+- **Online Bible API** as a source.
+- **Cancellation**: pass a cancellation token to `Source::search` so
+  superseded searches stop early instead of being ignored.
+- **Thumbnails and durations** in the sources, so a result carries both
+  before it is shown. Today, once the library is indexed, the app warms its
+  files' thumbnails (`thumbs.rs`, kept on disk by path and change time) and
+  media lengths (`lengths.rs`) on background threads, behind what a view
+  waits on (`library/queue.rs`), and the stage reports a video's duration.
+
 ## Phone remote
+
+Written before #423 made Run and Live one Show mode: read Run as a show of
+a plan, and Live as looking things up in a show.
 
 The phone page follows `docs/DESIGN.md` like the dashboard: cards on a
 darker ground, states as tints (on stage `tertiary`, next `primary`,

@@ -925,25 +925,6 @@ The phone does what a key does in Show. While planning it refuses stage
 actions (it says the phone waits until the show); it can still say hello and search. The design is in the `lantern-remote` crate
 docs (`crates/remote/src/lib.rs`).
 
-## Progress
-
-- [x] Core model, in-memory index, federated search
-- [x] Plans with live slots, session log
-- [x] Stage model (program/preview, frames, playback, blackout)
-- [x] Sources: local folders, pasted links, Bible (offline, Spanish/English references),
-  YouTube search, image search
-- [x] Watch local folders for changes (no manual reindex)
-- [x] Configuration file (folders, Bibles)
-- [x] Desktop UI (dashboard + stage window): images, video, PDFs, Bible, YouTube
-- [x] Launcher dashboard with search bangs (`!b`, `!f`)
-- [x] `!yt` YouTube search, `!gi` image search (Brave), image links on stage
-- [x] Per-folder bangs (`!h` for a hymns folder)
-- [ ] Hymnal source (hymns are a built-in sample today)
-- [ ] Web pages on the stage
-- [x] Choose the stage's output from the app (Hyprland)
-- [ ] Sources: online Bible API
-- [ ] Multiple outputs (stage + stage-display/confidence monitor + stream)
-
 ## What you show, and the services it comes from
 
 lantern is a tool: what goes on the screen, and the right to show it, is up

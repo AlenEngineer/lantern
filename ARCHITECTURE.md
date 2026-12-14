@@ -819,24 +819,3 @@ and the changelog.
   alone, beside a second thing, or over a band across its foot (a **lower third**).
 - **Rehearse**: walk a plan or a section on a clock of its own, with nothing on the projector.
   **Fill**: let Lantern choose things to fill a section's time or count.
-
-## Future work
-
-Planned features are in the [roadmap](docs/ROADMAP.md). What the design
-left open:
-
-- ~~**Folder watching**~~ — done. `crates/app/src/watch.rs` scans a
-  folder's source again once the folder has been quiet for a moment.
-- ~~**Configuration**~~ — done. `crates/app/src/config.rs` reads a TOML file
-  listing the folders, the Bibles and the settings.
-- **Cancellation**: pass a cancellation token to `Source::search` so
-  superseded searches stop early instead of being ignored.
-- **Multiple outputs**: named outputs (main stage, stage display for
-  musicians showing the next stanza, livestream overlay) with their own
-  program and blackout.
-- **Thumbnails and durations**: partly done. Once the library is indexed,
-  the app warms its files' thumbnails (`thumbs.rs`, kept on disk by path
-  and change time) and media lengths (`lengths.rs`) on background threads,
-  behind what a view waits on (`library/queue.rs`), and the stage reports
-  a video's duration. Still open: doing it in the sources, so a result
-  carries both before it is shown.
