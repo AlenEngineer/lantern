@@ -10,15 +10,26 @@ and `scripts/e2e.sh`. Read that section in full first. This is what an agent add
 
 ## Every Bash call is a new shell
 
-Run the block's first lines (the run folder, the GStreamer registry, the null sink) once. Write
-its `run=` line, `sink=` with the module the null sink got, and its `unset` and `export` lines
-to `"$run"/env.sh`, and source that at the start of every call that runs the app, its tests or
-e2e, and at the end to unload the sink. Check `free -h` before anything builds.
+So everything a later call reads goes in two files, with every path written out (no `~`, no
+`$HOME`: inside the block `HOME` is the run's):
+
+- `"$run"/where.sh`: the `run=` line, and, by hand, `SKILL_DIR=` and `CU_STATE_FILE=` with
+  their real paths. It sets nothing else, so a call that needs your real login or config (`gh`,
+  `session.sh start` and `stop`) sources only this one.
+- `"$run"/env.sh`: `source` of `where.sh`, then, by hand, `source` of `$CU_STATE_FILE`, then
+  `sink=` with the module the null sink got, and the block's `unset` and `export` lines (with
+  `WAYLAND_DISPLAY=$CU_WAYLAND_DISPLAY` by hand). Source it at the start of every call that
+  runs the app, its tests or e2e, and at the end to unload the sink.
+
+Run the block's first lines (the run folder, the GStreamer registry, the null sink) once.
+Check `free -h` before anything builds.
 
 ## A PR's build
 
-A behaviour review runs CI's build, never a local one:
+A behaviour review runs CI's build, never a local one. `gh` needs your real login, so the
+download sources only `where.sh`:
 
+    source <run folder>/where.sh
     gh run download <run-id> -n lantern-linux -D "$run"/art/release
     chmod +x "$run"/art/release/lantern "$run"/art/release/lantern-web
 
@@ -34,7 +45,7 @@ For anything about keys, focus or timing:
    (`~/.claude/skills/linux-computer-use` or `~/.agents/skills/linux-computer-use`; read its
    SKILL.md in full): `eval "$("$SKILL_DIR"/scripts/session.sh start 2)"`. It never shows on
    the developer's screen.
-2. Source `$CU_STATE_FILE`, then the block, with `WAYLAND_DISPLAY=$CU_WAYLAND_DISPLAY`.
+2. Write `SKILL_DIR=` and `CU_STATE_FILE=` into `where.sh`, and source `env.sh` from here on.
 3. Launch `target/debug/lantern` (or the CI build) with
    `LANTERN_CONFIG=scripts/e2e/config.toml`, its log in `"$run"/app.log`.
 4. Find the windows with `SWAYSOCK=$CU_SWAYSOCK swaymsg -t get_tree`, and put the stage on one
@@ -47,6 +58,6 @@ For anything about keys, focus or timing:
 
 ## Finish
 
-Do CONTRIBUTING's proof and its "When done", and stop the sway with
-`"$SKILL_DIR"/scripts/session.sh stop "$CU_STATE_FILE"`. Report what each proof line showed,
+Do CONTRIBUTING's proof and its "When done", and stop the sway, in a call
+that sources only `where.sh`: `"$SKILL_DIR"/scripts/session.sh stop "$CU_STATE_FILE"`. Report what each proof line showed,
 and where the logs you kept are.
