@@ -134,8 +134,10 @@ jobs:
           fetch-depth: 0
       - run: scripts/release-check.sh
 
-  # The one check the main-branch ruleset requires: it passes when every
+  # The one check the main-branch ruleset requires: it passes only when every
   # job above passed or was skipped (the PR-only jobs, on a push to main).
+  # Any other result fails it: failure, cancelled, abandoned (a job that never
+  # got a runner) or anything GitHub adds later.
   check:
     name: check
     if: always()
@@ -146,6 +148,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "job results: $RESULTS"
-          case " $RESULTS " in
-            *" failure "*|*" cancelled "*) exit 1 ;;
-          esac
+          for result in $RESULTS; do
+            case $result in
+              success|skipped) ;;
+              *) echo "a job ended $result"; exit 1 ;;
+            esac
+          done
