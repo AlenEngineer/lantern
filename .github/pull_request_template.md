@@ -18,7 +18,11 @@ not check. A UI change shows the screen before and after. -->
 
 ## Reviews
 
-<!-- Filled in by the reviewers' PR comments: link each one. -->
+<!-- Link each review comment, round by round. Just before the merge, the last three lines
+are filled in (CONTRIBUTING.md, step 7). -->
 
 - Behaviour:
 - Design:
+- Rounds:
+- Opened → merged:
+- Findings: <!-- the issues filed or commented on from the reviews, one per finding, or "none" -->

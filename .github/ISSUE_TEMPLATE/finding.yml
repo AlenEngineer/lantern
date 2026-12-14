@@ -1,0 +1,56 @@
+name: Finding
+description: Something a review or an agent noticed that isn't a must-fix. One finding per issue.
+labels: ["type:finding", "needs-5whys"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        One finding per issue, for the next five-whys pass (CONTRIBUTING.md, "Findings and root
+        causes"). Search the open issues first: a duplicate gets a comment there instead.
+  - type: input
+    id: source
+    attributes:
+      label: Where it came from
+      description: The PR and review round, or the run, it was noticed in.
+      placeholder: "#478, behaviour review, round 2"
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where it is
+      description: A file and line on main, with the commit, or the screen and what was on it.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How to see it
+      description: A command, the steps, or a test that shows it.
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: Its label is added when the issue is triaged.
+      options:
+        - "sev:room: can change what the room sees, or lose or misdirect a go or back press"
+        - "sev:operator: misleads the operator, blocks an action, or changes the plan unasked"
+        - "sev:dev: developer-facing: code shape, docs, tests, the harness"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Its label is added when the issue is triaged.
+      options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, docs, release]
+    validations:
+      required: true

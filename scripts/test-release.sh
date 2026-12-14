@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Tests scripts/release-check.sh and scripts/check-changelog.sh on small
-# made-up changelogs and changes. CI runs it.
+# Tests scripts/release-check.sh, scripts/release.sh's one root fix per
+# release and scripts/check-changelog.sh on small made-up changelogs and
+# changes, without the network. CI runs it.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
@@ -30,6 +31,43 @@ expect "a new version with its section releases" "true" "$(release 0.4.0 $'## [0
 expect "a new version without its section fails" "fail" "$(release 0.4.0 '')"
 expect "an undated section isn't enough" "fail" "$(release 0.4.0 $'## [0.4.0]\n')"
 expect "a version below the last tag fails" "fail" "$(release 0.2.9 $'## [0.2.9] - 2026-11-20\n')"
+
+# release.sh asks GitHub which type:root issues were closed since the last
+# tag. A gh on the PATH answers for it with what $dir/fake/roots holds, and
+# a cargo with nothing to update stands in for cargo.
+rs=$dir/rs
+mkdir -p "$rs/scripts" "$dir/fake"
+cp "$repo/scripts/release.sh" "$repo/scripts/release-check.sh" "$rs/scripts/"
+printf '#!/bin/sh\ncat "%s/fake/roots"\n' "$dir" >"$dir/fake/gh"
+printf '#!/bin/sh\n' >"$dir/fake/cargo"
+chmod +x "$dir/fake/gh" "$dir/fake/cargo"
+git -C "$rs" init -q
+git -C "$rs" config user.name t
+git -C "$rs" config user.email t@t
+printf '[workspace]\n\n[workspace.package]\nversion = "0.3.0"\n' >"$rs/Cargo.toml"
+printf '# Changelog\n\n## [Unreleased]\n\n### Added\n\n- New.\n\n## [0.3.0] - 2026-11-13\n' >"$rs/CHANGELOG.md"
+git -C "$rs" add -A
+git -C "$rs" commit -q -m base
+git -C "$rs" tag v0.3.0
+git -C "$rs" switch -q -c release/v0.4.0
+released() { # ROOTS ARGS...: the release commit's message, or "refused"
+    printf '%s' "$1" >"$dir/fake/roots"
+    shift
+    git -C "$rs" reset -q --hard v0.3.0
+    if (cd "$rs" && PATH="$dir/fake:$PATH" scripts/release.sh "$@" >/dev/null 2>&1); then
+        git -C "$rs" log -1 --format=%B
+    else
+        echo refused
+    fi
+}
+
+expect "no root cause fixed since the last tag refuses" refused "$(released '' 0.4.0)"
+expect "a root cause fixed is named in the release commit" \
+    $'chore(release): v0.4.0\n\nRoot causes fixed since v0.3.0:\n- #480 One rule, one owner' \
+    "$(released '- #480 One rule, one owner' 0.4.0)"
+expect "--urgent releases with none, and says why" \
+    $'chore(release): v0.4.0\n\nUrgent, with no root cause fixed since v0.3.0: the stage goes black' \
+    "$(released '' 0.4.0 --urgent 'the stage goes black')"
 
 changelog() { # BODY: the Unreleased section's contents
     printf '# Changelog\n\n## [Unreleased]\n\n%s\n\n## [0.3.0] - 2026-11-13\n\n### Added\n\n- Old.\n' "$1" >"$dir/CHANGELOG.md"
