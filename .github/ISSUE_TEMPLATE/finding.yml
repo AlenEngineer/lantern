@@ -36,7 +36,8 @@ body:
     validations:
       required: true
   # A dropdown needs its options written out: GitHub can't read scripts/labels.sh. These copy
-  # its sev: and area: lines; change them together.
+  # its sev: and area: lines; change them together
+  # (scripts/check-labels.sh fails when they differ).
   - type: dropdown
     id: severity
     attributes:

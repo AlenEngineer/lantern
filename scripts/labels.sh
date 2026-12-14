@@ -41,7 +41,8 @@ rooted|c5def5|A finding a type:root issue explains, closed as a duplicate of it
 scheduled|0e8a16|A root cause ranked in docs/ROADMAP.md
 
 # The area: findings and root causes. One line each, as area:<name>|bfd4f2|<what it covers>.
-# The issue forms' dropdowns copy the names, since GitHub can't read this file.
+# The issue forms' dropdowns copy the names, since GitHub can't read this file;
+# scripts/check-labels.sh checks them.
 area:keys|bfd4f2|Keys, focus and what a press does
 area:search|bfd4f2|The search box, bangs and results
 area:plan|bfd4f2|Plans: steps, sections, loops and the plan's file
@@ -55,14 +56,15 @@ area:harness|bfd4f2|scripts/e2e.sh, its scripts and the tests' helpers
 area:docs|bfd4f2|The docs, the skills and the agents
 area:release|bfd4f2|Releasing, CI and the changelog
 
-# The severity: findings. Worst first: the first scores as many points as there
-# are levels, the last 1 (CONTRIBUTING.md, "Findings and root causes").
-# The issue forms' dropdowns copy these lines, since GitHub can't read this file.
+# The severity: findings. Worst first, which is how they score (CONTRIBUTING.md,
+# "Findings and root causes", step 3). The finding form's dropdown copies
+# these lines, checked by scripts/check-labels.sh.
 sev:room|b60205|Can change what the room sees, or lose or misdirect a go or back press
 sev:operator|d93f0b|Misleads the operator, blocks an action, or changes the plan unasked
 sev:dev|fef2c0|Developer-facing: code shape, docs, tests, the harness
 
-# The kind of cause: root causes, one each. The root form's dropdown copies the names.
+# The kind of cause: root causes, one each. The root form's dropdown copies the
+# names, checked by scripts/check-labels.sh.
 cause:no-owner|d4c5f9|No single owner for a state or a decision
 cause:rule-duplicated|d4c5f9|One rule written in several places
 cause:unstated-assumption|d4c5f9|An assumption never written down
