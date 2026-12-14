@@ -804,8 +804,8 @@ and the changelog.
 - **Show**, or **service**: one performance, kept as the append-only log it is folded from
   (ADR 11). Show mode always runs one, of a plan or of none. **Pick up**: put back what was on
   after a crash cut a show short.
-- **`Run`** (in the engine): the plan as prepared, its show, and the **session** that walks it,
-  which keeps the place, loop rounds, the seed of drawn orders and undo.
+- **`Run`** (in the engine): the plan as prepared, its show, and the **session** that walks it
+  (its place outside a service, loop rounds, the seed of drawn orders, undo).
 - **The spine**: Show mode's screen since #424, the plan down the middle with what is on, what
   the next press does and the way back.
 - **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step joined

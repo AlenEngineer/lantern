@@ -11,8 +11,9 @@ and `scripts/e2e.sh`. Read that section in full first. This is what an agent add
 ## Every Bash call is a new shell
 
 Run the block's first lines (the run folder, the GStreamer registry, the null sink) once. Write
-its `unset` and `export` lines to `"$run"/env.sh`, and source that at the start of every call
-that runs the app, its tests or e2e. Check `free -h` before anything builds.
+its `run=` line, `sink=` with the module the null sink got, and its `unset` and `export` lines
+to `"$run"/env.sh`, and source that at the start of every call that runs the app, its tests or
+e2e, and at the end to unload the sink. Check `free -h` before anything builds.
 
 ## A PR's build
 

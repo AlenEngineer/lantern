@@ -38,7 +38,7 @@ An idea or feature decided against is closed as not planned with a one-line reas
 | Findings waiting for five whys | `gh issue list --label needs-5whys` |
 | Root causes not ranked yet | `gh issue list --label type:root --search '-label:scheduled'` |
 | Root causes ranked (in the order of the [roadmap](docs/ROADMAP.md#root-causes)) | `gh issue list --label type:root --label scheduled` |
-| Findings a root cause explains | `gh issue list --state closed --label rooted` |
+| Findings closed into a root cause (each root's own are on its checklist) | `gh issue list --state closed --label rooted` |
 | Ideas decided against | `gh issue list --state closed --label wontfix` |
 
 ## How a change gets merged
