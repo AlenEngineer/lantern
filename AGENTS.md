@@ -14,7 +14,8 @@ and the `run-lantern` skill adds what an agent needs.
 
 Asked "what should we do", "what's next" or "where are we", run the `whats-next` skill: it reads
 the open PRs, findings, root causes and release state live, and recommends by CONTRIBUTING's
-rules. Never answer from a doc's "next" line or an earlier session's summary.
+rules and its own order for weighing them. A doc's "next" line or an earlier session's summary
+is never the answer alone: check it against the live state.
 
 ## Where to look
 
