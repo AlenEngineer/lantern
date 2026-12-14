@@ -1,14 +1,15 @@
 ---
 name: root-causes
-description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap. Use in the Lantern repo when ten or more needs-5whys issues are open, before a release, or for "five whys" or /root-causes here. It replaces the global root-causes skill here, and runs its method with Lantern's inputs, labels and outputs.
+description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap. Use in the Lantern repo when ten or more needs-5whys issues are open, before a release, or for "five whys" or /root-causes here. Lantern's copy: the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
 ---
 
 # Root causes, for Lantern
 
 CONTRIBUTING.md, "Findings and root causes", says when this runs and what it leaves behind.
 Where this and the global `root-causes` skill differ, this one holds. For the method itself (five
-whys per finding, an investigator per slice, one synthesis), use the global skill's steps 1-4
-(`~/.claude/skills/root-causes/SKILL.md`), not its own pointer back here. Where it isn't installed: for each finding,
+whys per finding, an investigator per slice, one synthesis), use the global skill's steps 2-4
+(`~/.claude/skills/root-causes/SKILL.md`), not its own pointer back here. Where it isn't
+installed: for each finding,
 first confirm it still holds on `main`, then ask why from what someone sees, answering from
 the code, `git log -S`, blame and PR discussions, until a cause that, fixed, prevents the whole
 class; say how sure each answer is. This skill replaces the method's gathering of findings and
