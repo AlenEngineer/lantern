@@ -53,3 +53,6 @@ the talk about them, live in `type:feature` issues.
   doesn't, read the repo's by hand. `run-lantern` (run the app off the desktop, and prove it) is
   Lantern's alone. The `ship` skill is the global one.
 - Agents (`.claude/agents/`): `design-reviewer`, the design review of CONTRIBUTING's step 6.
+- Antigravity reads the same skills through `.agents/skills.json`, and the agents through
+  `.agents/agents/`, a copy that `scripts/antigravity-agents.sh` writes and CI checks: edit
+  `.claude/agents/`, then run the script.

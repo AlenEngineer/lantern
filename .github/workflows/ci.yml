@@ -125,7 +125,8 @@ jobs:
   # CHANGELOG.md its section and goes up from the last tag; merging it
   # releases (release.yml). Any other PR passes. check-labels.sh fails when
   # the issue forms' dropdowns drift from scripts/labels.sh, or a tracked file
-  # is in no area and not on its unmapped list.
+  # is in no area and not on its unmapped list. antigravity-agents.sh fails
+  # when .agents/agents/ no longer copies .claude/agents/.
   release-check:
     name: release check
     if: github.event_name == 'pull_request'
@@ -136,6 +137,7 @@ jobs:
           fetch-depth: 0
       - run: scripts/release-check.sh
       - run: scripts/check-labels.sh
+      - run: scripts/antigravity-agents.sh --check
 
   # The one check the main-branch ruleset requires: it passes only when every
   # job above passed or was skipped (the PR-only jobs, on a push to main).
