@@ -14,12 +14,18 @@
 //!
 //! [Brave Search API]: https://brave.com/search/api/
 
+use std::time::Duration;
+
 use lantern_resource::{
     Capabilities, Kind, Location, Query, Resource, ResourceId, Source, SourceError, SourceId,
 };
 use serde::Deserialize;
 
 const ENDPOINT: &str = "https://api.search.brave.com/res/v1/images/search";
+
+/// The longest one request may take, so a stalled one can't hold a search
+/// thread for good.
+const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How many images a search asks for unless the query wants fewer.
 pub const DEFAULT_RESULTS: usize = 20;
@@ -158,6 +164,9 @@ impl Source for BraveImages {
         };
         let count = DEFAULT_RESULTS.min(query.limit).to_string();
         let body = ureq::get(ENDPOINT)
+            .config()
+            .timeout_global(Some(TIMEOUT))
+            .build()
             .header("Accept", "application/json")
             .header("X-Subscription-Token", key)
             .query("q", text)
@@ -188,8 +197,8 @@ mod tests {
         assert_eq!(first.title, "Cruz al atardecer en la montaña");
         assert_eq!(first.kind, Kind::Image);
         assert_eq!(
-            first.location.as_url(),
-            Some("https://example.org/images/cruz-atardecer.jpg")
+            first.location,
+            Location::Url("https://example.org/images/cruz-atardecer.jpg".into())
         );
         assert_eq!(first.subtitle.as_deref(), Some("example.org · 1920×1280"));
         assert_eq!(

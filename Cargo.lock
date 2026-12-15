@@ -2957,9 +2957,6 @@ dependencies = [
  "lantern-resource",
  "lantern-searcher",
  "lantern-showman",
- "lantern-source-bible",
- "lantern-source-link",
- "lantern-source-local",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -2980,10 +2977,10 @@ dependencies = [
 name = "lantern-remote"
 version = "0.7.0"
 dependencies = [
- "lantern-source-bible",
  "serde",
  "serde_json",
  "socket2",
+ "url",
 ]
 
 [[package]]

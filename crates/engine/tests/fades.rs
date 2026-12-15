@@ -1,11 +1,9 @@
 //! Steps that fade: up as they go on stage, and out before the plan goes
 //! on from them.
 
-use std::time::Duration;
-
 use lantern_engine::{
-    Action, Ending, Engine, Fade, FadeOut, FadeTime, Flow, Kind, Location, MediaReport, Moved,
-    Plan, Repeat, Resource, ResourceId, SceneId, SourceId, StepId, StepSound, TimeOfDay,
+    Action, Engine, Fade, FadeOut, FadeTime, Kind, Location, MediaReport, Moved, Plan, Resource,
+    ResourceId, SceneId, SourceId, StepId, StepSound,
 };
 
 fn resource(title: &str, kind: Kind) -> Resource {
@@ -235,44 +233,4 @@ fn going_elsewhere_while_it_fades_leaves_the_plan_there() {
     assert!(engine.faded(scene));
     assert_eq!(current(&engine), Some(prayer), "the plan stays at the note");
     assert_eq!(engine.stage().program, None, "and the song came off");
-}
-
-#[test]
-fn a_step_cut_off_at_a_time_of_day_fades_out_first() {
-    let at = |text: &str| TimeOfDay::parse(text).unwrap();
-    let mut plan = Plan::new("Sabbath");
-    let music = plan.section("Music", None);
-    let song = plan.show(resource("Song", Kind::Video));
-    plan.show(resource("Hymn", Kind::Image));
-    plan.section("Sermon", None);
-    let sermon = plan.show(resource("Sermon", Kind::Image));
-    fading(&mut plan, song, 0, 6);
-    let sharp = Flow {
-        repeat: Repeat::Until(at("10:30")),
-        ends: Ending::Sharp,
-        ..Flow::default()
-    };
-    plan.set_flow(music, sharp).unwrap();
-    let engine = Engine::new();
-    engine.load_plan(plan);
-    engine.tell_time(at("10:00").since_midnight());
-
-    assert_eq!(engine.next(), Moved::Step(song));
-    let (scene, _) = on_program(&engine).unwrap();
-    let half_past = at("10:30").since_midnight();
-    engine.tell_time(half_past - Duration::from_secs(7));
-    assert!(!engine.cut_now(), "more than its fade before the time");
-    engine.tell_time(half_past - Duration::from_secs(6));
-    assert!(
-        engine.cut_now(),
-        "its fade before the time, so it is silent when the time comes"
-    );
-    assert_eq!(
-        engine.next(),
-        Moved::FadingOut(seconds(6).unwrap()),
-        "cut as the app cuts when the time comes, it fades out first"
-    );
-    assert!(!engine.cut_now(), "it is being cut already");
-    assert!(engine.faded(scene));
-    assert_eq!(current(&engine), Some(sermon), "out of the loop");
 }

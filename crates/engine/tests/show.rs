@@ -7,8 +7,8 @@ use std::thread;
 use std::time::Duration;
 
 use lantern_engine::{
-    Action, Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, Playback, Resource,
-    ResourceId, ShowStore, SourceId, StepId,
+    Action, Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, PlanCommand, Playback,
+    Resource, ResourceId, ShowStore, SourceId, Step, StepId,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -79,6 +79,14 @@ fn a_minute_long(engine: &Engine) {
     );
 }
 
+/// Removes `step` by a command, as the dashboard does during a service.
+fn remove(engine: &Engine, step: StepId) {
+    let ids = vec![step];
+    engine
+        .apply_command(PlanCommand::RemoveSteps { ids })
+        .unwrap();
+}
+
 fn near(at: Duration, to: Duration) -> bool {
     at.abs_diff(to) < Duration::from_millis(500)
 }
@@ -136,8 +144,8 @@ fn a_video_ending_behind_the_black_does_not_move_the_plan() {
     let engine = Engine::new();
     let mut plan = Plan::new("Sunday");
     let intro = plan.show(video("Intro"));
-    let welcome = plan.show(image("Welcome"));
-    plan.join_over(intro, welcome).unwrap();
+    plan.show(image("Welcome"));
+    plan.get_mut(intro).unwrap().goes_on = true;
     engine.load_plan(plan);
     engine.start_show(None).unwrap();
     engine.next();
@@ -216,21 +224,6 @@ fn back_to_the_plan_from_a_cleared_stage_comes_back_cleared() {
     assert_eq!(engine.back_to_plan(), Some(welcome));
     assert_eq!(on(&engine), None, "it was cleared when the detour began");
     assert_eq!(current(&engine), Some(welcome));
-}
-
-#[test]
-fn a_detour_from_a_detour_goes_back_to_the_plan() {
-    let engine = Engine::new();
-    let mut plan = Plan::new("Sunday");
-    let welcome = plan.show(image("Welcome"));
-    engine.load_plan(plan);
-    engine.start_show(None).unwrap();
-    engine.next();
-    engine.show_now(Arc::new(image("First detour")));
-    engine.show_now(Arc::new(image("Second detour")));
-
-    assert_eq!(engine.back_to_plan(), Some(welcome));
-    assert_eq!(title(&engine).as_deref(), Some("Welcome"));
 }
 
 // ----- 2c: undo a take --------------------------------------------------
@@ -375,7 +368,9 @@ fn edits_during_a_service_go_to_its_copy_and_never_the_plan() {
     engine.start_show(None).unwrap();
     engine.next();
 
-    let added = engine.add_resource(None, &image("Pastor's request"));
+    let added = engine
+        .add_resource(None, &image("Pastor's request"))
+        .unwrap();
     assert_eq!(engine.up_next().unwrap().id, added, "the service sees it");
     assert_eq!(engine.show_copy().unwrap().steps().len(), 2);
     assert!(!engine.plan_is_dirty(), "nothing for the plan file to save");
@@ -433,34 +428,6 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
 }
 
 #[test]
-fn a_crash_holds_a_playing_video_paused_where_it_was() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = ShowStore::new(dir.path().join("shows"));
-    {
-        let engine = Engine::new();
-        engine.keep_shows(store.clone());
-        let mut plan = Plan::new("Sunday");
-        plan.show(video("Testimony"));
-        engine.load_plan(plan);
-        engine.start_show(None).unwrap();
-        engine.next();
-        a_minute_long(&engine);
-        engine.seek(Duration::from_secs(20));
-        thread::sleep(Duration::from_millis(300));
-    }
-    let engine = Engine::new();
-    engine.keep_shows(store);
-    let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
-    assert!(engine.pick_up());
-    let (playback, at) = timed(&engine).unwrap();
-    assert_eq!(playback, Playback::Paused, "held, for the operator to play");
-    // Where the log last knew it to be: the seek, not the crash.
-    assert!(near(at, Duration::from_secs(20)), "{at:?}");
-    assert_eq!(engine.takes().len(), 1);
-}
-
-#[test]
 fn a_service_declined_after_a_crash_is_not_offered_again() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path().join("shows"));
@@ -492,7 +459,7 @@ fn a_detour_whose_step_was_removed_goes_back_to_the_nearest_step_left() {
     engine.next();
     engine.next();
     engine.show_now(Arc::new(image("A verse")));
-    engine.edit_plan(|plan| plan.remove(notes));
+    remove(&engine, notes);
 
     assert_eq!(current(&engine), Some(welcome), "stands at the step before");
     assert_eq!(engine.back_to_plan(), Some(welcome));
@@ -510,7 +477,7 @@ fn the_step_on_removed_first_in_the_plan_goes_back_before_the_start() {
     engine.load_plan(plan);
     engine.start_show(None).unwrap();
     engine.next();
-    engine.edit_plan(|plan| plan.remove(welcome));
+    remove(&engine, welcome);
     assert_eq!(current(&engine), None, "nothing left before it");
     assert_eq!(
         engine.next(),
@@ -550,7 +517,7 @@ fn after_a_crash_a_way_back_to_a_removed_step_goes_to_the_one_before() {
         engine.next();
         engine.next();
         engine.show_now(Arc::new(image("A verse")));
-        engine.edit_plan(|plan| plan.remove(notes));
+        remove(&engine, notes);
         welcome
     };
     let engine = Engine::new();
@@ -581,8 +548,8 @@ fn removed_twice(store: Option<ShowStore>) -> (Engine, StepId) {
     engine.next();
     engine.next();
     engine.show_now(Arc::new(image("A verse")));
-    engine.edit_plan(|plan| plan.remove(song));
-    engine.edit_plan(|plan| plan.remove(notes));
+    remove(&engine, song);
+    remove(&engine, notes);
     (engine, welcome)
 }
 
@@ -592,10 +559,6 @@ fn a_way_back_whose_stand_in_is_removed_too_goes_to_the_one_before_that() {
     assert_eq!(current(&engine), Some(welcome));
     assert_eq!(engine.back_to_plan(), Some(welcome));
     assert_eq!(title(&engine).as_deref(), Some("Welcome"));
-}
-
-#[test]
-fn after_a_crash_a_way_back_removed_twice_goes_to_the_same_step() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path().join("shows"));
     let welcome = removed_twice(Some(store.clone())).1;
@@ -604,7 +567,11 @@ fn after_a_crash_a_way_back_removed_twice_goes_to_the_same_step() {
     let show = engine.unfinished_show().unwrap().unwrap();
     engine.resume_show(show.id()).unwrap();
     assert!(engine.pick_up());
-    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(
+        engine.back_to_plan(),
+        Some(welcome),
+        "the same after a crash"
+    );
 }
 
 /// Welcome, Notes, Song and Closing with a detour from Song; then Song
@@ -627,17 +594,19 @@ fn removed_around_an_insert(store: Option<ShowStore>) -> (Engine, StepId) {
     engine.next();
     engine.next();
     engine.show_now(Arc::new(image("A verse")));
-    engine.edit_plan(|plan| plan.remove(song));
-    let hymn = engine.edit_plan(|plan| {
-        plan.insert(
-            1,
-            "Hymn",
-            Action::Show {
-                resource: image("Hymn"),
-            },
-        )
+    remove(&engine, song);
+    let hymn = Step::new(
+        "Hymn",
+        Action::Show {
+            resource: image("Hymn"),
+        },
+    );
+    let made = engine.apply_command(PlanCommand::InsertSteps {
+        steps: vec![hymn],
+        at: 1,
     });
-    engine.edit_plan(|plan| plan.remove(notes));
+    let hymn = made.unwrap().created[0];
+    remove(&engine, notes);
     (engine, hymn)
 }
 
@@ -666,7 +635,7 @@ fn a_take_put_back_for_a_step_since_removed_is_off_the_plan() {
     engine.start_show(None).unwrap();
     engine.next();
     engine.next();
-    engine.edit_plan(|plan| plan.remove(welcome));
+    remove(&engine, welcome);
     engine.undo_take();
     assert_eq!(title(&engine).as_deref(), Some("Welcome"));
     let place = engine.show().place().clone();

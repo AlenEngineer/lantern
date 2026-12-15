@@ -51,7 +51,7 @@ making structural changes. Update it when you make one.
                                  (with `crates/remote`); the engine knows none of them
 ```
 
-Dependency graph (arrows point to dependencies; all 16 workspace members
+Dependency graph (arrows point to dependencies; all 17 workspace members
 are here):
 
 ```
@@ -60,6 +60,7 @@ app (lantern) ──▶ engine ──┬──▶ searcher ───────
    │                       └──▶ showman ───────┴──┴──▶ resource
    │
    ├──▶ remote       (depends on no lantern crate)
+   ├──▶ ui           (the app's widgets and design tokens)
    ├──▶ web-protocol ◀── web (lantern-web) ──▶ sources/link
    └──▶ all seven sources, to register them
 
@@ -217,17 +218,21 @@ step has a label, private notes, and an **`Action`**:
   service's show, as takes for that step.
 - `Blank`: clear the stage.
 - `Note`: a reminder for the operator. The stage is left alone.
+- `Section { budget }`: a heading, with an optional time budget.
 
-Plans serialize to JSON.
+A plan is one flat list. A section holds the steps after it, up to the next
+section, and sections don't nest. A step's `goes_on` says whether it moves on
+by itself, once its time is up or what it plays has ended, or waits for the
+operator. Plans serialize to JSON.
 
 A **`Session`** walks a plan. Its cursor is a `StepId`, not an index,
 so the plan can be edited mid-event (add a song, reorder) without losing your
-place. It keeps what a walk needs beside the plan: how many times each loop
-has gone round, the seed drawn orders come from, the time of day, and the
-plan's undo history. A rehearsal, or a walk outside a service, keeps its
-place in it. A service keeps its place in its `Show`: the engine stands its
-session at the show's step before each move (`Session::stand_at`) and has
-it follow the show's copy of the plan (`Session::follow_plan`).
+place. It keeps what a walk needs beside the plan: the time of day and the
+plan's undo history, 50 steps deep, with redo and a label for each edit. A
+walk outside a service keeps its place in it. A service keeps its place in
+its `Show`: the engine stands its session at the show's step before each move
+(`Session::stand_at`) and has it follow the show's copy of the plan
+(`Session::follow_plan`).
 
 The two working modes meet here:
 
@@ -257,18 +262,15 @@ plan, which is the snapshot until the first `Edited`, then the plan the last
 `Edited` holds. Each edit keeps its `PlanCommand` to name it, and the plan it
 made, worked out by `Recording::edit`, the only way an
 edit is recorded; reading the log back takes that plan and never runs a command.
-Not in the log: how many times each loop has gone round and the seed drawn
-orders come from, which `Session` keeps, so a crash loses them (a loop picked
-up after one starts its rounds again), and the undo of edits made during the
-service, which a crash loses too. The three are kept apart:
+Not in the log: the undo of edits made during the service, which `Session`
+keeps, so a crash loses it. The three are kept apart:
 
 - **`Plan`**: what was prepared. Its file changes only when the plan is
   edited as a plan, never by running it.
 - **`Show`**: what happened while it ran. Mid-service edits go into the show's
   copy, not the plan's file, and nothing the run did is written into the plan.
 - **`Session`**: the walker. In a service it walks the show's copy from
-  the show's place, and keeps only what the log doesn't: loop rounds, the
-  seed and undo.
+  the show's place, and keeps only what the log doesn't: undo.
 
 A `ShowStore` keeps each show as `<folder>/<id>.jsonl` (the app uses
 `<data>/lantern/shows/`): the header line, then one
@@ -294,15 +296,9 @@ whose copy's changes aren't answered yet (`Show::waits_for_answer`),
 reading every show file in full, and `answer` appends an answer to one no
 recording holds.
 
-Two things the app shows are worked out here, with no screen in them:
-**`fill`** chooses, from lengths alone, the things that come to the time
-or the number asked for a section, and a **`Rehearsal`** walks a plan or
-one section on a clock of its own, with nothing put on stage. A session
-also counts its plan's changes (`Session::revision`, and
-`Engine::plan_revision`), so a caller can tell the plan is as it was
-without copying it. `Plan::commands_to` finds the commands that turn one
-plan into another, where commands can: the engine uses it to log an edit
-made in place during a service as `Edited` events.
+A session counts its plan's changes (`Session::revision`, and
+`Engine::plan_revision`), so a caller can tell the plan is as it was without
+copying it.
 
 ### Showman (`crates/showman`)
 
@@ -392,20 +388,19 @@ beside the show.
 #### A service
 
 Outside a service the engine runs the plan as prepared, with an idle show
-kept in memory only, so rehearsing and looking at things leave no trace.
+kept in memory only, so looking at things leaves no trace.
 `start_show(file)` starts a service of the plan as prepared:
 
 - Its show is created in the store, with a copy of the plan. Edits during
-  it go to the copy, as `Edited` commands (`Plan::commands_to` finds them
-  for an edit made in place). An edit no command can make (the list is
-  `Plan::commands_to`'s: loops, drawn orders and joins, the look, the
-  shelf, folders, Bibles, a note made) is refused and said once by
-  `refused_edit`. The plan as prepared, and its file, stay as they were
-  before the service; whether to keep the copy's changes is the
-  operator's answer, recorded with `answer_show` (during the service for
-  a grown plan kept, else after its end, in its file), and `shows_waiting`
-  lists the shows still to ask about. `plan_revision` counts the plan that runs; `prepared_revision`
-  and `plan_and_revision` the prepared one, which is what is saved.
+  it are explicit `PlanCommand`s on the copy, recorded as `Edited` events.
+  What no command changes (the look, the standby shelf, folders, Bibles)
+  waits until the service ends. The plan as prepared, and its file, stay as
+  they were before the service; whether to keep the copy's changes is the
+  operator's answer, recorded with `answer_show` (during the service for a
+  grown plan kept, else after its end, in its file), and `shows_waiting`
+  lists the shows still to ask about. `plan_revision` counts the plan that
+  runs; `prepared_revision` and `plan_and_revision` the prepared one, which
+  is what is saved.
 - Where it is, the way back, when each step was reached and the clock
   come from the show. A file that can't be written stops being written,
   and the service goes on in memory (`show_trouble`).
@@ -513,7 +508,7 @@ blackout be drawn over it.
   point on it: on Wayland the window system's screen names aren't the
   outputs'), and hides at a video's end, so YouTube's end screen isn't
   shown. Under it the stage draws the video's still, which the dashboard
-  and the phone see.
+  sees.
 - yt-dlp is only used when the operator chose it (`config::YoutubeMode`):
   `stage::route` decides, per video, between YouTube's player and yt-dlp,
   with the other as the fallback the mode names.
@@ -528,7 +523,7 @@ per configured folder and Bible), the config file (`config.rs`), watching
 the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
 (`youtube.rs`, `web_player.rs`).
 
-- The **dashboard** (`dashboard.rs` and its panels: library, plan, notes,
+- The **dashboard** (`dashboard.rs` and its panels: library, plan,
   settings) is the operator's view. It searches, edits the plan, and calls
   the engine's operator methods.
 - The **stage** (`stage.rs`) subscribes to the engine's `StageFeed` and
@@ -550,10 +545,6 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   a second from the last turn (`output/still.rs`). In a layout, only a
   still of the same scene stays on. The dashboard's miniature of a layout
   draws its stills the same way, with nothing put on its card ahead.
-- Controls that float over moving content (the "Back to now" pill,
-  popovers, hints, a preview still's label) sit on glass that reads the
-  frame drawn under them (ADR 12); a lower third's band is glass over
-  the picture it is set on.
 - It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
   what they send as it would a key press.
 - Show mode always runs a show, of a plan or of none, kept in
@@ -561,13 +552,17 @@ the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
   never ended is taken up again, waiting to be picked up. Where a newer
   version's show that may not have ended comes first, none is taken up,
   and the log says why. When none is taken up, a show with no plan
-  begins. What has
-  been used, for the fill, is read from the shows (and from the `usage`
-  file older versions wrote, which is no longer written).
+  begins.
 
 The app's modules are many and small; read `crates/app/src/main.rs` for
 the list. [docs/DESIGN.md](docs/DESIGN.md) says how the screens look, and
 the [operator guide](docs/GUIDE.md) how they are used.
+
+**Phase 2.** The desktop frontend is moving from iced to Tauri v2 with Bun
+and Svelte 5. The new frontend replaces `crates/app`, and also retires
+`crates/web`, `crates/web-protocol`, `crates/ui` and `vendor/iced_wgpu`.
+Until then, this section and the one on YouTube's player describe what is
+there.
 
 ### The phone remote (`crates/remote`)
 
@@ -581,9 +576,10 @@ which it carries out as if a key had been pressed.
 |---|---|
 | `GET /` | the static phone page (`page.html`, embedded); open to anyone, but only a page |
 | `GET /events?t=…` | the snapshot as server-sent events, again on every change |
-| `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `volume`...); anything else is a 400 |
-| `GET /stage.jpg?t=…` | a picture of the stage, made only while a phone keeps asking |
-| `GET /thumb.jpg?t=…&id=…` | a result's picture |
+| `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `search`...); anything else is a 400 |
+
+The commands are few: next, previous and go to a step, play or pause, black
+out, clear, back to the plan, search, and show, line up or add a result.
 
 Everything but the page needs the **token**, which the phone gets in the
 address it was given (a QR code in the app's settings). It is not a login:
@@ -663,10 +659,9 @@ These are short ADRs. Add new ones at the end.
     whatever changed on stage. A new method can't forget to record.
 11. **A service is a log, and its plan is a copy.** What happens during a
     service is appended to its `Show` as it happens, and the run is folded
-    from that log, never kept beside it (except loop rounds, the draw
-    seed and the undo of mid-service edits, which `Session` keeps and a
-    crash loses). Edits made during the service change the show's copy of
-    the plan, so the plan's file never changes by being run. Whether to
+    from that log, never kept beside it (except the undo of mid-service
+    edits, which `Session` keeps and a crash loses). Edits made during the
+    service change the show's copy of the plan, so the plan's file never changes by being run. Whether to
     keep the copy's changes is the operator's answer, and it is in the log
     too: `Kept { into }` (the plan file it was written to) or `LetGo`, the
     one kind a show takes after `Ended`. A show waits for an answer while
@@ -676,41 +671,19 @@ These are short ADRs. Add new ones at the end.
     app keeps no ask of its own. Each `Edited` holds its `PlanCommand` and the
     whole copy the command made, and reading a log takes that copy without
     running the command. So what a log means never depends on what commands
-    do (to spans, joins, drawn orders, sections): that can change without
-    a new format, and an old log keeps the copies it made. A full plan per
-    edit is fine, as plans are small and mid-service edits rare. A change to
-    how a `ShowEvent` or a `PlanCommand` is written raises
-    `SHOW_FORMAT_VERSION`. That includes the steps and resources they hold:
-    those are written as the plan's file and the resource crate write them,
-    with no version of their own. The plans in a log (its header's and each
-    edit's) are read as a plan file is, upgraded by the plan's own
-    `schema_version` and settled, so a change to what settling keeps
-    changes old plan files and old logs alike. Format 1 may still change in
-    place until the first release whose app records shows (#396), and is
-    frozen from then on; the answers were added to it that way. A format 1 log with every kind of event
-    and edit (`show/v1.jsonl`) must go on reading as it did; what commands
-    do is pinned by the plan's own tests (`plan/tests/edit_run.rs`), whose
-    expected plans are written again when a rule changes on purpose. Times
-    are kept as finely as the platform's clock holds: Windows drops digits
-    under 100 ns, which no fold notices.
-12. **Liquid glass reads the frame, through a patched iced renderer.** Glass
-    over the screen (`lantern-ui`'s `widgets/glass.rs`, `Glass::screen`)
-    copies the part of the frame already drawn under it, blurs it and
-    draws over it, in a shader primitive's `render`. iced_wgpu 0.14 makes
-    the window's surface with `RENDER_ATTACHMENT` only, so nothing can be
-    copied from it. `vendor/iced_wgpu` is iced_wgpu 0.14.0 with one marked
-    change in `src/window/compositor.rs`: the surface also asks for
-    `COPY_SRC` where the platform offers it. The root `Cargo.toml` puts it
-    in place of the published crate with `[patch.crates-io]`. Every iced
-    upgrade carries the patch to the new version, or drops it once iced
-    asks for `COPY_SRC` itself or gives primitives the frame to read; a
-    patch that no longer matches the version in use is only a cargo
-    warning, and the glass would then lay itself over its tint, solid,
-    everywhere. Where `COPY_SRC` isn't offered it does the same: what is
-    on the glass reads as on a card. The renderer iced falls back to
-    without a GPU (tiny-skia) draws no shader at all, so there the
-    controls on glass have nothing under them. Glass over a picture it is
-    handed (`Glass::new`, the stage's lower third) needs none of this.
+    do: that can change without a new format, and an old log keeps the copies
+    it made. A full plan per edit is fine, as plans are small and mid-service
+    edits rare. A change to how a `ShowEvent` or a `PlanCommand` is written
+    raises `SHOW_FORMAT_VERSION`. That includes the steps and resources they
+    hold: those are written as the plan's file and the resource crate write
+    them, with no version of their own. The plans in a log (its header's and
+    each edit's) are read as a plan file is, so a change to how a plan file
+    is read changes old plan files and old logs alike. Format 1 may still
+    change in place until the first release whose app records shows (#396),
+    and is frozen from then on; the answers were added to it that way. A
+    format 1 log with every kind of event and edit (`show/v1.jsonl`) must go
+    on reading as it did. Times are kept as finely as the platform's clock
+    holds: Windows drops digits under 100 ns, which no fold notices.
 
 ## Using the engine on its own
 
@@ -718,27 +691,14 @@ The engine is the part of Lantern a UI embeds: sources, search, plans and
 the stage model, with no window of its own. The desktop app is one front
 end for it; see the [operator guide](docs/GUIDE.md) for that.
 
-### Try the engine alone
-
-```sh
-cargo test --workspace --exclude lantern-app  # the app's tests: CONTRIBUTING.md, "Running Lantern off your desktop"
-cargo run -p lantern-engine --example demo -- ~/Music ~/Videos ~/Pictures
-cargo run -p lantern-engine --example demo -- --bible es:sources/bible/fixtures/sample.tsv ~/Music
-```
-
-The demo is a small terminal "dashboard". A background thread acts as the
-stage window and prints what the audience would see. Type a word to search,
-paste a YouTube link, or type a reference like `jn 3 16-17`. Then try
-`:pre 0`, `:take`, `:add 0`, `:n`, `:plan`, or `:help` for everything else.
-
-#### Bible translations
+### Bible translations
 
 No translation text is bundled, because most modern translations are
 copyrighted. Use a file you're allowed to use: Reina-Valera 1909 and the King
 James Version are public domain. The source reads a JSON layout (an array of
 66 books, each with `chapters`) and a simple TSV (`book⇥chapter⇥verse⇥text`).
 See the `lantern-source-bible` crate docs. `sources/bible/fixtures/sample.tsv`
-has a handful of verses to play with.
+has a handful of verses to test with.
 
 ### Embedding it
 
@@ -796,7 +756,8 @@ and the changelog.
   `!yt`) searches one source.
 - **Plan**: an ordered list of steps made ahead; a **template** is a plan new ones start from.
   A **step** shows something, is a **live slot** (filled by a search on the spot), goes black
-  or is a note. A **section** is a heading over steps, with a time budget. **Standby** (the
+  or is a note. A **section** is a heading over the steps up to the next one, with an optional
+  time budget. **Standby** (the
   shelf) holds things kept ready outside the plan's order.
 - **Plan mode** and **Show mode**: Plan makes plans and puts nothing on the projector; Show
   is in front of people. **Run** and **Live** were two modes for that until #423 made them
@@ -805,11 +766,11 @@ and the changelog.
   (ADR 11). Show mode always runs one, of a plan or of none. **Pick up**: put back what was on
   after a crash cut a show short.
 - **`Run`** (in the engine): the plan as prepared, its show, and the **session** that walks it
-  (its place outside a service, loop rounds, the seed of drawn orders, undo).
+  (its place outside a service, undo).
 - **The spine**: Show mode's screen since #424, the plan down the middle with what is on, what
   the next press does and the way back.
-- **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step joined
-  to the next moves on when its time is up or what it plays has ended.
+- **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step with
+  `goes_on` moves on when its time is up or what it plays has ended.
 - **Detour**: something shown off the plan. **Back to the plan** returns to where the plan was
   left, frame and point included.
 - **Blackout**: the stage black, without forgetting what is on. **Clear**: what is on taken off.
@@ -817,5 +778,3 @@ and the changelog.
   verses or stanzas.
 - **Look**: the stage's background and how its text is set. **Layout**: what is seen and where:
   alone, beside a second thing, or over a band across its foot (a **lower third**).
-- **Rehearse**: walk a plan or a section on a clock of its own, with nothing on the projector.
-  **Fill**: let Lantern choose things to fill a section's time or count.

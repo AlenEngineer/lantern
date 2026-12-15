@@ -1,21 +1,15 @@
 //! The order of things, as a list of steps: the [`Plan`] itself.
 //!
-//! This module holds the plan and its core accessors. Each other part of
-//! what a plan does lives in its own submodule: sections, spans, row
-//! edits, carries and saving.
+//! Sections are flat: a section's heading holds every step after it, up to
+//! the next heading. There is nothing else to keep in shape, so any list of
+//! steps is a valid plan.
 
-mod carry;
 mod command;
-mod edit;
 mod persist;
-mod report;
-mod sections;
-mod spans;
 mod step;
-mod types;
 
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -26,19 +20,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::timing::TimeOfDay;
 
-pub use command::{PlanCommand, PlanCommandError, PlanDelta, PlanEffect};
+pub use command::{PlanCommand, PlanCommandError, PlanDelta};
 pub use lantern_showman::Layout;
+pub use persist::CURRENT_SCHEMA_VERSION;
 pub(crate) use persist::newer_schema;
-pub use persist::{CURRENT_SCHEMA_VERSION, LEGACY_SCHEMA_VERSION};
-pub use report::{DepthClamped, DroppedSpan, LastCleared, SettleReport, SpanDropped};
 pub use step::{Action, Fade, Meets, Picture, Step, StepId, StepSound};
-pub use types::{
-    BracketError, COLORS, Carried, Carry, CarryError, DEEPEST, Drawn, Ending, Flow, FlowOf, Looped,
-    Over, Place, Repeat, Span, SpanError, SpanId,
-};
 
-use sections::bounds;
-use spans::{Reach, half_over};
 use step::seconds;
 
 /// Errors loading or saving a plan.
@@ -50,9 +37,8 @@ pub enum PlanError {
     /// The file is not a valid plan.
     #[error("invalid plan: {0}")]
     Format(#[from] serde_json::Error),
-    /// The file says it is kept in a way this version doesn't know: it
-    /// was saved by a newer version of the app, or is damaged. Nothing
-    /// is read from it, so nothing in it is lost by saving over it here.
+    /// The file was saved by a newer version of the app, or is damaged.
+    /// Nothing is read from it, so nothing in it is lost by saving over it.
     #[error(
         "the plan is saved in format version {found}, and this version reads up to {supported}: \
          open it with a newer version"
@@ -65,39 +51,22 @@ pub enum PlanError {
     },
 }
 
-fn is_none_yet(next: &u64) -> bool {
-    *next == 0
-}
-
 /// An ordered list of steps, prepared ahead of time. Saved as JSON.
 ///
-/// It is one flow: the steps come one after another, each going on by
-/// itself or waiting ([`Plan::goes_on`]). Sections name parts of it and
-/// say nothing of how it moves. What comes again, in a drawn order, or
-/// goes on by itself, is a [`Span`] laid over some of the steps, or the
-/// plan's own [`flow`](Plan::flow) for all of it.
+/// Fields an older version saved that this one no longer knows (loops,
+/// nested sections, notes kept apart from the steps) are ignored on load.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
-    /// How the plan is kept in its file: [`CURRENT_SCHEMA_VERSION`] for
-    /// one made or read here; a file that doesn't say is
-    /// [`LEGACY_SCHEMA_VERSION`].
-    #[serde(default = "persist::legacy_version")]
+    /// How the plan is kept in its file: [`CURRENT_SCHEMA_VERSION`] for any
+    /// plan made or read here.
+    #[serde(default)]
     schema_version: u32,
     /// E.g. "Sunday service, March 3".
     pub title: String,
+    #[serde(default)]
     steps: Vec<Step>,
     #[serde(default)]
     next_id: u64,
-    /// The loops, drawn orders and joins laid over the steps.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    spans: Vec<Span>,
-    #[serde(default, skip_serializing_if = "is_none_yet")]
-    next_span: u64,
-    /// Notes for the operator, on what they are about.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) notes: Vec<crate::note::Note>,
-    #[serde(default, skip_serializing_if = "is_none_yet")]
-    pub(crate) next_note: u64,
     /// How the stage looks while this plan runs; `None` uses the app's
     /// default look. Saved with the plan, so it looks the same anywhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,21 +86,13 @@ pub struct Plan {
     /// what time each section comes, and how far behind the service runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts: Option<TimeOfDay>,
-    /// How long the whole service is meant to take. An app sets what is
-    /// planned against it, as a section's steps against its time.
+    /// How long the whole service is meant to take.
     #[serde(default, with = "seconds", skip_serializing_if = "Option::is_none")]
     pub target: Option<Duration>,
     /// Things kept ready outside the running order: a spare song, a notice
     /// to move a car. Shown when wanted, without moving the plan.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub standby: Vec<Resource>,
-    /// How many times the plan comes, in what order its steps do, and
-    /// whether every one of them goes on by itself.
-    #[serde(default, skip_serializing_if = "Flow::is_usual")]
-    pub flow: Flow,
-    /// What settling changes while a command runs ([`Plan::recorded`]).
-    #[serde(skip)]
-    recorder: report::Recorder,
 }
 
 impl Default for Plan {
@@ -149,10 +110,6 @@ impl Plan {
             title: title.into(),
             steps: Vec::new(),
             next_id: 0,
-            spans: Vec::new(),
-            next_span: 0,
-            notes: Vec::new(),
-            next_note: 0,
             look: None,
             template: false,
             folders: Vec::new(),
@@ -160,13 +117,10 @@ impl Plan {
             starts: None,
             target: None,
             standby: Vec::new(),
-            flow: Flow::default(),
-            recorder: report::Recorder::default(),
         }
     }
 
-    /// How this plan is kept in its file: [`CURRENT_SCHEMA_VERSION`],
-    /// unless it was deserialized by hand from a file that predates it.
+    /// How this plan is kept in its file: [`CURRENT_SCHEMA_VERSION`].
     pub fn schema_version(&self) -> u32 {
         self.schema_version
     }
@@ -196,6 +150,11 @@ impl Plan {
         self.steps.iter_mut().find(|s| s.id == id)
     }
 
+    /// Where a step currently is.
+    pub fn position(&self, id: StepId) -> Option<usize> {
+        self.steps.iter().position(|s| s.id == id)
+    }
+
     /// Calls `f` on every resource the plan holds: what each step shows,
     /// what a live slot showed, a step's sound, the picture in a step's
     /// place, what's laid out with it, and the standby shelf.
@@ -219,15 +178,10 @@ impl Plan {
         self.standby.iter_mut().for_each(f);
     }
 
-    /// Where a step currently is.
-    pub fn position(&self, id: StepId) -> Option<usize> {
-        self.steps.iter().position(|s| s.id == id)
-    }
-
-    /// The step that stands for `id` in `after`, this plan as an edit
-    /// left it: `id` itself while it is there; else the nearest step
-    /// before it here that `after` still has, not a section. `None` where
-    /// none is left before it: the walk is back before the plan's start.
+    /// The step that stands for `id` in `after`, this plan as an edit left
+    /// it: `id` itself while it is there; else the nearest step before it
+    /// here that `after` still has, not a section. `None` where none is left
+    /// before it: the walk is back before the plan's start.
     pub fn kept_before(&self, id: StepId, after: &Plan) -> Option<StepId> {
         if after.get(id).is_some() {
             return Some(id);
@@ -247,10 +201,10 @@ impl Plan {
 
     /// Inserts a step at `index` (clamped to the end).
     pub fn insert(&mut self, index: usize, label: impl Into<String>, action: Action) -> StepId {
-        let step = self.new_step(label, action);
+        let mut step = Step::new(label, action);
+        step.id = self.new_id();
         let id = step.id;
         self.steps.insert(index.min(self.steps.len()), step);
-        self.settle();
         id
     }
 
@@ -272,202 +226,92 @@ impl Plan {
 
     /// Appends a live slot.
     pub fn live(&mut self, label: impl Into<String>, hint: Option<Query>) -> StepId {
-        self.push(
-            label,
-            Action::Live {
-                hint,
-                shown: Vec::new(),
-            },
-        )
+        let shown = Vec::new();
+        self.push(label, Action::Live { hint, shown })
     }
 
-    /// Appends a section, which runs until the next one.
+    /// Appends a section, which holds the steps after it up to the next one.
     pub fn section(&mut self, title: impl Into<String>, budget: Option<Duration>) -> StepId {
-        let action = Action::Section {
-            budget,
-            depth: 0,
-            last: None,
-            done_by: None,
-            color: None,
-        };
-        self.push(title, action)
+        self.push(title, Action::Section { budget })
     }
 
-    /// Keeps every section and span where it can be. No section is more
-    /// than one level further in than the section that holds it, and the
-    /// plan's own are at the plan's level. A span that comes once, in
-    /// the plan's order and waiting, is nothing and is gone, as is one
-    /// whose steps or section are gone, and a join over steps left with
-    /// one step. A drawn order a heading has come into is the plan's
-    /// order again. Of two loops or drawn orders left half over each
-    /// other, the newer goes. Moving or removing steps can leave any of
-    /// these.
-    ///
-    /// Every change made to the plan settles it, so this changes nothing
-    /// on a plan that came from one. Returns what it changed: see
-    /// [`settle_report`](Plan::settle_report) to ask without changing.
-    pub fn settle(&mut self) -> SettleReport {
-        let report = self.settle_here();
-        if let Some(gathered) = &mut self.recorder.0 {
-            gathered.absorb(report.clone());
-        }
-        report
+    /// Takes a step out. A section's heading goes alone: its steps stay
+    /// where they are, in the section before it.
+    pub fn remove(&mut self, id: StepId) -> Option<Step> {
+        let at = self.position(id)?;
+        Some(self.steps.remove(at))
     }
 
-    /// What [`settle`](Plan::settle) would change, with the plan left as
-    /// it is: empty for any plan made by this crate's methods, and the
-    /// way to find what is unsettled in one deserialized by hand.
-    pub fn settle_report(&self) -> SettleReport {
-        self.clone().settle_here()
-    }
-
-    /// Runs `f` on the plan, gathering what every settle in it changes.
-    /// Nested, the outer gathering gets the inner's too.
-    pub(super) fn recorded<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> (R, SettleReport) {
-        let outer = self.recorder.0.replace(SettleReport::default());
-        let result = f(self);
-        let report = self.recorder.0.take().unwrap_or_default();
-        self.recorder.0 = outer;
-        if let Some(outer) = &mut self.recorder.0 {
-            outer.absorb(report.clone());
-        }
-        (result, report)
-    }
-
-    /// [`settle`](Plan::settle), without telling a recording.
-    fn settle_here(&mut self) -> SettleReport {
-        let mut report = SettleReport::default();
-        // Each section's depth, outermost first: the sections still open
-        // where it is are those around it.
-        let mut open: Vec<(u8, Option<usize>)> = Vec::new();
-        for at in 0..self.steps.len() {
-            open.retain(|(_, end)| end.is_none_or(|end| end > at));
-            let Some(depth) = self.steps[at].depth() else {
-                continue;
-            };
-            let close = |open: &mut Vec<(u8, Option<usize>)>, depth: u8| {
-                if let Some(from) = open.iter().position(|(of, _)| depth <= *of) {
-                    open.truncate(from);
-                }
-            };
-            close(&mut open, depth);
-            let most = open.last().map_or(0, |(holder, _)| holder + 1).min(DEEPEST);
-            let clamped = depth.min(most);
-            if clamped != depth {
-                report.depths.push(DepthClamped {
-                    section: self.steps[at].id,
-                    from: depth,
-                    to: clamped,
-                });
-            }
-            let depth = clamped;
-            close(&mut open, depth);
-            self.steps[at].set_depth(depth);
-            // Where it ends by its own last row, if that is after it.
-            let own = self.steps[at]
-                .last()
-                .and_then(|last| self.position(last))
-                .filter(|&last| last >= at)
-                .map(|last| last + 1);
-            // It ends where a section around it ends, at the latest.
-            let around = open.iter().filter_map(|(_, end)| *end).min();
-            let end = match (own, around) {
-                (Some(own), Some(around)) => Some(own.min(around)),
-                (own, around) => own.or(around),
-            };
-            open.push((depth, end));
-        }
-        // A last row it no longer holds is none: one moved before its
-        // heading, or past where it ends by a heading or what is around.
-        let bounds = bounds(&self.steps);
-        for (at, bound) in bounds.into_iter().enumerate() {
-            let Some(last) = self.steps[at].last() else {
-                continue;
-            };
-            let held = self
-                .position(last)
-                .is_some_and(|last| last >= at && last < bound.end);
-            if !held {
-                report.lasts.push(LastCleared {
-                    section: self.steps[at].id,
-                    was: last,
-                });
-                self.steps[at].set_last(None);
-            }
-        }
-        let mut spans = std::mem::take(&mut self.spans);
-        spans.sort_by_key(|span| span.id);
-        let mut kept: Vec<(Span, Reach)> = Vec::new();
-        for mut span in spans {
-            // Its two steps in the plan's order, whichever way they moved.
-            if let Over::Steps { first, last } = span.over
-                && self.position(first) > self.position(last)
-            {
-                span.over = Over::Steps {
-                    first: last,
-                    last: first,
-                };
-                report.turned.push(span.id);
-            }
-            let dropped = |why| DroppedSpan { span: span.id, why };
-            let Ok(reach) = self.reach(span.over) else {
-                report.dropped.push(dropped(SpanDropped::Missing));
-                continue;
-            };
-            if span.flow.shuffle && reach.is_some_and(|reach| self.heading_among(reach)) {
-                span.flow.shuffle = false;
-                report.flattened.push(span.id);
-            }
-            let fits = !span.flow.shapes()
-                || kept
-                    .iter()
-                    .filter(|(other, _)| other.flow.shapes())
-                    .all(|(_, other)| !half_over(reach, *other));
-            let alone = span.is_bare_join() && reach.is_none_or(|(first, last)| first == last);
-            let why = if span.flow.is_usual() {
-                Some(SpanDropped::Usual)
-            } else if !fits {
-                Some(SpanDropped::HalfOver)
-            } else if alone {
-                Some(SpanDropped::Alone)
-            } else {
-                None
-            };
-            match why {
-                Some(why) => report.dropped.push(dropped(why)),
-                None => kept.push((span, reach)),
-            }
-        }
-        self.spans = kept.into_iter().map(|(span, _)| span).collect();
-        // And a note that was on what is gone is on what is left.
-        let notes: Vec<crate::NoteId> = self.notes.iter().map(|note| note.id).collect();
-        self.keep_notes();
-        report.notes = notes
+    /// Moves the steps `ids`, in their plan order, to `index` in the plan
+    /// without them (clamped to the end). Returns whether any exist.
+    pub fn move_steps(&mut self, ids: &[StepId], index: usize) -> bool {
+        let (moving, mut rest): (Vec<Step>, Vec<Step>) = std::mem::take(&mut self.steps)
             .into_iter()
-            .filter(|id| !self.notes.iter().any(|note| note.id == *id))
-            .collect();
-        report
+            .partition(|step| ids.contains(&step.id));
+        let found = !moving.is_empty();
+        let at = index.min(rest.len());
+        rest.splice(at..at, moving);
+        self.steps = rest;
+        found
     }
 
-    /// Whether this plan and `other` are the same to the operator: alike
-    /// but for the colours sections are shown in and the counters new ids
-    /// come from, which only go up. An edit and its opposite (a note made
-    /// and taken away again) leave one the same as it was.
+    /// The row of the heading of the section the row `index` is in: `None`
+    /// for a heading, and for a step before the first section.
+    pub fn heading_of(&self, index: usize) -> Option<usize> {
+        if self.steps.get(index).is_none_or(Step::is_section) {
+            return None;
+        }
+        self.steps[..index].iter().rposition(Step::is_section)
+    }
+
+    /// The row after what the row `at` takes along when it moves: for a
+    /// section's heading, the next heading or the end of the plan; for a
+    /// step, the row after it.
+    pub fn group_end(&self, at: usize) -> usize {
+        match self.steps.get(at) {
+            Some(step) if step.is_section() => self.steps[at + 1..]
+                .iter()
+                .position(Step::is_section)
+                .map_or(self.steps.len(), |n| at + 1 + n),
+            _ => (at + 1).min(self.steps.len()),
+        }
+    }
+
+    /// What moving `id` takes along: the step alone, or a section with every
+    /// step it holds. Empty if there's no such step.
+    pub fn carried(&self, id: StepId) -> Vec<StepId> {
+        let Some(at) = self.position(id) else {
+            return Vec::new();
+        };
+        self.steps[at..self.group_end(at)]
+            .iter()
+            .map(|step| step.id)
+            .collect()
+    }
+
+    /// The look of the step at `index`. `usual` is the look for all plans,
+    /// the plan's own replaces it, then the section the step is in changes
+    /// it, and last the step itself.
+    pub fn look_at(&self, index: usize, usual: &Look) -> Look {
+        let mut look = self.look.clone().unwrap_or_else(|| usual.clone());
+        let levels = self
+            .heading_of(index)
+            .into_iter()
+            .chain([index])
+            .filter_map(|at| self.steps.get(at));
+        for change in levels.filter_map(|step| step.look.as_ref()) {
+            change.apply(&mut look);
+        }
+        look
+    }
+
+    /// Whether this plan and `other` are the same to the operator: alike but
+    /// for the counter new ids come from, which only goes up. An edit and
+    /// its opposite leave one the same as it was.
     pub(crate) fn same_as(&self, other: &Plan) -> bool {
         let (mut a, mut b) = (self.clone(), other.clone());
-        a.keep_section_colors();
-        b.keep_section_colors();
-        for plan in [&mut a, &mut b] {
-            (plan.next_id, plan.next_span, plan.next_note) = (0, 0, 0);
-        }
+        (a.next_id, b.next_id) = (0, 0);
         a == b
-    }
-
-    /// A step with a new id, not yet in the plan.
-    fn new_step(&mut self, label: impl Into<String>, action: Action) -> Step {
-        let mut step = Step::new(label, action);
-        step.id = self.new_id();
-        step
     }
 
     /// A step id no step of the plan has had.

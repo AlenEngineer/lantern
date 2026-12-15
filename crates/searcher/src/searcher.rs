@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::thread;
 
@@ -66,22 +66,11 @@ pub enum SearchEvent {
     },
 }
 
-/// Non-blocking poll result of a [`SearchStream`].
-#[derive(Debug)]
-pub enum Polled {
-    /// Something arrived.
-    Event(SearchEvent),
-    /// Nothing yet; some sources are still working.
-    Pending,
-    /// Every origin has answered.
-    Finished,
-}
-
 /// The results of one search, arriving over time.
 ///
 /// The index batch is always first and is available immediately. Live sources
 /// follow in whatever order they finish. Iterating blocks until everything has
-/// answered; a UI should call [`poll`](Self::poll) from its event loop instead.
+/// answered, so a UI should iterate off its event loop.
 ///
 /// Each stream has a [`ticket`](Self::ticket). When the operator types
 /// another letter, start a new search and drop the old stream: its late
@@ -95,15 +84,6 @@ impl SearchStream {
     /// Increasing number identifying this search.
     pub fn ticket(&self) -> u64 {
         self.ticket
-    }
-
-    /// Checks for a new event without blocking.
-    pub fn poll(&self) -> Polled {
-        match self.rx.try_recv() {
-            Ok(event) => Polled::Event(event),
-            Err(TryRecvError::Empty) => Polled::Pending,
-            Err(TryRecvError::Disconnected) => Polled::Finished,
-        }
     }
 }
 
@@ -147,7 +127,7 @@ impl Searcher {
         if sources.len() == before {
             return Err(SearchError::UnknownSource(id.clone()));
         }
-        write(&self.index).remove_source(id);
+        write(&self.index).replace_source(id, []);
         Ok(())
     }
 
@@ -552,7 +532,7 @@ mod tests {
         searcher
             .unregister(&SourceId::new("local").unwrap())
             .unwrap();
-        assert!(searcher.index().is_empty());
+        assert_eq!(searcher.index().len(), 0);
     }
 
     fn bible_and_folders() -> Searcher {

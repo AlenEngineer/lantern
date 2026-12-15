@@ -23,8 +23,9 @@ puts all of that in one place:
   right away. Online sources (YouTube search, the web, Bible APIs) plug in as
   extensions.
 - **Plans with live slots.** Build an ordered list of steps ahead of time,
-  and leave *live slots* for the parts you can't plan. Showing something
-  off-plan never loses your place.
+  under section headings that can carry a time budget, and leave *live slots*
+  for the parts you can't plan. A step waits for you or goes on by itself.
+  Showing something off-plan never loses your place.
 - **Two modes: Plan and Show.** It opens in Show, ready to look something
   up and put it on: with no plan Enter shows it at once, and what you show
   can be kept as a plan afterwards. Plan builds the plan you then play.
@@ -33,10 +34,9 @@ puts all of that in one place:
 - **Two windows.** The operator's dashboard and the audience's stage are
   separate. The stage shows only what you *take* to it. A preview lets you
   check a search result before anyone sees it.
-- **Words that read on any picture.** A lower third's band over a picture
-  is liquid glass, tinted only as much as its words need, in your theme's
-  colour unless the look picks one; every word on the stage has a faint
-  halo.
+- **Words that read on any picture.** A lower third's words sit on a band,
+  in your theme's colour unless the look picks one, and every word on the
+  stage has a faint halo.
 - **Native and fast.** No server, no browser required, no account.
 
 ## Repository layout
@@ -52,6 +52,7 @@ crates/
   web-protocol/  what the app and its YouTube window say to each other
   app/           the desktop app: operator dashboard + stage window (binary `lantern`)
   web/           YouTube's own player in a window of its own (binary `lantern-web`)
+  ui/            the app's widgets and design tokens
 sources/
   local/         local folders (music, videos, images, presentations, documents)
   link/          pasted links: YouTube, direct files, web pages

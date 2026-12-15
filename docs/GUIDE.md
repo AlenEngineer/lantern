@@ -134,99 +134,33 @@ it takes. Selecting it opens a second line with what can be done to it.
 
 The rail down the left of the steps shows how the plan moves. A filled dot
 with a line on to the next step goes on by itself; a hollow dot waits for
-you. Click a dot, or the line under it, to join it to the next step or
-part them. In a
-service, grey is past, the stage's colour is on the projector now (its
-line fills as it plays), and a ring in that colour is next. Beside the steps of a
-section that repeats, a dotted line curls back from its last step to its
-first.
+you. Click a step's dot, or the line under it, to switch between the two. In
+a service, grey is past, the stage's colour is on the projector now (its
+line fills as it plays), and a ring in that colour is next.
 
-While planning, the rail is worked by hand, and every line on it says
-what it is set to, in a gap at its middle.
-
-Press a step's dot and pull to another step. Which line is drawn follows
-the way the pull goes, and changes with it as it goes:
-
-- **To the left** of the dots: a loop round the steps from the one to the
-  other, whichever way the pull runs. Those steps come twice, until you
-  say otherwise. Its line is on the left and says how often (`×2`, `∞`,
-  `10:30`).
-- **To the right**: over three steps or more, they come in an order drawn
-  afresh each time. Its line wanders, on the right of the dots, with the
-  crossed arrows at its middle.
-- **Straight along the dots**: up, a loop; down, every step between goes
-  on by itself into the next, the line down the dots.
-
-What letting go would do shows as it is pulled, with a mark beside the
-pointer. A line's mark sits at the middle of the whole line: on the step
-there, or between the two either side of it.
-
-A loop or a drawn order round some steps has no name and no heading; it is
-its line. Round all a section holds, it is the section that is set. One
-group can be both, and a loop can go round a drawn order. Neither crosses
-a section's heading: pulled there it turns red and nothing happens, as
-does a drawn order over fewer than three. They follow their steps: moved
-or removed, the last step hands the end to the one before. A loop or a
-join left round one step is gone, as is a group left with nothing to
-say, and a section dragged so that one would be left round one step
-turns red.
-
-A section has a dot of its own, on the rail by its name: a click folds it
-away or opens it, as does the arrow beside its name. A double click on its
-heading, or F2, renames it right there, as a step is renamed in its row; a
-new section starts that way, so what you type next is its name.
-
-**Right click** opens a ring that holds only what is that thing's own.
-On a section's dot or anywhere on its heading: every step goes straight
-on, all of it comes again, all of it in a drawn order; the whole plan's
-are under Plays in its settings. On a step's dot: go straight on, come
-again. On the line between two steps: go straight on, or wait here. On a
-loop's line: how often it comes. On a drawn order's line: one button,
-lit, that takes the order away. Beside a section's name are marks for
-what is on; they are not buttons. Esc or a click elsewhere closes the
-ring.
-
-How often is: **− ×2 +** for a number of times (fewer than twice is
-once: the loop is gone), **∞** until you move on, and a clock with a box to type
-a time of day in (`10:30`), which holds as soon as it reads as one. With
-a time, its pill grows into a small card that holds what is the time's
-own: how it ends when the time comes, and what that comes to:
-
-- ■ **there and then**: what is on is cut off, and the plan goes on.
-- ⏭ **with the step**: the step that is on is finished, and the rest of
-  the round is left out.
-- ↺ **with the round**: once round is finished first. This is the usual.
-
-`×4 → 10:33 +3:28` reads: four times round, ending at 10:33, three
-minutes twenty-eight past the time. Cut off, it says how far into the
-step (`■ 1:47`). It is worked out from the plan's start time and what
-comes before; a plan with no start time can only say how long once round
-takes (`↻ 8:22 ?`). A section that comes again until a time says so
-beside its name, with the minutes it runs past (`↻ 10:30 +1`).
+A section is a heading over the steps that follow it, up to the next
+heading. Sections don't nest. A section has a dot of its own, on the rail by
+its name: a click folds it away or opens it, as does the arrow beside its
+name. A double click on its heading, or F2, renames it right there, as a
+step is renamed in its row; a new section starts that way, so what you type
+next is its name.
 
 In a service the row over the plan shows how long it has run, the time
 it is held against, how far it runs late (↑) or early (↓), and when it is
 now expected to end; its bar is grey where a section is over and the
 stage's colour where the service is. A section that is over folds to one
 grey line with a tick and how long it took. The section the service is in
-has the stage's colour, and one that repeats a number of times says which
-round it is on (`2 / 3`). A section still to come says when it is due,
+has the stage's colour. A section still to come says when it is due,
 with a start time, and how long it has. **Up next** wears the rail's ring
 and counts down when the step on now goes on by itself.
 
 Over the plan, large, is how long it takes: sections count for their
-time, steps outside one for their length, and what repeats a number of
-times counts that often (a `+` after it means something repeats with no
-number to it). ◎ beside it sets a target for the whole service, and then
-↑ or ↓ says how far over or under the plan is. ▪ is what the steps
-themselves add up to, when the sections' times make the plan longer. With
-a start time the row says when the service ends. The bar under it has a
-part for each section, as wide as its time and as full as its steps.
-
-The plan itself, on its row at the top, has three small buttons for how
-it moves: its steps go straight on or wait, it comes again or once, and
-its steps come in a drawn order. A step has the repeat button among its
-actions. Space follows a repeat, innermost first.
+time, and steps outside one for their length. ◎ beside it sets a target for
+the whole service, and then ↑ or ↓ says how far over or under the plan is.
+▪ is what the steps themselves add up to, when the sections' times make the
+plan longer. With a start time the row says when the service ends. The bar
+under it has a part for each section, as wide as its time and as full as
+its steps.
 
 Ctrl+K opens the search (in Show it is a row on the spine, and typing
 opens it), and while it's open typing goes to its box, so every shortcut
@@ -262,7 +196,6 @@ on a result or step only lines it up; a double click shows it at once.
 | F2 | rename the selected step, in its row, or the selected section, on its heading; with nothing selected, the plan, in its settings |
 | Backspace | in an empty box, take the bang chip away |
 | Alt+↑ ↓ | move the selected step (or drag it: the list opens a gap where it'll land; a section brings its steps; Esc lets go) |
-| Alt+→ ← | put the selected section inside the one before it, or move it out a level (three levels deep); dragging a section left or right does the same |
 | Ctrl+Z | take back the last edit of the plan (a removed step comes back); in Show, unless the plan is unlocked, put back what was on before the last thing shown (the button says what). It does nothing while you type a search: in the search box until you empty it, show something with Enter, **Show now** or a double click (the next letter then starts a new search), or play the plan, and in the library's find box until you leave the box or empty it. The search a live slot opens with isn't your typing: Ctrl+Z works there until you type in the box |
 | Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew; like Ctrl+Z, not while you type a search |
 | Ctrl+S, Ctrl+O | save the plan, list your plans (Esc goes back); in a show with no plan, Ctrl+S keeps it as a plan |
@@ -339,21 +272,13 @@ Ctrl+1 is Plan, Ctrl+2 is Show. Lantern opens in **Show**.
 
 While planning, the plan pane is an outline: the plan's sections and their
 steps (‹ in the strip goes back to the list of plans). A section is one
-line: its name, a bar for how full its time is, the same in numbers
-(`9/15`), how it moves, and ▶ to rehearse it. Under the pointer or
-selected it shows an arrow to fold it away. A selected row stays one
-line; what can be done to it comes up at its end while the pointer is on
-it. A section can
-sit inside another, three levels deep (Alt+→ and Alt+←, or the arrows on
-its row): it then folds, moves and counts its time with the one that
-holds it. Dragging does it too: up and down say where a section goes,
-left and right how far in. The gap moves in and out with the pointer, the
-marks under it show the levels it could take there with the one it has
-filled, and the section it would be a part of lights up with a line down
-its side. A step has no such choice: it is in whatever section it is
-dropped under, and that one lights up. A step shows
-what is inside it: the videos, sounds and pictures on a deck's slides, by
-slide, and the sound that plays with the step.
+line: its name, a bar for how full its time is, and the same in numbers
+(`9/15`). Under the pointer or selected it shows an arrow to fold it away. A
+selected row stays one line; what can be done to it comes up at its end
+while the pointer is on it. A step is in whatever section it is dropped
+under, and that one lights up. A step shows what is inside it: the videos,
+sounds and pictures on a deck's slides, by slide, and the sound that plays
+with the step.
 
 Beside the preview is a panel with three lenses, picked at its top. **+**
 is the library. The sliders are the **look** of what is selected in the
@@ -365,35 +290,6 @@ typing one sets it here; **set here ✕** gives it back to the level above.
 A section's look holds for everything in it. The tick is the **check**:
 what isn't ready (a click goes to the step), each section against its
 time, and where sound and the stage go.
-
-▶ on the plan's row, or on a selected section, **rehearses** it: its
-steps come up in the preview one after another as the service would take
-them, and nothing goes on the projector. A step that goes on stays for
-its length; one that waits stays until Space or the lit button moves it
-on. Under the preview are pause, on to the next, how far the step is, the
-speed its clock runs at (1×, 4×, 16×) and stop, and what comes next. At
-the end it says how long it took. A video is a still for its length.
-
-**Filling a section.** Select a section and press the fill button on
-its second line. The side panel becomes the fill's: a time to fill (what
-is left of the section's time) and a number of things, each with its own
-switch, so either or both can be asked; the kinds of file to take; the
-folder to take them from; the order (as the library holds them, drawn at
-random, or what you usually use, leaving out what was on in the last two
-weeks); and how the total may stand to the time (≤, =, ≥, ±) with a
-margin. What it proposes shows under the section as rows that are not
-steps yet, each with how often it has been used, how long since, and its
-length. ● keeps one through a new draw, ✕ leaves one out, the crossed
-arrows draw again, and the tick adds them to the section. Pictures, which
-have no length, share what is left of the time. What you usually use is
-what you picked yourself and put on the projector in Show: looked up in
-a search, or taken from the library. A step the fill
-put in the plan doesn't count when it is shown, so filling with whatever
-fits teaches it nothing; replace such a step with something you picked
-and it counts again. Files are measured in the background once the
-library is indexed, ahead of being asked about, and again when one
-changes; the ring with a number says how many are still to be measured.
-Until then a file's length is a guess, written with a `~`.
 
 The **library** is the media folders as a tree: a click looks at a file on this
 screen, a double click or Enter adds it to the plan after the selected
@@ -415,7 +311,7 @@ with the plan waiting where it was, and nothing on the projector until
 video or song paused where it was (within a few seconds, for one left
 playing). The service's clock goes on from when
 it started. Ending the service, even one picked up this way, ends it for
-good. A loop that was going round starts its rounds again.
+good.
 
 The limits hold for keys, scripts and the phone remote alike. The phone
 works in Show; it does nothing while planning.
@@ -441,16 +337,15 @@ clear.
 
 Edits while the service runs (**Unlock to edit**) change this service's
 copy of the plan only: the plan's file stays as it was prepared. Steps can
-be added, removed, moved, renamed and changed; joining steps to go on by
-themselves, loops and drawn orders, the look, a new note, standby, folders and Bibles
-wait until the service ends ("that can't change while the service runs"). With the
+be added, removed, moved, renamed and changed; the look, standby, folders
+and Bibles wait until the service ends ("that can't change while the service runs"). With the
 plan locked, Ctrl+Z (or **Undo take**, which names what it puts back) puts
 back what was on before the last thing shown,
 held as it was (page 1 of Sermon Notes, say); pressed again, it puts the other
 back. Once the projector is emptied, by Ctrl+Z or anything else, there is
 nothing to put back until something is shown again.
 
-A step can go on by itself: click under its dot on the rail to join it to the next. A
+A step can go on by itself: click its dot on the rail, or the line under it. A
 video then moves the plan when it ends; an image, PDF, passage or black
 screen after its length (shared among its pages or slides), and its row
 counts down. Sections, live slots and notes always wait for you.
@@ -470,6 +365,8 @@ the chip away again.
 | `!h`, … | one folder, by the bang you gave it in Settings |
 | `!yt` | YouTube, with a YouTube Data API key or yt-dlp (Settings → YouTube); with neither, "Pick on YouTube" opens YouTube's own search in a lantern window, where a click adds a video |
 | `!gi` | images on the web, through the [Brave Search API](https://brave.com/search/api/) (needs a key) |
+| `!t` | a clock, a timer or a countdown (see *Time on stage*) |
+| `!x` | nothing: it shows what you type (see *Your own text*) |
 
 `!yt` and `!gi` go over the network and take a few seconds, so they search
 when you press Enter instead of as you type, and a plain search never asks
@@ -729,8 +626,9 @@ past it. Esc with the search box empty, a second click on its row, or
 something else lined up in its place lets go of it, and the preview shows
 what the next press puts on again.
 
-**Sections and time.** Split the plan into parts with a time budget, such as
-"Alabanza, 15 min" and "Palabra, 30 min": select a section and click its
+**Sections and time.** Split the plan into parts, each with a time budget
+if you want one, such as "Alabanza, 15 min" and "Palabra, 30 min": select a
+section and click its
 numbers (◎ when it has no time yet) and type its time (`15` is fifteen
 minutes, `4:30` four and a half). Each section header shows how it's
 doing as a bar and numbers: `12/15` minutes planned, turning the stage's
@@ -748,7 +646,7 @@ of it exactly.
 **Settings** (Ctrl+, or the gear in the strip) edits the config from the
 app, and takes the whole window while open. Its list has two groups.
 **This computer**: Screens, Library (media folders, Bibles, the Brave
-key), Appearance (the colours file, glass, motion), Keys, Phone and
+key), Appearance (the colours file, motion), Keys, Phone and
 Service. **Every plan**: the Default look. What belongs to one plan is in
 that plan's own panel, not here. **Save**
 (Ctrl+S) writes the file and applies it at once: the folders and Bibles are
@@ -804,16 +702,6 @@ The dashboard's colours are Material colour roles (`primary`, `surface`,
 themed from its wallpaper can theme Lantern too; the file is read again
 whenever it changes. Without it, Lantern uses Material's baseline dark
 palette. [docs/DESIGN.md](DESIGN.md) says which role goes where.
-
-Settings → Appearance → **Glass** lets the desktop show through the
-dashboard: **See-through** goes from solid to 80%, and follows the slider
-as it moves. **Blur** has the desktop blur what shows through, which is
-what keeps text readable over a busy wallpaper. How strong the blur is,
-and whether there is any, is the desktop's to say: Lantern can only draw
-its own window. On Hyprland the switch works at once; on other desktops
-that blur behind windows it takes effect when Lantern next starts. The
-stage window is always solid. In the config they're `see_through = 40`
-and `no_blur = true`.
 
 The dashboard moves a little to say that something happened: the step
 that goes on the projector rings once, and when the phone put it there
@@ -918,9 +806,11 @@ screen, as `hyprctl monitors` names it); in dunst, `follow = none` with
 ## Phone remote
 
 Lantern serves a small web page that runs the show from a phone: step
-through slides, take or clear the stage, search and show a result. Turn it
-on and find its address in **Settings → Phone**, which shows a QR code. The
-phone needs no app, only a browser.
+forward and back or go to a step of the plan, play or pause, black out or
+clear the stage, go back to the plan, and search, then show a result, line
+it up or add it to the plan. Turn it on and find its address in
+**Settings → Phone**, which shows a QR code. The phone needs no app, only a
+browser.
 
 - **Same network (LAN).** The server listens on every IPv4 address of the
   computer, on a fixed port so the address on a phone's home screen keeps
