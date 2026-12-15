@@ -2,7 +2,9 @@
 //! a loopback HTTP server for every local file (pictures, rendered pages,
 //! video and sound), YouTube's own player for YouTube, and PNG pages for
 //! PDFs and office files (`pdftoppm`, after LibreOffice for anything that
-//! isn't a PDF), cached by the file's path, size and time.
+//! isn't a PDF), cached by the file's path, size and time. Thumbnails are
+//! the picture itself, YouTube's own, a video's frame (`ffmpeg`) or a
+//! document's first page once rendered.
 
 use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
@@ -11,7 +13,7 @@ use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -28,6 +30,9 @@ const PATIENCE: Duration = Duration::from_secs(180);
 /// One LibreOffice at a time: two sharing a profile, the second leaves at
 /// once having done nothing.
 static CONVERTING: Mutex<()> = Mutex::new(());
+
+/// The longest `ffmpeg` may take to pull one frame.
+const FRAME_PATIENCE: Duration = Duration::from_secs(20);
 
 /// Where LibreOffice is looked for, in order.
 const OFFICE: [&str; 4] = [
@@ -56,6 +61,86 @@ pub fn src(resource: &Resource) -> Option<String> {
 /// ([`lantern_source_link::youtube_video`]).
 pub fn youtube_id(resource: &Resource) -> Option<&str> {
     resource.meta.get("youtube_id").map(String::as_str)
+}
+
+/// A small picture of `resource` for the dashboard's lists, if one is at
+/// hand now; never waits. A local video's comes once [`grab_frame`] has
+/// made it at [`frame_path`].
+pub fn thumb_url(cache: &Path, resource: &Resource) -> Option<String> {
+    let given = || resource.meta.get(Resource::THUMBNAIL).cloned();
+    match (&resource.kind, &resource.location) {
+        (Kind::Video, _) if youtube_id(resource).is_some() => given().or_else(|| {
+            youtube_id(resource).map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"))
+        }),
+        (Kind::Image, Location::File(path)) => Some(file_url(path)),
+        (Kind::Image, Location::Url(url)) => given().or_else(|| Some(url.clone())),
+        (Kind::Video, Location::File(path)) => {
+            let frame = frame_path(cache, path)?;
+            frame.is_file().then(|| file_url(&frame))
+        }
+        (Kind::Document | Kind::Presentation, Location::File(path)) => cached_pages(cache, path)?
+            .first()
+            .map(|page| file_url(page)),
+        _ => None,
+    }
+}
+
+/// Where the thumbnail of the local video `path` is kept: a file that
+/// changes gets another.
+pub fn frame_path(cache: &Path, path: &Path) -> Option<PathBuf> {
+    Some(
+        cache
+            .join("thumbs")
+            .join(format!("{:016x}.jpg", file_key(path).ok()?)),
+    )
+}
+
+/// Pulls one frame of the video `path` a second in, 240 wide, into
+/// `frame`. Blocks for up to [`FRAME_PATIENCE`]: call it off the UI.
+pub fn grab_frame(path: &Path, frame: &Path) -> Result<(), String> {
+    if frame.is_file() {
+        return Ok(());
+    }
+    let dir = frame.parent().ok_or("no folder for thumbnails")?;
+    std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    let part = frame.with_extension("part.jpg");
+    let mut ffmpeg = Command::new("ffmpeg")
+        .args(["-y", "-v", "error", "-ss", "1", "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-vf", "scale=240:-2"])
+        .arg(&part)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("ffmpeg: {err}"))?;
+    let made = match finish(&mut ffmpeg, FRAME_PATIENCE) {
+        Ok(status) if status.success() && part.is_file() => {
+            std::fs::rename(&part, frame).map_err(|err| err.to_string())
+        }
+        Ok(_) => Err("ffmpeg couldn't read it".into()),
+        Err(err) => Err(format!("ffmpeg: {err}")),
+    };
+    if made.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    made
+}
+
+/// Waits for `child` to end, killing it past `patience`.
+fn finish(child: &mut Child, patience: Duration) -> Result<ExitStatus, String> {
+    let started = Instant::now();
+    loop {
+        match child.try_wait().map_err(|err| err.to_string())? {
+            Some(status) => return Ok(status),
+            None if started.elapsed() > patience => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("it took too long".into());
+            }
+            None => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
 }
 
 /// Whether `resource` is shown as pages rendered here.
@@ -337,10 +422,18 @@ fn encode(text: &str, keep_slash: bool) -> String {
 /// The folder under `cache` for the pages of `path`: a file that changes
 /// gets another.
 fn folder(cache: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    Ok(cache
+        .join("pages")
+        .join(format!("{:016x}", file_key(path)?)))
+}
+
+/// `path` with its size and time, hashed: what a cached rendering of it
+/// is kept under.
+fn file_key(path: &Path) -> std::io::Result<u64> {
     let meta = std::fs::metadata(path)?;
     let mut key = DefaultHasher::new();
     (path, meta.len(), meta.modified().ok()).hash(&mut key);
-    Ok(cache.join("pages").join(format!("{:016x}", key.finish())))
+    Ok(key.finish())
 }
 
 /// The pages of `path` already rendered, in order; `None` until they all are.
@@ -434,18 +527,7 @@ fn to_pdf(path: &Path, dir: &Path, cache: &Path) -> Result<PathBuf, String> {
                 .ok()
         })
         .ok_or("showing this file needs LibreOffice, and it isn't installed")?;
-    let started = Instant::now();
-    loop {
-        match office.try_wait().map_err(|err| err.to_string())? {
-            Some(_) => break,
-            None if started.elapsed() > PATIENCE => {
-                let _ = office.kill();
-                let _ = office.wait();
-                return Err("LibreOffice took too long to read it".into());
-            }
-            None => std::thread::sleep(Duration::from_millis(100)),
-        }
-    }
+    finish(&mut office, PATIENCE).map_err(|err| format!("LibreOffice: {err}"))?;
     // It names the PDF after the file, and leaves with success having
     // written nothing when it couldn't read it.
     let made = std::fs::read_dir(dir)
@@ -476,6 +558,49 @@ mod tests {
             asset_url(Path::new("/home/ana/Mis vídeos/a&b.mp4")),
             "asset://localhost/%2Fhome%2Fana%2FMis%20v%C3%ADdeos%2Fa%26b.mp4"
         );
+    }
+
+    #[test]
+    fn thumbnails_come_from_what_is_at_hand_and_never_wait() {
+        use lantern_engine::{ResourceId, SourceId};
+        let dir = std::env::temp_dir().join(format!("lantern-thumbs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("clip.mp4");
+        std::fs::write(&clip, b"not a video").unwrap();
+        let source = SourceId::new("t").unwrap();
+        let at = |kind, location| Resource::new(ResourceId::new(&source, "r"), "R", kind, location);
+        let url = |text: &str| Location::Url(text.into());
+        let video = at(Kind::Video, Location::File(clip.clone()));
+        let cases = [
+            (
+                at(Kind::Video, url("https://youtu.be/abc")).with_meta("youtube_id", "abc"),
+                Some("https://i.ytimg.com/vi/abc/mqdefault.jpg"),
+            ),
+            (
+                at(Kind::Image, url("https://x/big.jpg"))
+                    .with_meta(Resource::THUMBNAIL, "https://x/small.jpg"),
+                Some("https://x/small.jpg"),
+            ),
+            (
+                at(Kind::Image, url("https://x/big.jpg")),
+                Some("https://x/big.jpg"),
+            ),
+            (at(Kind::Audio, Location::File(clip.clone())), None),
+            (video.clone(), None),
+        ];
+        for (resource, thumb) in cases {
+            assert_eq!(
+                thumb_url(&dir, &resource).as_deref(),
+                thumb,
+                "{:?}",
+                resource.kind
+            );
+        }
+        let frame = frame_path(&dir, &clip).unwrap();
+        std::fs::create_dir_all(frame.parent().unwrap()).unwrap();
+        std::fs::write(&frame, b"jpg").unwrap();
+        assert!(thumb_url(&dir, &video).is_some(), "a pulled frame shows");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

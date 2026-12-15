@@ -7,12 +7,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
-    Action, Engine, Hit, Origin, Plan, PlanCommand, Resource, Scene, SceneId, Scope, SearchEvent,
-    SectionLoop, ShowStore, SourceId, StageState, Step, StepId, TakenFrom,
+    Action, Engine, Hit, Kind, Origin, Plan, PlanCommand, Resource, Scene, SceneId, Scope,
+    SearchEvent, SectionLoop, ShowStore, SourceId, StageState, Step, StepId, TakenFrom,
 };
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Emitter, Manager};
@@ -21,8 +22,8 @@ use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
 use crate::desktop::{self, Desktop};
 use crate::ipc::{
     AppSnapshot, ConfigSummary, CoverScope, MatugenColors, MediaControl, Mode, ParsedScope,
-    PlanListItem, QueueItem, RemoteState, RemoteStatus, SearchGroup, SearchHit, SearchResponse,
-    ShowQuickSettings, ShowState, StagePayload, StageSnapshot,
+    PlanListItem, QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit,
+    SearchResponse, ShowQuickSettings, ShowState, StagePayload, StageSnapshot,
 };
 use crate::remote::Remote;
 use crate::snapshot::{self, resource_ref};
@@ -97,12 +98,12 @@ impl Queue {
         Some(format!("Put “{}” back in the queue", resource.title))
     }
 
-    pub fn items(&self) -> Vec<QueueItem> {
+    pub fn items(&self, listed: &dyn Fn(&Resource) -> ResourceRef) -> Vec<QueueItem> {
         self.items
             .iter()
             .map(|(key, resource)| QueueItem {
                 key: *key,
-                resource: resource_ref(resource),
+                resource: listed(resource),
             })
             .collect()
     }
@@ -384,6 +385,11 @@ pub struct AppState {
     configured: Mutex<Vec<SourceId>>,
     applying: Mutex<()>,
     rendering: Mutex<HashSet<PathBuf>>,
+    /// The video thumbnails asked for this run, made or not: one that
+    /// failed isn't tried again.
+    thumbing: Mutex<HashSet<PathBuf>>,
+    /// Hands the one thread pulling video frames its next (video, frame).
+    grabber: Mutex<Option<Sender<(PathBuf, PathBuf)>>>,
     reindexing: Mutex<HashSet<SourceId>>,
     search_seq: AtomicU64,
     phone_seq: AtomicU64,
@@ -443,6 +449,8 @@ impl AppState {
             configured: Mutex::default(),
             applying: Mutex::default(),
             rendering: Mutex::default(),
+            thumbing: Mutex::default(),
+            grabber: Mutex::default(),
             reindexing: Mutex::default(),
             search_seq: AtomicU64::new(0),
             phone_seq: AtomicU64::new(0),
@@ -578,7 +586,14 @@ impl AppState {
             .and_then(Path::file_stem)
             .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
         let has_plan = !plan.is_empty() || op.plan_file.is_some();
-        let plan_dto = snapshot::plan(&plan, plan_id, current.as_ref().map(|s| s.id), &timing);
+        let listed = |r: &Resource| self.listed(r);
+        let plan_dto = snapshot::plan(
+            &plan,
+            plan_id,
+            current.as_ref().map(|s| s.id),
+            &timing,
+            &listed,
+        );
 
         let show_state = op.show_state(engine, stage, has_plan);
         let undo_label = match op.mode {
@@ -646,8 +661,8 @@ impl AppState {
             mode: op.mode,
             show_state,
             plan: has_plan.then_some(plan_dto),
-            queue: op.queue.items(),
-            spares: plan.standby.iter().map(resource_ref).collect(),
+            queue: op.queue.items(&listed),
+            spares: plan.standby.iter().map(|r| self.listed(r)).collect(),
             stage: StageSnapshot {
                 program,
                 preview,
@@ -721,6 +736,49 @@ impl AppState {
                 state.refresh();
             });
         }
+    }
+
+    /// `resource` as the dashboard lists it, with its thumbnail.
+    fn listed(&self, resource: &Resource) -> ResourceRef {
+        ResourceRef {
+            thumb: self.thumb(resource),
+            ..resource_ref(resource)
+        }
+    }
+
+    /// The thumbnail of `resource` if there is one now. A local video's is
+    /// made off the UI the first time it's asked for, and a refresh shows it.
+    fn thumb(&self, resource: &Resource) -> Option<String> {
+        let thumb = media::thumb_url(&self.dirs.cache, resource);
+        if thumb.is_none()
+            && resource.kind == Kind::Video
+            && let Some(path) = resource.location.as_path()
+            && let Some(frame) = media::frame_path(&self.dirs.cache, path)
+            && lock(&self.thumbing).insert(frame.clone())
+        {
+            self.grab(path.to_path_buf(), frame);
+        }
+        thumb
+    }
+
+    /// Queues a frame of `video` for `frame`, starting the thread that
+    /// pulls them, one at a time, the first time.
+    fn grab(&self, video: PathBuf, frame: PathBuf) {
+        let mut grabber = lock(&self.grabber);
+        let sender = grabber.get_or_insert_with(|| {
+            let (sender, frames) = std::sync::mpsc::channel::<(PathBuf, PathBuf)>();
+            let app = self.app.clone();
+            std::thread::spawn(move || {
+                for (video, frame) in frames {
+                    match media::grab_frame(&video, &frame) {
+                        Ok(()) => state(&app).refresh(),
+                        Err(reason) => log(format!("thumbnail: {}: {reason}", video.display())),
+                    }
+                }
+            });
+            sender
+        });
+        let _ = sender.send((video, frame));
     }
 
     /// Twice a second: the time of day for the plan's timing, a fade-out
@@ -1239,7 +1297,7 @@ impl AppState {
                     }
                     self.remember(&resource);
                     response.results.push(SearchHit {
-                        resource: resource_ref(&resource),
+                        resource: self.listed(&resource),
                         source_id: source,
                         warning: snapshot::problem(&resource),
                     });
@@ -1729,7 +1787,7 @@ mod tests {
 
     fn titles(queue: &Queue) -> Vec<String> {
         queue
-            .items()
+            .items(&resource_ref)
             .into_iter()
             .map(|i| i.resource.title)
             .collect()

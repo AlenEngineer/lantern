@@ -129,8 +129,7 @@
     position: fixed;
     inset: 0;
     z-index: 40;
-    background: rgba(8, 7, 6, 0.5);
-    backdrop-filter: blur(3px);
+    background: transparent;
   }
   .modal {
     position: fixed;
@@ -143,10 +142,12 @@
     display: flex;
     flex-direction: column;
     border-radius: 14px;
-    background: var(--surface-container);
+    background: var(--popup-bg);
+    backdrop-filter: var(--popup-blur);
+    -webkit-backdrop-filter: var(--popup-blur);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--outline-variant) 90%, #000),
-      0 30px 80px rgba(0, 0, 0, 0.6);
+      0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
+      0 30px 80px rgba(0, 0, 0, 0.55);
   }
   header,
   footer {

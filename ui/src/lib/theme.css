@@ -47,6 +47,8 @@
   --hatch-bright: repeating-linear-gradient(-45deg, #050505 0 5px, #6a655e 5px 8px);
 
   --hair: color-mix(in srgb, var(--outline-variant) 75%, transparent);
+  --popup-bg: color-mix(in srgb, var(--surface-container) 78%, transparent);
+  --popup-blur: blur(18px);
   --ui: 'Inter', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --serif: 'Source Serif 4', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;

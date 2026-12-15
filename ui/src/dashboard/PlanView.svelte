@@ -2,8 +2,9 @@
   import { ipc } from '../lib/ipc';
   import type { AppSnapshot, FolderTreeNode, PlanListItem, ResourceRef, Section, Step } from '../lib/types';
   import Icon from './Icon.svelte';
+  import Thumb from './Thumb.svelte';
   import Monitor from './Monitor.svelte';
-  import { call, fmtMs, kindIcon, searchFeed, stepCount, typing } from './util.svelte';
+  import { bangGlyph, call, fmtMs, searchFeed, stepCount, typing } from './util.svelte';
 
   let { snapshot }: { snapshot: AppSnapshot } = $props();
 
@@ -164,7 +165,7 @@
     onkeydown={(e) => rowKey(e, s, i)}
   >
     <span class="n num">{i + 1}</span>
-    <span class="tb">{#if s.resource}<Icon name={kindIcon(s.resource.kind)} size={14} />{:else}<Icon name={s.kind === 'live' ? 'monitor' : 'note'} size={14} />{/if}</span>
+    <span class="tb"><Thumb resource={s.resource} icon={s.kind === 'live' ? 'monitor' : 'note'} /></span>
     <span class="tt"><b>{s.title}</b><small>{s.problem ?? s.resource?.facts ?? s.kind}</small></span>
     <span class="ic" class:bad={!!s.problem}>{#if s.problem}<Icon name="warn" size={14} />{:else if s.auto}↷{/if}</span>
     <span class="d num">{s.detail}</span>
@@ -190,7 +191,7 @@
             ondblclick={() => insert(h.resource)}
             onkeydown={(e) => e.key === 'Enter' && insert(h.resource)}
           >
-            <span class="tb"><Icon name={kindIcon(h.resource.kind)} size={13} /></span>
+            <span class="tb"><Thumb resource={h.resource} /></span>
             <span class="tt"><b>{h.resource.title}</b><small>{h.warning ?? h.resource.facts}</small></span>
           </button>
         {/each}
@@ -198,7 +199,7 @@
         <div class="lh">Lantern</div>
         {#each found?.bangs ?? [] as b (b.bang)}
           <button class="src" onclick={() => (filter = `!${b.bang} `)}>
-            <Icon name="book" size={13} /><span class="nm">{b.name}</span><span class="m"><i>!{b.bang}</i></span>
+            <Icon name={bangGlyph(b.bang).icon} size={13} /><span class="nm">{b.name}</span><span class="m"><i>!{b.bang}</i></span>
           </button>
         {/each}
         <div class="lh">Folders</div>
@@ -464,12 +465,8 @@
     background: color-mix(in srgb, var(--primary) 14%, transparent);
   }
   .tb {
+    display: block;
     height: 26px;
-    display: grid;
-    place-items: center;
-    border-radius: 4px;
-    background: #0d0d0d;
-    color: #bbb;
   }
   .tt {
     min-width: 0;

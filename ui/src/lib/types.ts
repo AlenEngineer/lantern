@@ -38,6 +38,9 @@ export interface ResourceRef {
   kind: ResourceKind;
   /** Where it is from and what it is: "Himnario · video". */
   facts: string;
+  /** A small picture of it for lists: absent for sound, text, clocks,
+   * and a video whose frame is still being pulled. */
+  thumb?: string | null;
 }
 
 /** A plan section: a heading and the steps under it. */

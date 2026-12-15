@@ -32,11 +32,21 @@
     shuffle: 'M2 4h3l6 8h3M2 12h3l1.5-2M11 4h3M12 2l2 2-2 2M12 10l2 2-2 2',
     loop: 'M3 7V6a2 2 0 0 1 2-2h8l-2-2M13 9v1a2 2 0 0 1-2 2H3l2 2',
     note: 'M3 2h10v8l-4 4H3zM9 14v-4h4',
+    clock: 'M8 14.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM8 4.5V8l2.5 1.5',
+    pencil: 'M10.5 2.5l3 3L6 13H3v-3zM9 4l3 3',
+    youtube:
+      'M1.5 5.4c0-1.5.9-2.5 2.4-2.6C5.1 2.6 6.5 2.5 8 2.5s2.9.1 4.1.3c1.5.1 2.4 1.1 2.4 2.6v5.2c0 1.5-.9 2.5-2.4 2.6-1.2.2-2.6.3-4.1.3s-2.9-.1-4.1-.3c-1.5-.1-2.4-1.1-2.4-2.6z',
+  };
+
+  /** Parts drawn solid, over the outline. */
+  const fills: Record<string, string> = {
+    youtube: 'M6.5 5.4L10.8 8l-4.3 2.6z',
   };
 </script>
 
 <svg class="i" width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
   <path d={paths[name] ?? ''} />
+  {#if fills[name]}<path class="f" d={fills[name]} />{/if}
 </svg>
 
 <style>
@@ -47,5 +57,9 @@
     stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  .f {
+    fill: currentColor;
+    stroke: none;
   }
 </style>

@@ -360,10 +360,12 @@
     width: 372px;
     padding: 6px;
     border-radius: 12px;
-    background: var(--surface-container);
+    background: var(--popup-bg);
+    backdrop-filter: var(--popup-blur);
+    -webkit-backdrop-filter: var(--popup-blur);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--outline-variant) 90%, #000),
-      0 24px 60px rgba(0, 0, 0, 0.6);
+      0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
+      0 24px 60px rgba(0, 0, 0, 0.55);
     animation: drop 0.14s ease both;
   }
   @keyframes drop {

@@ -4,7 +4,7 @@
   import { follow } from '../stage/playback';
   import { textFont, youtubeId } from '../stage/scene';
   import Icon from './Icon.svelte';
-  import { fmtMs, kindIcon } from './util.svelte';
+  import { fmtMs, resourceIcon } from './util.svelte';
 
   interface Props {
     scene: Scene | null;
@@ -72,7 +72,7 @@
   <div class="lab">
     <span class="k">{role === 'preview' ? 'PREVIEW' : 'PROGRAM'}</span>
     {#if scene}
-      <span class="tt"><Icon name={kindIcon(scene.resource.kind)} size={13} />{scene.resource.title}</span>
+      <span class="tt"><Icon name={resourceIcon(scene.resource)} size={13} />{scene.resource.title}</span>
       <span class="r num">{right}</span>
     {/if}
   </div>
@@ -89,7 +89,7 @@
           {:else if video}
             <video bind:this={player} src={video} muted playsinline preload="metadata"></video>
           {:else}
-            <div class="card"><Icon name={kindIcon(scene.resource.kind)} size={28} /><b>{scene.resource.title}</b></div>
+            <div class="card"><Icon name={resourceIcon(scene.resource)} size={28} /><b>{scene.resource.title}</b></div>
           {/if}
         </div>
       {/key}

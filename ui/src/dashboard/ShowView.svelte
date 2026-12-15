@@ -3,7 +3,8 @@
   import type { AppSnapshot, PlanListItem, ResourceRef, Step } from '../lib/types';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
-  import { call, fmtMs, kindIcon, stepCount } from './util.svelte';
+  import Thumb from './Thumb.svelte';
+  import { call, fmtMs, stepCount } from './util.svelte';
 
   let { snapshot, session }: { snapshot: AppSnapshot; session: ResourceRef[] } = $props();
 
@@ -89,7 +90,7 @@
     {#each snapshot.queue as q (q.key)}
       <div class="step qd" class:next={stage.preview?.queued && stage.preview.resource.id === q.resource.id}>
         <span class="rail"><span class="dot"></span></span>
-        <span class="n"><Icon name={kindIcon(q.resource.kind)} size={13} /></span>
+        <span class="n"><span class="qt"><Thumb resource={q.resource} size="sm" /></span></span>
         <span class="t">{q.resource.title}</span>
         <button class="qx" aria-label="Remove" onclick={() => call(ipc.queueRemove(q.key))}>
           <Icon name="x" size={13} />
@@ -130,7 +131,7 @@
       <div class="sess">
         {#each session as r, i (i)}
           <div class="srow">
-            <span class="tb"><Icon name={kindIcon(r.kind)} size={14} /></span>
+            <span class="tb"><Thumb resource={r} /></span>
             <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
           </div>
         {/each}
@@ -207,7 +208,7 @@
           {#each snapshot.spares as r (r.id)}
             <div class="spr">
               <button class="spq" onclick={() => call(ipc.queueAdd(r.id))}>
-                <span class="tb"><Icon name={kindIcon(r.kind)} size={14} /></span>
+                <span class="tb"><Thumb resource={r} /></span>
                 <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
               </button>
               <button class="pl" aria-label="Play now" onclick={() => call(ipc.playNow(r.id))}>
@@ -423,13 +424,14 @@
     min-width: 0;
   }
   .tb {
+    display: block;
     width: 48px;
     height: 27px;
-    display: grid;
-    place-items: center;
-    border-radius: 4px;
-    background: #0d0d0d;
-    color: #bbb;
+  }
+  .qt {
+    display: block;
+    width: 24px;
+    height: 16px;
   }
   .tt {
     min-width: 0;

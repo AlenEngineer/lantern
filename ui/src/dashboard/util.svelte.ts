@@ -2,7 +2,7 @@
 // one place where a failed backend call becomes a visible toast.
 
 import { ipc, on } from '../lib/ipc';
-import type { ResourceKind, SearchResponse } from '../lib/types';
+import type { ResourceRef, SearchResponse } from '../lib/types';
 
 export const toast = $state<{ text: string | null }>({ text: null });
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -26,8 +26,13 @@ export function fmtMs(ms: number | null | undefined): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
-export function kindIcon(kind: ResourceKind): string {
-  switch (kind) {
+/** The glyph for a resource: its source's for the clock and the Bibles
+ * (both are text), else its kind's. */
+export function resourceIcon(r: Pick<ResourceRef, 'id' | 'kind'>): string {
+  const source = r.id.slice(0, r.id.indexOf(':'));
+  if (source === 'clock') return 'clock';
+  if (source.startsWith('bible')) return 'book';
+  switch (r.kind) {
     case 'image':
       return 'image';
     case 'video':
@@ -38,12 +43,24 @@ export function kindIcon(kind: ResourceKind): string {
       return 'text';
     case 'web':
       return 'globe';
-    case 'document':
-    case 'presentation':
-      return 'doc';
     default:
-      return kind.includes('bible') ? 'book' : 'doc';
+      return 'doc';
   }
+}
+
+const builtinBangs: Record<string, { icon: string; label: string }> = {
+  b: { icon: 'book', label: 'Bible' },
+  f: { icon: 'folder', label: 'Folders' },
+  yt: { icon: 'youtube', label: 'YouTube' },
+  gi: { icon: 'image', label: 'Images' },
+  t: { icon: 'clock', label: 'Time' },
+  x: { icon: 'pencil', label: 'Text' },
+};
+
+/** How a bang (without its `!`) is drawn: a built-in's glyph and short
+ * name, or a folder's glyph and the bang itself. */
+export function bangGlyph(bang: string): { icon: string; label: string } {
+  return builtinBangs[bang] ?? { icon: 'folder', label: `!${bang}` };
 }
 
 /** "1 step", "4 steps". */

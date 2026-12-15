@@ -119,6 +119,8 @@ pub struct ResourceRef {
     pub title: String,
     pub kind: String,
     pub facts: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

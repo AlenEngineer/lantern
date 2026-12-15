@@ -46,6 +46,7 @@ pub fn resource_ref(r: &Resource) -> ResourceRef {
             Some(from) => format!("{from} · {}", r.kind.name()),
             None => r.kind.name().to_string(),
         },
+        thumb: None,
     }
 }
 
@@ -201,8 +202,15 @@ pub fn look(l: &Look) -> LookDto {
     }
 }
 
-/// The plan as rows under their sections, each placed against `current`.
-pub fn plan(plan: &Plan, id: String, current: Option<StepId>, timing: &Timing) -> PlanDto {
+/// The plan as rows under their sections, each placed against `current`,
+/// its resources as `listed` gives them.
+pub fn plan(
+    plan: &Plan,
+    id: String,
+    current: Option<StepId>,
+    timing: &Timing,
+    listed: &dyn Fn(&Resource) -> ResourceRef,
+) -> PlanDto {
     let at = current.and_then(|current| plan.position(current));
     let mut sections: Vec<ipc::Section> = Vec::new();
     let mut steps: Vec<ipc::Step> = Vec::new();
@@ -256,7 +264,7 @@ pub fn plan(plan: &Plan, id: String, current: Option<StepId>, timing: &Timing) -
             section: sections.len().checked_sub(1),
             kind,
             title: step.label.clone(),
-            resource: resource.map(resource_ref),
+            resource: resource.map(listed),
             place: match at.map(|at| row.cmp(&at)) {
                 Some(std::cmp::Ordering::Less) => ipc::Place::Done,
                 Some(std::cmp::Ordering::Equal) => ipc::Place::Current,

@@ -3,7 +3,8 @@
   import { ipc } from '../lib/ipc';
   import type { SearchDefault, SearchHit, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
-  import { call, kindIcon, searchFeed } from './util.svelte';
+  import Thumb from './Thumb.svelte';
+  import { bangGlyph, call, searchFeed } from './util.svelte';
 
   interface Props {
     initial: string;
@@ -15,6 +16,9 @@
   const fallbackBangs = ['b', 'f', 'yt', 'gi', 't', 'x'];
 
   let text = $state(untrack(() => initial));
+  /** The bang the search is scoped to, without its `!`; `text` is then
+   * the query alone. */
+  let chip = $state<string | null>(null);
   let sel = $state(0);
   let input: HTMLInputElement;
   const search = searchFeed();
@@ -27,8 +31,9 @@
     return search.stop;
   });
 
+  const query = $derived(chip ? `!${chip} ${text}` : text);
   $effect(() => {
-    const q = text;
+    const q = query;
     const id = setTimeout(() => search.run(q, false), 120);
     return () => clearTimeout(id);
   });
@@ -42,19 +47,36 @@
   const bangs = $derived(
     response?.bangs.length ? response.bangs.map((b) => b.bang) : fallbackBangs,
   );
-  const activeBang = $derived(
-    response?.parsedScope.type === 'bang' ? response.parsedScope.bang : null,
-  );
+  $effect(() => {
+    void bangs;
+    untrack(() => promote(false));
+  });
   const unknownBang = $derived(
     response?.parsedScope.type === 'unknown' ? response.parsedScope.bang : null,
   );
-  const onRequest = $derived(
-    response?.bangs.find((b) => b.bang === activeBang)?.onRequest ?? false,
-  );
+  const onRequest = $derived(response?.bangs.find((b) => b.bang === chip)?.onRequest ?? false);
+  const chipName = $derived(response?.bangs.find((b) => b.bang === chip)?.name ?? '');
+
+  /**
+   * Turns a typed `!bang` into the chip: at once when no other bang
+   * starts with it, else once a space (or Tab, when `confirm`) ends it,
+   * so `!g` still lets `!gi` be typed.
+   */
+  function promote(confirm: boolean): boolean {
+    const m = chip ? null : /^!(\S+)(\s[\s\S]*)?$/.exec(text);
+    if (!m) return false;
+    const bang = m[1].toLowerCase();
+    if (!bangs.includes(bang)) return false;
+    const ended = m[2] !== undefined || confirm;
+    if (!ended && bangs.some((b) => b !== bang && b.startsWith(bang))) return false;
+    chip = bang;
+    text = (m[2] ?? '').trimStart();
+    return true;
+  }
 
   function setBang(bang: string) {
-    const rest = text.replace(/^!\S*\s*/, '');
-    text = bang === activeBang ? rest : `!${bang} ${rest}`;
+    if (!chip) text = text.replace(/^!\S*\s*/, '');
+    chip = bang === chip ? null : bang;
     input.focus();
   }
 
@@ -69,7 +91,12 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'Tab' && promote(true)) {
+      e.preventDefault();
+    } else if (e.key === 'Backspace' && chip && input.selectionEnd === 0) {
+      e.preventDefault();
+      chip = null;
+    } else if (e.key === 'ArrowDown') {
       e.preventDefault();
       sel = Math.min(sel + 1, hits.length - 1);
     } else if (e.key === 'ArrowUp') {
@@ -79,7 +106,7 @@
       e.preventDefault();
       const hit = hits[sel];
       if (hit) act(hit, e.shiftKey);
-      else if (onRequest) search.run(text, true);
+      else if (onRequest) search.run(query, true);
     }
   }
 </script>
@@ -89,9 +116,14 @@
 <div class="pal" role="dialog" aria-label="Search">
   <div class="field">
     <Icon name="search" size={18} />
+    {#if chip}
+      {@const g = bangGlyph(chip)}
+      <span class="active" title={chipName}><Icon name={g.icon} size={14} />{g.label}</span>
+    {/if}
     <input
       bind:this={input}
       bind:value={text}
+      oninput={() => promote(false)}
       onkeydown={keydown}
       placeholder="Search everything, or start with a !bang"
       spellcheck="false"
@@ -104,7 +136,9 @@
   </div>
   <div class="bangs">
     {#each bangs as b (b)}
-      <button class="chip" class:on={activeBang === b} onclick={() => setBang(b)}><i>!{b}</i></button>
+      <button class="chip" class:on={chip === b} onclick={() => setBang(b)}>
+        <Icon name={bangGlyph(b).icon} size={12} /><i>!{b}</i>
+      </button>
     {/each}
   </div>
   <div class="res">
@@ -115,7 +149,7 @@
         onmouseenter={() => (sel = i)}
         onclick={(e) => act(h, e.shiftKey)}
       >
-        <span class="tb"><Icon name={kindIcon(h.resource.kind)} size={14} /></span>
+        <span class="tb"><Thumb resource={h.resource} /></span>
         <span class="tt">
           <b>{h.resource.title}</b>
           {#if h.warning}
@@ -147,14 +181,7 @@
     position: fixed;
     inset: 44px 0 0 0;
     z-index: 25;
-    background: rgba(8, 7, 6, 0.42);
-    backdrop-filter: blur(4px);
-    animation: fadein 0.15s ease both;
-  }
-  @keyframes fadein {
-    from {
-      opacity: 0;
-    }
+    background: transparent;
   }
   .pal {
     position: fixed;
@@ -165,10 +192,12 @@
     transform: translateX(-50%);
     padding-bottom: 6px;
     border-radius: 16px;
-    background: color-mix(in srgb, var(--surface-container) 94%, transparent);
+    background: var(--popup-bg);
+    backdrop-filter: var(--popup-blur);
+    -webkit-backdrop-filter: var(--popup-blur);
     box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--on-surface) 10%, #000),
-      0 30px 80px rgba(0, 0, 0, 0.65);
+      0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
+      0 30px 80px rgba(0, 0, 0, 0.55);
     animation: drop 0.16s ease both;
   }
   @keyframes drop {
@@ -185,6 +214,23 @@
     padding: 0 10px 0 18px;
     border-bottom: 1px solid var(--hair);
     color: var(--on-surface-variant);
+  }
+  .active {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 11px 0 9px;
+    border-radius: 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 40%, transparent);
+  }
+  .active :global(svg) {
+    color: var(--primary);
   }
   .field input {
     flex: 1;
@@ -232,9 +278,13 @@
     padding: 10px 14px 2px;
   }
   .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     height: 26px;
     padding: 0 10px;
     border-radius: 13px;
+    color: var(--on-surface-variant);
     background: color-mix(in srgb, var(--on-surface) 6%, transparent);
   }
   .chip:hover {
@@ -268,13 +318,9 @@
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 14%, transparent);
   }
   .tb {
+    display: block;
     width: 52px;
     height: 29px;
-    display: grid;
-    place-items: center;
-    border-radius: 4px;
-    background: #0d0d0d;
-    color: #bbb;
   }
   .tt b,
   .tt small {
