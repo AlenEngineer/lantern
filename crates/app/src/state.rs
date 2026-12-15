@@ -73,6 +73,11 @@ impl Queue {
         self.removed = None;
     }
 
+    /// The next thing to play, left in the queue.
+    pub fn front(&self) -> Option<Arc<Resource>> {
+        self.items.first().map(|(_, resource)| Arc::clone(resource))
+    }
+
     /// The next thing to play, out of the queue.
     pub fn take(&mut self) -> Option<Arc<Resource>> {
         self.removed = None;
@@ -151,6 +156,189 @@ struct Operator {
     fading: Option<(SceneId, Instant)>,
     /// The step that is on, since when, and whether its time ran out.
     step_since: Option<(StepId, Instant, bool)>,
+}
+
+/// What the next Take puts on air, first found first: the step picked, the
+/// thing lined up in preview, the front of the queue, the plan's next step.
+/// The preview monitor shows the same, so it never says one thing while
+/// Take does another.
+#[derive(Debug)]
+enum Up {
+    Cued(StepId),
+    Lined,
+    Queued(Arc<Resource>),
+    Step(Step),
+    Nothing,
+}
+
+impl Up {
+    /// What comes up that the engine's preview doesn't hold.
+    fn upcoming(&self) -> Option<&Resource> {
+        match self {
+            Up::Queued(resource) => Some(resource),
+            Up::Step(step) => step_resource(step),
+            Up::Cued(_) | Up::Lined | Up::Nothing => None,
+        }
+    }
+}
+
+/// Whether the stage is off the plan: something shown on the fly, or a
+/// way back to the plan held.
+fn detour(engine: &Engine) -> bool {
+    engine.off_plan().is_some() || engine.show_id().is_some() && engine.return_point().is_some()
+}
+
+/// The step on air as the plan has it: none on a detour.
+fn live_step(engine: &Engine) -> Option<StepId> {
+    engine
+        .current_step()
+        .filter(|_| !detour(engine))
+        .map(|step| step.id)
+}
+
+impl Operator {
+    fn up(&self, engine: &Engine, stage: &StageState) -> Up {
+        match self.cued_step {
+            // A step cued and then reached is no longer to come.
+            Some(id) if Some(id) != live_step(engine) => return Up::Cued(id),
+            Some(_) => {}
+            None if stage.preview.is_some() => return Up::Lined,
+            None => {}
+        }
+        if let Some(front) = self.queue.front() {
+            return Up::Queued(front);
+        }
+        engine.up_next().map_or(Up::Nothing, Up::Step)
+    }
+
+    fn show_state(&self, engine: &Engine, stage: &StageState, has_plan: bool) -> ShowState {
+        let queued_on = stage
+            .program
+            .as_ref()
+            .is_some_and(|program| self.queued_scene == Some(program.id));
+        if engine.waits_to_pick_up() {
+            ShowState::CrashPickup
+        } else if self.cover.covered(self.quick.cover_scope, stage.blackout) {
+            ShowState::Covered
+        } else if !queued_on && detour(engine) {
+            ShowState::Detour
+        } else if stage.program.is_some() {
+            ShowState::OnAir
+        } else if !has_plan {
+            ShowState::NoPlan
+        } else {
+            ShowState::Ready
+        }
+    }
+
+    /// The Take button: what [`Up`] says, then the cover lifted onto it.
+    fn take(&mut self, engine: &Engine) -> Reply {
+        let stage = engine.stage();
+        let up = self.up(engine, &stage);
+        if matches!(up, Up::Nothing) {
+            return Ok(());
+        }
+        if !matches!(up, Up::Lined) && stage.preview.is_some() {
+            // A cued step's resource, or one reached already: stale.
+            engine.clear_preview();
+        }
+        self.cued_step = None;
+        self.queued_scene = None;
+        match up {
+            Up::Cued(step) => {
+                self.queue.end_undo();
+                engine.go_to(step).map_err(|err| err.to_string())?;
+            }
+            Up::Lined => {
+                self.queue.end_undo();
+                engine.take();
+            }
+            Up::Queued(_) => {
+                if let Some(next) = self.queue.take() {
+                    engine.show_now_from(next, 0, TakenFrom::Search);
+                    self.queued_scene = engine.stage().program.map(|p| p.id);
+                }
+            }
+            Up::Step(step) => {
+                self.queue.end_undo();
+                // Next turns a frame first, or only lifts the cover; where
+                // it does neither it is the plan's own walk, which keeps a
+                // shuffled loop's rounds.
+                let walks =
+                    !stage.blackout && stage.picture().is_none_or(|on| !on.has_next_frame());
+                if walks {
+                    engine.next();
+                } else {
+                    engine.go_to(step.id).map_err(|err| err.to_string())?;
+                }
+            }
+            Up::Nothing => {}
+        }
+        self.uncover(engine);
+        Ok(())
+    }
+
+    /// Picks the step `id` to take next. Picking the one on air, or the
+    /// one picked already, lets go of the pick; a section's heading is
+    /// not a step to take.
+    fn cue_step(&mut self, engine: &Engine, id: StepId) -> Reply {
+        let step = engine
+            .read_plan(|plan| plan.get(id).cloned())
+            .ok_or_else(|| format!("no step {id} in the plan"))?;
+        if step.is_section() {
+            return Ok(());
+        }
+        if self.cued_step == Some(id) || live_step(engine) == Some(id) {
+            self.cued_step = None;
+            engine.clear_preview();
+            return Ok(());
+        }
+        match step_resource(&step) {
+            Some(resource) => engine.preview(Arc::new(resource.clone())),
+            None => engine.clear_preview(),
+        }
+        self.cued_step = Some(id);
+        Ok(())
+    }
+
+    fn play_now(&mut self, engine: &Engine, resource: Arc<Resource>) {
+        self.cued_step = None;
+        self.queue.end_undo();
+        engine.show_now(resource);
+        self.uncover(engine);
+    }
+
+    /// An explicit take is seen: the cover comes off what it put on.
+    fn uncover(&mut self, engine: &Engine) {
+        self.cover.set(self.quick.cover_scope, false);
+        if engine.stage().blackout {
+            engine.set_blackout(false);
+        }
+    }
+
+    /// The settings, and a cover that is on moved to the new scope at once.
+    fn set_quick(&mut self, engine: &Engine, settings: ShowQuickSettings) {
+        let blackout = engine.stage().blackout;
+        let was = self.quick.cover_scope;
+        if settings.cover_scope != was && self.cover.covered(was, blackout) {
+            let black = self.cover.set(settings.cover_scope, true).unwrap_or(false);
+            if black != blackout {
+                engine.set_blackout(black);
+            }
+        }
+        self.quick = settings;
+    }
+
+    /// What a show left lined up, queued or covered goes with it.
+    fn end_show(&mut self, engine: &Engine) {
+        engine.end_show();
+        engine.clear_preview();
+        self.mode = Mode::Plan;
+        self.cover = Cover::default();
+        self.cued_step = None;
+        self.queue = Queue::default();
+        self.queued_scene = None;
+    }
 }
 
 /// The config and what comes of it.
@@ -284,7 +472,8 @@ impl AppState {
         // One at a time, so an older push never lands after a newer one.
         let mut sent = lock(&self.sent);
         let stage = self.engine.stage();
-        self.render_pages(&stage);
+        let up = lock(&self.operator).up(&self.engine, &stage);
+        self.render_pages(&stage, up.upcoming());
         let (snapshot, payload, phone) = self.snapshot(&stage);
         let snapshot_json = serde_json::to_string(&snapshot).unwrap_or_default();
         let stage_json = serde_json::to_string(&payload).unwrap_or_default();
@@ -343,7 +532,28 @@ impl AppState {
             snapshot::scene(scene, of_step, queued, &pages)
         };
         let program = stage.program.as_ref().map(&scene);
-        let preview = stage.preview.as_ref().map(&scene);
+        let up = op.up(engine, stage);
+        let step = match &up {
+            Up::Cued(id) => Some(*id),
+            Up::Step(step) => Some(step.id),
+            Up::Lined | Up::Queued(_) | Up::Nothing => None,
+        };
+        let (preview, previewed) = match &up {
+            Up::Cued(_) | Up::Lined => (
+                stage
+                    .preview
+                    .as_ref()
+                    .map(|on| snapshot::scene(on, step, false, &pages)),
+                stage.preview.as_ref().map(|on| &*on.resource),
+            ),
+            _ => (
+                up.upcoming().and_then(|resource| {
+                    let queued = matches!(up, Up::Queued(_));
+                    snapshot::upcoming(resource, step, queued, &pages)
+                }),
+                up.upcoming(),
+            ),
+        };
         let covered = op.cover.covered(op.quick.cover_scope, stage.blackout);
         let muted = op.cover.muted(&op.quick, stage.blackout);
         let look = snapshot::look(&stage.look);
@@ -358,19 +568,7 @@ impl AppState {
         let has_plan = !plan.is_empty() || op.plan_file.is_some();
         let plan_dto = snapshot::plan(&plan, plan_id, current.as_ref().map(|s| s.id), &timing);
 
-        let show_state = if engine.waits_to_pick_up() {
-            ShowState::CrashPickup
-        } else if covered {
-            ShowState::Covered
-        } else if off_plan || engine.show_id().is_some() && engine.return_point().is_some() {
-            ShowState::Detour
-        } else if stage.program.is_some() {
-            ShowState::OnAir
-        } else if !has_plan {
-            ShowState::NoPlan
-        } else {
-            ShowState::Ready
-        };
+        let show_state = op.show_state(engine, stage, has_plan);
         let undo_label = match op.mode {
             Mode::Plan => engine.undo_label().map(|l| format!("Undo {l}")),
             Mode::Show => op
@@ -378,20 +576,18 @@ impl AppState {
                 .put_back_label()
                 .or_else(|| engine.undo_take_label().map(|l| format!("Back to {l}"))),
         };
-        let preview_problem = stage
-            .preview
-            .as_ref()
-            .and_then(|scene| snapshot::problem(&scene.resource));
         let missing = plan_dto
             .steps
             .iter()
             .filter(|s| s.problem.is_some())
             .count();
-        let preflight_warning = preview_problem.or_else(|| match missing {
-            0 => None,
-            1 => Some("A step's file is missing".to_string()),
-            n => Some(format!("{n} steps' files are missing")),
-        });
+        let preflight_warning = previewed
+            .and_then(snapshot::problem)
+            .or_else(|| match missing {
+                0 => None,
+                1 => Some("A step's file is missing".to_string()),
+                n => Some(format!("{n} steps' files are missing")),
+            });
         let config = &setup.loaded.config;
         let config_error = setup.loaded.error.clone().or_else(|| {
             (!setup.source_problems.is_empty()).then(|| setup.source_problems.join("\n"))
@@ -468,11 +664,14 @@ impl AppState {
         (snapshot, payload, phone)
     }
 
-    /// Renders the pages of a document on program or in preview, off the
-    /// UI, and counts them for the engine once they are.
-    fn render_pages(&self, stage: &StageState) {
-        for scene in [&stage.program, &stage.preview].into_iter().flatten() {
-            let resource = &scene.resource;
+    /// Renders the pages of a document on program, in preview or coming
+    /// up, off the UI, and counts them for the engine once they are.
+    fn render_pages(&self, stage: &StageState, upcoming: Option<&Resource>) {
+        let scenes = [&stage.program, &stage.preview].into_iter().flatten();
+        let found = scenes
+            .map(|scene| (Some(scene), &*scene.resource))
+            .chain(upcoming.map(|resource| (None, resource)));
+        for (scene, resource) in found {
             let Some(path) = resource
                 .location
                 .as_path()
@@ -481,7 +680,8 @@ impl AppState {
                 continue;
             };
             if let Some(pages) = media::cached_pages(&self.dirs.cache, path) {
-                if scene.uncounted()
+                if let Some(scene) = scene
+                    && scene.uncounted()
                     && let Some(count) = std::num::NonZeroUsize::new(pages.len())
                 {
                     self.engine
@@ -492,16 +692,18 @@ impl AppState {
             if !lock(&self.rendering).insert(path.to_path_buf()) {
                 continue;
             }
-            let (app, path, id) = (self.app.clone(), path.to_path_buf(), scene.id);
+            let (app, path, id) = (self.app.clone(), path.to_path_buf(), scene.map(|s| s.id));
             std::thread::spawn(move || {
                 let state = state(&app);
                 let rendered = media::render_pages(&state.dirs.cache, &path);
                 lock(&state.rendering).remove(&path);
                 if let Err(reason) = rendered {
                     log(format!("pages: {reason}"));
-                    state
-                        .engine
-                        .report(id, lantern_engine::MediaReport::Failed { reason });
+                    if let Some(id) = id {
+                        state
+                            .engine
+                            .report(id, lantern_engine::MediaReport::Failed { reason });
+                    }
                 }
                 state.refresh();
             });
@@ -604,44 +806,13 @@ impl AppState {
         Ok(())
     }
 
-    /// The Take button: the preview goes on; else the next in the queue;
-    /// else the plan moves on.
+    /// The Take button ([`Up`]).
     pub fn take(&self) -> Reply {
-        let mut op = lock(&self.operator);
-        let cued = op.cued_step.take();
-        if let Some(step) = cued {
-            drop(op);
-            self.engine.clear_preview();
-            return self.engine.go_to(step).map_err(|err| err.to_string());
-        }
-        if self.engine.stage().preview.is_some() {
-            op.queue.end_undo();
-            drop(op);
-            self.engine.take();
-            return Ok(());
-        }
-        if let Some(next) = op.queue.take() {
-            self.engine.show_now_from(next, 0, TakenFrom::Search);
-            op.queued_scene = self.engine.stage().program.map(|p| p.id);
-            return Ok(());
-        }
-        drop(op);
-        self.engine.next();
-        Ok(())
+        lock(&self.operator).take(&self.engine)
     }
 
     pub fn cue_step(&self, id: u64) -> Reply {
-        let id = StepId::from_raw(id);
-        let step = self
-            .engine
-            .read_plan(|plan| plan.get(id).cloned())
-            .ok_or_else(|| format!("no step {id} in the plan"))?;
-        match step_resource(&step) {
-            Some(resource) => self.engine.preview(Arc::new(resource.clone())),
-            None => self.engine.clear_preview(),
-        }
-        lock(&self.operator).cued_step = Some(id);
-        Ok(())
+        lock(&self.operator).cue_step(&self.engine, StepId::from_raw(id))
     }
 
     pub fn cue_resource(&self, id: &str) -> Reply {
@@ -653,10 +824,7 @@ impl AppState {
 
     pub fn play_now(&self, id: &str) -> Reply {
         let resource = self.resolve(id)?;
-        let mut op = lock(&self.operator);
-        op.cued_step = None;
-        op.queue.end_undo();
-        self.engine.show_now(resource);
+        lock(&self.operator).play_now(&self.engine, resource);
         Ok(())
     }
 
@@ -700,10 +868,7 @@ impl AppState {
     }
 
     pub fn end_show(&self) -> Reply {
-        self.engine.end_show();
-        let mut op = lock(&self.operator);
-        op.mode = Mode::Plan;
-        op.cover = Cover::default();
+        lock(&self.operator).end_show(&self.engine);
         Ok(())
     }
 
@@ -813,7 +978,15 @@ impl AppState {
         let before = self.engine.read_prepared(|plan| plan.folders.clone());
         let reindex = before != plan.folders;
         self.engine.load_plan(plan);
-        lock(&self.operator).plan_file = Some(path);
+        // Not when empty: any stage action ends a wait to pick up.
+        if self.engine.stage().preview.is_some() {
+            self.engine.clear_preview();
+        }
+        let mut op = lock(&self.operator);
+        op.plan_file = Some(path);
+        op.cued_step = None;
+        op.queued_scene = None;
+        drop(op);
         if reindex {
             self.apply_sources();
         }
@@ -1078,7 +1251,7 @@ impl AppState {
         if !fade || !scale {
             return Err("a fade up to a minute and a text scale from 0.25 to 4".into());
         }
-        lock(&self.operator).quick = settings;
+        lock(&self.operator).set_quick(&self.engine, settings);
         Ok(())
     }
 
@@ -1447,9 +1620,91 @@ mod tests {
         Arc::new(Resource::new(
             ResourceId::new(&source, &n.to_string()),
             format!("Song {n}"),
-            Kind::Audio,
+            Kind::Image,
             Location::Url(format!("https://example.org/{n}")),
         ))
+    }
+
+    /// A show of a section's heading and three songs, the first on air.
+    fn running() -> (Engine, Operator, StepId, [StepId; 3]) {
+        let engine = Engine::new();
+        let mut plan = Plan::new("t");
+        let heading = plan.section("Music", None);
+        let steps = [1, 2, 3].map(|n| plan.show((*item(n)).clone()));
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let mut op = Operator::default();
+        op.take(&engine).unwrap();
+        (engine, op, heading, steps)
+    }
+
+    fn on_air(engine: &Engine) -> Option<String> {
+        engine.stage().program.map(|p| p.resource.title.clone())
+    }
+
+    /// The step the preview shows, and Take goes to.
+    fn coming(op: &Operator, engine: &Engine) -> Option<StepId> {
+        match op.up(engine, &engine.stage()) {
+            Up::Cued(id) | Up::Step(Step { id, .. }) => Some(id),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn picking_the_live_or_picked_step_again_lets_go_and_a_heading_is_no_pick() {
+        let (engine, mut op, heading, [a, b, c]) = running();
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 1"));
+        op.cue_step(&engine, c).unwrap();
+        op.cue_step(&engine, heading).unwrap();
+        assert_eq!(coming(&op, &engine), Some(c), "a heading changes nothing");
+        op.cue_step(&engine, c).unwrap();
+        assert_eq!(
+            coming(&op, &engine),
+            Some(b),
+            "picked twice: the plan's next"
+        );
+        assert!(engine.stage().preview.is_none());
+        op.cue_step(&engine, c).unwrap();
+        op.cue_step(&engine, a).unwrap();
+        assert_eq!(
+            coming(&op, &engine),
+            Some(b),
+            "the live step: the plan's next"
+        );
+        op.take(&engine).unwrap();
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 2"));
+    }
+
+    #[test]
+    fn a_queued_thing_is_on_air_and_take_after_it_goes_on_with_the_plan_uncovered() {
+        let (engine, mut op, _, [_, b, _]) = running();
+        let state = |op: &Operator| op.show_state(&engine, &engine.stage(), true);
+        op.queue.add(item(9));
+        op.take(&engine).unwrap();
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 9"));
+        assert_eq!(state(&op), ShowState::OnAir);
+        if let Some(black) = op.cover.set(CoverScope::Both, true) {
+            engine.set_blackout(black);
+        }
+        assert_eq!(state(&op), ShowState::Covered);
+        op.take(&engine).unwrap();
+        assert_eq!(engine.current_step().map(|s| s.id), Some(b));
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 2"));
+        assert_eq!(
+            state(&op),
+            ShowState::OnAir,
+            "taken out from under the cover"
+        );
+    }
+
+    #[test]
+    fn ending_the_show_lets_go_of_what_it_picked_and_queued() {
+        let (engine, mut op, _, [_, _, c]) = running();
+        op.cue_step(&engine, c).unwrap();
+        op.queue.add(item(9));
+        op.end_show(&engine);
+        assert_eq!(op.cued_step, None);
+        assert!(op.queue.front().is_none() && engine.stage().preview.is_none());
     }
 
     fn titles(queue: &Queue) -> Vec<String> {

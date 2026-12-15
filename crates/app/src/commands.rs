@@ -142,8 +142,6 @@ pub fn plan_move_step(state: State<'_, AppState>, step_id: u64, to: usize) -> Re
     pushed(&state, state.plan_move_step(step_id, to))
 }
 
-/// Not yet called by `ui/src/lib/ipc.ts`, where it would be
-/// `invoke('set_section', { sectionId, auto, looping, shuffle })`.
 #[tauri::command]
 pub fn set_section(
     state: State<'_, AppState>,

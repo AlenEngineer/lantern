@@ -223,7 +223,7 @@
       <div class="banner">
         <span class="ic"><Icon name="warn" size={15} /></span>
         <b>Closed unexpectedly</b>
-        <button class="pick" onclick={() => call(ipc.take())}>Pick up</button>
+        <button class="pick" onclick={() => call(ipc.returnToPlan())}>Pick up</button>
         <button class="end" onclick={() => call(ipc.endShow())}>End show</button>
       </div>
     {/if}

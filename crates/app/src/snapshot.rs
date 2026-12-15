@@ -1,14 +1,16 @@
 //! The engine's state as the webviews and the phone read it: pure
 //! conversions into the DTOs of [`crate::ipc`] and [`lantern_remote`].
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
     Action, Layout, Location, Look, Media, MediaReport, Phase, Plan, Playback, Resource, Scene,
-    SceneId, SectionLoop, StepId, Timing, fit_stanzas, slide_labels, timing,
+    SceneId, SectionLoop, StepId, Timed, Timing, fit_stanzas, slide_labels, timing,
 };
 
 use crate::ipc::{self, LayoutDto, LookDto, MediaState, PlanDto, ResourceRef};
@@ -97,6 +99,33 @@ pub fn scene(
         step_id: step_id.map(StepId::get),
         queued,
     }
+}
+
+/// Something coming up that isn't in the engine's preview: the queue's
+/// front or the plan's next step, as it would come on, from its start. Its
+/// id is made from what it is, past any id the stage gives a scene.
+pub fn upcoming(
+    resource: &Resource,
+    step_id: Option<StepId>,
+    queued: bool,
+    pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
+) -> Option<ipc::Scene> {
+    let mut hasher = DefaultHasher::new();
+    (resource.id.as_str(), step_id.map(StepId::get), queued).hash(&mut hasher);
+    let scene = Scene {
+        id: scene_id(hasher.finish() | 1 << 63)?,
+        resource: Arc::new(resource.clone()),
+        media: Timed::guessed(resource).map_or(
+            Media::Frames {
+                frame: 0,
+                count: None,
+            },
+            Media::Timed,
+        ),
+        fade_in: None,
+        layout: Layout::One,
+    };
+    Some(self::scene(&scene, step_id, queued, pages))
 }
 
 /// Inline text's slides, split only at blank lines: the stage fits each.

@@ -53,9 +53,13 @@
     searchText = prefill;
   }
 
-  /** PgDn/→ and PgUp/←: the next or previous frame, then the next or previous step. */
+  /**
+   * PgDn/→ and PgUp/←: the next or previous frame, then the next or previous step.
+   * Covered, they only lift the cover, onto the same slide.
+   */
   function stepBy(dir: 1 | -1) {
     if (!snapshot) return;
+    if (snapshot.stage.covered) return call(ipc.setCover(false));
     const p = snapshot.stage.program;
     if (p?.media.type === 'frames') {
       const to = p.media.frame + dir;
@@ -66,7 +70,8 @@
     const steps = snapshot.plan?.steps ?? [];
     const now = steps.findIndex((s) => s.place === 'current');
     const prev = now > 0 ? steps[now - 1] : null;
-    if (prev) call(ipc.cueStep(prev.id).then(() => ipc.take()));
+    // Cueing a step already cued lets go of it, so only cue it if it isn't.
+    if (prev) call((snapshot.stage.preview?.stepId === prev.id ? Promise.resolve() : ipc.cueStep(prev.id)).then(() => ipc.take()));
   }
 
   function keydown(e: KeyboardEvent) {

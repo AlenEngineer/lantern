@@ -248,9 +248,10 @@ impl Session {
             Action::Section { loop_mode, .. } => loop_mode.rounds(),
             _ => Some(1),
         };
-        match rounds.is_some_and(|rounds| round.saturating_add(1) >= rounds) {
+        let next_round = round.saturating_add(1);
+        match rounds.is_some_and(|rounds| next_round >= rounds) {
             true => self.enter(self.plan.group_end(heading)),
-            false => Some((order[0], round.saturating_add(1))),
+            false => Some((self.order(heading, next_round)[0], next_round)),
         }
     }
 

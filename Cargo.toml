@@ -32,7 +32,6 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-build = "2"
 # The session bus, to ask the desktop to keep the screens on.
 zbus = "5"
-image = { version = "0.25", default-features = false }
 # Watches the media folders, so new files show up without a reindex.
 notify = "8"
 serde = { version = "1.0", features = ["derive", "rc"] }
@@ -49,18 +48,9 @@ walkdir = "2.5"
 # The time of day here, for a plan's start time. Only the local clock.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
-# An exported plan is one zip file. Stored only: media is compressed already.
-# Deflate, to read a PowerPoint file: a zip, packed.
-zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-
 # The QR code that gives a phone the remote's address. Pure Rust, no
 # image support: Lantern draws the squares itself.
 qrcode = { version = "0.14", default-features = false }
-# Reads what a PowerPoint file's slides point to.
-roxmltree = "0.20"
-# This machine's network addresses, on Linux and Windows: how the phone
-# remote finds a Tailscale address.
-if-addrs = "0.15"
 # The phone remote's IPv6 listener, which must be IPv6-only to sit beside
 # the IPv4 one on the same port.
 socket2 = "0.6"

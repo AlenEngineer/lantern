@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
-  import type { AppSnapshot, FolderTreeNode, PlanListItem, ResourceRef, Step } from '../lib/types';
+  import type { AppSnapshot, FolderTreeNode, PlanListItem, ResourceRef, Section, Step } from '../lib/types';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
   import { call, fmtMs, kindIcon, searchFeed } from './util.svelte';
@@ -10,9 +10,16 @@
   const plan = $derived(snapshot.plan);
   const steps = $derived(plan?.steps ?? []);
   const DRAG = 'application/x-lantern';
-  // Section look, rename, budget and the step's own settings have no command
-  // in ipc.ts yet; their controls show the plan's state and stay disabled.
+  // Section look, rename, budget, a loop's count and the step's own settings
+  // have no command in ipc.ts yet; their controls show the plan's state and
+  // stay disabled.
   const NO_CMD = 'Not wired: no backend command yet';
+
+  /** How a section runs, with `change` made: shuffling only counts while it runs on or loops. */
+  function setSection(sec: Section, change: Partial<Pick<Section, 'auto' | 'loop' | 'shuffle'>>) {
+    const next = { auto: sec.auto, loop: sec.loop, shuffle: sec.shuffle, ...change };
+    call(ipc.setSection(sec.id, next.auto, next.loop, next.shuffle));
+  }
 
   // ── Library ──
   let filter = $state('');
@@ -217,6 +224,7 @@
         {#each head as s (s.id)}{@render row(s)}{/each}
         {#each plan.sections as sec, si (sec.id)}
           {@const loopOn = sec.loop}
+          {@const shuffles = sec.auto || sec.loop}
           <div class="psec">
             <button class="fold" aria-label="Fold" onclick={() => {
               const next = new Set(folded);
@@ -230,14 +238,20 @@
               {fmtMs(sec.elapsedMs ?? 0)}{sec.plannedMs != null ? ` / ${fmtMs(sec.plannedMs)}` : ''}
             </span>
             <div class="pills">
-              <button class="pp" class:on={sec.auto} disabled title={NO_CMD}><Icon name="auto" size={13} />Auto</button>
-              <div class="pseg" class:on={loopOn} title={NO_CMD}>
+              <button class="pp" class:on={sec.auto} onclick={() => setSection(sec, { auto: !sec.auto })}><Icon name="auto" size={13} />Auto</button>
+              <div class="pseg" class:on={loopOn}>
                 <span class="pl2"><Icon name="loop" size={13} />Loop</span>
-                <button class:on={!loopOn} disabled>Off</button>
-                <button disabled>×2</button>
-                <button class:on={loopOn} disabled>∞</button>
+                <button class:on={!loopOn} onclick={() => setSection(sec, { loop: false })}>Off</button>
+                <button disabled title={NO_CMD}>×2</button>
+                <button class:on={loopOn} onclick={() => setSection(sec, { loop: true })}>∞</button>
               </div>
-              <button class="pp" class:on={sec.shuffle} disabled title={NO_CMD}><Icon name="shuffle" size={13} />Shuffle</button>
+              <button
+                class="pp"
+                class:on={sec.shuffle && shuffles}
+                disabled={!shuffles}
+                title={shuffles ? undefined : 'Shuffles only while the section runs on by itself or loops'}
+                onclick={() => setSection(sec, { shuffle: !sec.shuffle })}
+              ><Icon name="shuffle" size={13} />Shuffle</button>
             </div>
           </div>
           {#if !folded.has(sec.id)}

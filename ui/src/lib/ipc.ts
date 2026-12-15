@@ -48,6 +48,8 @@ export const ipc = {
     invoke<void>('plan_add_step', { resourceId, at }),
   planRemoveStep: (stepId: number) => invoke<void>('plan_remove_step', { stepId }),
   planMoveStep: (stepId: number, to: number) => invoke<void>('plan_move_step', { stepId, to }),
+  setSection: (sectionId: number, auto: boolean, looping: boolean, shuffle: boolean) =>
+    invoke<void>('set_section', { sectionId, auto, looping, shuffle }),
 
   /** Starts a search; results arrive as `search` events carrying the returned seq. */
   search: (text: string, enter: boolean) => invoke<number>('search', { text, enter }),
