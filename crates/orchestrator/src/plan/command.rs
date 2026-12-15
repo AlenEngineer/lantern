@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Plan, Step, StepId, StepSound};
+use super::{Action, Plan, SectionLoop, Step, StepId, StepSound};
 use crate::history::{Edit, Merge};
 use crate::timing::TimeOfDay;
 
@@ -72,6 +72,24 @@ pub enum PlanCommand {
         /// The step as it is to be.
         step: Box<Step>,
     },
+    /// Sets how the section `section` runs: its budget, and whether its
+    /// steps go on by themselves, loop and shuffle. Its name stays.
+    SetSection {
+        /// The section's heading.
+        section: StepId,
+        /// How long it should take, in whole seconds.
+        #[serde(default, with = "super::step::seconds")]
+        budget: Option<Duration>,
+        /// Its steps go on by themselves.
+        #[serde(default)]
+        auto_advance: bool,
+        /// Whether it goes round again past its last step.
+        #[serde(default)]
+        loop_mode: SectionLoop,
+        /// Its steps come in a new order each round.
+        #[serde(default)]
+        shuffle: bool,
+    },
     /// Names the plan.
     SetTitle {
         /// Its name.
@@ -114,6 +132,9 @@ impl PlanCommand {
             PlanCommand::SetStepSound { sound: None, .. } => Edit::new("Remove sound"),
             PlanCommand::ReplaceStep { step } => {
                 Edit::new("Edit step").merging(Merge::Step(step.id))
+            }
+            PlanCommand::SetSection { section, .. } => {
+                Edit::new("Edit section").merging(Merge::Step(*section))
             }
             PlanCommand::SetTitle { .. } => Edit::new("Rename plan").merging(Merge::Title),
             PlanCommand::SetStarts { .. } => Edit::new("Set start time").merging(Merge::Starts),
@@ -216,6 +237,26 @@ impl Plan {
             PlanCommand::ReplaceStep { step } => {
                 let id = step.id;
                 self.change(id, |was| *was = *step)?
+            }
+            PlanCommand::SetSection {
+                section,
+                budget,
+                auto_advance,
+                loop_mode,
+                shuffle,
+            } => {
+                let heading = self.get(section).ok_or(PlanCommandError::NoStep(section))?;
+                if !heading.is_section() {
+                    return Err(PlanCommandError::NotSection(section));
+                }
+                self.change(section, |step| {
+                    step.action = Action::Section {
+                        budget,
+                        auto_advance,
+                        loop_mode,
+                        shuffle,
+                    }
+                })?
             }
             PlanCommand::SetTitle { title } => {
                 self.title = title;

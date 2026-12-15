@@ -1,0 +1,100 @@
+/* Design tokens. The neutral roles map 1:1 to Matugen's colors.json (warm
+   graphite dark baseline); the desktop's colours override them at runtime.
+   The --tally-* colours are pinned: a wallpaper theme never overrides them. */
+
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/Inter-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 500 600;
+  font-display: block;
+  src: url('./fonts/Inter-Medium.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 700 900;
+  font-display: block;
+  src: url('./fonts/Inter-Bold.ttf') format('truetype');
+}
+
+:root {
+  --surface-container-lowest: #0c0b0a;
+  --surface-dim: #141210;
+  --surface: #1f1c1a;
+  --surface-container-low: #1b1917;
+  --surface-container: #262320;
+  --surface-container-high: #302c29;
+  --surface-container-highest: #3b3733;
+  --on-surface: #ece6df;
+  --on-surface-variant: #c3bbb2;
+  --outline: #8f877e;
+  --outline-variant: #433e39;
+  --primary: #aac7ff;
+  --on-primary: #0b305f;
+  --primary-container: #2a4677;
+  --on-primary-container: #d7e3ff;
+
+  --tally-live: #ff3b30;
+  --tally-cued: #2fd36b;
+  --tally-warn: #ffb020;
+  --tally-blackout: #050505;
+  --tally-clear: #6d675f;
+  --hatch: repeating-linear-gradient(-45deg, #050505 0 6px, #3d3a36 6px 9px);
+  --hatch-bright: repeating-linear-gradient(-45deg, #050505 0 5px, #6a655e 5px 8px);
+
+  --hair: color-mix(in srgb, var(--outline-variant) 75%, transparent);
+  --ui: 'Inter', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --serif: 'Source Serif 4', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --fade: 0.5s;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--surface-dim);
+}
+body {
+  font: 14px/1.38 var(--ui);
+  color: var(--on-surface);
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.num,
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}

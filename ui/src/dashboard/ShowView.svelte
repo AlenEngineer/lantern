@@ -1,0 +1,924 @@
+<script lang="ts">
+  import { ipc } from '../lib/ipc';
+  import type { AppSnapshot, PlanListItem, ResourceRef, Step } from '../lib/types';
+  import Icon from './Icon.svelte';
+  import Monitor from './Monitor.svelte';
+  import { call, fmtMs, kindIcon } from './util.svelte';
+
+  let { snapshot, session }: { snapshot: AppSnapshot; session: ResourceRef[] } = $props();
+
+  const st = $derived(snapshot.showState);
+  const stage = $derived(snapshot.stage);
+  const program = $derived(stage.program);
+  const tally = $derived<'live' | 'warn' | 'blk' | 'idle'>(
+    st === 'on_air' ? 'live' : st === 'detour' ? 'warn' : st === 'covered' ? 'blk' : 'idle',
+  );
+
+  // ── No plan: saved plans and this session ──
+  let plans = $state<PlanListItem[]>([]);
+  $effect(() => {
+    if (st === 'no_plan') ipc.listPlans().then((p) => (plans = p), () => (plans = []));
+  });
+  let newName = $state<string | null>(null);
+  function createPlan() {
+    const name = newName?.trim();
+    newName = null;
+    if (name) call(ipc.newPlan(name));
+  }
+  let keepName = $state<string | null>(null);
+  async function keepSession() {
+    const name = keepName?.trim();
+    keepName = null;
+    if (!name) return;
+    await ipc.newPlan(name);
+    for (const [i, r] of session.entries()) await ipc.planAddStep(r.id, i);
+  }
+
+  // ── Plan: sections, folded once done ──
+  interface Group {
+    key: string;
+    title: string | null;
+    auto: boolean;
+    plannedMs: number | null;
+    elapsedMs: number | null;
+    steps: Step[];
+    done: boolean;
+  }
+  const groups = $derived.by((): Group[] => {
+    const plan = snapshot.plan;
+    if (!plan) return [];
+    const head = plan.steps.filter((s) => s.section === null);
+    const out: Group[] = head.length
+      ? [{ key: 'head', title: null, auto: false, plannedMs: null, elapsedMs: null, steps: head, done: false }]
+      : [];
+    plan.sections.forEach((sec, i) => {
+      const steps = plan.steps.filter((s) => s.section === i);
+      out.push({
+        key: `s${sec.id}`,
+        title: sec.title,
+        auto: sec.auto,
+        plannedMs: sec.plannedMs,
+        elapsedMs: sec.elapsedMs,
+        steps,
+        done: steps.length > 0 && steps.every((s) => s.place === 'done'),
+      });
+    });
+    return out;
+  });
+  const numbers = $derived(new Map(snapshot.plan?.steps.map((s, i) => [s.id, i + 1]) ?? []));
+  const currentId = $derived(snapshot.plan?.steps.find((s) => s.place === 'current')?.id ?? null);
+  const over = (g: Group) =>
+    g.plannedMs != null && g.elapsedMs != null && g.elapsedMs > g.plannedMs
+      ? `+${fmtMs(g.elapsedMs - g.plannedMs)}`
+      : null;
+
+  let sparesOpen = $state(false);
+
+  // ── Deck ──
+  const frameAt = $derived(program?.media.type === 'frames' ? program.media.frame : -1);
+  const timed = $derived(program?.media.type === 'timed' ? program.media : null);
+  let scrub = $state<number | null>(null);
+  const takeWord = $derived(st === 'ready' ? 'BEGIN' : 'TAKE');
+  const canTake = $derived(st === 'ready' || !!stage.preview);
+</script>
+
+{#snippet queued()}
+  {#if snapshot.queue.length}
+    <div class="qhead"><Icon name="queue" size={13} />Up next · Queued</div>
+    {#each snapshot.queue as q (q.key)}
+      <div class="step qd" class:next={stage.preview?.queued && stage.preview.resource.id === q.resource.id}>
+        <span class="rail"><span class="dot"></span></span>
+        <span class="n"><Icon name={kindIcon(q.resource.kind)} size={13} /></span>
+        <span class="t">{q.resource.title}</span>
+        <button class="qx" aria-label="Remove" onclick={() => call(ipc.queueRemove(q.key))}>
+          <Icon name="x" size={13} />
+        </button>
+      </div>
+    {/each}
+  {/if}
+{/snippet}
+
+<div class="cols">
+  <aside class="left">
+    {#if st === 'no_plan'}
+      <div class="colhead">Plans</div>
+      <div class="plans">
+        {#each plans as p (p.id)}
+          <button class="plrow" onclick={() => call(ipc.openPlan(p.id))}>
+            <span><b>{p.name}</b><small class="num">{p.startsAt ?? ''} · {p.stepCount}</small></span>
+            <span class="go"><Icon name="right" size={14} /></span>
+          </button>
+        {/each}
+        {#if newName === null}
+          <button class="newplan" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
+        {:else}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="inline"
+            placeholder="Plan name"
+            autofocus
+            bind:value={newName}
+            onkeydown={(e) => e.key === 'Enter' && createPlan()}
+            onblur={() => (newName = null)}
+          />
+        {/if}
+      </div>
+      <div class="divider"></div>
+      <div class="colhead">This session<span class="meta num">{session.length || ''}</span></div>
+      <div class="sess">
+        {#each session as r, i (i)}
+          <div class="srow">
+            <span class="tb"><Icon name={kindIcon(r.kind)} size={14} /></span>
+            <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
+          </div>
+        {/each}
+        {#if session.length}
+          {#if keepName === null}
+            <button class="keep" onclick={() => (keepName = '')}>Keep as a plan</button>
+          {:else}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="inline"
+              placeholder="Plan name"
+              autofocus
+              bind:value={keepName}
+              onkeydown={(e) => e.key === 'Enter' && call(keepSession())}
+              onblur={() => (keepName = null)}
+            />
+          {/if}
+        {/if}
+      </div>
+    {:else}
+      <div class="plan">
+        {#each groups as g (g.key)}
+          {#if g.done}
+            <div class="fold">
+              <Icon name="right" size={13} /><span class="fn">{g.title}</span>
+              <span class="r num">
+                {fmtMs(g.elapsedMs)}
+                {#if over(g)}<span class="over">{over(g)}</span>{/if}
+              </span>
+            </div>
+          {:else}
+            {#if g.title !== null}
+              <div class="sec">
+                {g.title}
+                {#if g.auto}<span class="sic" title="Auto">↷</span>{/if}
+                {#if g.plannedMs != null}<span class="bud num">{fmtMs(g.plannedMs)}</span>{/if}
+              </div>
+            {/if}
+            {#each g.steps as s (s.id)}
+              {@const live = s.id === currentId}
+              <button
+                class="step"
+                class:done={s.place === 'done'}
+                class:live={live && st !== 'detour'}
+                class:paused={live && st === 'detour'}
+                class:next={stage.preview?.stepId === s.id}
+                class:bad={!!s.problem}
+                title={s.problem ?? undefined}
+                onclick={() => call(ipc.cueStep(s.id))}
+              >
+                <span class="rail"><span class="dot"></span></span>
+                <span class="n num">{numbers.get(s.id)}</span>
+                <span class="t">{s.title}</span>
+                <span class="rt">
+                  {#if s.problem}<Icon name="warn" size={13} />{/if}
+                  {#if s.auto}<span class="au" title="Auto">↷</span>{/if}
+                  <span class="d num">{s.detail}</span>
+                </span>
+              </button>
+              {#if live}{@render queued()}{/if}
+            {/each}
+          {/if}
+        {/each}
+        {#if currentId === null}{@render queued()}{/if}
+      </div>
+    {/if}
+
+    {#if snapshot.spares.length}
+      <div class="spares" class:open={sparesOpen}>
+        <button class="sph" onclick={() => (sparesOpen = !sparesOpen)}>
+          Spares <span class="cnt">({snapshot.spares.length})</span><span class="chev"><Icon name="down" size={13} /></span>
+        </button>
+        {#if sparesOpen}
+          {#each snapshot.spares as r (r.id)}
+            <div class="spr">
+              <button class="spq" onclick={() => call(ipc.queueAdd(r.id))}>
+                <span class="tb"><Icon name={kindIcon(r.kind)} size={14} /></span>
+                <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
+              </button>
+              <button class="pl" aria-label="Play now" onclick={() => call(ipc.playNow(r.id))}>
+                <Icon name="play" size={13} />
+              </button>
+            </div>
+          {/each}
+        {/if}
+      </div>
+    {/if}
+  </aside>
+
+  <section class="deck">
+    {#if st === 'crash_pickup'}
+      <div class="banner">
+        <span class="ic"><Icon name="warn" size={15} /></span>
+        <b>Closed unexpectedly</b>
+        <button class="pick" onclick={() => call(ipc.returnToPlan())}>Pick up</button>
+        <button class="end" onclick={() => call(ipc.endShow())}>End show</button>
+      </div>
+    {/if}
+
+    <div class="mons">
+      <Monitor scene={stage.preview} role="preview" backdrop={snapshot.showQuickSettings.backdrop} warning={snapshot.preflightWarning} />
+      <div class="flow"><Icon name="arrow" size={20} /></div>
+      <Monitor
+        scene={st === 'crash_pickup' ? null : program}
+        role="program"
+        {tally}
+        covered={stage.covered}
+        backdrop={snapshot.showQuickSettings.backdrop}
+      >
+        {#if timed && st !== 'crash_pickup'}
+          {@const dur = timed.durationMs ?? 0}
+          <div class="transport">
+            <button
+              aria-label={timed.playback === 'playing' ? 'Pause' : 'Play'}
+              onclick={() => call(ipc.mediaControl({ type: timed.playback === 'playing' ? 'pause' : 'play' }))}
+            >
+              <Icon name={timed.playback === 'playing' ? 'pause' : 'play'} size={12} />
+            </button>
+            <input
+              type="range"
+              min="0"
+              max={dur}
+              step="100"
+              disabled={!dur}
+              value={scrub ?? timed.positionMs}
+              oninput={(e) => (scrub = e.currentTarget.valueAsNumber)}
+              onchange={(e) => {
+                call(ipc.mediaControl({ type: 'seek', positionMs: e.currentTarget.valueAsNumber }));
+                scrub = null;
+                e.currentTarget.blur();
+              }}
+            />
+            <span class="num">{dur ? `−${fmtMs(dur - timed.positionMs)}` : fmtMs(timed.positionMs)}</span>
+          </div>
+        {/if}
+      </Monitor>
+    </div>
+
+    {#if program && program.frames.length > 1 && st !== 'crash_pickup'}
+      <div class="strip">
+        {#each program.frames as f, i (i)}
+          <button
+            class="fr"
+            class:air={i === frameAt}
+            class:warn={i === frameAt && st === 'detour'}
+            class:shown={i < frameAt}
+            onclick={() => call(ipc.goFrame(i))}
+          >
+            <span class="fh num">{i + 1}<span class="r">{f.label}</span></span>
+            {#if f.text}<p>{f.text}</p>{/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="ctl">
+      <button class="b cov" class:on={stage.covered} onclick={() => call(ipc.setCover(!stage.covered))}>
+        <Icon name="cover" size={15} />Cover<span class="kb">Ctrl B</span>
+      </button>
+      <button class="undo" disabled={!snapshot.undoLabel} onclick={() => call(ipc.undo())}>
+        <Icon name="undo" size={15} />
+        {#if snapshot.undoLabel}<q>{snapshot.undoLabel}</q>{/if}
+      </button>
+      {#if st === 'detour'}
+        <button class="b back" onclick={() => call(ipc.returnToPlan())}>
+          <Icon name="back" size={15} />Back to the plan
+        </button>
+      {/if}
+      <button class="b tk" disabled={!canTake} onclick={() => call(ipc.take())}>
+        {takeWord}
+        {#if stage.preview}<span>{stage.preview.resource.title}</span>{/if}
+      </button>
+    </div>
+  </section>
+</div>
+
+<style>
+  .cols {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+  .left {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-dim);
+    border-right: 1px solid var(--hair);
+  }
+  .colhead {
+    height: 46px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 4px 20px 0;
+    font: 700 11.5px/1 var(--ui);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--on-surface-variant);
+  }
+  .meta {
+    margin-left: auto;
+    font-weight: 500;
+    color: var(--outline);
+  }
+  .plans {
+    padding: 2px 12px 0;
+  }
+  .plrow {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    width: 100%;
+    padding: 11px 12px;
+    margin-bottom: 4px;
+    border-radius: 9px;
+    background: var(--surface-container-low);
+  }
+  .plrow:hover {
+    background: var(--surface-container);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .plrow b {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .plrow small {
+    display: block;
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--outline);
+  }
+  .go {
+    opacity: 0;
+    color: var(--on-surface-variant);
+  }
+  .plrow:hover .go {
+    opacity: 1;
+  }
+  .newplan {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--outline);
+  }
+  .newplan:hover {
+    color: var(--on-surface-variant);
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+  }
+  .inline {
+    display: block;
+    width: calc(100% - 20px);
+    margin: 8px 10px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--surface-container);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .divider {
+    height: 1px;
+    margin: 16px 20px 0;
+    background: var(--hair);
+  }
+  .sess {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 12px;
+  }
+  .srow,
+  .spq {
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: 8px;
+    min-width: 0;
+  }
+  .tb {
+    width: 48px;
+    height: 27px;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    background: #0d0d0d;
+    color: #bbb;
+  }
+  .tt {
+    min-width: 0;
+  }
+  .tt b,
+  .tt small {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tt b {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tt small {
+    font-size: 11.5px;
+    color: var(--outline);
+  }
+  .keep {
+    margin: 10px 10px 14px;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .keep:hover {
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+  }
+
+  .plan {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 12px 14px;
+    scrollbar-width: thin;
+  }
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 36px;
+    padding: 0 10px 0 12px;
+    font-size: 13px;
+    color: var(--outline);
+  }
+  .fn {
+    color: var(--on-surface-variant);
+    font-weight: 600;
+  }
+  .fold .r {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+  }
+  .over {
+    font: 600 11px/1 var(--mono);
+    padding: 3px 5px;
+    border-radius: 4px;
+    color: var(--tally-warn);
+    background: color-mix(in srgb, var(--tally-warn) 13%, transparent);
+  }
+  .sec {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 20px 10px 8px 12px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .sic,
+  .au {
+    color: var(--outline);
+    font-weight: 600;
+  }
+  .bud {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--outline);
+    font-weight: 500;
+  }
+  .step {
+    position: relative;
+    display: grid;
+    grid-template-columns: 24px 26px minmax(0, 1fr) auto;
+    align-items: center;
+    width: 100%;
+    height: 40px;
+    padding: 0 10px 0 0;
+    margin-bottom: 2px;
+    border-radius: 8px;
+    font-size: 13.5px;
+  }
+  .step:hover {
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+  }
+  .rail {
+    display: grid;
+    place-items: center;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    border: 1.5px solid var(--outline);
+  }
+  .n {
+    display: flex;
+    align-items: center;
+    font-size: 12px;
+    color: var(--outline);
+  }
+  .t {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-left: 8px;
+    color: var(--outline);
+  }
+  .d {
+    font-size: 12px;
+  }
+  .step.done {
+    opacity: 0.45;
+  }
+  .step.bad .rt {
+    color: var(--tally-warn);
+  }
+  .step.live,
+  .step.paused {
+    height: 52px;
+    margin: 4px 0 6px;
+    font-weight: 700;
+  }
+  .step.live {
+    background: color-mix(in srgb, var(--tally-live) 14%, var(--surface-dim));
+  }
+  .step.paused {
+    background: color-mix(in srgb, var(--tally-warn) 11%, var(--surface-dim));
+  }
+  .step.next {
+    background: color-mix(in srgb, var(--tally-cued) 8%, var(--surface-dim));
+  }
+  .step.live::before,
+  .step.paused::before,
+  .step.next::before {
+    content: '';
+    position: absolute;
+    left: -12px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--tally-live);
+  }
+  .step.paused::before {
+    background: var(--tally-warn);
+  }
+  .step.next::before {
+    background: var(--tally-cued);
+  }
+  .step.live .dot {
+    background: var(--tally-live);
+    border-color: var(--tally-live);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tally-live) 30%, transparent);
+  }
+  .step.paused .dot {
+    border: 2px solid var(--tally-warn);
+  }
+  .step.next .dot {
+    border: 2px solid var(--tally-cued);
+  }
+  .qhead {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px 0 12px;
+    font: 700 10.5px/1 var(--ui);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: color-mix(in srgb, var(--tally-cued) 72%, var(--on-surface-variant));
+  }
+  .step.qd .dot {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--tally-cued) 70%, var(--outline));
+  }
+  .qx {
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    color: var(--outline);
+    opacity: 0.55;
+  }
+  .step:hover .qx {
+    opacity: 1;
+  }
+  .qx:hover {
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--on-surface) 10%, transparent);
+  }
+
+  .spares {
+    flex: none;
+    margin-top: auto;
+    padding: 4px 12px 6px;
+    border-top: 1px solid var(--hair);
+    max-height: 45%;
+    overflow-y: auto;
+  }
+  .sph {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 34px;
+    padding: 0 8px 0 10px;
+    border-radius: 7px;
+    font: 700 11px/1 var(--ui);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--on-surface-variant);
+  }
+  .sph:hover {
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+  }
+  .cnt {
+    font-family: var(--mono);
+    color: var(--outline);
+  }
+  .chev {
+    margin-left: auto;
+    display: flex;
+    color: var(--outline);
+    transition: transform 0.18s;
+  }
+  .spares.open .chev {
+    transform: rotate(180deg);
+  }
+  .spr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    border-radius: 8px;
+  }
+  .spr:hover {
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+  }
+  .pl {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    color: var(--on-surface-variant);
+  }
+  .pl:hover {
+    color: var(--tally-warn);
+    background: color-mix(in srgb, var(--tally-warn) 14%, transparent);
+  }
+
+  .deck {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 16px 28px 0;
+    background: var(--surface);
+    overflow-y: auto;
+  }
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+    padding: 9px 14px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--tally-warn) 7%, var(--surface-container-low));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tally-warn) 30%, transparent);
+  }
+  .banner .ic {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--tally-warn);
+    background: color-mix(in srgb, var(--tally-warn) 14%, transparent);
+  }
+  .banner b {
+    font-size: 13.5px;
+  }
+  .banner .pick {
+    margin-left: auto;
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font-weight: 700;
+    color: #04230f;
+    background: var(--tally-cued);
+  }
+  .banner .end {
+    font-size: 12.5px;
+    color: var(--outline);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .mons {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
+    align-items: start;
+  }
+  .flow {
+    display: grid;
+    place-items: center;
+    padding-top: 30%;
+    color: var(--outline-variant);
+    pointer-events: none;
+  }
+  .transport {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    font-size: 11px;
+    color: #fff;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+  }
+  .transport button {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+  }
+  .transport input {
+    flex: 1;
+    height: 3px;
+    accent-color: #fff;
+  }
+  .strip {
+    margin-top: 22px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 12px;
+  }
+  .fr {
+    min-height: 90px;
+    padding: 10px 14px 12px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: var(--surface-container-low);
+  }
+  .fr:hover {
+    background: var(--surface-container);
+    border-color: var(--outline-variant);
+  }
+  .fh {
+    display: flex;
+    gap: 7px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--outline);
+  }
+  .fh .r {
+    margin-left: auto;
+  }
+  .fr p {
+    margin: 0;
+    font: 14px/1.4 var(--serif);
+    color: var(--on-surface-variant);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .fr.shown {
+    opacity: 0.55;
+  }
+  .fr.air {
+    border: 2px solid var(--tally-live);
+    background: color-mix(in srgb, var(--tally-live) 10%, var(--surface));
+  }
+  .fr.air.warn {
+    border-color: var(--tally-warn);
+    background: color-mix(in srgb, var(--tally-warn) 9%, var(--surface));
+  }
+  .fr.air p,
+  .fr.air .fh {
+    color: var(--on-surface);
+  }
+  .ctl {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 0 18px;
+    border-top: 1px solid var(--hair);
+  }
+  .b {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 18px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 13.5px;
+    white-space: nowrap;
+    color: var(--on-surface);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+  .b:active {
+    transform: translateY(1px);
+  }
+  .b[disabled] {
+    opacity: 0.38;
+    pointer-events: none;
+  }
+  .b.cov.on {
+    background: var(--hatch);
+    color: #fff;
+    box-shadow:
+      inset 0 0 0 1.5px #8a847c,
+      0 0 0 3px rgba(0, 0, 0, 0.55);
+    text-shadow: 0 0 4px #000;
+  }
+  .kb {
+    font: 500 11px/1 var(--mono);
+    color: var(--outline);
+  }
+  .undo {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 300px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .undo:hover {
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+  }
+  .undo[disabled] {
+    opacity: 0.35;
+    pointer-events: none;
+  }
+  .undo q {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .b.back,
+  .b.tk {
+    height: 52px;
+    padding: 0 22px;
+    max-width: 330px;
+    font-weight: 800;
+    font-size: 14px;
+    box-shadow: none;
+  }
+  .b.back {
+    color: #2a1a00;
+    background: var(--tally-warn);
+  }
+  .b.tk {
+    letter-spacing: 0.06em;
+    color: #04230f;
+    background: var(--tally-cued);
+    box-shadow: 0 6px 18px color-mix(in srgb, var(--tally-cued) 26%, transparent);
+  }
+  .b.tk span {
+    font-weight: 600;
+    letter-spacing: 0;
+    font-size: 12.5px;
+    opacity: 0.8;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

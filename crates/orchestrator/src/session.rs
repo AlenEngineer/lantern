@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use crate::history::{Edit, History, Merge};
-use crate::{Plan, Step, StepId};
+use crate::{Action, Plan, Step, StepId};
 
 /// A plan being walked: where the walk is, and the plan's edits kept for
 /// undo.
@@ -10,6 +10,10 @@ use crate::{Plan, Step, StepId};
 /// mid-session (add a song the pastor just asked for) without losing your
 /// place. It never rests on a section's heading: stepping passes over them.
 ///
+/// A section that loops ([`SectionLoop`](crate::SectionLoop)) is walked
+/// round again from its first step; one that shuffles, in an order of its
+/// own each round, the same for the same round every time.
+///
 /// A service keeps its place in its [`Show`](crate::Show), and whoever runs
 /// it puts the session there ([`stand_at`](Self::stand_at)) before asking
 /// where to go next.
@@ -17,6 +21,9 @@ use crate::{Plan, Step, StepId};
 pub struct Session {
     plan: Plan,
     cursor: Option<StepId>,
+    /// The section the walk is in, by its heading, and the round of it the
+    /// walk is on, from 0.
+    round: Option<(StepId, u32)>,
     /// How many times the plan has changed: [`revision`](Self::revision).
     revision: u64,
     /// Each edit's plan before it, for undo and redo, and which revision
@@ -30,6 +37,7 @@ impl Session {
         let mut session = Self {
             plan,
             cursor: None,
+            round: None,
             revision: 0,
             history: History::default(),
         };
@@ -176,16 +184,17 @@ impl Session {
 
     /// The step [`next`](Self::next) would move to, for an "up next" panel.
     pub fn peek_next(&self) -> Option<&Step> {
-        self.plan.steps().get(self.following()?)
+        self.plan.steps().get(self.following()?.0)
     }
 
     /// Moves to the next step (or the first, if not started), passing over
-    /// sections' headings. At the end, stays on the last step and returns
-    /// `None`.
+    /// sections' headings. Past a looping section's last step it goes
+    /// round again while it has rounds left. At the end, stays on the last
+    /// step and returns `None`.
     #[allow(clippy::should_implement_trait)] // a cursor, not an iterator: it moves both ways
     pub fn next(&mut self) -> Option<&Step> {
-        let index = self.following()?;
-        self.move_to_index(index)
+        let (index, round) = self.following()?;
+        self.move_to(index, round)
     }
 
     /// Moves to the previous step. At the first step, stays and returns
@@ -195,18 +204,23 @@ impl Session {
         let index = self.plan.steps()[..before]
             .iter()
             .rposition(|s| !s.is_section())?;
-        self.move_to_index(index)
+        self.move_to(index, self.round_at(index))
     }
 
     /// Jumps to a step, or to the first step of a section.
     pub fn goto(&mut self, id: StepId) -> Option<&Step> {
-        let index = self.forward(self.plan.position(id)?)?;
-        self.move_to_index(index)
+        let at = self.plan.position(id)?;
+        let (index, round) = match self.plan.steps()[at].is_section() {
+            true => self.enter(at)?,
+            false => (at, self.round_at(at)),
+        };
+        self.move_to(index, round)
     }
 
     /// Goes back to "not started".
     pub fn reset(&mut self) {
         self.cursor = None;
+        self.round = None;
     }
 
     /// Puts the walk at `step`, as a service's show says it is. `None` is
@@ -215,9 +229,83 @@ impl Session {
         self.cursor = step;
     }
 
-    /// Where [`next`](Self::next) would go.
-    fn following(&self) -> Option<usize> {
-        self.forward(self.current_index().map_or(0, |at| at + 1))
+    /// Where [`next`](Self::next) would go, and the round of its section
+    /// it would be on.
+    fn following(&self) -> Option<(usize, u32)> {
+        let Some(at) = self.current_index() else {
+            return self.enter(0);
+        };
+        let Some(heading) = self.plan.heading_of(at) else {
+            return self.enter(at + 1);
+        };
+        let round = self.round_at(at);
+        let order = self.order(heading, round);
+        let place = order.iter().position(|&row| row == at)?;
+        if let Some(&row) = order.get(place + 1) {
+            return Some((row, round));
+        }
+        let rounds = match self.plan.steps()[heading].action {
+            Action::Section { loop_mode, .. } => loop_mode.rounds(),
+            _ => Some(1),
+        };
+        let next_round = round.saturating_add(1);
+        match rounds.is_some_and(|rounds| next_round >= rounds) {
+            true => self.enter(self.plan.group_end(heading)),
+            false => Some((self.order(heading, next_round)[0], next_round)),
+        }
+    }
+
+    /// The first row at or after `index` that isn't a section's heading, in
+    /// the first round: where it starts a section, the first of that
+    /// section's own order.
+    fn enter(&self, index: usize) -> Option<(usize, u32)> {
+        let row = self.forward(index)?;
+        let first = self
+            .plan
+            .heading_of(row)
+            .filter(|&heading| heading + 1 == row)
+            .map_or(row, |heading| self.order(heading, 0)[0]);
+        Some((first, 0))
+    }
+
+    /// The round the walk is on of the section the row `index` is in: 0
+    /// for one it isn't in.
+    fn round_at(&self, index: usize) -> u32 {
+        let heading = self
+            .plan
+            .heading_of(index)
+            .map(|at| self.plan.steps()[at].id);
+        match self.round {
+            Some((section, round)) if Some(section) == heading => round,
+            _ => 0,
+        }
+    }
+
+    /// The rows of the section headed at `heading`, in the order its round
+    /// `round` walks them: shuffled where it shuffles and goes on by itself
+    /// or loops, by a splitmix64 seeded from the section and the round.
+    fn order(&self, heading: usize, round: u32) -> Vec<usize> {
+        let mut rows: Vec<usize> = (heading + 1..self.plan.group_end(heading)).collect();
+        let step = &self.plan.steps()[heading];
+        if let Action::Section {
+            auto_advance,
+            loop_mode,
+            shuffle: true,
+            ..
+        } = step.action
+            && (auto_advance || loop_mode.rounds() != Some(1))
+        {
+            let mut state = (step.id.get() << 32) | u64::from(round);
+            for i in (1..rows.len()).rev() {
+                state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let mut z = state;
+                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                z ^= z >> 31;
+                rows.swap(i, (z % (i as u64 + 1)) as usize);
+            }
+        }
+        rows
     }
 
     /// The first row at or after `index` that isn't a section's heading.
@@ -226,9 +314,16 @@ impl Session {
         (index..steps.len()).find(|&i| !steps[i].is_section())
     }
 
-    fn move_to_index(&mut self, index: usize) -> Option<&Step> {
-        let step = self.plan.steps().get(index)?;
+    /// Puts the walk at the row `index`, on the round `round` of its
+    /// section.
+    fn move_to(&mut self, index: usize, round: u32) -> Option<&Step> {
+        let steps = self.plan.steps();
+        let step = steps.get(index)?;
         self.cursor = Some(step.id);
+        self.round = self
+            .plan
+            .heading_of(index)
+            .map(|heading| (steps[heading].id, round));
         Some(step)
     }
 }

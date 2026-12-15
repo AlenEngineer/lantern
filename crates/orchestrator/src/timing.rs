@@ -259,7 +259,7 @@ fn lay_out(
     };
     let steps = plan.steps();
     for step in &steps[from.min(steps.len())..] {
-        if let Action::Section { budget } = step.action {
+        if let Action::Section { budget, .. } = step.action {
             close(open.take(), &mut time, &mut schedule.sections);
             open = Some(Open {
                 id: step.id,
@@ -470,7 +470,7 @@ fn from_now(
             .min();
         let elapsed = began.map(since).unwrap_or_default();
         let budget = match steps[heading].action {
-            Action::Section { budget } => budget,
+            Action::Section { budget, .. } => budget,
             _ => None,
         };
         Open {
@@ -500,7 +500,7 @@ pub fn timing(plan: &Plan, clock: &Clock<'_>) -> Timing {
 
     let mut sections = Vec::new();
     for (start, step) in steps.iter().enumerate() {
-        let Action::Section { budget } = step.action else {
+        let Action::Section { budget, .. } = step.action else {
             continue;
         };
         let stop = plan.group_end(start);
@@ -555,7 +555,7 @@ pub fn timing(plan: &Plan, clock: &Clock<'_>) -> Timing {
         });
     }
 
-    let mut joined = at.is_some_and(|at| steps[at].goes_on);
+    let mut joined = at.is_some_and(|at| plan.goes_on(steps[at].id));
     let ahead = expected
         .steps
         .iter()
@@ -565,7 +565,7 @@ pub fn timing(plan: &Plan, clock: &Clock<'_>) -> Timing {
                 after,
                 joined,
             };
-            joined = plan.get(step).is_some_and(|step| step.goes_on);
+            joined = plan.goes_on(step);
             coming
         })
         .collect();

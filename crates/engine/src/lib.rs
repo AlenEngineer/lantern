@@ -36,8 +36,8 @@ pub use lantern_orchestrator::timing::{
 };
 pub use lantern_orchestrator::{
     Action, CURRENT_SCHEMA_VERSION, Coming, Edit, Fade, History, Layout, Meets, Merge, Picture,
-    Plan, PlanCommand, PlanCommandError, PlanDelta, PlanError, Session, Step, StepId, StepSound,
-    UNDO_DEPTH,
+    Plan, PlanCommand, PlanCommandError, PlanDelta, PlanError, SectionLoop, Session, Step, StepId,
+    StepSound, UNDO_DEPTH,
 };
 pub use lantern_orchestrator::{
     Answer, EventKind, Listed, Origin as TakenFrom, PlanRef, Position, ReadReport,
@@ -422,9 +422,15 @@ impl Engine {
     }
 
     /// Whether the current step goes on by itself when done
-    /// ([`Step::goes_on`]).
+    /// ([`Plan::goes_on`]).
     pub fn goes_on(&self) -> bool {
         goes_on(&lock(&self.run))
+    }
+
+    /// Whether the step `id` of the plan that runs goes on by itself when
+    /// done: its own [`Step::goes_on`], or its section's `auto_advance`.
+    pub fn section_auto_advance(&self, id: StepId) -> bool {
+        lock(&self.run).plan().goes_on(id)
     }
 
     /// When the service began: when its first step was reached, as its
@@ -1099,7 +1105,7 @@ impl Engine {
     /// position doesn't, as the log runs its own clock.
     ///
     /// When the current step's video ends and the step goes on by itself
-    /// ([`Step::goes_on`]), the plan moves to its next step, with no
+    /// ([`Plan::goes_on`]), the plan moves to its next step, with no
     /// fade: it is over. So does the end of the step's own sound playing
     /// apart, under a picture with no end of its own. Not while the stage
     /// is black: nothing moves on behind the black.
@@ -1339,7 +1345,7 @@ fn lift(stage: &mut Showman) -> bool {
 
 /// Whether the service's current step goes on by itself when done.
 fn goes_on(run: &Run) -> bool {
-    run.current().is_some_and(|step| step.goes_on)
+    run.at().is_some_and(|id| run.plan().goes_on(id))
 }
 
 /// How the stage looks where the plan doesn't say, and whether what is
