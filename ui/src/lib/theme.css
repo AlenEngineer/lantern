@@ -81,8 +81,8 @@ button {
   text-align: inherit;
 }
 button:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  outline: 1px solid var(--outline-variant);
+  outline-offset: 1px;
 }
 input {
   font: inherit;
@@ -132,6 +132,7 @@ input {
 }
 .list-row:is(:hover, :focus-visible, :active, .sel),
 .list-row:has(:focus-visible) {
+  outline: 0;
   border-radius: 8px;
   border-bottom-color: transparent;
   background: color-mix(in srgb, var(--on-surface) 7%, transparent);

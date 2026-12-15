@@ -31,6 +31,7 @@ pub(crate) fn log(message: impl AsRef<str>) {
 /// Opens the dashboard and runs until it is closed.
 pub fn run() {
     let ran = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(AppState::new(app.handle().clone()));
             app.state::<AppState>().start();
@@ -76,6 +77,8 @@ pub fn run() {
             commands::set_stage_window,
             commands::get_config,
             commands::save_config,
+            commands::pick_folder,
+            commands::pick_file,
         ])
         .run(tauri::generate_context!());
     if let Err(err) = ran {

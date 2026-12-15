@@ -60,6 +60,12 @@ export const ipc = {
   setStageWindow: (open: boolean) => invoke<void>('set_stage_window', { open }),
   getConfig: () => invoke<ConfigDto>('get_config'),
   saveConfig: (config: ConfigDto) => invoke<void>('save_config', { config }),
+  /** A folder from the desktop's picker, opened at `start`; null if cancelled. */
+  pickFolder: (start?: string | null) =>
+    invoke<string | null>('pick_folder', { start: start ?? null }),
+  /** A file from the desktop's picker, opened beside `start`; null if cancelled. */
+  pickFile: (kind: 'bible' | 'json', start?: string | null) =>
+    invoke<string | null>('pick_file', { kind, start: start ?? null }),
 };
 
 export function on<K extends keyof Events>(

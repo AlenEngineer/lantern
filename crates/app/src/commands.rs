@@ -1,7 +1,12 @@
 //! The commands the web UI invokes, one per call in `ui/src/lib/ipc.ts`.
 //! Each carries the call to [`AppState`], then pushes what changed.
 
+use std::path::{Path, PathBuf};
+
 use tauri::State;
+use tauri_plugin_dialog::{DialogExt, FilePath};
+
+use crate::config;
 
 use crate::ipc::{
     AppSnapshot, ConfigDto, FolderTreeNode, MediaControl, MediaReport, Mode, PlanListItem,
@@ -184,4 +189,91 @@ pub fn get_config(state: State<'_, AppState>) -> ConfigDto {
 #[tauri::command]
 pub fn save_config(state: State<'_, AppState>, config: ConfigDto) -> Reply {
     pushed(&state, state.save_config(config))
+}
+
+/// What [`pick_file`] lets the operator choose.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PickFileKind {
+    Bible,
+    Json,
+}
+
+/// A folder from the desktop's picker, opened at `start`; `None` if cancelled.
+#[tauri::command]
+pub async fn pick_folder(app: tauri::AppHandle, start: Option<String>) -> Reply<Option<String>> {
+    let home = home();
+    let mut dialog = app.dialog().file();
+    if let Some(dir) = start_dir(start.as_deref(), home.as_deref()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    dialog.pick_folder(move |picked| {
+        let _ = tx.send(picked);
+    });
+    shown(rx, home.as_deref()).await
+}
+
+/// A file of `kind` from the desktop's picker, opened beside `start`;
+/// `None` if cancelled.
+#[tauri::command]
+pub async fn pick_file(
+    app: tauri::AppHandle,
+    kind: PickFileKind,
+    start: Option<String>,
+) -> Reply<Option<String>> {
+    let home = home();
+    let (name, extensions): (&str, &[&str]) = match kind {
+        PickFileKind::Bible => ("Bible files", &["json", "tsv"]),
+        PickFileKind::Json => ("JSON files", &["json"]),
+    };
+    let mut dialog = app.dialog().file().add_filter(name, extensions);
+    if let Some(dir) = start_dir(start.as_deref(), home.as_deref()) {
+        dialog = dialog.set_directory(dir);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    dialog.pick_file(move |picked| {
+        let _ = tx.send(picked);
+    });
+    shown(rx, home.as_deref()).await
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// Where a picker opens for `start`, read as the config reads a path: the
+/// folder itself, else the nearest folder that holds it, else home.
+fn start_dir(start: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
+    let base = home.unwrap_or(Path::new("/"));
+    let start = start
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| config::resolve(Path::new(s), base, home));
+    start
+        .iter()
+        .flat_map(|path| path.ancestors())
+        .find(|dir| dir.is_dir())
+        .map(Path::to_path_buf)
+        .or_else(|| home.map(Path::to_path_buf))
+}
+
+/// The picked path, with home written as `~` the way Settings shows paths.
+/// Waits off the async runtime, so the picker's own loop is never blocked.
+async fn shown(
+    rx: std::sync::mpsc::Receiver<Option<FilePath>>,
+    home: Option<&Path>,
+) -> Reply<Option<String>> {
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().ok().flatten())
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    let path = match home {
+        Some(home) => config::tilde(&path, home),
+        None => path,
+    };
+    Ok(Some(path.display().to_string()))
 }

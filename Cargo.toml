@@ -30,6 +30,8 @@ lantern-source-brave = { path = "sources/brave" }
 # them and the engine. The asset protocol serves local media to the stage.
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-build = "2"
+# The native folder and file pickers in Settings.
+tauri-plugin-dialog = "2"
 # The session bus, to ask the desktop to keep the screens on.
 zbus = "5"
 # Watches the media folders, so new files show up without a reindex.

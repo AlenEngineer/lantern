@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { ipc } from '../lib/ipc';
-  import type { ConfigDto, SearchDefault, ShowQuickSettings, YoutubeMode } from '../lib/types';
+  import type { BibleLang, ConfigDto, SearchDefault, ShowQuickSettings, YoutubeMode } from '../lib/types';
   import Icon from './Icon.svelte';
+  import Select from './Select.svelte';
 
   interface Props {
     settings: ShowQuickSettings;
@@ -19,9 +20,57 @@
     ipc.getConfig().then((c) => (draft = c), (e) => (error = String(e)));
   });
 
-  const youtubeModes: YoutubeMode[] = ['official', 'official-first', 'yt-dlp-first'];
+  const youtubeModes = (['official', 'official-first', 'yt-dlp-first'] as const satisfies readonly YoutubeMode[]).map((m) => ({ value: m, label: m }));
+  const langs = (['es', 'en'] as const satisfies readonly BibleLang[]).map((l) => ({ value: l, label: l }));
+  const searchDefaults: { value: SearchDefault; label: string }[] = [
+    { value: 'queue', label: 'Queue' },
+    { value: 'play_now', label: 'Play now' },
+  ];
   /** Empty text fields mean "not set": the config stores null, not "". */
   const orNull = (v: string | null) => (v?.trim() ? v.trim() : null);
+
+  /** The last part of a path, and that without its extension. */
+  const base = (path: string) => path.replace(/\/+$/, '').split('/').pop() ?? '';
+  const stem = (path: string) => base(path).replace(/\.(json|tsv)$/i, '');
+
+  /** Runs a picker; a failure shows like a failed save. */
+  async function pick(open: () => Promise<string | null>): Promise<string | null> {
+    try {
+      return await open();
+    } catch (e) {
+      error = String(e);
+      return null;
+    }
+  }
+
+  async function browseFolder(f: ConfigDto['folders'][number]) {
+    const picked = await pick(() => ipc.pickFolder(f.path));
+    if (!picked) return;
+    f.path = picked;
+    if (!f.label?.trim()) f.label = base(picked);
+  }
+
+  async function browseBible(b: ConfigDto['bibles'][number]) {
+    const picked = await pick(() => ipc.pickFile('bible', b.path));
+    if (!picked) return;
+    b.path = picked;
+    if (!b.name?.trim()) b.name = stem(picked);
+  }
+
+  async function browseColors() {
+    const picked = await pick(() => ipc.pickFile('json', draft?.colors));
+    if (picked && draft) draft.colors = picked;
+  }
+
+  async function addFolder() {
+    const picked = await pick(() => ipc.pickFolder());
+    if (picked) draft?.folders.push({ path: picked, label: base(picked), bang: null });
+  }
+
+  async function addBible() {
+    const picked = await pick(() => ipc.pickFile('bible'));
+    if (picked) draft?.bibles.push({ lang: 'es', path: picked, name: stem(picked) });
+  }
 
   async function save() {
     if (!draft) return;
@@ -60,13 +109,16 @@
         <h3>Folders</h3>
         {#each draft.folders as f, i (i)}
           <div class="trio">
-            <input bind:value={f.path} placeholder="/path/to/folder" />
+            <div class="path-field">
+              <input bind:value={f.path} placeholder="/path/to/folder" />
+              <button class="browse" aria-label="Choose folder" title="Choose folder" onclick={() => browseFolder(f)}><Icon name="folder" size={14} /></button>
+            </div>
             <input bind:value={f.label} placeholder="Label" />
             <input class="mono" bind:value={f.bang} placeholder="bang" />
             <button class="x" aria-label="Remove" onclick={() => draft?.folders.splice(i, 1)}><Icon name="x" size={13} /></button>
           </div>
         {/each}
-        <button class="add" onclick={() => draft?.folders.push({ path: '', label: null, bang: null })}>
+        <button class="add" onclick={addFolder}>
           <Icon name="plus" size={13} />Folder
         </button>
       </section>
@@ -75,31 +127,31 @@
         <h3>Bibles</h3>
         {#each draft.bibles as b, i (i)}
           <div class="trio">
-            <input bind:value={b.path} placeholder="/path/to/bible" />
+            <div class="path-field">
+              <input bind:value={b.path} placeholder="/path/to/bible" />
+              <button class="browse" aria-label="Choose Bible file" title="Choose Bible file" onclick={() => browseBible(b)}><Icon name="doc" size={14} /></button>
+            </div>
             <input bind:value={b.name} placeholder="Name" />
-            <select bind:value={b.lang}><option value="es">es</option><option value="en">en</option></select>
+            <Select bind:value={b.lang} options={langs} ariaLabel="Language" />
             <button class="x" aria-label="Remove" onclick={() => draft?.bibles.splice(i, 1)}><Icon name="x" size={13} /></button>
           </div>
         {/each}
-        <button class="add" onclick={() => draft?.bibles.push({ lang: 'es', path: '', name: null })}>
+        <button class="add" onclick={addBible}>
           <Icon name="plus" size={13} />Bible
         </button>
       </section>
 
       <section>
         <h3>Online</h3>
-        <label class="f"><span>YouTube</span>
-          <select bind:value={draft.youtube}>
-            {#each youtubeModes as m (m)}<option value={m}>{m}</option>{/each}
-          </select>
-        </label>
+        <div class="f"><span>YouTube</span>
+          <Select bind:value={draft.youtube} options={youtubeModes} ariaLabel="YouTube" />
+        </div>
         <label class="f"><span>YouTube API key</span><input type="password" bind:value={draft.youtubeApiKey} /></label>
         <label class="f"><span>Brave API key</span><input type="password" bind:value={draft.braveApiKey} /></label>
       </section>
 
       <section>
         <h3>Phone remote</h3>
-        <label class="f"><span>On</span><input type="checkbox" bind:checked={draft.remote} /></label>
         <label class="f"><span>Port</span><input class="mono" type="number" bind:value={draft.remotePort} placeholder="auto" /></label>
       </section>
 
@@ -111,10 +163,15 @@
 
       <section>
         <h3>Look &amp; search</h3>
-        <label class="f"><span>Matugen colors</span><input class="mono" bind:value={draft.colors} placeholder="~/.cache/matugen/colors.json" /></label>
-        <label class="f"><span>Search Enter</span>
-          <select bind:value={searchDefault}><option value="queue">Queue</option><option value="play_now">Play now</option></select>
-        </label>
+        <div class="f"><span>Matugen colors</span>
+          <div class="path-field">
+            <input class="mono" aria-label="Matugen colors" bind:value={draft.colors} placeholder="~/.cache/matugen/colors.json" />
+            <button class="browse" aria-label="Choose colors file" title="Choose colors file" onclick={browseColors}><Icon name="doc" size={14} /></button>
+          </div>
+        </div>
+        <div class="f"><span>Search Enter</span>
+          <Select bind:value={searchDefault} options={searchDefaults} ariaLabel="Search Enter" />
+        </div>
       </section>
     {/if}
   </div>
@@ -173,8 +230,7 @@
     text-transform: uppercase;
     color: var(--on-surface-variant);
   }
-  input:not([type='checkbox']),
-  select {
+  input {
     height: 32px;
     padding: 0 10px;
     border-radius: 7px;
@@ -191,6 +247,32 @@
     gap: 6px;
     margin-bottom: 6px;
   }
+  /* A path input with a browse button inside its right edge. */
+  .path-field {
+    position: relative;
+    display: flex;
+    min-width: 0;
+  }
+  .path-field input {
+    flex: 1;
+    min-width: 0;
+    padding-right: 34px;
+  }
+  .browse {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    color: var(--outline);
+  }
+  .browse:hover {
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  }
   .f {
     display: grid;
     grid-template-columns: 140px 1fr;
@@ -199,10 +281,6 @@
     min-height: 38px;
     font-size: 13px;
     color: var(--on-surface-variant);
-  }
-  .f input[type='checkbox'] {
-    justify-self: start;
-    accent-color: var(--tally-cued);
   }
   .x {
     display: grid;
