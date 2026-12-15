@@ -234,13 +234,23 @@
     {/if}
 
     <div class="mons">
-      <Monitor scene={stage.preview} role="preview" look={stage.look} backdrop={snapshot.showQuickSettings.backdrop} warning={snapshot.preflightWarning} />
+      <Monitor
+        scene={stage.preview}
+        role="preview"
+        look={stage.look}
+        textScale={snapshot.showQuickSettings.textScale}
+        fadeMs={snapshot.showQuickSettings.fadeMs}
+        backdrop={snapshot.showQuickSettings.backdrop}
+        warning={snapshot.preflightWarning}
+      />
       <div class="flow"><Icon name="arrow" size={20} /></div>
       <Monitor
         scene={st === 'crash_pickup' ? null : program}
         role="program"
         {tally}
         look={stage.look}
+        textScale={snapshot.showQuickSettings.textScale}
+        fadeMs={snapshot.showQuickSettings.fadeMs}
         covered={stage.covered}
         muted={stage.muted}
         backdrop={snapshot.showQuickSettings.backdrop}

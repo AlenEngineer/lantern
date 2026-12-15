@@ -1,6 +1,8 @@
 <!--
   One scene as the audience sees it, in its layout: alone, beside its
   second, or under a lower third's band. Says when its first picture is up.
+  On a dashboard monitor it only shows: silent, it reports nothing, and a
+  preview holds a video's first frame.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -18,12 +20,18 @@
     look: LookDto;
     unit: number;
     fadeMs: number;
-    audible: boolean;
-    report: Report;
-    onready: () => void;
+    audible?: boolean;
+    report?: Report;
+    onready?: () => void;
+    /** A dashboard monitor's miniature: never heard, never the authority on playback. */
+    monitor?: 'preview' | 'program';
   }
-  let { scene, look, unit, fadeMs, audible, report, onready }: Props = $props();
+  let { scene, look, unit, fadeMs, audible: stageAudible = false, report: stageReport, onready = () => {}, monitor }: Props = $props();
 
+  const audible = $derived(!monitor && stageAudible);
+  const report: Report = (r) => {
+    if (!monitor) stageReport?.(r);
+  };
   const how = $derived(drawn(scene));
   const layout = $derived(scene.layout);
 
@@ -40,9 +48,9 @@
     {#if how === 'picture' && scene.src}
       <Picture src={scene.src} {fadeMs} background={look.background} {onready} />
     {:else if how === 'video'}
-      <MediaStage {scene} video {audible} {fadeMs} {report} {onready} />
+      <MediaStage {scene} video {audible} {fadeMs} {report} {onready} {monitor} />
     {:else if how === 'youtube'}
-      <YouTubeStage id={youtubeId(scene) ?? ''} {scene} {audible} {fadeMs} {report} {onready} />
+      <YouTubeStage id={youtubeId(scene) ?? ''} {scene} {audible} {fadeMs} {report} {onready} monitor={!!monitor} />
     {:else}
       {#if layout.type !== 'beside'}
         <Backdrop {look} />

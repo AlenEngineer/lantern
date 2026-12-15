@@ -1,8 +1,15 @@
+<!--
+  A dashboard monitor: the stage window in miniature. The same backdrop and
+  scene views draw on a 1920×1080 stage scaled to the monitor's width, so text
+  breaks, looks and bands match the audience's screen; the label, tally,
+  badges and transport sit over it at the dashboard's own size.
+-->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Backdrop, LookDto, Scene } from '../lib/types';
-  import { follow } from '../stage/playback';
-  import { textFont, youtubeId } from '../stage/scene';
+  import type { Backdrop as BackdropKind, LookDto, Scene } from '../lib/types';
+  import Backdrop from '../stage/Backdrop.svelte';
+  import { drawn } from '../stage/scene';
+  import SceneView from '../stage/SceneView.svelte';
   import Icon from './Icon.svelte';
   import { fmtMs, resourceIcon } from './util.svelte';
 
@@ -11,12 +18,15 @@
     role: 'preview' | 'program';
     /** The program ring: live red, detour amber, covered hatched, idle quiet. */
     tally?: 'live' | 'warn' | 'blk' | 'idle';
-    /** The stage's look: its font and text colour, so text breaks as on stage. */
-    look?: LookDto | null;
+    look: LookDto;
+    /** The show's text scale, as the stage applies it. */
+    textScale?: number;
+    fadeMs?: number;
     covered?: boolean;
     /** The stage plays no sound: a badge, the picture stays as it is. */
     muted?: boolean;
-    backdrop?: Backdrop;
+    /** What the cover shows: black, or the look's backdrop. */
+    backdrop?: BackdropKind;
     warning?: string | null;
     children?: Snippet;
   }
@@ -24,7 +34,9 @@
     scene,
     role,
     tally = 'idle',
-    look = null,
+    look,
+    textScale = 1,
+    fadeMs = 0,
     covered = false,
     muted = false,
     backdrop = 'black',
@@ -32,11 +44,15 @@
     children,
   }: Props = $props();
 
+  /** The stage's size in lines: look sizes are points on it. */
+  const STAGE_W = 1920;
+  let width = $state(0);
+  const scale = $derived(width / STAGE_W);
+
   const frame = $derived(scene?.media.type === 'frames' ? scene.media.frame : 0);
   const count = $derived(
     scene?.media.type === 'frames' ? (scene.media.count ?? scene.frames.length) : 0,
   );
-  const text = $derived(scene?.frames[frame]?.text ?? null);
   const right = $derived.by(() => {
     const m = scene?.media;
     if (!m) return '';
@@ -44,28 +60,8 @@
     if (m.type === 'timed') return m.durationMs != null ? fmtMs(m.durationMs) : '';
     return '';
   });
-
-  // A local video shows its own picture, always muted: the stage plays the sound.
-  // Preview holds its first frame; program follows the backend's play, pause and seek.
-  const video = $derived(
-    scene?.resource.kind === 'video' && scene.src && !youtubeId(scene) ? scene.src : null,
-  );
-  let player = $state<HTMLVideoElement>();
-  $effect(() => {
-    const m = player;
-    const media = scene?.media;
-    if (!m || !media || role !== 'program') return;
-    follow(
-      {
-        playing: () => !m.paused || m.ended,
-        play: () => void m.play().catch(() => {}),
-        pause: () => m.pause(),
-        positionMs: () => m.currentTime * 1000,
-        seek: (ms) => (m.currentTime = ms / 1000),
-      },
-      media,
-    );
-  });
+  /** Drawn as nothing on stage (a sound, a failure): named here so the monitor is not blank. */
+  const unseen = $derived(scene && !covered && drawn(scene) === 'none' ? scene : null);
 </script>
 
 <div class="mon {role}" class:none={!scene} data-t={role === 'program' ? tally : undefined}>
@@ -76,23 +72,28 @@
       <span class="r num">{right}</span>
     {/if}
   </div>
-  <div class="screen" class:bd-image={backdrop === 'image'}>
-    {#if scene}
-      {#key scene.id}
-        <div class="layer">
-          {#if scene.media.type === 'failed'}
-            <div class="fail"><Icon name="warn" size={22} /><span>{scene.media.reason}</span></div>
-          {:else if text}
-            <div class="verse" style:font-family={textFont(look)} style:color={look?.text}>{text}</div>
-          {:else if scene.src && scene.resource.kind === 'image'}
-            <img src={scene.src} alt="" />
-          {:else if video}
-            <video bind:this={player} src={video} muted playsinline preload="metadata"></video>
-          {:else}
-            <div class="card"><Icon name={resourceIcon(scene.resource)} size={28} /><b>{scene.resource.title}</b></div>
-          {/if}
-        </div>
-      {/key}
+  <div class="screen" bind:clientWidth={width}>
+    {#if (scene || role === 'program') && width > 0}
+      <div class="stage" style:transform="scale({scale})">
+        <Backdrop {look} />
+        {#if scene && !covered}
+          {#key scene.id}
+            <div class="layer">
+              <SceneView {scene} {look} unit={textScale} {fadeMs} monitor={role} />
+            </div>
+          {/key}
+        {/if}
+        {#if covered && backdrop === 'image'}
+          <div class="layer"><Backdrop {look} /></div>
+        {:else if covered}
+          <div class="layer black"></div>
+        {/if}
+      </div>
+    {/if}
+    {#if unseen?.media.type === 'failed'}
+      <div class="card fail"><Icon name="warn" size={22} /><span>{unseen.media.reason}</span></div>
+    {:else if unseen}
+      <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.resource.title}</b></div>
     {/if}
     {#if covered}
       <div class="cov"><span class="badge">COVERED</span></div>
@@ -156,8 +157,15 @@
     background: #000;
     container-type: inline-size;
   }
-  .bd-image {
-    background: linear-gradient(180deg, #0c1626 0%, #16273f 55%, #2a2e3e 100%);
+  .stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    transform-origin: top left;
+    pointer-events: none;
   }
   .preview .screen {
     outline: 2px solid var(--tally-cued);
@@ -166,7 +174,7 @@
   .preview.none .screen {
     outline: 1.5px dashed var(--outline-variant);
   }
-  .preview .layer {
+  .preview .stage {
     filter: brightness(0.82);
   }
   .program .screen {
@@ -200,26 +208,10 @@
       opacity: 0;
     }
   }
-  img,
-  video {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
+  .black {
+    background: #000;
   }
-  .verse {
-    position: absolute;
-    inset: 7% 6%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    white-space: pre-line;
-    text-wrap: balance;
-    font: 600 4.6cqw/1.18 var(--ui);
-    color: #fff;
-  }
-  .card,
-  .fail {
+  .card {
     position: absolute;
     inset: 0;
     display: flex;

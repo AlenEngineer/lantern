@@ -317,7 +317,14 @@
       {/if}
     {:else if selStep}
       {@const cued = snapshot.stage.preview?.stepId === selStep.id ? snapshot.stage.preview : null}
-      <Monitor scene={cued} role="preview" look={snapshot.stage.look} backdrop={snapshot.showQuickSettings.backdrop} />
+      <Monitor
+        scene={cued}
+        role="preview"
+        look={snapshot.stage.look}
+        textScale={snapshot.showQuickSettings.textScale}
+        fadeMs={snapshot.showQuickSettings.fadeMs}
+        backdrop={snapshot.showQuickSettings.backdrop}
+      />
       {#if !cued}
         <button class="ghost" onclick={() => selStep && call(ipc.cueStep(selStep.id))}>Preview this step</button>
       {:else if cued.frames.length > 1}

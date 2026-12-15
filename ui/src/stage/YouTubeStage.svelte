@@ -2,12 +2,13 @@
   A YouTube video in YouTube's own player, kept under the stage's fades,
   band and cover. Follows play, pause and seek like a local video, and
   reports the same way. Offline, or when YouTube refuses, it reports the
-  failure and the stage shows the look's colour.
+  failure and the stage shows the look's colour. A dashboard monitor shows
+  its thumbnail under a play badge instead of a second, silent player.
 -->
 <script lang="ts">
   import type { Scene } from '../lib/types';
   import { fader, follow, type Fader, type Player } from './playback';
-  import type { Report } from './scene';
+  import { asset, type Report } from './scene';
   import { loadYouTube, State, type YTPlayer } from './youtube';
 
   interface Props {
@@ -17,8 +18,11 @@
     fadeMs: number;
     report: Report;
     onready: () => void;
+    monitor?: boolean;
   }
-  let { id, scene, audible, fadeMs, report, onready }: Props = $props();
+  let { id, scene, audible, fadeMs, report, onready, monitor = false }: Props = $props();
+
+  const thumb = $derived(scene.resource.thumb ? asset(scene.resource.thumb) : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
 
   const POSITION_EVERY_MS = 1000;
   let host = $state<HTMLDivElement>();
@@ -122,9 +126,19 @@
   $effect(() => () => volume?.stop());
 </script>
 
-<div class="youtube" class:failed>
-  <div bind:this={host}></div>
-</div>
+{#if monitor}
+  <div class="youtube">
+    <img src={thumb} alt="" onload={onready} onerror={onready} />
+    <svg class="badge" viewBox="0 0 68 48" aria-hidden="true">
+      <rect width="68" height="48" rx="12" />
+      <path d="M27 14l17 10-17 10z" />
+    </svg>
+  </div>
+{:else}
+  <div class="youtube" class:failed>
+    <div bind:this={host}></div>
+  </div>
+{/if}
 
 <style>
   .youtube {
@@ -140,5 +154,25 @@
   }
   .failed {
     visibility: hidden;
+  }
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .badge {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 136px;
+    transform: translate(-50%, -50%);
+    opacity: 0.85;
+  }
+  .badge rect {
+    fill: rgba(0, 0, 0, 0.6);
+  }
+  .badge path {
+    fill: #fff;
   }
 </style>

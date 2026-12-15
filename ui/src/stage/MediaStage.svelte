@@ -2,7 +2,8 @@
   A local video or sound. Follows the backend's play, pause and seek, ramps
   its volume to silence when muted or when a cover takes the sound, and
   tells the backend its length, where it is about once a second, and when
-  it ends or fails.
+  it ends or fails. On a dashboard monitor it is always muted, and a
+  preview holds its first frame instead of following.
 -->
 <script lang="ts">
   import type { Scene } from '../lib/types';
@@ -16,14 +17,16 @@
     fadeMs: number;
     report: Report;
     onready?: () => void;
+    monitor?: 'preview' | 'program';
   }
-  let { scene, video, audible, fadeMs, report, onready }: Props = $props();
+  let { scene, video, audible, fadeMs, report, onready, monitor }: Props = $props();
 
   const POSITION_EVERY_MS = 1000;
   let el = $state<HTMLMediaElement>();
   let lastPosition = 0;
 
-  const src = $derived(scene.src ? asset(scene.src) : undefined);
+  const still = $derived(monitor === 'preview');
+  const src = $derived(scene.src ? asset(scene.src) + (still ? '#t=0.1' : '') : undefined);
 
   function player(m: HTMLMediaElement): Player {
     return {
@@ -40,14 +43,18 @@
   }
 
   $effect(() => {
-    if (el) follow(player(el), scene.media);
+    if (el && monitor) el.muted = true;
+  });
+
+  $effect(() => {
+    if (el && !still) follow(player(el), scene.media);
   });
 
   let volume: Fader | undefined;
   $effect(() => {
     const target = audible ? 1 : 0;
     const m = el;
-    if (!m) return;
+    if (!m || monitor) return;
     volume ??= fader((v) => (m.volume = v), target);
     volume.to(target, fadeMs);
   });
@@ -68,7 +75,8 @@
   this={video ? 'video' : 'audio'}
   bind:this={el}
   {src}
-  preload="auto"
+  muted={!!monitor}
+  preload={still ? 'metadata' : 'auto'}
   playsinline
   disablepictureinpicture
   onloadedmetadata={(e: Event) => {
