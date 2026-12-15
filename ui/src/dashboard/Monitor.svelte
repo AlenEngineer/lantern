@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Backdrop, Scene } from '../lib/types';
+  import type { Backdrop, LookDto, Scene } from '../lib/types';
   import { follow } from '../stage/playback';
-  import { youtubeId } from '../stage/scene';
+  import { textFont, youtubeId } from '../stage/scene';
   import Icon from './Icon.svelte';
   import { fmtMs, kindIcon } from './util.svelte';
 
@@ -11,7 +11,11 @@
     role: 'preview' | 'program';
     /** The program ring: live red, detour amber, covered hatched, idle quiet. */
     tally?: 'live' | 'warn' | 'blk' | 'idle';
+    /** The stage's look: its font and text colour, so text breaks as on stage. */
+    look?: LookDto | null;
     covered?: boolean;
+    /** The stage plays no sound: a badge, the picture stays as it is. */
+    muted?: boolean;
     backdrop?: Backdrop;
     warning?: string | null;
     children?: Snippet;
@@ -20,7 +24,9 @@
     scene,
     role,
     tally = 'idle',
+    look = null,
     covered = false,
+    muted = false,
     backdrop = 'black',
     warning = null,
     children,
@@ -77,7 +83,7 @@
           {#if scene.media.type === 'failed'}
             <div class="fail"><Icon name="warn" size={22} /><span>{scene.media.reason}</span></div>
           {:else if text}
-            <div class="verse">{text}</div>
+            <div class="verse" style:font-family={textFont(look)} style:color={look?.text}>{text}</div>
           {:else if scene.src && scene.resource.kind === 'image'}
             <img src={scene.src} alt="" />
           {:else if video}
@@ -90,6 +96,8 @@
     {/if}
     {#if covered}
       <div class="cov"><span class="badge">COVERED</span></div>
+    {:else if muted && scene}
+      <span class="badge mute"><Icon name="mute" size={11} />MUTED</span>
     {/if}
     {#if warning}
       <div class="pre" title={warning}><Icon name="warn" size={12} />{warning}</div>
@@ -200,14 +208,14 @@
   }
   .verse {
     position: absolute;
-    inset: 0;
+    inset: 7% 6%;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0 8%;
     text-align: center;
     white-space: pre-line;
-    font: 500 4.6cqw/1.36 var(--serif);
+    text-wrap: balance;
+    font: 600 4.6cqw/1.18 var(--ui);
     color: #fff;
   }
   .card,
@@ -245,6 +253,12 @@
     background: var(--hatch-bright);
     box-shadow: inset 0 0 0 1px #8a847c;
     text-shadow: 0 0 3px #000;
+  }
+  .badge.mute {
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
   .pre {
     position: absolute;

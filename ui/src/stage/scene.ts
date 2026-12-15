@@ -2,7 +2,7 @@
 // and the small facts read off its resource.
 
 import { convertFileSrc } from '@tauri-apps/api/core';
-import type { Frame, MediaReport, Scene } from '../lib/types';
+import type { Frame, LookDto, MediaReport, Scene } from '../lib/types';
 
 export type Report = (report: MediaReport) => void;
 
@@ -13,6 +13,11 @@ export function asset(src: string): string {
   if (src.startsWith('file://')) return convertFileSrc(decodeURI(src.slice('file://'.length)));
   if (src.startsWith('/') || /^[A-Za-z]:[\\/]/.test(src)) return convertFileSrc(src);
   return src;
+}
+
+/** The stage's typeface: the look's font, else the UI face. The monitors use it too, so their lines break alike. */
+export function textFont(look: LookDto | null | undefined): string {
+  return look?.font ? `"${look.font}", var(--ui)` : 'var(--ui)';
 }
 
 export function drawn(scene: Scene): Drawn {
@@ -35,7 +40,10 @@ export function frame(scene: Scene): Frame | undefined {
 export function reference(scene: Scene): string | null {
   const [source] = scene.resource.id.split(':', 1);
   if (!source.startsWith('bible-')) return null;
-  const at = frame(scene)?.label || scene.resource.title;
+  const title = scene.resource.title;
+  const verse = frame(scene)?.label.replace(/[a-z]+$/, '');
+  const chapter = title.lastIndexOf(':');
+  const at = verse && chapter > 0 && scene.frames.length > 1 ? `${title.slice(0, chapter)}:${verse}` : title;
   return `${at} · ${source.slice('bible-'.length).toUpperCase()}`;
 }
 

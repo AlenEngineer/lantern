@@ -3,7 +3,7 @@
   import type { AppSnapshot, FolderTreeNode, PlanListItem, ResourceRef, Section, Step } from '../lib/types';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
-  import { call, fmtMs, kindIcon, searchFeed } from './util.svelte';
+  import { call, fmtMs, kindIcon, searchFeed, stepCount, typing } from './util.svelte';
 
   let { snapshot }: { snapshot: AppSnapshot } = $props();
 
@@ -61,6 +61,26 @@
   const head = $derived(steps.filter((s) => s.section === null));
   const total = $derived(steps.reduce((n, s) => n + (s.durationMs ?? 0), 0));
   const budget = $derived(plan?.sections.reduce((n, s) => n + (s.plannedMs ?? 0), 0) ?? 0);
+
+  const planFacts = $derived.by(() => {
+    const t = snapshot.timing;
+    const when = t?.startsAt ? `${t.startsAt}${t.endsAt ? ` – ${t.endsAt}` : ''}` : null;
+    const length = `${fmtMs(total)}${budget ? ` / ${fmtMs(budget)}` : ''}`;
+    return [when, length, stepCount(steps.length)].filter(Boolean).join(' · ');
+  });
+
+  /** Clears the step picked, so the inspector shows the plan's settings. */
+  function deselect() {
+    selected = null;
+    libPick = null;
+  }
+
+  function escape(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || typing() || (selected === null && !libPick)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    deselect();
+  }
 
   function insert(r: ResourceRef) {
     call(ipc.planAddStep(r.id, insertAt));
@@ -136,7 +156,11 @@
     ondragover={(e) => ((dropAt = i), e.preventDefault())}
     ondragleave={() => (dropAt = null)}
     ondrop={(e) => drop(e, i)}
-    onclick={() => ((selected = s.id), (libPick = null))}
+    onclick={(e) => {
+      e.stopPropagation();
+      if (selected === s.id) deselect();
+      else (selected = s.id), (libPick = null);
+    }}
     onkeydown={(e) => rowKey(e, s, i)}
   >
     <span class="n num">{i + 1}</span>
@@ -147,7 +171,8 @@
   </div>
 {/snippet}
 
-<div class="cols">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="cols" onkeydown={escape}>
   <aside class="lib">
     <label class="filter">
       <Icon name="search" size={14} />
@@ -188,7 +213,7 @@
       <div class="pms">
         {#each plans as p (p.id)}
           <button class="plrow" onclick={() => call(ipc.openPlan(p.id))}>
-            <b>{p.name}</b><small class="num">{p.startsAt ?? ''} · {p.stepCount}</small>
+            <b>{p.name}</b><small class="num">{[p.startsAt, stepCount(p.stepCount)].filter(Boolean).join(' · ')}</small>
           </button>
         {/each}
         {#if newName === null}
@@ -212,15 +237,20 @@
       <div class="pmh">
         <div>
           <b>{plan.name}</b>
-          <small class="num">
-            {snapshot.timing?.startsAt ?? ''}{snapshot.timing?.endsAt ? ` – ${snapshot.timing.endsAt}` : ''}
-            · {fmtMs(total)}{budget ? ` / ${fmtMs(budget)}` : ''} · {steps.length}
-          </small>
+          <small class="num">{planFacts}</small>
         </div>
         <button class="cta" onclick={start}><Icon name="play" size={14} />Start the service</button>
       </div>
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="pms" role="listbox" tabindex="-1" ondragover={(e) => e.preventDefault()} ondrop={(e) => drop(e, steps.length)}>
+      <!-- Esc on the plan view is the keyboard way to let go of a step. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+      <div
+        class="pms"
+        role="listbox"
+        tabindex="-1"
+        onclick={(e) => e.target === e.currentTarget && deselect()}
+        ondragover={(e) => e.preventDefault()}
+        ondrop={(e) => drop(e, steps.length)}
+      >
         {#each head as s (s.id)}{@render row(s)}{/each}
         {#each plan.sections as sec, si (sec.id)}
           {@const loopOn = sec.loop}
@@ -242,7 +272,6 @@
               <div class="pseg" class:on={loopOn}>
                 <span class="pl2"><Icon name="loop" size={13} />Loop</span>
                 <button class:on={!loopOn} onclick={() => setSection(sec, { loop: false })}>Off</button>
-                <button disabled title={NO_CMD}>×2</button>
                 <button class:on={loopOn} onclick={() => setSection(sec, { loop: true })}>∞</button>
               </div>
               <button
@@ -285,7 +314,7 @@
       {/if}
     {:else if selStep}
       {@const cued = snapshot.stage.preview?.stepId === selStep.id ? snapshot.stage.preview : null}
-      <Monitor scene={cued} role="preview" backdrop={snapshot.showQuickSettings.backdrop} />
+      <Monitor scene={cued} role="preview" look={snapshot.stage.look} backdrop={snapshot.showQuickSettings.backdrop} />
       {#if !cued}
         <button class="ghost" onclick={() => selStep && call(ipc.cueStep(selStep.id))}>Preview this step</button>
       {:else if cued.frames.length > 1}
@@ -335,7 +364,7 @@
     <div class="fact"><span>Text</span><span class="swatch" style:background={l.text}></span></div>
     <div class="fact"><span>Font</span><span>{l.font ?? 'default'}</span></div>
     <div class="fact"><span>Text size</span><span class="num">{l.minSize}–{l.maxSize}</span></div>
-    <div class="fact"><span>Dim picture</span><span class="num">{Math.round(l.dim * 100)}%</span></div>
+    <div class="fact"><span>Dim picture</span><span class="num">{l.dim}%</span></div>
   </div>
 {/snippet}
 
@@ -586,12 +615,10 @@
     color: var(--on-primary-container);
     background: var(--primary-container);
   }
-  .pp[disabled]:not(.on),
-  .pseg button[disabled]:not(.on) {
+  .pp[disabled]:not(.on) {
     opacity: 0.45;
   }
-  .pp[disabled],
-  .pseg button[disabled] {
+  .pp[disabled] {
     cursor: default;
   }
   .pseg {

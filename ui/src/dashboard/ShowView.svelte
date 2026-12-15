@@ -3,7 +3,7 @@
   import type { AppSnapshot, PlanListItem, ResourceRef, Step } from '../lib/types';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
-  import { call, fmtMs, kindIcon } from './util.svelte';
+  import { call, fmtMs, kindIcon, stepCount } from './util.svelte';
 
   let { snapshot, session }: { snapshot: AppSnapshot; session: ResourceRef[] } = $props();
 
@@ -106,7 +106,7 @@
       <div class="plans">
         {#each plans as p (p.id)}
           <button class="plrow" onclick={() => call(ipc.openPlan(p.id))}>
-            <span><b>{p.name}</b><small class="num">{#if p.startsAt}{p.startsAt} · {/if}{p.stepCount}</small></span>
+            <span><b>{p.name}</b><small class="num">{#if p.startsAt}{p.startsAt} · {/if}{stepCount(p.stepCount)}</small></span>
             <span class="go"><Icon name="right" size={14} /></span>
           </button>
         {/each}
@@ -231,13 +231,15 @@
     {/if}
 
     <div class="mons">
-      <Monitor scene={stage.preview} role="preview" backdrop={snapshot.showQuickSettings.backdrop} warning={snapshot.preflightWarning} />
+      <Monitor scene={stage.preview} role="preview" look={stage.look} backdrop={snapshot.showQuickSettings.backdrop} warning={snapshot.preflightWarning} />
       <div class="flow"><Icon name="arrow" size={20} /></div>
       <Monitor
         scene={st === 'crash_pickup' ? null : program}
         role="program"
         {tally}
+        look={stage.look}
         covered={stage.covered}
+        muted={stage.muted}
         backdrop={snapshot.showQuickSettings.backdrop}
       >
         {#if timed && st !== 'crash_pickup'}
@@ -279,7 +281,7 @@
             class:shown={i < frameAt}
             onclick={() => call(ipc.goFrame(i))}
           >
-            <span class="fh num">{i + 1}<span class="r">{f.label}</span></span>
+            <span class="fh num">{f.label || i + 1}</span>
             {#if f.text}<p>{f.text}</p>{/if}
           </button>
         {/each}
@@ -287,7 +289,7 @@
     {/if}
 
     <div class="ctl">
-      <button class="b cov" class:on={stage.covered} onclick={() => call(ipc.setCover(!stage.covered))}>
+      <button class="b cov" class:on={stage.cover} onclick={() => call(ipc.setCover(!stage.cover))}>
         <Icon name="cover" size={15} />Cover<span class="kb">Ctrl B</span>
       </button>
       <button class="undo" disabled={!snapshot.undoLabel} onclick={() => call(ipc.undo())}>
@@ -806,9 +808,6 @@
     margin-bottom: 6px;
     font-size: 12px;
     color: var(--outline);
-  }
-  .fh .r {
-    margin-left: auto;
   }
   .fr p {
     margin: 0;

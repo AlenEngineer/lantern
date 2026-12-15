@@ -65,10 +65,10 @@ pub fn scene(
 ) -> ipc::Scene {
     let resource = &scene.resource;
     let (src, frames) = match &resource.location {
-        Location::Inline(body) => (None, text_frames(body)),
+        Location::Inline(body) => (None, text_frames(body, resource)),
         _ if media::is_paged(resource) => match pages(resource) {
             Some(pages) => (
-                pages.get(scene.frame()).map(|page| media::asset_url(page)),
+                pages.get(scene.frame()).map(|page| media::file_url(page)),
                 (1..=pages.len())
                     .map(|n| ipc::Frame {
                         label: n.to_string(),
@@ -129,10 +129,16 @@ pub fn upcoming(
 }
 
 /// Inline text's slides, split only at blank lines: the stage fits each.
-fn text_frames(body: &str) -> Vec<ipc::Frame> {
+/// A Bible passage's slides are named after its verses.
+fn text_frames(body: &str, resource: &Resource) -> Vec<ipc::Frame> {
     let stanzas = fit_stanzas(body, |_| true);
     let pieces: Vec<usize> = stanzas.iter().map(Vec::len).collect();
-    let labels = slide_labels(&pieces, &[]);
+    let verses: Vec<String> = resource
+        .meta
+        .get("verses")
+        .map(|verses| verses.split(',').map(|v| v.trim().to_string()).collect())
+        .unwrap_or_default();
+    let labels = slide_labels(&pieces, &verses);
     stanzas
         .into_iter()
         .flatten()
@@ -184,7 +190,7 @@ pub fn media_report(report: ipc::MediaReport) -> Option<MediaReport> {
 pub fn look(l: &Look) -> LookDto {
     LookDto {
         background: l.background.to_string(),
-        image: l.image.as_deref().map(media::asset_url),
+        image: l.image.as_deref().map(media::file_url),
         text: l.text.to_string(),
         font: l.font.clone(),
         max_size: l.max_size,

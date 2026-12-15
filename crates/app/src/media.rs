@@ -1,6 +1,6 @@
 //! Turning what a resource points to into something a webview can load:
-//! asset-protocol URLs for pictures, a loopback HTTP server for local
-//! video and sound, YouTube's own player for YouTube, and PNG pages for
+//! a loopback HTTP server for every local file (pictures, rendered pages,
+//! video and sound), YouTube's own player for YouTube, and PNG pages for
 //! PDFs and office files (`pdftoppm`, after LibreOffice for anything that
 //! isn't a PDF), cached by the file's path, size and time.
 
@@ -46,10 +46,7 @@ pub fn src(resource: &Resource) -> Option<String> {
         ));
     }
     match &resource.location {
-        Location::File(path) if matches!(resource.kind, Kind::Video | Kind::Audio) => {
-            Some(loopback_url(path).unwrap_or_else(|| asset_url(path)))
-        }
-        Location::File(path) => Some(asset_url(path)),
+        Location::File(path) => Some(file_url(path)),
         Location::Url(url) => Some(url.clone()),
         Location::Inline(_) => None,
     }
@@ -67,8 +64,14 @@ pub fn is_paged(resource: &Resource) -> bool {
         && resource.location.as_path().is_some()
 }
 
+/// The URL a webview loads the local file `path` from: the loopback
+/// server, or the asset protocol if the server couldn't start.
+pub fn file_url(path: &Path) -> String {
+    loopback_url(path).unwrap_or_else(|| asset_url(path))
+}
+
 /// What Tauri's `convertFileSrc` makes of `path`.
-pub fn asset_url(path: &Path) -> String {
+fn asset_url(path: &Path) -> String {
     let base = match cfg!(windows) {
         true => "http://asset.localhost/",
         false => "asset://localhost/",
@@ -76,8 +79,8 @@ pub fn asset_url(path: &Path) -> String {
     format!("{base}{}", encode(&path.to_string_lossy(), false))
 }
 
-/// The loopback server local video and sound are played from: WebKitGTK
-/// won't play them from the asset protocol.
+/// The loopback server local files are loaded from: WebKitGTK won't play
+/// video and sound from the asset protocol, nor reliably show pictures.
 struct Loopback {
     port: u16,
     /// Random per run, so only this app's webviews know the URLs.
@@ -304,6 +307,13 @@ fn mime(path: &Path) -> &'static str {
         "flac" => "audio/flac",
         "m4a" => "audio/mp4",
         "oga" | "opus" => "audio/ogg",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
         _ => "application/octet-stream",
     }
 }

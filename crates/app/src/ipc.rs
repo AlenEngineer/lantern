@@ -244,7 +244,10 @@ pub struct LookDto {
 pub struct StageSnapshot {
     pub program: Option<Scene>,
     pub preview: Option<Scene>,
+    /// Whether the picture is hidden: not by a cover of the sound alone.
     pub covered: bool,
+    /// Whether the Cover is on, whatever it covers.
+    pub cover: bool,
     pub muted: bool,
     pub look: LookDto,
 }

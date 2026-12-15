@@ -133,7 +133,10 @@ export interface LookDto {
 export interface StageSnapshot {
   program: Scene | null;
   preview: Scene | null;
+  /** The picture is hidden: not by a cover of the sound alone. */
   covered: boolean;
+  /** The Cover is on, whatever it covers. */
+  cover: boolean;
   muted: boolean;
   look: LookDto;
 }

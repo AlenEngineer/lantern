@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ipc, on } from './lib/ipc';
   import type { AppSnapshot, ResourceRef } from './lib/types';
+  import PlanPicker from './dashboard/PlanPicker.svelte';
   import PlanView from './dashboard/PlanView.svelte';
   import SearchPalette from './dashboard/SearchPalette.svelte';
   import SettingsModal from './dashboard/SettingsModal.svelte';
@@ -47,10 +48,19 @@
   let searchText = $state<string | null>(null);
   let settingsOpen = $state(false);
   let menuOpen = $state(false);
+  let pickerOpen = $state(false);
 
   function openSearch(prefill = '') {
     menuOpen = false;
     searchText = prefill;
+  }
+
+  /** Ctrl+O: another plan, but never out from under a show on air. */
+  function openPicker() {
+    menuOpen = false;
+    const live = ['on_air', 'detour', 'covered', 'crash_pickup'].includes(snapshot?.showState ?? '');
+    if (live) call(Promise.reject('End the show to open another plan'));
+    else pickerOpen = true;
   }
 
   /**
@@ -79,7 +89,7 @@
     const ctrl = e.ctrlKey || e.metaKey;
     const inField = typing();
     const show = snapshot.mode === 'show';
-    const overlay = searchText !== null || settingsOpen;
+    const overlay = searchText !== null || settingsOpen || pickerOpen;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
 
     const handled = (() => {
@@ -87,16 +97,18 @@
         if (searchText !== null) searchText = null;
         else if (menuOpen) menuOpen = false;
         else if (settingsOpen) settingsOpen = false;
+        else if (pickerOpen) pickerOpen = false;
         else if (snapshot.showState === 'detour') call(ipc.returnToPlan());
         else return false;
         return true;
       }
       if (k === 'F7') return call(ipc.setStageWindow(!snapshot.stageWindowOpen)), true;
       if (ctrl && k === 'k') return openSearch(), true;
-      if (ctrl && k === 'b') return call(ipc.setCover(!snapshot.stage.covered)), true;
+      if (ctrl && k === 'b') return call(ipc.setCover(!snapshot.stage.cover)), true;
       if (ctrl && k === '1') return call(ipc.setMode('plan')), true;
       if (ctrl && k === '2') return call(ipc.setMode('show')), true;
       if (ctrl && k === ',') return (settingsOpen = true), (menuOpen = false), true;
+      if (ctrl && k === 'o') return openPicker(), true;
       if (inField || overlay) return false;
       if (ctrl && k === 'z') {
         // No redo command exists yet, so Ctrl+Shift+Z does nothing.
@@ -133,6 +145,9 @@
   {/if}
   {#if searchText !== null}
     <SearchPalette initial={searchText} settings={snapshot.showQuickSettings} onClose={() => (searchText = null)} />
+  {/if}
+  {#if pickerOpen}
+    <PlanPicker current={snapshot.plan?.id ?? null} onClose={() => (pickerOpen = false)} />
   {/if}
   {#if settingsOpen}
     <SettingsModal settings={snapshot.showQuickSettings} onClose={() => (settingsOpen = false)} />

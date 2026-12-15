@@ -46,6 +46,11 @@ export function kindIcon(kind: ResourceKind): string {
   }
 }
 
+/** "1 step", "4 steps". */
+export function stepCount(n: number): string {
+  return `${n} ${n === 1 ? 'step' : 'steps'}`;
+}
+
 /** True when keys typed now belong to a text field, not to the show. */
 export function typing(): boolean {
   const el = document.activeElement;

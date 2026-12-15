@@ -123,12 +123,19 @@ impl Cover {
         (scope != CoverScope::Audio).then_some(on)
     }
 
-    /// Whether the stage is covered, with the engine's `blackout`.
+    /// Whether the Cover is on, whatever it covers, with the engine's
+    /// `blackout`.
     pub fn covered(&self, scope: CoverScope, blackout: bool) -> bool {
         match scope {
             CoverScope::Audio => self.sound_covered,
             CoverScope::Visual | CoverScope::Both => blackout,
         }
+    }
+
+    /// Whether the picture is hidden: a cover of the sound alone leaves
+    /// it seen and on air.
+    pub fn hides(&self, scope: CoverScope, blackout: bool) -> bool {
+        scope != CoverScope::Audio && self.covered(scope, blackout)
     }
 
     /// Whether the stage plays no sound.
@@ -218,7 +225,7 @@ impl Operator {
             .is_some_and(|program| self.queued_scene == Some(program.id));
         if engine.waits_to_pick_up() {
             ShowState::CrashPickup
-        } else if self.cover.covered(self.quick.cover_scope, stage.blackout) {
+        } else if self.cover.hides(self.quick.cover_scope, stage.blackout) {
             ShowState::Covered
         } else if !queued_on && detour(engine) {
             ShowState::Detour
@@ -329,10 +336,14 @@ impl Operator {
         self.quick = settings;
     }
 
-    /// What a show left lined up, queued or covered goes with it.
+    /// What a show left on air, lined up, queued or covered goes with it.
     fn end_show(&mut self, engine: &Engine) {
         engine.end_show();
+        engine.clear();
         engine.clear_preview();
+        if engine.stage().blackout {
+            engine.set_blackout(false);
+        }
         self.mode = Mode::Plan;
         self.cover = Cover::default();
         self.cued_step = None;
@@ -555,6 +566,7 @@ impl AppState {
             ),
         };
         let covered = op.cover.covered(op.quick.cover_scope, stage.blackout);
+        let hidden = op.cover.hides(op.quick.cover_scope, stage.blackout);
         let muted = op.cover.muted(&op.quick, stage.blackout);
         let look = snapshot::look(&stage.look);
 
@@ -639,7 +651,8 @@ impl AppState {
             stage: StageSnapshot {
                 program,
                 preview,
-                covered,
+                covered: hidden,
+                cover: covered,
                 muted,
                 look,
             },
@@ -1698,13 +1711,20 @@ mod tests {
     }
 
     #[test]
-    fn ending_the_show_lets_go_of_what_it_picked_and_queued() {
+    fn ending_the_show_empties_the_stage_and_lets_go_of_what_it_picked_and_queued() {
         let (engine, mut op, _, [_, _, c]) = running();
         op.cue_step(&engine, c).unwrap();
         op.queue.add(item(9));
+        engine.set_blackout(true);
         op.end_show(&engine);
         assert_eq!(op.cued_step, None);
         assert!(op.queue.front().is_none() && engine.stage().preview.is_none());
+        assert_eq!(on_air(&engine), None, "the projector is emptied");
+        assert!(!engine.stage().blackout);
+        assert_eq!(
+            op.show_state(&engine, &engine.stage(), true),
+            ShowState::Ready
+        );
     }
 
     fn titles(queue: &Queue) -> Vec<String> {
@@ -1740,18 +1760,19 @@ mod tests {
             cover_scope,
             ..ShowQuickSettings::default()
         };
-        // (scope, blackout it asks for, covered and muted with that blackout)
+        // (scope, blackout it asks for, picture hidden and muted with that blackout)
         let cases = [
             (CoverScope::Both, Some(true), true, true),
             (CoverScope::Visual, Some(true), true, false),
-            (CoverScope::Audio, None, true, true),
+            (CoverScope::Audio, None, false, true),
         ];
-        for (scope, asks, covered, muted) in cases {
+        for (scope, asks, hidden, muted) in cases {
             let mut cover = Cover::default();
             let black = cover.set(scope, true);
             assert_eq!(black, asks, "{scope:?}");
             let blackout = black.unwrap_or(false);
-            assert_eq!(cover.covered(scope, blackout), covered, "{scope:?}");
+            assert!(cover.covered(scope, blackout), "{scope:?}");
+            assert_eq!(cover.hides(scope, blackout), hidden, "{scope:?}");
             assert_eq!(cover.muted(&quick(scope), blackout), muted, "{scope:?}");
             assert_eq!(cover.set(scope, false), asks.map(|_| false));
             assert!(!cover.covered(scope, false) && !cover.muted(&quick(scope), false));

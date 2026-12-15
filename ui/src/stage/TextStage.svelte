@@ -7,6 +7,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { fade } from 'svelte/transition';
   import type { LookDto } from '../lib/types';
+  import { textFont } from './scene';
 
   interface Props {
     text: string;
@@ -52,7 +53,7 @@
     };
 </script>
 
-<div class="text" style:color={look.text} style:font-family={look.font ? `"${look.font}", var(--ui)` : null}>
+<div class="text" style:color={look.text} style:font-family={textFont(look)}>
   {#key text}
     <p {@attach fitted(lo, hi)} transition:fade={{ duration: fadeMs }}><span>{text}</span></p>
   {/key}

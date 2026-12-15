@@ -105,7 +105,7 @@
         aria-expanded={menuOpen}
         onclick={() => (menuOpen = !menuOpen)}
       >
-        {#if status.t === 'live'}<i></i>{/if}{status.word}<span class="car">▾</span>
+        {#if status.t === 'live'}<i></i>{/if}{status.word}{#if running && snapshot.stage.muted}<Icon name="mute" size={12} />{/if}<span class="car">▾</span>
       </button>
       {#if menuOpen}
         <div class="pop" role="menu">
@@ -136,7 +136,7 @@
             Text size
             <div class="r fseg">
               <button onclick={() => setQs({ textScale: scale(-0.1) })} aria-label="Smaller">−</button>
-              <button class:on={qs.textScale === 1} onclick={() => setQs({ textScale: 1 })}>{qs.textScale === 1 ? '0' : `${Math.round((qs.textScale - 1) * 100)}%`}</button>
+              <button class:on={qs.textScale === 1} onclick={() => setQs({ textScale: 1 })}>{Math.round(qs.textScale * 100)}%</button>
               <button onclick={() => setQs({ textScale: scale(0.1) })} aria-label="Larger">+</button>
             </div>
           </div>
