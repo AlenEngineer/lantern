@@ -15,9 +15,10 @@
   );
 
   // ── No plan: saved plans and this session ──
+  const hasPlan = $derived(!!snapshot.plan);
   let plans = $state<PlanListItem[]>([]);
   $effect(() => {
-    if (st === 'no_plan') ipc.listPlans().then((p) => (plans = p), () => (plans = []));
+    if (!hasPlan) ipc.listPlans().then((p) => (plans = p), () => (plans = []));
   });
   let newName = $state<string | null>(null);
   function createPlan() {
@@ -100,12 +101,12 @@
 
 <div class="cols">
   <aside class="left">
-    {#if st === 'no_plan'}
+    {#if !hasPlan}
       <div class="colhead">Plans</div>
       <div class="plans">
         {#each plans as p (p.id)}
           <button class="plrow" onclick={() => call(ipc.openPlan(p.id))}>
-            <span><b>{p.name}</b><small class="num">{p.startsAt ?? ''} · {p.stepCount}</small></span>
+            <span><b>{p.name}</b><small class="num">{#if p.startsAt}{p.startsAt} · {/if}{p.stepCount}</small></span>
             <span class="go"><Icon name="right" size={14} /></span>
           </button>
         {/each}
@@ -124,6 +125,7 @@
         {/if}
       </div>
       <div class="divider"></div>
+      {#if snapshot.queue.length}<div class="loose">{@render queued()}</div>{/if}
       <div class="colhead">This session<span class="meta num">{session.length || ''}</span></div>
       <div class="sess">
         {#each session as r, i (i)}
@@ -397,6 +399,9 @@
     height: 1px;
     margin: 16px 20px 0;
     background: var(--hair);
+  }
+  .loose {
+    padding: 8px 12px 0;
   }
   .sess {
     flex: 1;

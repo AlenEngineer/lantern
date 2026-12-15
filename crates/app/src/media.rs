@@ -1,13 +1,19 @@
 //! Turning what a resource points to into something a webview can load:
-//! asset-protocol URLs for files, YouTube's own player for YouTube, and
-//! PNG pages for PDFs and office files (`pdftoppm`, after LibreOffice for
-//! anything that isn't a PDF), cached by the file's path, size and time.
+//! asset-protocol URLs for pictures, a loopback HTTP server for local
+//! video and sound, YouTube's own player for YouTube, and PNG pages for
+//! PDFs and office files (`pdftoppm`, after LibreOffice for anything that
+//! isn't a PDF), cached by the file's path, size and time.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Read;
+use std::collections::BTreeMap;
+use std::collections::hash_map::RandomState;
+use std::fs::File;
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use lantern_engine::{Kind, Location, Resource};
@@ -40,6 +46,9 @@ pub fn src(resource: &Resource) -> Option<String> {
         ));
     }
     match &resource.location {
+        Location::File(path) if matches!(resource.kind, Kind::Video | Kind::Audio) => {
+            Some(loopback_url(path).unwrap_or_else(|| asset_url(path)))
+        }
         Location::File(path) => Some(asset_url(path)),
         Location::Url(url) => Some(url.clone()),
         Location::Inline(_) => None,
@@ -65,6 +74,238 @@ pub fn asset_url(path: &Path) -> String {
         false => "asset://localhost/",
     };
     format!("{base}{}", encode(&path.to_string_lossy(), false))
+}
+
+/// The loopback server local video and sound are played from: WebKitGTK
+/// won't play them from the asset protocol.
+struct Loopback {
+    port: u16,
+    /// Random per run, so only this app's webviews know the URLs.
+    token: &'static str,
+}
+
+static LOOPBACK: OnceLock<Option<Loopback>> = OnceLock::new();
+
+/// The files the loopback server may send, by the id in their URL. Only
+/// files a resource points to are ever put here.
+static SERVED: Mutex<BTreeMap<u64, PathBuf>> = Mutex::new(BTreeMap::new());
+
+/// Connections being answered, and the most there may be.
+static ANSWERING: AtomicUsize = AtomicUsize::new(0);
+const MOST_ANSWERING: usize = 16;
+
+/// How long a connection may sit without reading or being read: a paused
+/// player's connection closes, and it asks again for the bytes it needs.
+const IDLE: Duration = Duration::from_secs(30);
+
+/// The longest request head read.
+const HEAD_MAX: u64 = 16 * 1024;
+
+/// The loopback URL of `path`, starting the server the first time;
+/// `None` if it couldn't start.
+fn loopback_url(path: &Path) -> Option<String> {
+    let server = LOOPBACK.get_or_init(start).as_ref()?;
+    let mut key = DefaultHasher::new();
+    path.hash(&mut key);
+    let id = key.finish();
+    SERVED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(id)
+        .or_insert_with(|| path.to_path_buf());
+    Some(format!(
+        "http://127.0.0.1:{}/m/{}/{id}",
+        server.port, server.token
+    ))
+}
+
+fn start() -> Option<Loopback> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
+    let port = listener.local_addr().ok()?.port();
+    let random = RandomState::new();
+    let token: &'static str = format!(
+        "{:016x}{:016x}",
+        random.hash_one(std::process::id()),
+        random.hash_one(std::time::SystemTime::now())
+    )
+    .leak();
+    std::thread::Builder::new()
+        .name("media-loopback".into())
+        .spawn(move || accept(listener, token))
+        .ok()?;
+    Some(Loopback { port, token })
+}
+
+fn accept(listener: TcpListener, token: &'static str) {
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        if ANSWERING.fetch_add(1, Ordering::AcqRel) >= MOST_ANSWERING {
+            ANSWERING.fetch_sub(1, Ordering::AcqRel);
+            continue;
+        }
+        let spawned = std::thread::Builder::new().spawn(move || {
+            let _ = answer(stream, token);
+            ANSWERING.fetch_sub(1, Ordering::AcqRel);
+        });
+        if spawned.is_err() {
+            ANSWERING.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+}
+
+/// Which bytes of a file `len` long a `Range` header asks for, inclusive.
+enum Span {
+    Whole,
+    Part(u64, u64),
+    Unsatisfiable,
+}
+
+fn span(range: Option<&str>, len: u64) -> Span {
+    let Some(spec) = range.and_then(|r| r.strip_prefix("bytes=")) else {
+        return Span::Whole;
+    };
+    let Some((from, to)) = spec.split_once('-').filter(|_| !spec.contains(',')) else {
+        return Span::Whole;
+    };
+    let last = len.saturating_sub(1);
+    let (start, end) = match (from.trim().parse::<u64>(), to.trim()) {
+        (Ok(start), "") => (start, last),
+        (Ok(start), to) => match to.parse::<u64>() {
+            Ok(end) => (start, end.min(last)),
+            Err(_) => return Span::Whole,
+        },
+        (Err(_), to) if from.trim().is_empty() => match to.parse::<u64>() {
+            Ok(suffix) => (len.saturating_sub(suffix), last),
+            Err(_) => return Span::Whole,
+        },
+        _ => return Span::Whole,
+    };
+    match start < len && start <= end {
+        true => Span::Part(start, end),
+        false => Span::Unsatisfiable,
+    }
+}
+
+/// Answers one request on `stream`, then closes it.
+fn answer(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(IDLE))?;
+    stream.set_write_timeout(Some(IDLE))?;
+    let mut head = String::new();
+    let mut reader = BufReader::new(stream.try_clone()?).take(HEAD_MAX);
+    loop {
+        let from = head.len();
+        if reader.read_line(&mut head)? == 0 || head[from..].trim().is_empty() {
+            break;
+        }
+    }
+    let mut lines = head.lines();
+    let mut words = lines.next().unwrap_or_default().split_whitespace();
+    let (method, target) = (
+        words.next().unwrap_or_default(),
+        words.next().unwrap_or_default(),
+    );
+    let range = lines.find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("range")
+            .then_some(value.trim())
+    });
+    let refuse = |stream: &mut TcpStream, status: &str, extra: &str| {
+        stream.write_all(
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Length: 0\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n{extra}\r\n"
+            )
+            .as_bytes(),
+        )
+    };
+    let body = match method {
+        "GET" => true,
+        "HEAD" => false,
+        _ => {
+            return refuse(
+                &mut stream,
+                "405 Method Not Allowed",
+                "Allow: GET, HEAD\r\n",
+            );
+        }
+    };
+    let route = target.split('?').next().unwrap_or_default();
+    let Some((given, id)) = route
+        .strip_prefix("/m/")
+        .and_then(|rest| rest.split_once('/'))
+    else {
+        return refuse(&mut stream, "404 Not Found", "");
+    };
+    let same = given.len() == token.len()
+        && given
+            .bytes()
+            .zip(token.bytes())
+            .fold(0, |diff, (a, b)| diff | (a ^ b))
+            == 0;
+    if !same {
+        return refuse(&mut stream, "403 Forbidden", "");
+    }
+    let path = id.parse::<u64>().ok().and_then(|id| {
+        let served = SERVED.lock().unwrap_or_else(PoisonError::into_inner);
+        served.get(&id).cloned()
+    });
+    let Some(path) = path else {
+        return refuse(&mut stream, "404 Not Found", "");
+    };
+    let Ok(mut file) = File::open(&path) else {
+        return refuse(&mut stream, "404 Not Found", "");
+    };
+    let len = file.metadata()?.len();
+    let (status, start, count, extra) = match span(range, len) {
+        Span::Whole => ("200 OK", 0, len, String::new()),
+        Span::Part(start, end) => (
+            "206 Partial Content",
+            start,
+            end - start + 1,
+            format!("Content-Range: bytes {start}-{end}/{len}\r\n"),
+        ),
+        Span::Unsatisfiable => {
+            let extra = format!("Content-Range: bytes */{len}\r\n");
+            return refuse(&mut stream, "416 Range Not Satisfiable", &extra);
+        }
+    };
+    stream.write_all(
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {count}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n{extra}\r\n",
+            mime(&path)
+        )
+        .as_bytes(),
+    )?;
+    if body {
+        file.seek(SeekFrom::Start(start))?;
+        std::io::copy(&mut file.take(count), &mut stream)?;
+    }
+    Ok(())
+}
+
+/// The media type of `path`, by its extension.
+fn mime(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "mov" => "video/quicktime",
+        "ogg" | "ogv" => "video/ogg",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "m4a" => "audio/mp4",
+        "oga" | "opus" => "audio/ogg",
+        _ => "application/octet-stream",
+    }
 }
 
 /// `text` percent-encoded as `encodeURIComponent` does, keeping `/` when
@@ -225,5 +466,33 @@ mod tests {
             asset_url(Path::new("/home/ana/Mis vídeos/a&b.mp4")),
             "asset://localhost/%2Fhome%2Fana%2FMis%20v%C3%ADdeos%2Fa%26b.mp4"
         );
+    }
+
+    #[test]
+    fn loopback_serves_byte_ranges_only_to_holders_of_the_token() {
+        let dir = std::env::temp_dir().join(format!("lantern-media-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("clip.mp4");
+        std::fs::write(&clip, b"0123456789").unwrap();
+        let url = loopback_url(&clip).unwrap();
+        let (port, route) = url["http://127.0.0.1:".len()..].split_once('/').unwrap();
+        let ask = |route: &str, range: &str| {
+            let mut stream =
+                TcpStream::connect(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+            write!(stream, "GET /{route} HTTP/1.1\r\nHost: x\r\n{range}\r\n").unwrap();
+            let mut reply = String::new();
+            stream.read_to_string(&mut reply).unwrap();
+            reply
+        };
+        let part = ask(route, "Range: bytes=2-5\r\n");
+        assert!(part.starts_with("HTTP/1.1 206"), "{part}");
+        assert!(part.contains("Content-Range: bytes 2-5/10\r\n"), "{part}");
+        assert!(part.contains("Content-Type: video/mp4\r\n"), "{part}");
+        assert!(part.ends_with("\r\n\r\n2345"), "{part}");
+        let forged = route.replacen(&route[2..6], "zzzz", 1);
+        assert!(ask(&forged, "").starts_with("HTTP/1.1 403"));
+        let unknown = format!("{}/1", route.rsplit_once('/').unwrap().0);
+        assert!(ask(&unknown, "").starts_with("HTTP/1.1 404"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

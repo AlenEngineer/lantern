@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Backdrop, Scene } from '../lib/types';
+  import { follow } from '../stage/playback';
+  import { youtubeId } from '../stage/scene';
   import Icon from './Icon.svelte';
   import { fmtMs, kindIcon } from './util.svelte';
 
@@ -36,6 +38,28 @@
     if (m.type === 'timed') return m.durationMs != null ? fmtMs(m.durationMs) : '';
     return '';
   });
+
+  // A local video shows its own picture, always muted: the stage plays the sound.
+  // Preview holds its first frame; program follows the backend's play, pause and seek.
+  const video = $derived(
+    scene?.resource.kind === 'video' && scene.src && !youtubeId(scene) ? scene.src : null,
+  );
+  let player = $state<HTMLVideoElement>();
+  $effect(() => {
+    const m = player;
+    const media = scene?.media;
+    if (!m || !media || role !== 'program') return;
+    follow(
+      {
+        playing: () => !m.paused || m.ended,
+        play: () => void m.play().catch(() => {}),
+        pause: () => m.pause(),
+        positionMs: () => m.currentTime * 1000,
+        seek: (ms) => (m.currentTime = ms / 1000),
+      },
+      media,
+    );
+  });
 </script>
 
 <div class="mon {role}" class:none={!scene} data-t={role === 'program' ? tally : undefined}>
@@ -56,6 +80,8 @@
             <div class="verse">{text}</div>
           {:else if scene.src && scene.resource.kind === 'image'}
             <img src={scene.src} alt="" />
+          {:else if video}
+            <video bind:this={player} src={video} muted playsinline preload="metadata"></video>
           {:else}
             <div class="card"><Icon name={kindIcon(scene.resource.kind)} size={28} /><b>{scene.resource.title}</b></div>
           {/if}
@@ -166,7 +192,8 @@
       opacity: 0;
     }
   }
-  img {
+  img,
+  video {
     width: 100%;
     height: 100%;
     object-fit: contain;
