@@ -1,0 +1,422 @@
+//! The engine's state as the webviews and the phone read it: pure
+//! conversions into the DTOs of [`crate::ipc`] and [`lantern_remote`].
+
+use std::num::NonZeroUsize;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use chrono::{DateTime, Local, Timelike};
+use lantern_engine::{
+    Action, Layout, Location, Look, Media, MediaReport, Phase, Plan, Playback, Resource, Scene,
+    SceneId, SectionLoop, StepId, Timing, fit_stanzas, slide_labels, timing,
+};
+
+use crate::ipc::{self, LayoutDto, LookDto, MediaState, PlanDto, ResourceRef};
+use crate::media;
+
+/// A scene's id as the webviews carry it.
+pub fn scene_raw(id: SceneId) -> u64 {
+    serde_json::to_value(id)
+        .ok()
+        .and_then(|v| v.as_u64())
+        .unwrap_or_default()
+}
+
+/// The scene a webview named.
+pub fn scene_id(raw: u64) -> Option<SceneId> {
+    serde_json::from_value(raw.into()).ok()
+}
+
+fn ms(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+pub fn resource_ref(r: &Resource) -> ResourceRef {
+    let from = r
+        .subtitle
+        .clone()
+        .or_else(|| r.folder.as_ref().map(|f| f.name().to_string()));
+    ResourceRef {
+        id: r.id.as_str().to_string(),
+        title: r.title.clone(),
+        kind: r.kind.name().to_string(),
+        facts: match from {
+            Some(from) => format!("{from} · {}", r.kind.name()),
+            None => r.kind.name().to_string(),
+        },
+    }
+}
+
+/// Why `r` can't be shown, if it can't: its file is gone.
+pub fn problem(r: &Resource) -> Option<String> {
+    let path = r.location.as_path()?;
+    (!path.exists()).then(|| format!("{} is missing", path.display()))
+}
+
+/// A scene as the webviews draw it. `pages` gives a document's rendered
+/// pages, once they are.
+pub fn scene(
+    scene: &Scene,
+    step_id: Option<StepId>,
+    queued: bool,
+    pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
+) -> ipc::Scene {
+    let resource = &scene.resource;
+    let (src, frames) = match &resource.location {
+        Location::Inline(body) => (None, text_frames(body)),
+        _ if media::is_paged(resource) => match pages(resource) {
+            Some(pages) => (
+                pages.get(scene.frame()).map(|page| media::asset_url(page)),
+                (1..=pages.len())
+                    .map(|n| ipc::Frame {
+                        label: n.to_string(),
+                        text: None,
+                    })
+                    .collect(),
+            ),
+            None => (None, Vec::new()),
+        },
+        _ => (media::src(resource), Vec::new()),
+    };
+    ipc::Scene {
+        id: scene_raw(scene.id),
+        resource: resource_ref(resource),
+        src,
+        media: media_state(&scene.media),
+        frames,
+        layout: match &scene.layout {
+            Layout::One => LayoutDto::One,
+            Layout::Beside(second) => LayoutDto::Beside {
+                second: resource_ref(second),
+            },
+            Layout::LowerThird(second) => LayoutDto::LowerThird {
+                second: resource_ref(second),
+            },
+        },
+        fade_in_ms: scene.fade_in.map(|fade| ms(fade.duration())),
+        step_id: step_id.map(StepId::get),
+        queued,
+    }
+}
+
+/// Inline text's slides, split only at blank lines: the stage fits each.
+fn text_frames(body: &str) -> Vec<ipc::Frame> {
+    let stanzas = fit_stanzas(body, |_| true);
+    let pieces: Vec<usize> = stanzas.iter().map(Vec::len).collect();
+    let labels = slide_labels(&pieces, &[]);
+    stanzas
+        .into_iter()
+        .flatten()
+        .zip(labels)
+        .map(|(text, label)| ipc::Frame {
+            label,
+            text: Some(text),
+        })
+        .collect()
+}
+
+fn media_state(m: &Media) -> MediaState {
+    match m {
+        Media::Frames { frame, count } => MediaState::Frames {
+            frame: *frame,
+            count: count.map(NonZeroUsize::get),
+        },
+        Media::Timed(timed) => MediaState::Timed {
+            playback: match timed.playback {
+                Playback::Paused => ipc::Playback::Paused,
+                Playback::Playing => ipc::Playback::Playing,
+                Playback::Ended => ipc::Playback::Ended,
+            },
+            position_ms: ms(timed.position),
+            duration_ms: timed.duration.map(ms),
+        },
+        Media::Failed { reason } => MediaState::Failed {
+            reason: reason.clone(),
+        },
+    }
+}
+
+/// What a stage webview reported, as the engine takes it. `None` for a
+/// count of no frames, which no stage can mean.
+pub fn media_report(report: ipc::MediaReport) -> Option<MediaReport> {
+    Some(match report {
+        ipc::MediaReport::Frames { count } => MediaReport::Frames(NonZeroUsize::new(count)?),
+        ipc::MediaReport::Timeline { duration_ms } => MediaReport::Timeline {
+            duration: duration_ms.map(Duration::from_millis),
+        },
+        ipc::MediaReport::Position { position_ms } => {
+            MediaReport::Position(Duration::from_millis(position_ms))
+        }
+        ipc::MediaReport::Ended => MediaReport::Ended,
+        ipc::MediaReport::Failed { reason } => MediaReport::Failed { reason },
+    })
+}
+
+pub fn look(l: &Look) -> LookDto {
+    LookDto {
+        background: l.background.to_string(),
+        image: l.image.as_deref().map(media::asset_url),
+        text: l.text.to_string(),
+        font: l.font.clone(),
+        max_size: l.max_size,
+        min_size: l.min_size,
+        dim: l.dim,
+        no_reference: l.no_reference,
+        band: l.band.map(|band| band.to_string()),
+    }
+}
+
+/// The plan as rows under their sections, each placed against `current`.
+pub fn plan(plan: &Plan, id: String, current: Option<StepId>, timing: &Timing) -> PlanDto {
+    let at = current.and_then(|current| plan.position(current));
+    let mut sections: Vec<ipc::Section> = Vec::new();
+    let mut steps: Vec<ipc::Step> = Vec::new();
+    for (row, step) in plan.steps().iter().enumerate() {
+        if let Action::Section {
+            budget,
+            auto_advance,
+            loop_mode,
+            shuffle,
+        } = &step.action
+        {
+            let timed = timing.sections.iter().find(|s| s.id == step.id);
+            sections.push(ipc::Section {
+                id: step.id.get(),
+                title: step.label.clone(),
+                first_step: steps.len(),
+                step_count: 0,
+                auto: *auto_advance,
+                r#loop: *loop_mode != SectionLoop::Once,
+                shuffle: *shuffle,
+                planned_ms: budget.map(ms),
+                elapsed_ms: timed.and_then(|s| match s.phase {
+                    Phase::Running { elapsed, .. } => Some(ms(elapsed)),
+                    Phase::Done { took } => took.map(ms),
+                    Phase::Coming { .. } => None,
+                }),
+            });
+            continue;
+        }
+        let estimate = timing::estimate(step, None);
+        let (kind, resource, detail) = match &step.action {
+            Action::Show { resource } => (
+                ipc::StepKind::Show,
+                Some(resource),
+                match estimate.basis {
+                    timing::Basis::Guess => resource.kind.name().to_string(),
+                    _ => clock(estimate.length),
+                },
+            ),
+            Action::Live { .. } => (ipc::StepKind::Live, None, "live".to_string()),
+            Action::Blank => (ipc::StepKind::Blank, None, "black".to_string()),
+            Action::Note | Action::Section { .. } => {
+                (ipc::StepKind::Blank, None, "note".to_string())
+            }
+        };
+        if let Some(section) = sections.last_mut() {
+            section.step_count += 1;
+        }
+        steps.push(ipc::Step {
+            id: step.id.get(),
+            section: sections.len().checked_sub(1),
+            kind,
+            title: step.label.clone(),
+            resource: resource.map(resource_ref),
+            place: match at.map(|at| row.cmp(&at)) {
+                Some(std::cmp::Ordering::Less) => ipc::Place::Done,
+                Some(std::cmp::Ordering::Equal) => ipc::Place::Current,
+                _ => ipc::Place::Ahead,
+            },
+            detail,
+            duration_ms: (estimate.basis != timing::Basis::Guess).then(|| ms(estimate.length)),
+            auto: plan.goes_on(step.id),
+            problem: resource.and_then(problem),
+        });
+    }
+    PlanDto {
+        id,
+        name: plan.title.clone(),
+        sections,
+        steps,
+    }
+}
+
+/// `3:07`, `1:02:07`.
+pub fn clock(d: Duration) -> String {
+    let s = d.as_secs();
+    match s / 3600 {
+        0 => format!("{}:{:02}", s / 60, s % 60),
+        h => format!("{h}:{:02}:{:02}", s / 60 % 60, s % 60),
+    }
+}
+
+fn time_of_day(at: SystemTime) -> (String, Duration) {
+    let local = DateTime::<Local>::from(at);
+    let since = Duration::from_secs(u64::from(local.num_seconds_from_midnight()));
+    (format!("{:02}:{:02}", local.hour(), local.minute()), since)
+}
+
+/// The clock's side of the plan: when it starts and ends, and how the
+/// service keeps to it. `None` with nothing to say.
+pub fn timing_dto(
+    plan: &Plan,
+    timing: &Timing,
+    live_since: Option<SystemTime>,
+) -> Option<ipc::Timing> {
+    let starts = plan.starts;
+    let total = plan
+        .target
+        .unwrap_or_else(|| timing::schedule(plan, &|_| None).total);
+    let planned_end = starts.map(|starts| starts.plus(total));
+    let expected = timing.end.map(time_of_day);
+    let behind = match (starts, expected.as_ref()) {
+        (Some(starts), Some((_, since))) => {
+            let day = 24 * 3600;
+            let planned = (starts.since_midnight() + total).as_secs() as i64;
+            Some((since.as_secs() as i64 - planned + day / 2).rem_euclid(day) - day / 2)
+        }
+        _ => None,
+    };
+    let pace = timing
+        .running()
+        .and_then(|s| s.pace())
+        .map(|pace| match pace {
+            lantern_engine::Pace::OnTrack => ipc::Pace::OnTrack,
+            lantern_engine::Pace::Tight => ipc::Pace::Tight,
+            lantern_engine::Pace::Over => ipc::Pace::Over,
+        });
+    let dto = ipc::Timing {
+        starts_at: starts.map(String::from),
+        ends_at: planned_end.map(String::from),
+        expected_end_at: expected.map(|(text, _)| text),
+        live_since_ms: live_since
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(ms),
+        pace,
+        pace_label: behind.map(|secs| match secs {
+            -59..=59 => "on time".to_string(),
+            s if s > 0 => format!("+{}", clock(Duration::from_secs(s as u64))),
+            s => format!("-{}", clock(Duration::from_secs(s.unsigned_abs()))),
+        }),
+    };
+    (dto != ipc::Timing::default()).then_some(dto)
+}
+
+/// The phone's copy of the plan, its sections as rows of their own.
+pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
+    use lantern_remote::{Place, Step, StepKind};
+    let mut steps = Vec::new();
+    for (n, step) in plan.steps.iter().enumerate() {
+        if let Some(section) = plan.sections.iter().find(|s| s.first_step == n) {
+            steps.push(Step {
+                id: section.id,
+                label: section.title.clone(),
+                kind: StepKind::Section,
+                place: Place::Ahead,
+                detail: section
+                    .planned_ms
+                    .map_or_else(String::new, |planned| clock(Duration::from_millis(planned))),
+                problem: None,
+            });
+        }
+        steps.push(Step {
+            id: step.id,
+            label: step.title.clone(),
+            kind: match step.kind {
+                ipc::StepKind::Show => StepKind::Show,
+                ipc::StepKind::Live => StepKind::Live,
+                ipc::StepKind::Blank => StepKind::Blank,
+            },
+            place: match step.place {
+                ipc::Place::Done => Place::Done,
+                ipc::Place::Current => Place::Current,
+                ipc::Place::Ahead => Place::Ahead,
+            },
+            detail: step.detail.clone(),
+            problem: step.problem.clone(),
+        });
+    }
+    lantern_remote::Plan {
+        name: plan.name.clone(),
+        steps,
+    }
+}
+
+/// What is on stage, for the phone.
+pub fn phone_live(scene: &ipc::Scene) -> lantern_remote::Live {
+    let (playing, slides, failed) = match &scene.media {
+        MediaState::Frames { frame, count } => (
+            None,
+            Some(lantern_remote::Slides {
+                at: *frame,
+                of: *count,
+            }),
+            None,
+        ),
+        MediaState::Timed { playback, .. } => {
+            (Some(*playback == ipc::Playback::Playing), None, None)
+        }
+        MediaState::Failed { reason } => (None, None, Some(reason.clone())),
+    };
+    lantern_remote::Live {
+        id: scene.resource.id.clone(),
+        title: scene.resource.title.clone(),
+        facts: scene.resource.facts.clone(),
+        playing,
+        slides,
+        failed,
+    }
+}
+
+/// The dashboard's colours, for the phone's page.
+pub fn phone_colors(colors: Option<&ipc::MatugenColors>) -> lantern_remote::Colors {
+    let c = colors.cloned().unwrap_or_else(|| ipc::MatugenColors {
+        surface: "#141218".into(),
+        surface_container: "#211f26".into(),
+        surface_container_high: "#2b2930".into(),
+        on_surface: "#e6e0e9".into(),
+        on_surface_variant: "#cac4d0".into(),
+        primary: "#d0bcff".into(),
+        on_primary: "#381e72".into(),
+        ..ipc::MatugenColors::default()
+    });
+    lantern_remote::Colors {
+        ground: c.surface,
+        card: c.surface_container,
+        raised: c.surface_container_high,
+        text: c.on_surface,
+        dim: c.on_surface_variant,
+        accent: c.primary,
+        on_accent: c.on_primary,
+        live: "#4caf50".into(),
+        danger: "#ffb4ab".into(),
+    }
+}
+
+/// A search as the phone lists it, by source.
+pub fn phone_found(response: &ipc::SearchResponse, waiting: bool) -> lantern_remote::Found {
+    lantern_remote::Found {
+        text: response.text.clone(),
+        busy: response.busy,
+        waiting,
+        groups: response
+            .groups
+            .iter()
+            .map(|group| lantern_remote::Group {
+                name: group.name.clone(),
+                error: group.error.clone(),
+                hits: response
+                    .results
+                    .iter()
+                    .filter(|hit| hit.source_id == group.source_id)
+                    .map(|hit| lantern_remote::Hit {
+                        id: hit.resource.id.clone(),
+                        title: hit.resource.title.clone(),
+                        facts: hit.resource.facts.clone(),
+                        warning: hit.warning.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}

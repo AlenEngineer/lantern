@@ -30,7 +30,7 @@ pub mod timing;
 pub use history::{Edit, History, Merge, UNDO_DEPTH};
 pub use plan::{
     Action, CURRENT_SCHEMA_VERSION, Fade, Layout, Meets, Picture, Plan, PlanCommand,
-    PlanCommandError, PlanDelta, PlanError, Step, StepId, StepSound,
+    PlanCommandError, PlanDelta, PlanError, SectionLoop, Step, StepId, StepSound,
 };
 pub use session::Session;
 pub use show::{

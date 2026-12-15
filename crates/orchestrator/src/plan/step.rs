@@ -60,7 +60,59 @@ pub enum Action {
         /// How long the section should take.
         #[serde(default, with = "seconds", skip_serializing_if = "Option::is_none")]
         budget: Option<Duration>,
+        /// Every step in it goes on by itself when done, as if each had
+        /// [`Step::goes_on`].
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto_advance: bool,
+        /// Whether the walk goes round its steps again past its last one.
+        #[serde(default, skip_serializing_if = "SectionLoop::is_once")]
+        loop_mode: SectionLoop,
+        /// Its steps are walked in a new order each round. Only while it
+        /// goes on by itself or loops: a section stepped through by hand
+        /// keeps its order.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shuffle: bool,
     },
+}
+
+impl Action {
+    /// A section lasting `budget`, walked once in its order, by hand.
+    pub fn section(budget: Option<Duration>) -> Action {
+        Action::Section {
+            budget,
+            auto_advance: false,
+            loop_mode: SectionLoop::Once,
+            shuffle: false,
+        }
+    }
+}
+
+/// How many times the walk goes through a section's steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SectionLoop {
+    /// Once, then on to what follows.
+    #[default]
+    Once,
+    /// This many times in all, then on. Under 2 is once.
+    Count(u32),
+    /// Round and round until the operator leaves it.
+    Forever,
+}
+
+impl SectionLoop {
+    /// How many rounds the walk makes: `None` for no end.
+    pub fn rounds(self) -> Option<u32> {
+        match self {
+            SectionLoop::Once => Some(1),
+            SectionLoop::Count(n) => Some(n.max(1)),
+            SectionLoop::Forever => None,
+        }
+    }
+
+    fn is_once(&self) -> bool {
+        *self == SectionLoop::Once
+    }
 }
 
 /// A sound that plays with a step, over what the step shows: music under

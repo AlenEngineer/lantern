@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the dashboard and stage windows may call.",
+  "windows": ["dashboard", "stage"],
+  "permissions": ["core:default", "core:window:default", "core:event:default"]
+}

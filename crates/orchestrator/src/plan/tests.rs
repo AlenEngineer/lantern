@@ -130,6 +130,16 @@ fn a_command_is_made_whole_or_not_at_all() {
             Err(PlanCommandError::NotSection(song)),
         ),
         (
+            PlanCommand::SetSection {
+                section: song,
+                budget: None,
+                auto_advance: true,
+                loop_mode: SectionLoop::Forever,
+                shuffle: false,
+            },
+            Err(PlanCommandError::NotSection(song)),
+        ),
+        (
             PlanCommand::RemoveSteps {
                 ids: vec![song, StepId(99)],
             },
@@ -308,5 +318,72 @@ fn an_older_plan_reads_without_what_this_version_no_longer_keeps() {
             matches!(Plan::from_json(&json), Err(PlanError::UnknownVersion { found, .. }) if found == version),
             "{version}"
         );
+    }
+}
+
+/// Intro; a section of A to D as `loop_mode`, `auto_advance` and `shuffle`
+/// say; Out in a section after it: the first `n` steps walked, each where
+/// `peek_next` said it would be.
+fn walk(loop_mode: SectionLoop, auto_advance: bool, shuffle: bool, n: usize) -> Vec<String> {
+    let mut plan = Plan::new("Loop");
+    plan.push("Intro", Action::Note);
+    let flow = Action::Section {
+        budget: None,
+        auto_advance,
+        loop_mode,
+        shuffle,
+    };
+    plan.push("Set", flow);
+    for label in ["A", "B", "C", "D"] {
+        plan.push(label, Action::Note);
+    }
+    plan.section("End", None);
+    plan.push("Out", Action::Note);
+    let mut session = Session::new(plan);
+    let mut walked = Vec::new();
+    while walked.len() < n {
+        let peeked = session.peek_next().map(|step| step.id);
+        let Some(step) = session.next() else { break };
+        assert_eq!(peeked, Some(step.id), "peek_next agrees with next");
+        walked.push(step.label.clone());
+    }
+    walked
+}
+
+#[test]
+fn a_section_goes_round_as_many_times_as_it_loops_then_on() {
+    use SectionLoop::*;
+    let set = "A B C D";
+    let cases = [
+        (Once, 20, format!("Intro {set} Out")),
+        (Count(1), 20, format!("Intro {set} Out")),
+        (Count(2), 20, format!("Intro {set} {set} Out")),
+        (Forever, 11, format!("Intro {set} {set} A B")),
+    ];
+    for (loop_mode, n, want) in cases {
+        assert_eq!(
+            walk(loop_mode, false, false, n).join(" "),
+            want,
+            "{loop_mode:?}"
+        );
+    }
+}
+
+#[test]
+fn a_section_shuffles_each_round_only_while_it_goes_on_or_loops() {
+    use SectionLoop::*;
+    assert_eq!(walk(Once, false, true, 20), walk(Once, false, false, 20));
+    for (loop_mode, auto_advance, rounds) in [(Once, true, 1), (Count(3), false, 3)] {
+        let walked = walk(loop_mode, auto_advance, true, 20);
+        assert_eq!(walked, walk(loop_mode, auto_advance, true, 20), "seeded");
+        assert_eq!(walked.len(), 2 + 4 * rounds, "{loop_mode:?}");
+        assert_eq!([&walked[0], &walked[walked.len() - 1]], ["Intro", "Out"]);
+        let orders: Vec<_> = walked[1..walked.len() - 1].chunks(4).collect();
+        for order in &orders {
+            let mut sorted = order.to_vec();
+            sorted.sort();
+            assert_eq!(sorted, ["A", "B", "C", "D"], "each step once a round");
+        }
+        assert!(orders.iter().any(|order| *order != ["A", "B", "C", "D"]));
     }
 }

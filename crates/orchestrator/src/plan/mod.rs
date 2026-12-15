@@ -24,7 +24,7 @@ pub use command::{PlanCommand, PlanCommandError, PlanDelta};
 pub use lantern_showman::Layout;
 pub use persist::CURRENT_SCHEMA_VERSION;
 pub(crate) use persist::newer_schema;
-pub use step::{Action, Fade, Meets, Picture, Step, StepId, StepSound};
+pub use step::{Action, Fade, Meets, Picture, SectionLoop, Step, StepId, StepSound};
 
 use step::seconds;
 
@@ -150,6 +150,24 @@ impl Plan {
         self.steps.iter_mut().find(|s| s.id == id)
     }
 
+    /// Whether the step `id` goes on by itself when done: its own
+    /// [`Step::goes_on`], or its section's `auto_advance`.
+    pub fn goes_on(&self, id: StepId) -> bool {
+        let Some(at) = self.position(id) else {
+            return false;
+        };
+        self.steps[at].goes_on
+            || self.heading_of(at).is_some_and(|heading| {
+                matches!(
+                    self.steps[heading].action,
+                    Action::Section {
+                        auto_advance: true,
+                        ..
+                    }
+                )
+            })
+    }
+
     /// Where a step currently is.
     pub fn position(&self, id: StepId) -> Option<usize> {
         self.steps.iter().position(|s| s.id == id)
@@ -232,7 +250,7 @@ impl Plan {
 
     /// Appends a section, which holds the steps after it up to the next one.
     pub fn section(&mut self, title: impl Into<String>, budget: Option<Duration>) -> StepId {
-        self.push(title, Action::Section { budget })
+        self.push(title, Action::section(budget))
     }
 
     /// Takes a step out. A section's heading goes alone: its steps stay

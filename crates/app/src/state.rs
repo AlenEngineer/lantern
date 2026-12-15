@@ -1,0 +1,1517 @@
+//! The app's state beside the engine: the mode, the queue, the cover,
+//! the open plan's file, the config and its colours, the remote and the
+//! desktop. Every change ends in [`AppState::refresh`], which pushes the
+//! dashboard its snapshot, the stage its payload and the phone its own,
+//! each only when it differs from the last.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use lantern_engine::{
+    Action, Engine, Hit, Origin, Plan, PlanCommand, Resource, Scene, SceneId, Scope, SearchEvent,
+    SectionLoop, ShowStore, SourceId, StageState, Step, StepId, TakenFrom,
+};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
+use crate::desktop::{self, Desktop};
+use crate::ipc::{
+    AppSnapshot, ConfigSummary, CoverScope, MatugenColors, MediaControl, Mode, ParsedScope,
+    PlanListItem, QueueItem, RemoteState, RemoteStatus, SearchGroup, SearchHit, SearchResponse,
+    ShowQuickSettings, ShowState, StagePayload, StageSnapshot,
+};
+use crate::remote::Remote;
+use crate::snapshot::{self, resource_ref};
+use crate::{log, media, sources};
+
+type Reply<T = ()> = Result<T, String>;
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Things lined up to play ahead of the plan, in order. One removal can
+/// be undone, until the next take.
+#[derive(Debug, Default)]
+pub struct Queue {
+    items: Vec<(u64, Arc<Resource>)>,
+    next_key: u64,
+    removed: Option<(usize, u64, Arc<Resource>)>,
+}
+
+impl Queue {
+    pub fn add(&mut self, resource: Arc<Resource>) -> u64 {
+        self.next_key += 1;
+        self.items.push((self.next_key, resource));
+        self.next_key
+    }
+
+    pub fn remove(&mut self, key: u64) -> bool {
+        let Some(at) = self.items.iter().position(|(k, _)| *k == key) else {
+            return false;
+        };
+        let (key, resource) = self.items.remove(at);
+        self.removed = Some((at, key, resource));
+        true
+    }
+
+    pub fn move_to(&mut self, key: u64, to: usize) -> bool {
+        let Some(at) = self.items.iter().position(|(k, _)| *k == key) else {
+            return false;
+        };
+        let item = self.items.remove(at);
+        self.items.insert(to.min(self.items.len()), item);
+        true
+    }
+
+    /// A take that isn't from the queue still ends what can be put back.
+    pub fn end_undo(&mut self) {
+        self.removed = None;
+    }
+
+    /// The next thing to play, out of the queue.
+    pub fn take(&mut self) -> Option<Arc<Resource>> {
+        self.removed = None;
+        (!self.items.is_empty()).then(|| self.items.remove(0).1)
+    }
+
+    /// Puts back what was last removed, and says what.
+    pub fn put_back(&mut self) -> Option<String> {
+        let (at, key, resource) = self.removed.take()?;
+        let title = resource.title.clone();
+        self.items.insert(at.min(self.items.len()), (key, resource));
+        Some(title)
+    }
+
+    pub fn put_back_label(&self) -> Option<String> {
+        let (_, _, resource) = self.removed.as_ref()?;
+        Some(format!("Put “{}” back in the queue", resource.title))
+    }
+
+    pub fn items(&self) -> Vec<QueueItem> {
+        self.items
+            .iter()
+            .map(|(key, resource)| QueueItem {
+                key: *key,
+                resource: resource_ref(resource),
+            })
+            .collect()
+    }
+}
+
+/// How covering the stage is done, by scope: the picture by the engine's
+/// blackout (which the show's log keeps), the sound here.
+#[derive(Debug, Default)]
+pub struct Cover {
+    sound_covered: bool,
+}
+
+impl Cover {
+    /// Covers or uncovers by `scope`; returns the blackout to set, if the
+    /// picture is covered too.
+    pub fn set(&mut self, scope: CoverScope, on: bool) -> Option<bool> {
+        self.sound_covered = on && scope == CoverScope::Audio;
+        (scope != CoverScope::Audio).then_some(on)
+    }
+
+    /// Whether the stage is covered, with the engine's `blackout`.
+    pub fn covered(&self, scope: CoverScope, blackout: bool) -> bool {
+        match scope {
+            CoverScope::Audio => self.sound_covered,
+            CoverScope::Visual | CoverScope::Both => blackout,
+        }
+    }
+
+    /// Whether the stage plays no sound.
+    pub fn muted(&self, quick: &ShowQuickSettings, blackout: bool) -> bool {
+        quick.muted
+            || self.covered(quick.cover_scope, blackout) && quick.cover_scope != CoverScope::Visual
+    }
+}
+
+/// What the operator does beside the engine.
+#[derive(Default)]
+struct Operator {
+    mode: Mode,
+    queue: Queue,
+    cover: Cover,
+    quick: ShowQuickSettings,
+    stage_window_open: bool,
+    plan_file: Option<PathBuf>,
+    /// The step whose resource waits in preview: taking it goes to the
+    /// step, as the plan has it.
+    cued_step: Option<StepId>,
+    /// The scene on program that came from the queue.
+    queued_scene: Option<SceneId>,
+    /// The program fading out, and since when.
+    fading: Option<(SceneId, Instant)>,
+    /// The step that is on, since when, and whether its time ran out.
+    step_since: Option<(StepId, Instant, bool)>,
+}
+
+/// The config and what comes of it.
+struct Setup {
+    loaded: Loaded,
+    colors: Option<MatugenColors>,
+    source_problems: Vec<String>,
+    remote: Option<Remote>,
+    remote_status: RemoteStatus,
+    desktop: Desktop,
+    watcher: Option<RecommendedWatcher>,
+    watched: Vec<(PathBuf, SourceId)>,
+}
+
+/// The last of each push, so an unchanged one isn't sent again.
+#[derive(Default)]
+struct Sent {
+    snapshot: String,
+    stage: String,
+}
+
+/// Tauri's managed state. See the [module docs](self).
+pub struct AppState {
+    pub engine: Engine,
+    app: AppHandle,
+    dirs: Dirs,
+    operator: Mutex<Operator>,
+    setup: Mutex<Setup>,
+    /// Every resource the webviews or the phone were given, by id, to
+    /// find it again when they name it.
+    known: Mutex<HashMap<String, Arc<Resource>>>,
+    configured: Mutex<Vec<SourceId>>,
+    applying: Mutex<()>,
+    rendering: Mutex<HashSet<PathBuf>>,
+    reindexing: Mutex<HashSet<SourceId>>,
+    search_seq: AtomicU64,
+    phone_seq: AtomicU64,
+    phone_search: Mutex<Option<lantern_remote::Found>>,
+    sent: Mutex<Sent>,
+}
+
+fn state(app: &AppHandle) -> tauri::State<'_, AppState> {
+    app.state::<AppState>()
+}
+
+impl AppState {
+    /// Reads the config, keeps services in the data folder, and takes up
+    /// a service a crash cut short.
+    pub fn new(app: AppHandle) -> AppState {
+        let dirs = Dirs::from_env(|key| std::env::var(key).ok());
+        let loaded = Config::load(&dirs);
+        if let Some(error) = &loaded.error {
+            log(format!("config: {}: {error}", loaded.path.display()));
+        }
+        let engine = Engine::new();
+        engine.keep_shows(ShowStore::new(dirs.shows()));
+        engine.set_default_look(loaded.config.stage.clone());
+        let mut source_problems = sources::register_fixed(&engine);
+        let mut operator = Operator::default();
+        match engine.unfinished_show() {
+            Ok(Some(show)) => match engine.resume_show(show.id()) {
+                Ok(()) => operator.mode = Mode::Show,
+                Err(err) => source_problems.push(format!("the last service: {err}")),
+            },
+            Ok(None) => {
+                if let Some(path) = newest_plan(&dirs.plans())
+                    && engine.open_plan(&path).is_ok()
+                {
+                    operator.plan_file = Some(path);
+                }
+            }
+            Err(err) => source_problems.push(format!("the last service: {err}")),
+        }
+        let colors = read_colors(&loaded.config);
+        AppState {
+            engine,
+            app,
+            dirs,
+            operator: Mutex::new(operator),
+            setup: Mutex::new(Setup {
+                loaded,
+                colors,
+                source_problems,
+                remote: None,
+                remote_status: RemoteStatus::default(),
+                desktop: Desktop::default(),
+                watcher: None,
+                watched: Vec::new(),
+            }),
+            known: Mutex::default(),
+            configured: Mutex::default(),
+            applying: Mutex::default(),
+            rendering: Mutex::default(),
+            reindexing: Mutex::default(),
+            search_seq: AtomicU64::new(0),
+            phone_seq: AtomicU64::new(0),
+            phone_search: Mutex::default(),
+            sent: Mutex::default(),
+        }
+    }
+
+    /// Starts what runs beside the windows: the sources and their index,
+    /// the remote, the stage feed and the clock.
+    pub fn start(&self) {
+        self.apply_sources();
+        self.restart_remote();
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let state = state(&app);
+            let feed = state.engine.subscribe();
+            while feed.events.recv().is_ok() {
+                // A burst of changes is drawn once.
+                while feed.events.try_recv().is_ok() {}
+                state.refresh();
+            }
+        });
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(500));
+                state(&app).tick();
+            }
+        });
+        self.refresh();
+    }
+
+    // ----- Pushing what changed ----------------------------------------
+
+    /// Pushes the dashboard, the stage and the phone what they show now.
+    pub fn refresh(&self) {
+        // One at a time, so an older push never lands after a newer one.
+        let mut sent = lock(&self.sent);
+        let stage = self.engine.stage();
+        self.render_pages(&stage);
+        let (snapshot, payload, phone) = self.snapshot(&stage);
+        let snapshot_json = serde_json::to_string(&snapshot).unwrap_or_default();
+        let stage_json = serde_json::to_string(&payload).unwrap_or_default();
+        if sent.snapshot != snapshot_json {
+            let _ = self.app.emit_to("dashboard", "snapshot", &snapshot);
+            sent.snapshot = snapshot_json;
+        }
+        if sent.stage != stage_json {
+            let _ = self.app.emit_to("stage", "stage", &payload);
+            sent.stage = stage_json;
+        }
+        let showing = self.engine.show_id().is_some() && self.engine.runs_a_plan()
+            || snapshot.stage_window_open;
+        let mut setup = lock(&self.setup);
+        let config = setup.loaded.config.clone();
+        setup.desktop.showing(
+            showing,
+            !config.no_keep_awake,
+            config.on_service_start.as_deref(),
+            config.on_service_end.as_deref(),
+        );
+        if let Some(remote) = &setup.remote {
+            remote.server.publish(&phone);
+        }
+        drop(sent);
+    }
+
+    pub fn snapshot_now(&self) -> AppSnapshot {
+        self.snapshot(&self.engine.stage()).0
+    }
+
+    pub fn stage_now(&self) -> StagePayload {
+        self.snapshot(&self.engine.stage()).1
+    }
+
+    fn snapshot(
+        &self,
+        stage: &StageState,
+    ) -> (AppSnapshot, StagePayload, lantern_remote::Snapshot) {
+        let engine = &self.engine;
+        let op = lock(&self.operator);
+        let setup = lock(&self.setup);
+        let pages = |r: &Resource| {
+            r.location
+                .as_path()
+                .and_then(|path| media::cached_pages(&self.dirs.cache, path))
+        };
+        let current = engine.current_step();
+        let off_plan = engine.off_plan().is_some();
+        let scene = |scene: &Scene| {
+            let of_step = current
+                .as_ref()
+                .filter(|step| !off_plan && step.shows(&scene.resource))
+                .map(|step| step.id);
+            let queued = op.queued_scene == Some(scene.id);
+            snapshot::scene(scene, of_step, queued, &pages)
+        };
+        let program = stage.program.as_ref().map(&scene);
+        let preview = stage.preview.as_ref().map(&scene);
+        let covered = op.cover.covered(op.quick.cover_scope, stage.blackout);
+        let muted = op.cover.muted(&op.quick, stage.blackout);
+        let look = snapshot::look(&stage.look);
+
+        let plan = engine.plan();
+        let timing = engine.timing(&|_| None);
+        let plan_id = op
+            .plan_file
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        let has_plan = !plan.is_empty() || op.plan_file.is_some();
+        let plan_dto = snapshot::plan(&plan, plan_id, current.as_ref().map(|s| s.id), &timing);
+
+        let show_state = if engine.waits_to_pick_up() {
+            ShowState::CrashPickup
+        } else if covered {
+            ShowState::Covered
+        } else if off_plan || engine.show_id().is_some() && engine.return_point().is_some() {
+            ShowState::Detour
+        } else if stage.program.is_some() {
+            ShowState::OnAir
+        } else if !has_plan {
+            ShowState::NoPlan
+        } else {
+            ShowState::Ready
+        };
+        let undo_label = match op.mode {
+            Mode::Plan => engine.undo_label().map(|l| format!("Undo {l}")),
+            Mode::Show => op
+                .queue
+                .put_back_label()
+                .or_else(|| engine.undo_take_label().map(|l| format!("Back to {l}"))),
+        };
+        let preview_problem = stage
+            .preview
+            .as_ref()
+            .and_then(|scene| snapshot::problem(&scene.resource));
+        let missing = plan_dto
+            .steps
+            .iter()
+            .filter(|s| s.problem.is_some())
+            .count();
+        let preflight_warning = preview_problem.or_else(|| match missing {
+            0 => None,
+            1 => Some("A step's file is missing".to_string()),
+            n => Some(format!("{n} steps' files are missing")),
+        });
+        let config = &setup.loaded.config;
+        let config_error = setup.loaded.error.clone().or_else(|| {
+            (!setup.source_problems.is_empty()).then(|| setup.source_problems.join("\n"))
+        });
+
+        let phone = lantern_remote::Snapshot {
+            colors: snapshot::phone_colors(setup.colors.as_ref()),
+            mode: match op.mode {
+                Mode::Show => lantern_remote::Mode::Show,
+                Mode::Plan => lantern_remote::Mode::Plan,
+            },
+            planned: engine.runs_a_plan(),
+            plan: Some(snapshot::phone_plan(&plan_dto)),
+            live: program.as_ref().map(snapshot::phone_live),
+            next: engine.up_next().map(|step| lantern_remote::Upcoming {
+                detail: step.estimate.map(snapshot::clock).unwrap_or_default(),
+                title: step.label,
+            }),
+            blackout: stage.blackout,
+            off_plan,
+            bangs: engine
+                .searcher()
+                .bangs()
+                .into_iter()
+                .map(|b| lantern_remote::Bang {
+                    name: b.sources.join(", "),
+                    bang: b.bang,
+                })
+                .collect(),
+            search: lock(&self.phone_search).clone(),
+        };
+        let payload = StagePayload {
+            program: program.clone(),
+            under: stage.under.as_ref().map(&scene),
+            covered,
+            cover_scope: op.quick.cover_scope,
+            backdrop: op.quick.backdrop,
+            muted,
+            fade_ms: op.quick.fade_ms,
+            text_scale: op.quick.text_scale,
+            look: look.clone(),
+        };
+        let snapshot = AppSnapshot {
+            mode: op.mode,
+            show_state,
+            plan: has_plan.then_some(plan_dto),
+            queue: op.queue.items(),
+            spares: plan.standby.iter().map(resource_ref).collect(),
+            stage: StageSnapshot {
+                program,
+                preview,
+                covered,
+                muted,
+                look,
+            },
+            timing: snapshot::timing_dto(&plan, &timing, engine.started()),
+            undo_label,
+            show_quick_settings: op.quick.clone(),
+            stage_window_open: op.stage_window_open,
+            remote_status: setup.remote_status.clone(),
+            qr_svg: setup.remote.as_ref().and_then(|r| r.qr_svg.clone()),
+            preflight_warning,
+            config_summary: ConfigSummary {
+                folder_count: config.folders.len(),
+                bible_count: config.bibles.len(),
+                remote: config.remote,
+                youtube: config.youtube,
+                brave_configured: config.brave_api_key.is_some(),
+                path: setup.loaded.path.display().to_string(),
+                error: config_error,
+            },
+            matugen_colors: setup.colors.clone(),
+        };
+        (snapshot, payload, phone)
+    }
+
+    /// Renders the pages of a document on program or in preview, off the
+    /// UI, and counts them for the engine once they are.
+    fn render_pages(&self, stage: &StageState) {
+        for scene in [&stage.program, &stage.preview].into_iter().flatten() {
+            let resource = &scene.resource;
+            let Some(path) = resource
+                .location
+                .as_path()
+                .filter(|_| media::is_paged(resource))
+            else {
+                continue;
+            };
+            if let Some(pages) = media::cached_pages(&self.dirs.cache, path) {
+                if scene.uncounted()
+                    && let Some(count) = std::num::NonZeroUsize::new(pages.len())
+                {
+                    self.engine
+                        .report(scene.id, lantern_engine::MediaReport::Frames(count));
+                }
+                continue;
+            }
+            if !lock(&self.rendering).insert(path.to_path_buf()) {
+                continue;
+            }
+            let (app, path, id) = (self.app.clone(), path.to_path_buf(), scene.id);
+            std::thread::spawn(move || {
+                let state = state(&app);
+                let rendered = media::render_pages(&state.dirs.cache, &path);
+                lock(&state.rendering).remove(&path);
+                if let Err(reason) = rendered {
+                    log(format!("pages: {reason}"));
+                    state
+                        .engine
+                        .report(id, lantern_engine::MediaReport::Failed { reason });
+                }
+                state.refresh();
+            });
+        }
+    }
+
+    /// Twice a second: the time of day for the plan's timing, a fade-out
+    /// the stage has had time to finish, and a step whose time is up.
+    fn tick(&self) {
+        let now = chrono::Local::now();
+        let since = chrono::Timelike::num_seconds_from_midnight(&now);
+        self.engine.tell_time(Duration::from_secs(u64::from(since)));
+        let stage = self.engine.stage();
+        let mut op = lock(&self.operator);
+        let fading = stage
+            .fading_out
+            .zip(stage.program.as_ref().map(|program| program.id));
+        let faded = match (fading, op.fading) {
+            (Some((fade, id)), Some((was, since))) if id == was => {
+                (since.elapsed() >= fade.over.duration()).then_some(id)
+            }
+            (Some((_, id)), _) => {
+                op.fading = Some((id, Instant::now()));
+                None
+            }
+            (None, _) => {
+                op.fading = None;
+                None
+            }
+        };
+        let current = self.engine.current_step();
+        let time_up = match (&current, op.step_since) {
+            (Some(step), Some((id, since, done))) if step.id == id => {
+                let up = !done
+                    && self.engine.goes_on()
+                    && stage.program.as_ref().is_none_or(|p| p.timed().is_none())
+                    && step
+                        .estimate
+                        .is_some_and(|length| since.elapsed() >= length);
+                if up {
+                    op.step_since = Some((id, since, true));
+                }
+                up
+            }
+            (Some(step), _) => {
+                op.step_since = Some((step.id, Instant::now(), false));
+                false
+            }
+            (None, _) => {
+                op.step_since = None;
+                false
+            }
+        };
+        drop(op);
+        if let Some(id) = faded {
+            self.engine.faded(id);
+        }
+        if time_up {
+            self.engine.go_on_by_itself();
+        }
+        self.refresh();
+    }
+
+    // ----- Resources by id -----------------------------------------------
+
+    fn remember(&self, resource: &Resource) -> Arc<Resource> {
+        let shared = Arc::new(resource.clone());
+        lock(&self.known).insert(resource.id.as_str().to_string(), Arc::clone(&shared));
+        shared
+    }
+
+    fn resolve(&self, id: &str) -> Reply<Arc<Resource>> {
+        if let Some(found) = lock(&self.known).get(id) {
+            return Ok(Arc::clone(found));
+        }
+        let in_plan = self.engine.read_plan(|plan| {
+            plan.standby
+                .iter()
+                .chain(plan.steps().iter().filter_map(step_resource))
+                .find(|r| r.id.as_str() == id)
+                .cloned()
+        });
+        in_plan
+            .map(|r| self.remember(&r))
+            .ok_or_else(|| format!("nothing is known by the id {id}"))
+    }
+
+    // ----- Show ---------------------------------------------------------
+
+    pub fn set_mode(&self, mode: Mode) -> Reply {
+        if mode == Mode::Show && self.engine.show_id().is_none() {
+            let file = lock(&self.operator).plan_file.clone();
+            let started = match self.engine.plan_is_empty() {
+                true => self.engine.start_show_without_plan(),
+                false => self.engine.start_show(file),
+            };
+            started.map_err(|err| err.to_string())?;
+        }
+        lock(&self.operator).mode = mode;
+        Ok(())
+    }
+
+    /// The Take button: the preview goes on; else the next in the queue;
+    /// else the plan moves on.
+    pub fn take(&self) -> Reply {
+        let mut op = lock(&self.operator);
+        let cued = op.cued_step.take();
+        if let Some(step) = cued {
+            drop(op);
+            self.engine.clear_preview();
+            return self.engine.go_to(step).map_err(|err| err.to_string());
+        }
+        if self.engine.stage().preview.is_some() {
+            op.queue.end_undo();
+            drop(op);
+            self.engine.take();
+            return Ok(());
+        }
+        if let Some(next) = op.queue.take() {
+            self.engine.show_now_from(next, 0, TakenFrom::Search);
+            op.queued_scene = self.engine.stage().program.map(|p| p.id);
+            return Ok(());
+        }
+        drop(op);
+        self.engine.next();
+        Ok(())
+    }
+
+    pub fn cue_step(&self, id: u64) -> Reply {
+        let id = StepId::from_raw(id);
+        let step = self
+            .engine
+            .read_plan(|plan| plan.get(id).cloned())
+            .ok_or_else(|| format!("no step {id} in the plan"))?;
+        match step_resource(&step) {
+            Some(resource) => self.engine.preview(Arc::new(resource.clone())),
+            None => self.engine.clear_preview(),
+        }
+        lock(&self.operator).cued_step = Some(id);
+        Ok(())
+    }
+
+    pub fn cue_resource(&self, id: &str) -> Reply {
+        let resource = self.resolve(id)?;
+        lock(&self.operator).cued_step = None;
+        self.engine.preview(resource);
+        Ok(())
+    }
+
+    pub fn play_now(&self, id: &str) -> Reply {
+        let resource = self.resolve(id)?;
+        let mut op = lock(&self.operator);
+        op.cued_step = None;
+        op.queue.end_undo();
+        self.engine.show_now(resource);
+        Ok(())
+    }
+
+    /// Back to the plan after a detour, or, after a crash, the service put
+    /// back as it was.
+    pub fn return_to_plan(&self) -> Reply {
+        let back = match self.engine.waits_to_pick_up() {
+            true => self.engine.pick_up(),
+            false => self.engine.back_to_plan().is_some(),
+        };
+        back.then_some(())
+            .ok_or_else(|| "the plan hasn't started".to_string())
+    }
+
+    pub fn set_cover(&self, on: bool) -> Reply {
+        let mut op = lock(&self.operator);
+        let scope = op.quick.cover_scope;
+        if let Some(black) = op.cover.set(scope, on) {
+            self.engine.set_blackout(black);
+        }
+        Ok(())
+    }
+
+    /// Planning, the last edit of the plan; in a show, the last queue
+    /// removal or else the last take.
+    pub fn undo(&self) -> Reply {
+        let mut op = lock(&self.operator);
+        let mode = op.mode;
+        let undone = match mode {
+            Mode::Plan => {
+                drop(op);
+                let undone = self.engine.undo();
+                self.save_plan();
+                undone
+            }
+            Mode::Show => op.queue.put_back().or_else(|| self.engine.undo_take()),
+        };
+        undone
+            .map(drop)
+            .ok_or_else(|| "nothing to undo".to_string())
+    }
+
+    pub fn end_show(&self) -> Reply {
+        self.engine.end_show();
+        let mut op = lock(&self.operator);
+        op.mode = Mode::Plan;
+        op.cover = Cover::default();
+        Ok(())
+    }
+
+    pub fn go_frame(&self, frame: usize) -> Reply {
+        self.engine
+            .goto_frame(frame)
+            .then_some(())
+            .ok_or_else(|| format!("there is no frame {}", frame + 1))
+    }
+
+    pub fn media_control(&self, control: MediaControl) -> Reply {
+        let done = match control {
+            MediaControl::Play => self.engine.play(),
+            MediaControl::Pause => self.engine.pause(),
+            MediaControl::Seek { position_ms } => {
+                self.engine.seek(Duration::from_millis(position_ms))
+            }
+        };
+        done.then_some(())
+            .ok_or_else(|| "what is on has no timeline".to_string())
+    }
+
+    pub fn report_media(&self, scene: u64, report: crate::ipc::MediaReport) -> Reply {
+        let id = snapshot::scene_id(scene).ok_or("no such scene")?;
+        let report = snapshot::media_report(report).ok_or("a count of no frames")?;
+        // A report about a scene gone from the stage is ignored, as the
+        // stage may send one in flight as the scene changes.
+        self.engine.report(id, report);
+        Ok(())
+    }
+
+    // ----- Queue and spares ----------------------------------------------
+
+    pub fn queue_add(&self, id: &str) -> Reply {
+        let resource = self.resolve(id)?;
+        lock(&self.operator).queue.add(resource);
+        Ok(())
+    }
+
+    pub fn queue_remove(&self, key: u64) -> Reply {
+        found(lock(&self.operator).queue.remove(key), "queue item")
+    }
+
+    pub fn queue_move(&self, key: u64, to: usize) -> Reply {
+        found(lock(&self.operator).queue.move_to(key, to), "queue item")
+    }
+
+    pub fn spare_add(&self, id: &str) -> Reply {
+        let resource = self.resolve(id)?;
+        self.edit_plan(|plan| plan.keep_ready((*resource).clone()))
+            .map(drop)
+    }
+
+    pub fn spare_remove(&self, id: &str) -> Reply {
+        let removed = self.edit_plan(|plan| {
+            let before = plan.standby.len();
+            plan.standby.retain(|r| r.id.as_str() != id);
+            plan.standby.len() != before
+        })?;
+        found(removed, "spare")
+    }
+
+    /// Edits the plan as prepared, refused while a service runs.
+    fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> Reply<R> {
+        let made = self.engine.edit_plan(f);
+        if let Some(why) = self.engine.refused_edit() {
+            return Err(why.to_string());
+        }
+        self.save_plan();
+        Ok(made)
+    }
+
+    // ----- Plans -----------------------------------------------------------
+
+    pub fn list_plans(&self) -> Vec<PlanListItem> {
+        let mut plans: Vec<PlanListItem> = std::fs::read_dir(self.dirs.plans())
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                (path.extension()? == "json").then_some(())?;
+                let plan = Plan::load(&path).ok()?;
+                let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+                Some(PlanListItem {
+                    id: path.file_stem()?.to_string_lossy().into_owned(),
+                    name: plan.title.clone(),
+                    modified_ms: epoch_ms(modified),
+                    step_count: plan.steps().iter().filter(|s| !s.is_section()).count(),
+                    starts_at: plan.starts.map(String::from),
+                })
+            })
+            .collect();
+        plans.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+        plans
+    }
+
+    pub fn open_plan(&self, id: &str) -> Reply {
+        let path = self.plan_path(id)?;
+        let plan = Plan::load(&path).map_err(|err| err.to_string())?;
+        self.load_plan(plan, path);
+        Ok(())
+    }
+
+    /// Opens `plan`, kept at `path`; its own folders are indexed if they
+    /// aren't already.
+    fn load_plan(&self, plan: Plan, path: PathBuf) {
+        let before = self.engine.read_prepared(|plan| plan.folders.clone());
+        let reindex = before != plan.folders;
+        self.engine.load_plan(plan);
+        lock(&self.operator).plan_file = Some(path);
+        if reindex {
+            self.apply_sources();
+        }
+    }
+
+    /// A new plan named `name`, from the newest template of that name if
+    /// there is one, else empty, saved under a file name of its own.
+    pub fn new_plan(&self, name: &str) -> Reply {
+        let name = name.trim();
+        let name = if name.is_empty() { "Untitled" } else { name };
+        let template = self
+            .list_plans()
+            .into_iter()
+            .filter_map(|item| Plan::load(self.plan_path(&item.id).ok()?).ok())
+            .find(|plan| plan.template && plan.title.eq_ignore_ascii_case(name));
+        let plan = match template {
+            Some(template) => template.from_template(name),
+            None => Plan::new(name),
+        };
+        let dir = self.dirs.plans();
+        std::fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+        let slug = slug(name);
+        let path = (1..)
+            .map(|n| match n {
+                1 => dir.join(format!("{slug}.json")),
+                n => dir.join(format!("{slug}-{n}.json")),
+            })
+            .find(|path| !path.exists())
+            .unwrap_or_else(|| dir.join("untitled.json"));
+        plan.save(&path).map_err(|err| err.to_string())?;
+        self.load_plan(plan, path);
+        Ok(())
+    }
+
+    fn plan_path(&self, id: &str) -> Reply<PathBuf> {
+        let safe = !id.is_empty() && !id.contains(['/', '\\']) && id != "." && id != "..";
+        safe.then(|| self.dirs.plans().join(format!("{id}.json")))
+            .filter(|path| path.is_file())
+            .ok_or_else(|| format!("no plan {id}"))
+    }
+
+    pub fn plan_add_step(&self, id: &str, at: usize) -> Reply {
+        let resource = self.resolve(id)?;
+        let row = self.engine.read_plan(|plan| row_of(plan, None, at));
+        let step = Step::new(
+            resource.title.clone(),
+            Action::Show {
+                resource: (*resource).clone(),
+            },
+        );
+        self.command(PlanCommand::InsertSteps {
+            steps: vec![step],
+            at: row,
+        })
+    }
+
+    pub fn plan_remove_step(&self, id: u64) -> Reply {
+        self.command(PlanCommand::RemoveSteps {
+            ids: vec![StepId::from_raw(id)],
+        })
+    }
+
+    pub fn plan_move_step(&self, id: u64, to: usize) -> Reply {
+        let id = StepId::from_raw(id);
+        let row = self.engine.read_plan(|plan| row_of(plan, Some(id), to));
+        self.command(PlanCommand::MoveSteps {
+            ids: vec![id],
+            to: row,
+        })
+    }
+
+    /// How a section runs: on by itself, round again, shuffled. Its budget
+    /// stays.
+    pub fn set_section(&self, id: u64, auto: bool, looping: bool, shuffle: bool) -> Reply {
+        let section = StepId::from_raw(id);
+        let budget = self
+            .engine
+            .read_plan(|plan| match plan.get(section).map(|s| &s.action) {
+                Some(Action::Section { budget, .. }) => Ok(*budget),
+                _ => Err(format!("step {section} is no section")),
+            })?;
+        self.command(PlanCommand::SetSection {
+            section,
+            budget,
+            auto_advance: auto,
+            loop_mode: if looping {
+                SectionLoop::Forever
+            } else {
+                SectionLoop::Once
+            },
+            shuffle,
+        })
+    }
+
+    fn command(&self, command: PlanCommand) -> Reply {
+        self.engine
+            .apply_command(command)
+            .map_err(|err| err.to_string())?;
+        self.save_plan();
+        Ok(())
+    }
+
+    /// Saves the plan as prepared to its file. A service's copy is its
+    /// log's, never the file's.
+    fn save_plan(&self) {
+        let Some(path) = lock(&self.operator).plan_file.clone() else {
+            return;
+        };
+        if self.engine.show_id().is_none()
+            && self.engine.plan_is_dirty()
+            && let Err(err) = self.engine.save_plan(&path)
+        {
+            log(format!("plan: {}: {err}", path.display()));
+        }
+    }
+
+    // ----- Search ------------------------------------------------------------
+
+    /// Starts a search; its results go to the dashboard as `search` events
+    /// with the returned number.
+    pub fn search(&self, text: String, enter: bool) -> u64 {
+        self.run_search(
+            text,
+            enter,
+            |s| &s.search_seq,
+            |s, response| {
+                let _ = s.app.emit_to("dashboard", "search", response);
+            },
+        )
+    }
+
+    /// Searches for `text`, handing `seen` all found so far each time a
+    /// source answers, until a newer search takes the `counter`'s number.
+    /// A source asked only on request (`!yt`, `!gi`) waits for `enter`.
+    fn run_search(
+        &self,
+        text: String,
+        enter: bool,
+        counter: fn(&AppState) -> &AtomicU64,
+        seen: impl Fn(&AppState, &SearchResponse) + Send + 'static,
+    ) -> u64 {
+        let searcher = self.engine.searcher();
+        let parsed = searcher.parse(&text);
+        let waits = waits_for_enter(&parsed.scope, enter);
+        let sources = searcher.sources();
+        let names: HashMap<String, String> = sources
+            .iter()
+            .map(|s| (s.id().as_str().to_string(), s.name().to_string()))
+            .collect();
+        let live = sources.iter().filter(|s| {
+            let caps = s.capabilities();
+            !waits
+                && caps.search
+                && parsed.query.wants_source(s.id())
+                && (!caps.on_request || parsed.query.sources.contains(s.id()))
+        });
+        let seq = counter(self).fetch_add(1, Ordering::SeqCst) + 1;
+        let mut response = SearchResponse {
+            seq,
+            parsed_scope: match &parsed.scope {
+                Scope::Everything => ParsedScope::Everything,
+                Scope::Bang(bang) => ParsedScope::Bang {
+                    bang: bang.bang.clone(),
+                    sources: bang.sources.clone(),
+                },
+                Scope::Unknown(bang) => ParsedScope::Unknown { bang: bang.clone() },
+            },
+            text,
+            bangs: searcher
+                .bangs()
+                .into_iter()
+                .map(|b| crate::ipc::Bang {
+                    name: b.sources.join(", "),
+                    on_request: b.on_request,
+                    bang: b.bang,
+                })
+                .collect(),
+            groups: live
+                .map(|s| SearchGroup {
+                    source_id: s.id().as_str().to_string(),
+                    name: s.name().to_string(),
+                    busy: true,
+                    error: None,
+                })
+                .collect(),
+            results: Vec::new(),
+            busy: true,
+        };
+        let events: Box<dyn Iterator<Item = SearchEvent> + Send> = match waits {
+            true => Box::new(std::iter::once(SearchEvent::Hits {
+                origin: Origin::Index,
+                hits: searcher.search_index(&parsed.query),
+            })),
+            false => Box::new(searcher.search(parsed.query)),
+        };
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let state = state(&app);
+            let state = state.inner();
+            for event in events {
+                if counter(state).load(Ordering::SeqCst) != seq {
+                    return;
+                }
+                state.take_in(&mut response, &names, event);
+                seen(state, &response);
+            }
+            response.busy = false;
+            response.groups.iter_mut().for_each(|g| g.busy = false);
+            seen(state, &response);
+        });
+        seq
+    }
+
+    fn take_in(
+        &self,
+        response: &mut SearchResponse,
+        names: &HashMap<String, String>,
+        event: SearchEvent,
+    ) {
+        match event {
+            SearchEvent::Hits { origin, hits } => {
+                if let Origin::Source(id) = &origin {
+                    mark(&mut response.groups, id.as_str(), None);
+                }
+                for Hit { resource, .. } in hits {
+                    let source = resource.id.source().to_string();
+                    if !response.groups.iter().any(|g| g.source_id == source) {
+                        response.groups.push(SearchGroup {
+                            name: names
+                                .get(&source)
+                                .cloned()
+                                .unwrap_or_else(|| source.clone()),
+                            source_id: source.clone(),
+                            busy: false,
+                            error: None,
+                        });
+                    }
+                    self.remember(&resource);
+                    response.results.push(SearchHit {
+                        resource: resource_ref(&resource),
+                        source_id: source,
+                        warning: snapshot::problem(&resource),
+                    });
+                }
+            }
+            SearchEvent::Failed { source, error } => {
+                mark(&mut response.groups, source.as_str(), Some(error));
+            }
+        }
+        response.busy = response.groups.iter().any(|g| g.busy);
+    }
+
+    pub fn folder_tree(&self) -> Vec<crate::ipc::FolderTreeNode> {
+        sources::folder_tree(self.engine.folders())
+    }
+
+    // ----- Settings and windows --------------------------------------------
+
+    pub fn set_quick_settings(&self, settings: ShowQuickSettings) -> Reply {
+        let fade = settings.fade_ms <= 60_000;
+        let scale = settings.text_scale.is_finite() && (0.25..=4.0).contains(&settings.text_scale);
+        if !fade || !scale {
+            return Err("a fade up to a minute and a text scale from 0.25 to 4".into());
+        }
+        lock(&self.operator).quick = settings;
+        Ok(())
+    }
+
+    pub fn set_stage_window(&self, open: bool) -> Reply {
+        let stage = self
+            .app
+            .get_webview_window("stage")
+            .ok_or("the stage window is gone")?;
+        if open {
+            stage.show().map_err(|err| err.to_string())?;
+            let output = lock(&self.setup).loaded.config.stage_output.clone();
+            if let (Some(output), Ok(title)) = (output, stage.title()) {
+                desktop::place_on(&title, &output);
+            }
+            stage.set_fullscreen(true).map_err(|err| err.to_string())?;
+        } else {
+            stage.hide().map_err(|err| err.to_string())?;
+        }
+        lock(&self.operator).stage_window_open = open;
+        Ok(())
+    }
+
+    pub fn get_config(&self) -> crate::ipc::ConfigDto {
+        let setup = lock(&self.setup);
+        setup.loaded.config.to_dto(self.dirs.home.as_deref())
+    }
+
+    /// Writes the settings to the config file, then takes them up: the
+    /// sources and their index, the colours, the remote.
+    pub fn save_config(&self, dto: crate::ipc::ConfigDto) -> Reply {
+        let home = self.dirs.home.as_deref();
+        {
+            let mut setup = lock(&self.setup);
+            let dir = setup
+                .loaded
+                .path
+                .parent()
+                .unwrap_or(Path::new("."))
+                .to_path_buf();
+            let config = setup.loaded.config.with_dto(dto, &dir, home)?;
+            config.save(&setup.loaded.path, home)?;
+            setup.colors = read_colors(&config);
+            setup.loaded.config = config;
+            setup.loaded.error = None;
+        }
+        self.apply_sources();
+        self.restart_remote();
+        Ok(())
+    }
+
+    /// Swaps the configured sources for the config's and the open plan's
+    /// own, and reindexes, on a worker; searches go on meanwhile. Then
+    /// watches their folders and the colours file.
+    fn apply_sources(&self) {
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let state = state(&app);
+            let _one_at_a_time = lock(&state.applying);
+            for id in std::mem::take(&mut *lock(&state.configured)) {
+                let _ = state.engine.searcher().unregister(&id);
+            }
+            let config = lock(&state.setup).loaded.config.clone();
+            let plan_dir = lock(&state.operator)
+                .plan_file
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| state.dirs.plans());
+            let plan_folders: Vec<PathBuf> = state.engine.read_prepared(|plan| {
+                plan.folders
+                    .iter()
+                    .map(|path| resolve(path, &plan_dir, state.dirs.home.as_deref()))
+                    .collect()
+            });
+            let registered = sources::register(&state.engine, &config, &plan_folders);
+            *lock(&state.configured) = registered.ids;
+            let mut problems = registered.problems;
+            for report in state.engine.reindex() {
+                if let Err(err) = report.result {
+                    problems.push(format!("{}: {err}", report.source));
+                }
+            }
+            for problem in &problems {
+                log(format!("sources: {problem}"));
+            }
+            // Watching a big folder takes a while: not under the lock.
+            let watcher = state.watch(&registered.watched, config.colors.as_deref());
+            {
+                let mut setup = lock(&state.setup);
+                setup.source_problems = problems;
+                setup.watched = registered.watched;
+                setup.watcher = watcher;
+            }
+            state.refresh();
+        });
+    }
+
+    /// Watches the media folders, to scan a source again when its folder
+    /// changes, and the colours file, to take up new colours.
+    fn watch(
+        &self,
+        folders: &[(PathBuf, SourceId)],
+        colors: Option<&Path>,
+    ) -> Option<RecommendedWatcher> {
+        let app = self.app.clone();
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                if let Ok(event) = event {
+                    state(&app).changed_on_disk(&event.paths);
+                }
+            })
+            .inspect_err(|err| log(format!("watch: {err}")))
+            .ok()?;
+        for (path, _) in folders {
+            if let Err(err) = watcher.watch(path, RecursiveMode::Recursive) {
+                log(format!("watch: {}: {err}", path.display()));
+            }
+        }
+        if let Some(dir) = colors.and_then(Path::parent) {
+            let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
+        }
+        Some(watcher)
+    }
+
+    fn changed_on_disk(&self, paths: &[PathBuf]) {
+        let (colors_file, sources): (Option<PathBuf>, Vec<SourceId>) = {
+            let setup = lock(&self.setup);
+            let sources = setup
+                .watched
+                .iter()
+                .filter(|(dir, _)| paths.iter().any(|p| p.starts_with(dir)))
+                .map(|(_, id)| id.clone())
+                .collect();
+            (setup.loaded.config.colors.clone(), sources)
+        };
+        if colors_file.is_some_and(|file| paths.contains(&file)) {
+            let mut setup = lock(&self.setup);
+            setup.colors = read_colors(&setup.loaded.config);
+            drop(setup);
+            self.refresh();
+        }
+        // Changes come in bursts: the first starts a scan a moment later,
+        // and the rest join it.
+        let mut pending = lock(&self.reindexing);
+        let first = pending.is_empty();
+        pending.extend(sources);
+        if first && !pending.is_empty() {
+            let app = self.app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(1));
+                let state = state(&app);
+                let due = std::mem::take(&mut *lock(&state.reindexing));
+                for id in due {
+                    if let Err(err) = state.engine.searcher().reindex(&id) {
+                        log(format!("sources: {err}"));
+                    }
+                }
+                state.refresh();
+            });
+        }
+    }
+
+    /// Stops the remote, and starts it again if the config says so.
+    fn restart_remote(&self) {
+        let mut setup = lock(&self.setup);
+        setup.remote = None;
+        if !setup.loaded.config.remote {
+            setup.remote_status = RemoteStatus::default();
+            return;
+        }
+        let port = setup.loaded.config.remote_port.unwrap_or(REMOTE_PORT);
+        let app = self.app.clone();
+        let act = move |command| {
+            let state = state(&app);
+            state.phone(command);
+            state.refresh();
+        };
+        // The last server's port may take a moment to come free.
+        let act = Arc::new(act);
+        let mut started = Err(String::new());
+        for _ in 0..10 {
+            let act = Arc::clone(&act);
+            started = Remote::start(port, &self.dirs.data, move |command| (*act)(command));
+            if started.is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        match started {
+            Ok(remote) => {
+                setup.remote_status = RemoteStatus {
+                    state: RemoteState::On,
+                    url: Some(remote.url.clone()),
+                    error: None,
+                };
+                setup.remote = Some(remote);
+            }
+            Err(error) => {
+                log(format!("remote: {error}"));
+                setup.remote_status = RemoteStatus {
+                    state: RemoteState::Failed,
+                    url: None,
+                    error: Some(error),
+                };
+            }
+        }
+    }
+
+    /// What a phone asked for, as if pressed here.
+    fn phone(&self, command: lantern_remote::Command) {
+        use lantern_remote::Command as C;
+        log(format!("remote: {command:?}"));
+        let engine = &self.engine;
+        let done = match command {
+            C::Next => {
+                engine.next();
+                Ok(())
+            }
+            C::Prev => {
+                engine.prev();
+                Ok(())
+            }
+            C::PlayPause => {
+                engine.toggle_playback();
+                Ok(())
+            }
+            C::Blackout => {
+                engine.toggle_blackout();
+                Ok(())
+            }
+            C::Clear => {
+                engine.clear();
+                Ok(())
+            }
+            C::Resume => self.return_to_plan(),
+            C::Go { step } => engine
+                .go_to(StepId::from_raw(step))
+                .map_err(|err| err.to_string()),
+            C::Search { text, enter } => {
+                self.phone_search(text, enter);
+                Ok(())
+            }
+            C::Show { id } => self.play_now(&id),
+            C::LineUp { id } => self.cue_resource(&id),
+            C::Add { id } => self.resolve(&id).map(|r| {
+                engine.add_resource(None, &r);
+                self.save_plan();
+            }),
+        };
+        if let Err(err) = done {
+            log(format!("remote: {err}"));
+        }
+    }
+
+    /// The phone's search: what it found goes in the phone's snapshot.
+    fn phone_search(&self, text: String, enter: bool) {
+        if text.trim().is_empty() {
+            self.phone_seq.fetch_add(1, Ordering::SeqCst);
+            *lock(&self.phone_search) = None;
+            return;
+        }
+        let waiting = waits_for_enter(&self.engine.searcher().parse(&text).scope, enter);
+        self.run_search(
+            text,
+            enter,
+            |s| &s.phone_seq,
+            move |s, response| {
+                *lock(&s.phone_search) = Some(snapshot::phone_found(response, waiting));
+                s.refresh();
+            },
+        );
+    }
+}
+
+/// Whether a search waits for Enter: its bang names sources asked only
+/// on request.
+fn waits_for_enter(scope: &Scope, enter: bool) -> bool {
+    matches!(scope, Scope::Bang(bang) if bang.on_request) && !enter
+}
+
+fn mark(groups: &mut [SearchGroup], source: &str, error: Option<String>) {
+    if let Some(group) = groups.iter_mut().find(|g| g.source_id == source) {
+        group.busy = false;
+        group.error = error;
+    }
+}
+
+fn found(ok: bool, what: &str) -> Reply {
+    ok.then_some(()).ok_or_else(|| format!("no such {what}"))
+}
+
+fn step_resource(step: &Step) -> Option<&Resource> {
+    match &step.action {
+        Action::Show { resource } => Some(resource),
+        _ => None,
+    }
+}
+
+/// The plan row of the `k`th step the dashboard lists (sections aren't
+/// listed), among the rows left without `moving`; past the last, the end.
+fn row_of(plan: &Plan, moving: Option<StepId>, k: usize) -> usize {
+    let rows: Vec<&Step> = plan
+        .steps()
+        .iter()
+        .filter(|s| Some(s.id) != moving)
+        .collect();
+    rows.iter()
+        .enumerate()
+        .filter(|(_, s)| !s.is_section())
+        .nth(k)
+        .map_or(rows.len(), |(row, _)| row)
+}
+
+fn read_colors(config: &Config) -> Option<MatugenColors> {
+    let path = config.colors.as_ref()?;
+    let json = std::fs::read_to_string(path)
+        .inspect_err(|err| log(format!("colors: {}: {err}", path.display())))
+        .ok()?;
+    parse_matugen(&json)
+}
+
+/// The plan file changed last, but not a template.
+fn newest_plan(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            (path.extension()? == "json").then_some(())?;
+            let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+            Some((modified, path))
+        })
+        .filter(|(_, path)| Plan::load(path).is_ok_and(|plan| !plan.template))
+        .max()
+        .map(|(_, path)| path)
+}
+
+fn epoch_ms(at: SystemTime) -> u64 {
+    at.duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn slug(name: &str) -> String {
+    let slug: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() {
+        "untitled".into()
+    } else {
+        slug
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lantern_engine::{Kind, Location, ResourceId};
+
+    fn item(n: u32) -> Arc<Resource> {
+        let source = SourceId::new("test").unwrap();
+        Arc::new(Resource::new(
+            ResourceId::new(&source, &n.to_string()),
+            format!("Song {n}"),
+            Kind::Audio,
+            Location::Url(format!("https://example.org/{n}")),
+        ))
+    }
+
+    fn titles(queue: &Queue) -> Vec<String> {
+        queue
+            .items()
+            .into_iter()
+            .map(|i| i.resource.title)
+            .collect()
+    }
+
+    #[test]
+    fn the_queue_plays_in_order_and_puts_back_one_removal_until_a_take() {
+        let mut queue = Queue::default();
+        let keys: Vec<u64> = (1..=3).map(|n| queue.add(item(n))).collect();
+        assert!(queue.move_to(keys[2], 0));
+        assert_eq!(titles(&queue), ["Song 3", "Song 1", "Song 2"]);
+        assert!(queue.remove(keys[0]));
+        assert_eq!(queue.put_back().as_deref(), Some("Song 1"));
+        assert_eq!(titles(&queue), ["Song 3", "Song 1", "Song 2"]);
+        assert!(queue.remove(keys[1]));
+        assert_eq!(
+            queue.take().map(|r| r.title.clone()).as_deref(),
+            Some("Song 3")
+        );
+        assert_eq!(queue.put_back(), None, "a take ends the undo");
+        assert!(!queue.remove(keys[1]), "gone already");
+        assert_eq!(titles(&queue), ["Song 1"]);
+    }
+
+    #[test]
+    fn covering_by_scope_blacks_out_the_picture_or_silences_the_sound() {
+        let quick = |cover_scope| ShowQuickSettings {
+            cover_scope,
+            ..ShowQuickSettings::default()
+        };
+        // (scope, blackout it asks for, covered and muted with that blackout)
+        let cases = [
+            (CoverScope::Both, Some(true), true, true),
+            (CoverScope::Visual, Some(true), true, false),
+            (CoverScope::Audio, None, true, true),
+        ];
+        for (scope, asks, covered, muted) in cases {
+            let mut cover = Cover::default();
+            let black = cover.set(scope, true);
+            assert_eq!(black, asks, "{scope:?}");
+            let blackout = black.unwrap_or(false);
+            assert_eq!(cover.covered(scope, blackout), covered, "{scope:?}");
+            assert_eq!(cover.muted(&quick(scope), blackout), muted, "{scope:?}");
+            assert_eq!(cover.set(scope, false), asks.map(|_| false));
+            assert!(!cover.covered(scope, false) && !cover.muted(&quick(scope), false));
+        }
+    }
+
+    #[test]
+    fn a_listed_step_index_is_its_plan_row_past_the_sections() {
+        let mut plan = Plan::new("t");
+        let a = plan.push("a", Action::Blank);
+        plan.section("Music", None);
+        plan.push("b", Action::Blank);
+        assert_eq!(row_of(&plan, None, 0), 0);
+        assert_eq!(row_of(&plan, None, 1), 2);
+        assert_eq!(row_of(&plan, None, 2), 3, "past the last: the end");
+        assert_eq!(row_of(&plan, Some(a), 0), 1, "without the one moving");
+    }
+}

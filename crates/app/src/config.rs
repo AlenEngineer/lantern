@@ -1,12 +1,11 @@
-//! The config file: which folders to index and which Bibles to load.
+//! The config file, and the Matugen colours it may point to.
 //!
 //! ```toml
 //! # Settings come before the first [[table]], or TOML files them under it.
 //! brave_api_key = "…"   # optional, for !gi image search
-//! youtube = "official"  # optional: or "yt-dlp-first", "official-first"
-//! youtube_api_key = "…" # optional, for !yt search without yt-dlp
-//! colors = "~/.config/amane/colors.json"  # optional, see crate::ui::palette
-//! stage_output = "Epson EB-X41"  # optional: the screen the stage prefers
+//! youtube = "official"  # or "yt-dlp-first", "official-first"
+//! colors = "~/.config/amane/colors.json"  # Matugen roles for the dashboard
+//! stage_output = "HDMI-A-1"  # the screen the stage goes on
 //!
 //! [[folders]]
 //! path = "~/Videos"
@@ -15,87 +14,61 @@
 //! names = "~/himnos.tsv" # optional: titles for its files, "004<tab>Title"
 //!
 //! [[bibles]]
-//! lang = "es"           # "es" or "en": the language of the book names
+//! lang = "es"
 //! path = "~/bibles/rv1909.json"
 //! name = "RV1909"       # optional, defaults to the file name
 //! ```
 //!
 //! `~` is the home folder, and a relative path is relative to the config
-//! file's folder. Unknown keys are errors, so a typo doesn't silently drop a
-//! folder. The settings view writes the file back with [`Config::save`].
+//! file's folder. Unknown keys are errors, so a typo doesn't silently drop
+//! a folder.
 
-use lantern_engine::Look;
 use std::collections::BTreeMap;
-use std::fmt;
 use std::path::{Path, PathBuf};
 
-use lantern_source_bible::Language;
+use lantern_engine::Look;
 use serde::{Deserialize, Serialize};
 
-/// What the app indexes, with every path absolute or as written. Settings
-/// come before the tables, which is the order TOML needs them in.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
+use crate::ipc::{self, BibleLang, ConfigDto, MatugenColors, YoutubeMode};
+
+/// The port the phone remote listens on unless the config says another.
+/// Fixed, so the address on a phone's home screen keeps working.
+pub const REMOTE_PORT: u16 = 7373;
+
+/// The config file as TOML has it. Settings come before the tables.
+#[derive(Debug, Default, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// The Brave Search API key that `!gi` image search needs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brave_api_key: Option<String>,
-    /// How YouTube videos play: through YouTube's own player, or also
-    /// through yt-dlp, which the operator has to choose.
-    #[serde(default, skip_serializing_if = "YoutubeMode::is_default")]
+    #[serde(default, skip_serializing_if = "is_official")]
     pub youtube: YoutubeMode,
-    /// The YouTube Data API key `!yt` search uses. Without one, `!yt`
-    /// searches through yt-dlp when that is chosen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub youtube_api_key: Option<String>,
-    /// A JSON file of Material colour roles to take the dashboard's colours
-    /// from, such as one Matugen writes from the wallpaper.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub colors: Option<PathBuf>,
-    /// The screen the stage goes on, by its output name (`HDMI-A-1`).
-    /// Unset, the compositor places it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage_output: Option<String>,
-    /// How see-through the dashboard is, in percent: 0 is solid, and the
-    /// most is [`MOST_SEE_THROUGH`], so what's written on it still reads.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub see_through: u8,
-    /// Don't ask the desktop to blur what shows through. Which desktops
-    /// can blur, and how strongly, is theirs to say.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub no_blur: bool,
-    /// Draw every change as it ends up, with nothing moving on the way.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub no_motion: bool,
-    /// Don't ask the desktop to keep the screens on while a show of a plan
-    /// runs, something is on the projector, or the stage is up in front of
-    /// the room.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub no_keep_awake: bool,
-    /// With yt-dlp chosen ([`YoutubeMode::uses_yt_dlp`]): download every
-    /// YouTube video before playing it, also one shown outside the plan.
-    /// Unset, those play straight from YouTube and only the plan's are
-    /// downloaded.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub always_download: bool,
-    /// Serve the remote for a phone on the local network.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub remote: bool,
-    /// The port the remote listens on, when not [`REMOTE_PORT`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_port: Option<u16>,
-    /// A command to run as notifications start to be held (a show of a
-    /// plan starts, or the stage goes up in front of the room), such as
-    /// the one that turns on do-not-disturb. Lantern already asks the
-    /// desktop to hold notifications; this is for a desktop that can't be
-    /// asked that way.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_service_start: Option<String>,
-    /// The command to run as notifications are let go (no show of a plan
-    /// runs and the stage is no longer up in front of the room), or as
-    /// Lantern closes holding them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_service_end: Option<String>,
+    /// Read so an older file still loads; the webview dashboard has no
+    /// see-through or blur, so they are not written back.
+    #[serde(default, skip_serializing)]
+    see_through: Option<u8>,
+    #[serde(default, skip_serializing)]
+    no_blur: Option<bool>,
     #[serde(default)]
     pub folders: Vec<FolderEntry>,
     #[serde(default)]
@@ -103,47 +76,8 @@ pub struct Config {
     /// How the stage looks, as the `[stage]` table.
     #[serde(default, skip_serializing_if = "Look::is_default")]
     pub stage: Look,
-    /// Keys that aren't the usual ones, as the `[keys]` table: an action's
-    /// name to its key (`new = "ctrl+t"`). See `keys::ACTIONS`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<String, String>,
-}
-
-/// How YouTube videos play.
-///
-/// YouTube's terms allow its own player and nothing else, so that is the
-/// usual way. yt-dlp downloads videos ahead and plays them without the
-/// internet, outside YouTube's player: that is against YouTube's terms,
-/// and only ever done when the operator chooses it here.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum YoutubeMode {
-    /// YouTube's own player only. yt-dlp is never run.
-    #[default]
-    Official,
-    /// yt-dlp, and YouTube's player when yt-dlp can't.
-    YtDlpFirst,
-    /// YouTube's player, and yt-dlp for a video it won't play (its owner
-    /// doesn't allow it outside YouTube).
-    OfficialFirst,
-}
-
-impl YoutubeMode {
-    pub fn is_default(&self) -> bool {
-        *self == YoutubeMode::Official
-    }
-
-    /// Whether the operator chose to let yt-dlp play videos and search.
-    pub fn uses_yt_dlp(self) -> bool {
-        self != YoutubeMode::Official
-    }
-}
-
-/// The most see-through the dashboard gets, in percent.
-pub const MOST_SEE_THROUGH: u8 = 80;
-
-fn is_zero(n: &u8) -> bool {
-    *n == 0
 }
 
 /// A media folder to index.
@@ -153,57 +87,77 @@ pub struct FolderEntry {
     pub path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// Typed after `!` to search only this folder (and any other folder
-    /// with the same bang). It still answers `!f` with every folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bang: Option<String>,
     /// A text file with titles for the folder's files, one a line: the
-    /// file's name, a tab, its title. For files named by number or code.
+    /// file's name, a tab, its title.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub names: Option<PathBuf>,
-}
-
-/// A folder's bang as typed (`h`, `!H`), lowercased without its `!`, or
-/// why it can't be one.
-pub fn folder_bang(text: &str) -> Result<String, String> {
-    let bang = text.trim().trim_start_matches('!').to_lowercase();
-    if bang.is_empty() || bang.len() > 8 || !bang.chars().all(|c| c.is_ascii_alphanumeric()) {
-        return Err(format!(
-            "“!{bang}” can't be a bang: use 1 to 8 letters or digits, like !h."
-        ));
-    }
-    if crate::own::is_taken(&bang) {
-        return Err(format!(
-            "!{bang} is taken by Lantern's own search: pick another."
-        ));
-    }
-    Ok(bang)
 }
 
 /// A Bible translation file, `.json` or `.tsv`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BibleEntry {
-    pub lang: Lang,
+    pub lang: BibleLang,
     pub path: PathBuf,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
 }
 
-/// The language of a Bible's book names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Lang {
-    Es,
-    En,
+fn is_official(mode: &YoutubeMode) -> bool {
+    *mode == YoutubeMode::Official
 }
 
-impl From<Lang> for Language {
-    fn from(lang: Lang) -> Language {
-        match lang {
-            Lang::Es => Language::Spanish,
-            Lang::En => Language::English,
+fn is_false(b: &bool) -> bool {
+    !b
+}
+
+/// Where the config lives and whether it could be read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loaded {
+    pub config: Config,
+    pub path: PathBuf,
+    /// Why the file couldn't be read; the app then runs with defaults.
+    pub error: Option<String>,
+}
+
+/// The folders Lantern keeps things in, from the environment.
+#[derive(Debug, Clone)]
+pub struct Dirs {
+    pub home: Option<PathBuf>,
+    pub config_file: PathBuf,
+    /// `~/.local/share/lantern`: plans, shows, the remote's token.
+    pub data: PathBuf,
+    /// `~/.cache/lantern`: rendered pages.
+    pub cache: PathBuf,
+}
+
+impl Dirs {
+    /// From `env`: `LANTERN_CONFIG`, the XDG folders, and `HOME`.
+    pub fn from_env(env: impl Fn(&str) -> Option<String>) -> Dirs {
+        let home = env("HOME").map(PathBuf::from);
+        let xdg = |var: &str, fallback: &str| match (env(var), &home) {
+            (Some(dir), _) if !dir.is_empty() => PathBuf::from(dir).join("lantern"),
+            (_, Some(home)) => home.join(fallback).join("lantern"),
+            (_, None) => PathBuf::from(fallback).join("lantern"),
+        };
+        Dirs {
+            config_file: env("LANTERN_CONFIG")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| xdg("XDG_CONFIG_HOME", ".config").join("config.toml")),
+            data: xdg("XDG_DATA_HOME", ".local/share"),
+            cache: xdg("XDG_CACHE_HOME", ".cache"),
+            home,
         }
+    }
+
+    pub fn plans(&self) -> PathBuf {
+        self.data.join("plans")
+    }
+
+    pub fn shows(&self) -> PathBuf {
+        self.data.join("shows")
     }
 }
 
@@ -218,10 +172,33 @@ impl Config {
         }
         Ok(config)
     }
-}
 
-impl Config {
-    /// Every path in the config, to rewrite them all one way.
+    /// Reads the config file. Never fails: a missing file is the default
+    /// config, and a broken one the default with its error.
+    pub fn load(dirs: &Dirs) -> Loaded {
+        let path = dirs.config_file.clone();
+        let read = match std::fs::read_to_string(&path) {
+            Ok(source) => {
+                let dir = path.parent().unwrap_or(Path::new("."));
+                Config::parse(&source, dir, dirs.home.as_deref())
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+            Err(err) => Err(err.to_string()),
+        };
+        match read {
+            Ok(config) => Loaded {
+                config,
+                path,
+                error: None,
+            },
+            Err(error) => Loaded {
+                config: Config::default(),
+                path,
+                error: Some(error),
+            },
+        }
+    }
+
     fn paths_mut(&mut self) -> impl Iterator<Item = &mut PathBuf> {
         self.folders
             .iter_mut()
@@ -232,18 +209,20 @@ impl Config {
     }
 
     /// The file's text, with paths under `home` written as `~/…`.
-    pub fn to_toml(&self, home: Option<&Path>) -> String {
+    pub fn to_toml(&self, home: Option<&Path>) -> Result<String, String> {
         let mut written = self.clone();
         if let Some(home) = home {
             for path in written.paths_mut() {
                 *path = tilde(path, home);
             }
         }
-        let body = toml::to_string(&written).expect("a config always serializes");
-        format!("# Lantern's config, written by its settings (Ctrl+,).\n\n{body}")
+        let body = toml::to_string(&written).map_err(|err| err.to_string())?;
+        Ok(format!(
+            "# Lantern's config, written by its settings.\n\n{body}"
+        ))
     }
 
-    /// Writes the file, through a temporary one so a crash never leaves
+    /// Writes the file through a temporary one, so a crash never leaves
     /// half a config.
     pub fn save(&self, path: &Path, home: Option<&Path>) -> Result<(), String> {
         let fail = |err: std::io::Error| format!("{}: {err}", path.display());
@@ -251,13 +230,124 @@ impl Config {
             std::fs::create_dir_all(dir).map_err(fail)?;
         }
         let partial = path.with_extension("toml.part");
-        std::fs::write(&partial, self.to_toml(home)).map_err(fail)?;
+        std::fs::write(&partial, self.to_toml(home)?).map_err(fail)?;
         std::fs::rename(&partial, path).map_err(fail)
+    }
+
+    /// The editable part, as the settings show it: paths as `~/…`.
+    pub fn to_dto(&self, home: Option<&Path>) -> ConfigDto {
+        let shown = |path: &Path| match home {
+            Some(home) => tilde(path, home).display().to_string(),
+            None => path.display().to_string(),
+        };
+        ConfigDto {
+            brave_api_key: self.brave_api_key.clone(),
+            youtube: self.youtube,
+            youtube_api_key: self.youtube_api_key.clone(),
+            colors: self.colors.as_deref().map(shown),
+            stage_output: self.stage_output.clone(),
+            no_motion: self.no_motion,
+            no_keep_awake: self.no_keep_awake,
+            always_download: self.always_download,
+            remote: self.remote,
+            remote_port: self.remote_port,
+            on_service_start: self.on_service_start.clone(),
+            on_service_end: self.on_service_end.clone(),
+            folders: self
+                .folders
+                .iter()
+                .map(|f| ipc::FolderEntry {
+                    path: shown(&f.path),
+                    label: f.label.clone(),
+                    bang: f.bang.clone(),
+                })
+                .collect(),
+            bibles: self
+                .bibles
+                .iter()
+                .map(|b| ipc::BibleEntry {
+                    lang: b.lang,
+                    path: shown(&b.path),
+                    name: b.name.clone(),
+                })
+                .collect(),
+            keys: self.keys.clone(),
+        }
+    }
+
+    /// This config with the settings' edits. What the settings don't show
+    /// (a folder's names file, the stage's look) is kept from `self`.
+    pub fn with_dto(
+        &self,
+        dto: ConfigDto,
+        dir: &Path,
+        home: Option<&Path>,
+    ) -> Result<Config, String> {
+        let path = |text: &str| resolve(Path::new(text.trim()), dir, home);
+        let blank = |text: Option<String>| text.filter(|t| !t.trim().is_empty());
+        let folders = dto
+            .folders
+            .into_iter()
+            .map(|f| {
+                let at = path(&f.path);
+                let names = self
+                    .folders
+                    .iter()
+                    .find(|old| old.path == at)
+                    .and_then(|old| old.names.clone());
+                let bang = blank(f.bang).map(|b| folder_bang(&b)).transpose()?;
+                Ok(FolderEntry {
+                    path: at,
+                    label: blank(f.label),
+                    bang,
+                    names,
+                })
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(Config {
+            brave_api_key: blank(dto.brave_api_key),
+            youtube: dto.youtube,
+            youtube_api_key: blank(dto.youtube_api_key),
+            colors: blank(dto.colors).map(|c| path(&c)),
+            stage_output: blank(dto.stage_output),
+            no_motion: dto.no_motion,
+            no_keep_awake: dto.no_keep_awake,
+            always_download: dto.always_download,
+            remote: dto.remote,
+            remote_port: dto.remote_port,
+            on_service_start: blank(dto.on_service_start),
+            on_service_end: blank(dto.on_service_end),
+            see_through: None,
+            no_blur: None,
+            folders,
+            bibles: dto
+                .bibles
+                .into_iter()
+                .map(|b| BibleEntry {
+                    lang: b.lang,
+                    path: path(&b.path),
+                    name: blank(b.name),
+                })
+                .collect(),
+            stage: self.stage.clone(),
+            keys: dto.keys,
+        })
     }
 }
 
-/// `path` with `home` written as `~`, the way people type it: with `/`
-/// after it on every system, which Windows reads as well as `\`.
+/// A folder's bang as typed (`h`, `!H`), lowercased without its `!`, or
+/// why it can't be one.
+pub fn folder_bang(text: &str) -> Result<String, String> {
+    let bang = text.trim().trim_start_matches('!').to_lowercase();
+    if bang.is_empty() || bang.len() > 8 || !bang.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(format!(
+            "“!{bang}” can't be a bang: use 1 to 8 letters or digits, like !h."
+        ));
+    }
+    Ok(bang)
+}
+
+/// `path` with `home` written as `~`.
 pub fn tilde(path: &Path, home: &Path) -> PathBuf {
     match path.strip_prefix(home) {
         Ok(rest) => PathBuf::from(rest.components().fold(String::from("~"), |mut at, part| {
@@ -279,329 +369,123 @@ pub fn resolve(path: &Path, dir: &Path, home: Option<&Path>) -> PathBuf {
     dir.join(path)
 }
 
-/// Where the config came from, for the dashboard.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Status {
-    Read(PathBuf),
-    /// The default file doesn't exist, which is fine.
-    Missing(PathBuf),
-    /// The file couldn't be read or parsed, so the app runs with defaults.
-    Failed {
-        path: PathBuf,
-        error: String,
-    },
-}
-
-impl fmt::Display for Status {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Status::Read(path) => write!(f, "Config: {}", path.display()),
-            Status::Missing(path) => write!(
-                f,
-                "Config: no file at {}, so no folders or Bibles",
-                path.display()
-            ),
-            Status::Failed { path, error } => write!(
-                f,
-                "Config error in {}, running with no folders or Bibles: {error}",
-                path.display()
-            ),
-        }
-    }
-}
-
-impl Status {
-    /// The file, read or not.
-    pub fn path(&self) -> &Path {
-        match self {
-            Status::Read(path) | Status::Missing(path) | Status::Failed { path, .. } => path,
-        }
-    }
-
-    /// What the dashboard should say about the config: only a failure.
-    pub fn problem(&self) -> Option<String> {
-        matches!(self, Status::Failed { .. }).then(|| self.to_string())
-    }
-}
-
-/// Reads `$LANTERN_CONFIG`, else `config.toml` in [`xdg_dir`] for
-/// `XDG_CONFIG_HOME` (`~/.config/lantern`). Never fails: a broken file
-/// yields the default config and a [`Status::Failed`].
-pub fn load(env: impl Fn(&str) -> Option<String>) -> (Config, Status) {
-    let home = env("HOME").map(PathBuf::from);
-    let named = env("LANTERN_CONFIG").map(PathBuf::from);
-    let path = match &named {
-        Some(path) => path.clone(),
-        None => xdg_dir(&env, "XDG_CONFIG_HOME", ".config").join("config.toml"),
+/// The Material roles in a Matugen `colors.json`: a flat map of role to
+/// `#rrggbb` (as amane writes it), or Matugen's own `{"colors": {"dark":
+/// {role: …}}}`. `None` when it has no surface, text or accent colour.
+pub fn parse_matugen(json: &str) -> Option<MatugenColors> {
+    let root: serde_json::Value = serde_json::from_str(json).ok()?;
+    let role = |name: &str| -> Option<String> {
+        [
+            root.get(name),
+            root.pointer(&format!("/colors/dark/{name}")),
+            root.pointer(&format!("/colors/{name}/dark")),
+        ]
+        .into_iter()
+        .flatten()
+        .find_map(|v| v.as_str())
+        .filter(|hex| hex.starts_with('#') && matches!(hex.len(), 4 | 7))
+        .map(str::to_lowercase)
     };
-    let source = match std::fs::read_to_string(&path) {
-        Ok(source) => source,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound && named.is_none() => {
-            return (Config::default(), Status::Missing(path));
-        }
-        Err(err) => {
-            let error = err.to_string();
-            return (Config::default(), Status::Failed { path, error });
-        }
-    };
-    let dir = path.parent().unwrap_or(Path::new("."));
-    match Config::parse(&source, dir, home.as_deref()) {
-        Ok(config) => (config, Status::Read(path)),
-        Err(error) => (Config::default(), Status::Failed { path, error }),
-    }
-}
-
-/// The process environment, for [`load`] and [`xdg_dir`]. On Windows,
-/// which sets neither `HOME` nor the XDG folders, they fall back to its
-/// own: see [`windows_fallback`].
-pub fn env(key: &str) -> Option<String> {
-    std::env::var(key).ok().or_else(|| match cfg!(windows) {
-        true => windows_fallback(key).and_then(|other| std::env::var(other).ok()),
-        false => None,
+    let surface = role("surface")?;
+    let on_surface = role("on_surface")?;
+    let primary = role("primary")?;
+    let or = |name: &str, fallback: &str| role(name).unwrap_or_else(|| fallback.to_string());
+    Some(MatugenColors {
+        surface_container_lowest: or("surface_container_lowest", &surface),
+        surface_dim: or("surface_dim", &surface),
+        surface_container_low: or("surface_container_low", &surface),
+        surface_container: or("surface_container", &surface),
+        surface_container_high: or("surface_container_high", &surface),
+        surface_container_highest: or("surface_container_highest", &surface),
+        on_surface_variant: or("on_surface_variant", &on_surface),
+        outline: or("outline", &on_surface),
+        outline_variant: or("outline_variant", &surface),
+        on_primary: or("on_primary", &surface),
+        primary_container: or("primary_container", &primary),
+        on_primary_container: or("on_primary_container", &on_surface),
+        surface,
+        on_surface,
+        primary,
     })
-}
-
-/// The Windows variable that stands for `key` where `key` is unset: the
-/// user's folder for `HOME`, the roaming app data for settings and plans,
-/// the local one for what can be made again.
-pub fn windows_fallback(key: &str) -> Option<&'static str> {
-    match key {
-        "HOME" => Some("USERPROFILE"),
-        "XDG_CONFIG_HOME" | "XDG_DATA_HOME" => Some("APPDATA"),
-        "XDG_CACHE_HOME" => Some("LOCALAPPDATA"),
-        _ => None,
-    }
-}
-
-/// Lantern's folder in an XDG base directory: `$var/lantern`, else
-/// `~/fallback/lantern`. An empty variable counts as unset.
-/// The port the phone remote listens on unless the config says another.
-/// Fixed, so the address on a phone's home screen keeps working.
-pub const REMOTE_PORT: u16 = 7373;
-
-pub fn xdg_dir(env: impl Fn(&str) -> Option<String>, var: &str, fallback: &str) -> PathBuf {
-    match (env(var), env("HOME")) {
-        (Some(dir), _) if !dir.is_empty() => PathBuf::from(dir),
-        (_, Some(home)) => Path::new(&home).join(fallback),
-        (_, None) => PathBuf::from(fallback),
-    }
-    .join("lantern")
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use super::*;
 
+    const HOME: &str = "/home/ana";
+
     fn parse(source: &str) -> Result<Config, String> {
-        Config::parse(source, Path::new("/etc/cq"), Some(Path::new("/home/ana")))
+        Config::parse(source, Path::new("/etc/cq"), Some(Path::new(HOME)))
     }
 
     #[test]
-    fn on_windows_the_xdg_folders_are_its_app_data_and_home_its_user_folder() {
-        assert_eq!(windows_fallback("HOME"), Some("USERPROFILE"));
-        assert_eq!(windows_fallback("XDG_CONFIG_HOME"), Some("APPDATA"));
-        assert_eq!(windows_fallback("XDG_DATA_HOME"), Some("APPDATA"));
-        assert_eq!(windows_fallback("XDG_CACHE_HOME"), Some("LOCALAPPDATA"));
-        assert_eq!(windows_fallback("LANTERN_CONFIG"), None);
-        // What they stand for still ends in Lantern's own folder.
-        let env =
-            |key: &str| (key == "APPDATA").then(|| r"C:\Users\ana\AppData\Roaming".to_string());
-        let windows = |key: &str| env(key).or_else(|| windows_fallback(key).and_then(env));
-        assert_eq!(
-            xdg_dir(windows, "XDG_DATA_HOME", ".local/share"),
-            Path::new(r"C:\Users\ana\AppData\Roaming").join("lantern")
-        );
-    }
-
-    #[test]
-    fn paths_expand_tilde_and_resolve_against_the_config_folder() {
+    fn paths_resolve_and_a_saved_config_reads_back_the_same() {
         let config = parse(
             r#"
             colors = "~/.config/amane/colors.json"
+            remote = true
+            see_through = 40
             [[folders]]
-            path = "~/Videos"
-            label = "Videos"
+            path = "~/Music"
+            label = "Music"
+            bang = "m"
+            names = "~/Music/names.tsv"
             [[folders]]
             path = "media"
-            [[folders]]
-            path = "/srv/pictures"
             [[bibles]]
             lang = "es"
-            path = "../bibles/rv1909.json"
-            name = "RV1909"
+            path = "/srv/rv1909.tsv"
+            [stage]
+            font = "DejaVu Serif"
             "#,
         )
         .unwrap();
-        let folders: Vec<_> = config.folders.iter().map(|f| f.path.clone()).collect();
-        assert_eq!(
-            folders,
-            [
-                PathBuf::from("/home/ana/Videos"),
-                PathBuf::from("/etc/cq/media"),
-                PathBuf::from("/srv/pictures"),
-            ]
-        );
-        assert_eq!(
-            config.colors,
-            Some(PathBuf::from("/home/ana/.config/amane/colors.json"))
-        );
-        assert_eq!(config.folders[0].label.as_deref(), Some("Videos"));
-        assert_eq!(config.folders[1].label, None);
-        assert_eq!(
-            config.bibles,
-            [BibleEntry {
-                lang: Lang::Es,
-                path: "/etc/cq/../bibles/rv1909.json".into(),
-                name: Some("RV1909".into()),
-            }]
-        );
-    }
-
-    #[test]
-    fn an_empty_file_is_the_default() {
-        assert_eq!(parse("").unwrap(), Config::default());
-    }
-
-    #[test]
-    fn unknown_keys_and_languages_are_errors() {
-        let err = parse("[[folders]]\npath = \"a\"\nlabl = \"A\"").unwrap_err();
-        assert!(err.contains("unknown field `labl`"), "{err}");
-        let err = parse("[[folder]]\npath = \"a\"").unwrap_err();
-        assert!(err.contains("unknown field `folder`"), "{err}");
-        let err = parse("[[bibles]]\nlang = \"fr\"\npath = \"a.tsv\"").unwrap_err();
-        assert!(err.contains("unknown variant `fr`"), "{err}");
-    }
-
-    fn load_with(vars: &[(&str, &str)]) -> (Config, Status) {
-        let vars: HashMap<String, String> = vars
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
-        load(|key| vars.get(key).cloned())
-    }
-
-    #[test]
-    fn a_missing_default_file_is_fine_but_a_missing_named_file_is_not() {
-        let home = tempfile::tempdir().unwrap();
-        let home = home.path().to_str().unwrap();
-        let (config, status) = load_with(&[("HOME", home)]);
-        assert_eq!(config, Config::default());
-        assert_eq!(
-            status,
-            Status::Missing(Path::new(home).join(".config/lantern/config.toml"))
-        );
-
-        let (_, status) = load_with(&[("HOME", home), ("XDG_CONFIG_HOME", "/nowhere")]);
-        assert_eq!(
-            status,
-            Status::Missing("/nowhere/lantern/config.toml".into())
-        );
-
-        let (config, status) = load_with(&[("LANTERN_CONFIG", "/nowhere/cq.toml")]);
-        assert_eq!(config, Config::default());
-        assert!(matches!(status, Status::Failed { .. }), "{status:?}");
-    }
-
-    #[test]
-    fn a_malformed_file_yields_defaults_and_the_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(&path, "[[folders]]\npath = \"media\"\n").unwrap();
-        let named = path.to_str().unwrap();
-        let (config, status) = load_with(&[("LANTERN_CONFIG", named)]);
-        assert_eq!(config.folders[0].path, dir.path().join("media"));
-        assert_eq!(status, Status::Read(path.clone()));
-
-        std::fs::write(&path, "[[folders]\n").unwrap();
-        let (config, status) = load_with(&[("LANTERN_CONFIG", named)]);
-        assert_eq!(config, Config::default());
-        let Status::Failed { error, .. } = status else {
-            panic!("{status:?}")
-        };
-        assert!(error.contains("line 1"), "{error}");
-    }
-
-    #[test]
-    fn a_saved_config_reads_back_the_same_with_home_as_a_tilde() {
-        let home = Path::new("/home/ana");
-        let config = Config {
-            brave_api_key: Some("key".into()),
-            youtube: YoutubeMode::OfficialFirst,
-            youtube_api_key: Some("yt-key".into()),
-            colors: Some("/home/ana/.config/amane/colors.json".into()),
-            stage_output: Some("HDMI-A-1".into()),
-            see_through: 40,
-            no_blur: true,
-            no_motion: true,
-            no_keep_awake: true,
-            always_download: true,
-            remote: true,
-            remote_port: Some(8080),
-            on_service_start: Some("dunstctl set-paused true".into()),
-            on_service_end: Some("dunstctl set-paused false".into()),
-            keys: [("new".to_string(), "ctrl+t".to_string())].into(),
-            folders: vec![FolderEntry {
-                path: "/home/ana/Music".into(),
-                label: Some("Music".into()),
-                bang: Some("m".into()),
-                names: Some("/home/ana/Music/names.tsv".into()),
-            }],
-            bibles: vec![BibleEntry {
-                lang: Lang::Es,
-                path: "/srv/bibles/rv1909.tsv".into(),
-                name: None,
-            }],
-            stage: Look {
-                image: Some("/home/ana/Pictures/cross.jpg".into()),
-                font: Some("DejaVu Serif".into()),
-                ..Look::default()
-            },
-        };
-        let text = config.to_toml(Some(home));
-        assert!(text.contains("image = \"~/Pictures/cross.jpg\""), "{text}");
+        assert_eq!(config.folders[0].path, Path::new("/home/ana/Music"));
+        assert_eq!(config.folders[1].path, Path::new("/etc/cq/media"));
+        let text = config.to_toml(Some(Path::new(HOME))).unwrap();
         assert!(text.contains("path = \"~/Music\""), "{text}");
-        assert!(text.contains("names = \"~/Music/names.tsv\""), "{text}");
-        assert!(text.contains("/srv/bibles/rv1909.tsv"), "{text}");
-        assert!(
-            text.contains("see_through = 40")
-                && text.contains("no_blur = true")
-                && text.contains("no_motion = true")
-                && text.contains("no_keep_awake = true")
-                && text.contains("youtube = \"official-first\""),
-            "{text}"
-        );
-        // Solid, blurred and YouTube's own player are the usual: a plain
-        // config says none of them.
-        let plain = Config::default().to_toml(Some(home));
-        assert!(
-            !plain.contains("see_through")
-                && !plain.contains("blur")
-                && !plain.contains("motion")
-                && !plain.contains("youtube"),
-            "{plain}"
-        );
-        let settings = text.find("colors").unwrap();
-        assert!(
-            settings < text.find("[[folders]]").unwrap(),
-            "settings first: {text}"
-        );
+        assert!(!text.contains("see_through"), "{text}");
+        let mut back = parse(&text).unwrap();
+        back.see_through = config.see_through;
+        assert_eq!(back, config);
+    }
 
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("lantern/config.toml");
-        config.save(&path, Some(home)).unwrap();
-        let back = Config::parse(
-            &std::fs::read_to_string(&path).unwrap(),
-            dir.path(),
-            Some(home),
+    #[test]
+    fn unknown_keys_are_errors() {
+        let err = parse("[[folders]]\npath = \"a\"\nlabl = \"A\"").unwrap_err();
+        assert!(err.contains("labl"), "{err}");
+    }
+
+    #[test]
+    fn the_settings_edit_keeps_what_they_dont_show() {
+        let home = Some(Path::new(HOME));
+        let config = parse(
+            "[[folders]]\npath = \"~/Music\"\nnames = \"~/n.tsv\"\n[stage]\nfont = \"Serif\"\n",
         )
         .unwrap();
-        // These are Unix paths: on Windows one with no drive is on the
-        // config's drive, as Windows reads it.
-        #[cfg(unix)]
-        assert_eq!(back, config);
-        #[cfg(windows)]
-        assert_eq!(back.folders[0].path, dir.path().join(home).join("Music"));
+        let mut dto = config.to_dto(home);
+        assert_eq!(dto.folders[0].path, "~/Music");
+        dto.folders[0].bang = Some("!M".into());
+        let edited = config
+            .with_dto(dto.clone(), Path::new("/etc/cq"), home)
+            .unwrap();
+        assert_eq!(edited.folders[0].bang.as_deref(), Some("m"));
+        assert_eq!(edited.folders[0].names, config.folders[0].names);
+        assert_eq!(edited.stage, config.stage);
+        dto.folders[0].bang = Some("no way".into());
+        assert!(config.with_dto(dto, Path::new("/etc/cq"), home).is_err());
+    }
+
+    #[test]
+    fn matugen_roles_read_flat_or_nested_and_fill_gaps() {
+        let flat = r##"{"surface":"#151218","on_surface":"#E8E0E8","primary":"#dabaf9"}"##;
+        let colors = parse_matugen(flat).unwrap();
+        assert_eq!(colors.on_surface, "#e8e0e8");
+        assert_eq!(colors.surface_dim, "#151218");
+        let nested = r##"{"colors":{"dark":{"surface":"#000000","on_surface":"#ffffff","primary":"#ff0000","outline":"#777777"}}}"##;
+        assert_eq!(parse_matugen(nested).unwrap().outline, "#777777");
+        assert_eq!(parse_matugen(r##"{"primary":"#ff0000"}"##), None);
+        assert_eq!(parse_matugen("not json"), None);
     }
 }
