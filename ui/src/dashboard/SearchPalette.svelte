@@ -113,7 +113,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
-<div class="pal" role="dialog" aria-label="Search">
+<div class="pal popup-surface" role="dialog" aria-label="Search">
   <div class="field">
     <Icon name="search" size={18} />
     {#if chip}
@@ -144,8 +144,8 @@
   <div class="res">
     {#each hits as h, i (h.resource.id + h.sourceId)}
       <button
-        class="hit"
-        class:pick={i === sel}
+        class="hit list-row"
+        class:sel={i === sel}
         onmouseenter={() => (sel = i)}
         onclick={(e) => act(h, e.shiftKey)}
       >
@@ -191,13 +191,6 @@
     width: min(640px, calc(100vw - 48px));
     transform: translateX(-50%);
     padding-bottom: 6px;
-    border-radius: 16px;
-    background: var(--popup-bg);
-    backdrop-filter: var(--popup-blur);
-    -webkit-backdrop-filter: var(--popup-blur);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
-      0 30px 80px rgba(0, 0, 0, 0.55);
     animation: drop 0.16s ease both;
   }
   @keyframes drop {
@@ -310,12 +303,7 @@
     align-items: center;
     width: calc(100% - 16px);
     margin: 0 8px;
-    padding: 7px 8px;
-    border-radius: 9px;
-  }
-  .hit.pick {
-    background: color-mix(in srgb, var(--on-surface) 8%, var(--surface-container));
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-surface) 14%, transparent);
+    padding: 8px;
   }
   .tb {
     display: block;

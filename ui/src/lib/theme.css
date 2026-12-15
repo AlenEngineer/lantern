@@ -100,3 +100,66 @@ input {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
+
+/* ── Shared primitives: every popup and every list row takes its look from
+   here, so one edit restyles them all. Components keep only layout. ── */
+
+/* A frosted popup: palette, menus and modals. */
+.popup-surface {
+  border-radius: 14px;
+  background: var(--popup-bg);
+  backdrop-filter: var(--popup-blur);
+  -webkit-backdrop-filter: var(--popup-blur);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
+    0 28px 72px rgba(0, 0, 0, 0.55);
+}
+
+/* A row in a list: bare at rest with a hairline under it; a soft rounded
+   card only while hovered, focused, pressed or picked (`.sel`). The last
+   row of a run, and the row above a highlighted one, drop the hairline. */
+.list-row {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  background: transparent;
+  border-bottom: 1px solid var(--hair);
+  transition: background-color 0.12s;
+}
+.list-row:not(:has(+ .list-row)) {
+  border-bottom-color: transparent;
+}
+.list-row:is(:hover, :focus-visible, :active, .sel),
+.list-row:has(:focus-visible) {
+  border-radius: 8px;
+  border-bottom-color: transparent;
+  background: color-mix(in srgb, var(--on-surface) 7%, transparent);
+}
+.list-row:has(+ .list-row:is(:hover, :focus-visible, :active, .sel)) {
+  border-bottom-color: transparent;
+}
+/* Buttons sharing one row: a lone one stretches the full width. */
+.action-row {
+  display: flex;
+  gap: 8px;
+}
+.action-row > * {
+  flex: 1;
+  justify-content: center;
+}
+
+/* A quiet text button, such as "+ New plan" or "+ Add". */
+.quiet-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--outline);
+}
+.quiet-btn:hover {
+  color: var(--on-surface-variant);
+  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+}

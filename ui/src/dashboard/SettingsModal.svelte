@@ -51,7 +51,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
-<div class="modal" role="dialog" aria-label="Settings">
+<div class="modal popup-surface" role="dialog" aria-label="Settings">
   <header><b>Settings</b><button class="x" aria-label="Close" onclick={onClose}><Icon name="x" /></button></header>
   <div class="body">
     {#if error}<p class="err"><Icon name="warn" size={13} />{error}</p>{/if}
@@ -141,13 +141,6 @@
     max-height: calc(100vh - 80px);
     display: flex;
     flex-direction: column;
-    border-radius: 14px;
-    background: var(--popup-bg);
-    backdrop-filter: var(--popup-blur);
-    -webkit-backdrop-filter: var(--popup-blur);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
-      0 30px 80px rgba(0, 0, 0, 0.55);
   }
   header,
   footer {

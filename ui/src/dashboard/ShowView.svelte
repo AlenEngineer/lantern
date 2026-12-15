@@ -106,13 +106,15 @@
       <div class="colhead">Plans</div>
       <div class="plans">
         {#each plans as p (p.id)}
-          <button class="plrow" onclick={() => call(ipc.openPlan(p.id))}>
+          <button class="plrow list-row" onclick={() => call(ipc.openPlan(p.id))}>
             <span><b>{p.name}</b><small class="num">{#if p.startsAt}{p.startsAt} · {/if}{stepCount(p.stepCount)}</small></span>
             <span class="go"><Icon name="right" size={14} /></span>
           </button>
         {/each}
         {#if newName === null}
-          <button class="newplan" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
+          <div class="action-row newrow">
+            <button class="quiet-btn" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
+          </div>
         {:else}
           <!-- svelte-ignore a11y_autofocus -->
           <input
@@ -130,7 +132,7 @@
       <div class="colhead">This session<span class="meta num">{session.length || ''}</span></div>
       <div class="sess">
         {#each session as r, i (i)}
-          <div class="srow">
+          <div class="srow list-row">
             <span class="tb"><Thumb resource={r} /></span>
             <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
           </div>
@@ -206,7 +208,7 @@
         </button>
         {#if sparesOpen}
           {#each snapshot.spares as r (r.id)}
-            <div class="spr">
+            <div class="spr list-row">
               <button class="spq" onclick={() => call(ipc.queueAdd(r.id))}>
                 <span class="tb"><Thumb resource={r} /></span>
                 <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
@@ -347,15 +349,7 @@
     display: grid;
     grid-template-columns: 1fr auto;
     align-items: center;
-    width: 100%;
     padding: 11px 12px;
-    margin-bottom: 4px;
-    border-radius: 9px;
-    background: var(--surface-container-low);
-  }
-  .plrow:hover {
-    background: var(--surface-container);
-    box-shadow: inset 0 0 0 1px var(--outline-variant);
   }
   .plrow b {
     display: block;
@@ -375,19 +369,8 @@
   .plrow:hover .go {
     opacity: 1;
   }
-  .newplan {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .newrow {
     margin-top: 6px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    font-size: 13px;
-    color: var(--outline);
-  }
-  .newplan:hover {
-    color: var(--on-surface-variant);
-    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
   }
   .inline {
     display: block;
@@ -420,7 +403,6 @@
     align-items: center;
     width: 100%;
     padding: 6px 10px;
-    border-radius: 8px;
     min-width: 0;
   }
   .tb {
@@ -686,10 +668,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    border-radius: 8px;
-  }
-  .spr:hover {
-    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+    padding: 0 6px 0 0;
   }
   .pl {
     width: 28px;
@@ -755,9 +734,10 @@
     align-items: start;
   }
   .flow {
+    align-self: stretch;
     display: grid;
     place-items: center;
-    padding-top: 30%;
+    padding-top: 34px;
     color: var(--outline-variant);
     pointer-events: none;
   }

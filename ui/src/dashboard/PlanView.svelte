@@ -183,8 +183,8 @@
       {#if filter.trim()}
         {#each found?.results ?? [] as h (h.resource.id + h.sourceId)}
           <button
-            class="hit"
-            class:on={libPick?.id === h.resource.id}
+            class="hit list-row"
+            class:sel={libPick?.id === h.resource.id}
             draggable="true"
             ondragstart={(e) => drag(e, { resource: h.resource.id })}
             onclick={() => ((libPick = h.resource), (selected = null))}
@@ -213,12 +213,14 @@
       <div class="pmh"><b>Plans</b></div>
       <div class="pms">
         {#each plans as p (p.id)}
-          <button class="plrow" onclick={() => call(ipc.openPlan(p.id))}>
+          <button class="plrow list-row" onclick={() => call(ipc.openPlan(p.id))}>
             <b>{p.name}</b><small class="num">{[p.startsAt, stepCount(p.stepCount)].filter(Boolean).join(' · ')}</small>
           </button>
         {/each}
         {#if newName === null}
-          <button class="add" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
+          <div class="action-row newrow">
+            <button class="quiet-btn" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
+          </div>
         {:else}
           <!-- svelte-ignore a11y_autofocus -->
           <input
@@ -289,7 +291,7 @@
           {/if}
         {/each}
         <div class="addwrap">
-          <button class="add" onclick={() => (addOpen = !addOpen)}><Icon name="plus" size={14} />Add</button>
+          <button class="quiet-btn" onclick={() => (addOpen = !addOpen)}><Icon name="plus" size={14} />Add</button>
           {#if addOpen}
             <div class="addmenu">
               {#each ['Section', 'Live slot', 'Note', 'Blank'] as k (k)}
@@ -433,8 +435,7 @@
     font-size: 12.5px;
     color: var(--on-surface-variant);
   }
-  .src:hover,
-  .hit:hover {
+  .src:hover {
     background: color-mix(in srgb, var(--on-surface) 6%, transparent);
   }
   .nm {
@@ -457,11 +458,9 @@
     grid-template-columns: 44px minmax(0, 1fr);
     gap: 10px;
     align-items: center;
-    width: 100%;
     padding: 6px 8px;
-    border-radius: 8px;
   }
-  .hit.on {
+  .hit.sel {
     background: color-mix(in srgb, var(--primary) 14%, transparent);
   }
   .tb {
@@ -537,17 +536,6 @@
     min-height: 0;
     overflow-y: auto;
     padding: 4px 28px 28px;
-  }
-  .plrow {
-    display: block;
-    width: 100%;
-    margin-top: 6px;
-    padding: 11px 12px;
-    border-radius: 9px;
-    background: var(--surface-container-low);
-  }
-  .plrow:hover {
-    background: var(--surface-container);
   }
   .plrow b {
     display: block;
@@ -695,21 +683,10 @@
   }
   .addwrap {
     position: relative;
-    margin-top: 10px;
+    margin-top: 16px;
   }
-  .add {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .newrow {
     margin-top: 6px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    font-size: 13px;
-    color: var(--outline);
-  }
-  .add:hover {
-    color: var(--on-surface-variant);
-    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
   }
   .addmenu {
     display: flex;

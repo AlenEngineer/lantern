@@ -108,7 +108,7 @@
         {#if status.t === 'live'}<i></i>{/if}{status.word}{#if running && snapshot.stage.muted}<Icon name="mute" size={12} />{/if}<span class="car">▾</span>
       </button>
       {#if menuOpen}
-        <div class="pop" role="menu">
+        <div class="pop popup-surface" role="menu">
           <div class="mi static">
             Cover
             <div class="r fseg w">
@@ -359,13 +359,6 @@
     z-index: 30;
     width: 372px;
     padding: 6px;
-    border-radius: 12px;
-    background: var(--popup-bg);
-    backdrop-filter: var(--popup-blur);
-    -webkit-backdrop-filter: var(--popup-blur);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
-      0 24px 60px rgba(0, 0, 0, 0.55);
     animation: drop 0.14s ease both;
   }
   @keyframes drop {

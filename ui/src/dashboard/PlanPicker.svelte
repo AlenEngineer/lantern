@@ -30,7 +30,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
-<div class="modal" role="dialog" aria-label="Open a plan">
+<div class="modal popup-surface" role="dialog" aria-label="Open a plan">
   <header><b>Open a plan</b><span class="kb">Ctrl O</span><button class="x" aria-label="Close" onclick={onClose}><Icon name="x" /></button></header>
   <div class="body">
     {#if plans && plans.length === 0}
@@ -38,7 +38,7 @@
     {/if}
     {#each plans ?? [] as p, i (p.id)}
       <!-- svelte-ignore a11y_autofocus -->
-      <button class="plrow" class:cur={p.id === current} autofocus={i === 0} onclick={() => open(p)}>
+      <button class="plrow list-row" class:cur={p.id === current} autofocus={i === 0} onclick={() => open(p)}>
         <b>{p.name}</b>
         <small class="num">{[p.startsAt, stepCount(p.stepCount), p.id === current ? 'open' : null].filter(Boolean).join(' · ')}</small>
       </button>
@@ -63,13 +63,6 @@
     max-height: 64vh;
     display: flex;
     flex-direction: column;
-    border-radius: 14px;
-    background: var(--popup-bg);
-    backdrop-filter: var(--popup-blur);
-    -webkit-backdrop-filter: var(--popup-blur);
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
-      0 30px 80px rgba(0, 0, 0, 0.55);
   }
   header {
     display: flex;
@@ -96,25 +89,12 @@
     margin: 12px 6px;
     color: var(--outline);
   }
-  .plrow {
-    display: block;
-    width: 100%;
-    margin-top: 6px;
-    padding: 11px 12px;
-    border-radius: 9px;
-    text-align: left;
-    background: var(--surface-container-low);
-  }
-  .plrow:hover,
-  .plrow:focus-visible {
-    background: var(--surface-container-high);
-  }
-  .plrow.cur {
-    box-shadow: inset 0 0 0 1px var(--outline-variant);
-  }
   .plrow b {
     display: block;
     color: var(--on-surface);
+  }
+  .plrow.cur b {
+    color: var(--primary);
   }
   .plrow small {
     font-size: 12px;
