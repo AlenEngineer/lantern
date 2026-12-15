@@ -7,9 +7,15 @@
 //! status: a key with the API turned off and a key over its quota both
 //! answer 403.
 
+use std::time::Duration;
+
 use serde::Deserialize;
 
 const VIDEOS: &str = "https://www.googleapis.com/youtube/v3/videos";
+
+/// The longest one request may take, so a stalled one can't hold a search
+/// thread for good.
+const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// A video that is always there: the first one on YouTube.
 const KNOWN_VIDEO: &str = "jNQXAC9IVRw";
@@ -83,7 +89,11 @@ pub fn check(key: &str) -> KeyCheck {
 /// A GET that answers with any status and its body, so an error's reasons
 /// can be read. `Err` only when there was no answer at all.
 pub(crate) fn get(url: &str, query: &[(&str, &str)]) -> Result<(u16, String), String> {
-    let mut request = ureq::get(url).config().http_status_as_error(false).build();
+    let mut request = ureq::get(url)
+        .config()
+        .http_status_as_error(false)
+        .timeout_global(Some(TIMEOUT))
+        .build();
     for (name, value) in query {
         request = request.query(*name, *value);
     }

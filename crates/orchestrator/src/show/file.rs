@@ -10,8 +10,8 @@ use std::time::SystemTime;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
-use crate::PlanCommand;
 use crate::plan::newer_schema;
+use crate::{Plan, PlanCommand};
 
 use super::{
     Answer, EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId,
@@ -307,6 +307,16 @@ impl Recording {
     /// refuses the command, and for what can't be written.
     pub fn edit(&mut self, at: SystemTime, command: PlanCommand) -> Result<&ShowEvent, ShowError> {
         let prepared = self.show.prepare_edit(at, command)?;
+        self.keep(prepared)
+    }
+
+    /// Records that the service's copy of the plan was put back to `plan`
+    /// at `at`, by an undo or a redo: an [`EventKind::Edited`] with no
+    /// command, kept as [`record`](Self::record) keeps an event. Refused
+    /// once the show has ended, where it runs no plan, and for what can't
+    /// be written.
+    pub fn restore(&mut self, at: SystemTime, plan: Plan) -> Result<&ShowEvent, ShowError> {
+        let prepared = self.show.prepare_change(at, None, plan)?;
         self.keep(prepared)
     }
 
@@ -628,7 +638,7 @@ impl ShowStore {
 
 /// Flushes a folder's list of files to the disk, so a file just made in it
 /// is there after a power cut. Only where a folder can be opened as a file.
-fn sync_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     File::open(dir)?.sync_all()?;
     #[cfg(not(unix))]

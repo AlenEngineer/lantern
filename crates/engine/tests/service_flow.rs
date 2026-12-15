@@ -217,38 +217,6 @@ fn a_sunday_service() {
 }
 
 #[test]
-fn back_to_the_plan_after_a_detour() {
-    let engine = Engine::new();
-    let mut plan = Plan::new("Sunday");
-    let welcome = plan.show(image("Welcome"));
-    engine.load_plan(plan);
-
-    engine.next();
-    engine.show_now(Arc::new(image("Oops, something else")));
-    assert_eq!(engine.back_to_plan(), Some(welcome));
-    assert_eq!(engine.stage().program.unwrap().resource.title, "Welcome");
-    assert_eq!(engine.return_point(), None, "on the plan again");
-    // With no detour, it shows the step again as the plan has it now.
-    assert_eq!(engine.back_to_plan(), Some(welcome));
-    assert_eq!(engine.stage().program.unwrap().resource.title, "Welcome");
-}
-
-#[test]
-fn live_finds_can_join_the_plan() {
-    let engine = Engine::new();
-    let mut plan = Plan::new("Sunday");
-    plan.show(image("Welcome"));
-    plan.show(image("Closing"));
-    engine.load_plan(plan);
-
-    engine.next();
-    let added = engine.add_resource(None, &image("Pastor's request"));
-    assert_eq!(engine.up_next().unwrap().id, added);
-    assert_eq!(engine.next(), Moved::Step(added));
-    assert!(engine.go_to(added).is_ok());
-}
-
-#[test]
 fn a_late_page_count_only_reaches_its_scene() {
     let engine = Engine::new();
     engine.show_now(Arc::new(document("Bulletin")));
@@ -469,7 +437,7 @@ fn a_video_that_goes_on_by_itself_moves_the_plan_when_it_ends() {
     let intro = plan.show(video("Intro"));
     let welcome = plan.show(image("Welcome"));
     let outro = plan.show(video("Outro"));
-    plan.join_over(intro, welcome).unwrap();
+    plan.get_mut(intro).unwrap().goes_on = true;
     engine.load_plan(plan);
 
     engine.next();

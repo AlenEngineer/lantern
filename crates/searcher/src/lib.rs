@@ -29,6 +29,4 @@ pub use bang::{Bang, Parsed, Scope};
 pub use folders::{FolderSummary, folder_order};
 pub use index::Index;
 pub use normalize::{fold, natural, tokens};
-pub use searcher::{
-    Origin, Polled, ReindexReport, SearchError, SearchEvent, SearchStream, Searcher,
-};
+pub use searcher::{Origin, ReindexReport, SearchError, SearchEvent, SearchStream, Searcher};

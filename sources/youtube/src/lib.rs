@@ -32,7 +32,7 @@ use lantern_resource::{Capabilities, Query, Resource, Source, SourceError, Sourc
 use lantern_source_link::youtube_video;
 use serde::Deserialize;
 
-/// How many videos a search asks for unless told otherwise.
+/// How many videos a search asks for unless the query wants fewer.
 pub const DEFAULT_RESULTS: usize = 10;
 
 /// Meta: when the title and channel were fetched, in seconds since 1970.
@@ -50,7 +50,6 @@ pub struct YoutubeSource {
     id: SourceId,
     key: Option<String>,
     yt_dlp: Option<YtDlp>,
-    results: usize,
 }
 
 impl std::fmt::Debug for YoutubeSource {
@@ -60,7 +59,6 @@ impl std::fmt::Debug for YoutubeSource {
             .field("id", &self.id)
             .field("key", &self.key.as_ref().map(|_| "…"))
             .field("yt_dlp", &self.yt_dlp.is_some())
-            .field("results", &self.results)
             .finish()
     }
 }
@@ -73,7 +71,6 @@ impl YoutubeSource {
             id,
             key: None,
             yt_dlp: None,
-            results: DEFAULT_RESULTS,
         }
     }
 
@@ -87,12 +84,6 @@ impl YoutubeSource {
     /// or the API fails. Only for an operator who chose yt-dlp.
     pub fn with_yt_dlp(mut self, command: impl Fn() -> Command + Send + Sync + 'static) -> Self {
         self.yt_dlp = Some(Arc::new(command));
-        self
-    }
-
-    /// How many videos to ask for (default [`DEFAULT_RESULTS`]).
-    pub fn results(mut self, results: usize) -> Self {
-        self.results = results;
         self
     }
 
@@ -209,15 +200,12 @@ impl YoutubeSource {
             .filter_map(|item| item.id.video_id.as_deref())
             .collect();
         // The lengths are a second call. Without them the results still do.
+        // An error's body reads as no videos.
         let videos = (!ids.is_empty())
             .then(|| {
-                ureq::get(VIDEOS)
-                    .query("part", "contentDetails")
-                    .query("id", ids.join(","))
-                    .query("key", key)
-                    .call()
-                    .and_then(|mut r| r.body_mut().read_to_string())
-                    .ok()
+                let ids = ids.join(",");
+                let query = [("part", "contentDetails"), ("id", &ids), ("key", key)];
+                key::get(VIDEOS, &query).ok().map(|(_, body)| body)
             })
             .flatten();
         let now = SystemTime::now()
@@ -422,7 +410,7 @@ impl Source for YoutubeSource {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        let wanted = self.results.min(query.limit);
+        let wanted = DEFAULT_RESULTS.min(query.limit);
         let api = self
             .key
             .as_deref()
@@ -440,6 +428,8 @@ impl Source for YoutubeSource {
 
 #[cfg(test)]
 mod tests {
+    use lantern_resource::Location;
+
     use super::*;
 
     fn source() -> YoutubeSource {
@@ -465,8 +455,8 @@ mod tests {
         assert_eq!(first.meta["youtube_id"], "Hc-8A7NA-Uk");
         assert_eq!(first.meta[Resource::DURATION], "382");
         assert_eq!(
-            first.location.as_url(),
-            Some("https://www.youtube.com/watch?v=Hc-8A7NA-Uk")
+            first.location,
+            Location::Url("https://www.youtube.com/watch?v=Hc-8A7NA-Uk".into())
         );
     }
 

@@ -22,29 +22,15 @@ use crate::{Bible, Reference};
 pub struct BibleSource {
     id: SourceId,
     bible: Arc<Bible>,
-    index_verses: bool,
 }
 
 impl BibleSource {
-    /// A source for `bible`, indexing every verse.
+    /// A source for `bible`.
     pub fn new(id: SourceId, bible: Bible) -> Self {
         Self {
             id,
             bible: Arc::new(bible),
-            index_verses: true,
         }
-    }
-
-    /// Whether to index individual verses for text search (default: yes).
-    /// Turn it off to answer only reference queries.
-    pub fn index_verses(mut self, index: bool) -> Self {
-        self.index_verses = index;
-        self
-    }
-
-    /// The translation being served.
-    pub fn bible(&self) -> &Bible {
-        &self.bible
     }
 
     /// The passage for a reference, or `None` if this translation has none of it.
@@ -86,7 +72,7 @@ impl Source for BibleSource {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            scan: self.index_verses,
+            scan: true,
             search: true,
             on_request: false,
         }
@@ -178,11 +164,5 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn verse_indexing_can_be_disabled() {
-        let source = source().index_verses(false);
-        assert_eq!(source.capabilities(), Capabilities::LIVE);
     }
 }

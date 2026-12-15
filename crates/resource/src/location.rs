@@ -24,14 +24,6 @@ impl Location {
         }
     }
 
-    /// The URL, if this is a remote resource.
-    pub fn as_url(&self) -> Option<&str> {
-        match self {
-            Location::Url(url) => Some(url),
-            _ => None,
-        }
-    }
-
     /// The text, if the content is inline.
     pub fn as_text(&self) -> Option<&str> {
         match self {

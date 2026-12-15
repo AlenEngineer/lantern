@@ -16,7 +16,7 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 
-use crate::{NoteId, Plan, StepId};
+use crate::{Plan, StepId};
 
 /// How many edits are kept for undo; the oldest goes first.
 pub const UNDO_DEPTH: usize = 50;
@@ -55,8 +55,6 @@ impl Edit {
 pub enum Merge {
     /// Typing in, or pressing on, one step's fields.
     Step(StepId),
-    /// Writing in one note.
-    Note(NoteId),
     /// Typing the plan's name.
     Title,
     /// Typing the plan's start time.
@@ -141,7 +139,7 @@ impl History {
     }
 
     /// The newest edit runs together with the edits after it that have
-    /// `merge`, as if it had had it: a note made, then written in.
+    /// `merge`, as if it had had it: a step made, then named.
     pub fn continue_as(&mut self, merge: Merge) {
         if !self.undo.is_empty() {
             self.merging = Some(merge);
@@ -240,15 +238,6 @@ impl History {
     pub(crate) fn arrived(&mut self, was_at: u64, now_at: u64) {
         if self.saved == Some(was_at) {
             self.saved = Some(now_at);
-        }
-    }
-
-    /// Changes every plan kept with `f` too: a change that is not an edit
-    /// ([`Session::amend`](crate::Session::amend)) holds whatever is
-    /// undone or done again.
-    pub(crate) fn amend(&mut self, f: &impl Fn(&mut Plan)) {
-        for kept in self.undo.iter_mut().chain(self.redo.iter_mut()) {
-            f(&mut kept.plan);
         }
     }
 }

@@ -140,11 +140,6 @@ impl Book {
         (0..Self::COUNT).map(|i| Book(i as u8))
     }
 
-    /// The book at a canonical position (0-based).
-    pub fn from_index(index: usize) -> Option<Book> {
-        (index < Self::COUNT).then_some(Book(index as u8))
-    }
-
     /// Canonical position (0-based).
     pub fn index(self) -> usize {
         usize::from(self.0)
@@ -297,17 +292,11 @@ mod tests {
 
     #[test]
     fn canonical_order() {
-        assert_eq!(Book::COUNT, 66);
-        assert_eq!(Book::from_index(0).unwrap().osis(), "Gen");
-        assert_eq!(
-            Book::from_index(42).unwrap().name(Language::Spanish),
-            "Juan"
-        );
-        assert_eq!(
-            Book::from_index(65).unwrap().name(Language::English),
-            "Revelation"
-        );
-        assert!(Book::from_index(66).is_none());
+        let books: Vec<Book> = Book::all().collect();
+        assert_eq!(books.len(), 66);
+        assert_eq!(books[0].osis(), "Gen");
+        assert_eq!(books[42].name(Language::Spanish), "Juan");
+        assert_eq!(books[65].name(Language::English), "Revelation");
     }
 
     #[test]

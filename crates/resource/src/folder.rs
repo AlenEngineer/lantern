@@ -42,12 +42,6 @@ impl FolderPath {
         self
     }
 
-    /// Whether this is a library folder itself rather than one of its
-    /// sub-folders.
-    pub fn is_root(&self) -> bool {
-        self.path.is_empty()
-    }
-
     /// How deep below the library folder this is: 0 for the root.
     pub fn depth(&self) -> usize {
         self.path.len()
@@ -57,15 +51,6 @@ impl FolderPath {
     /// label for a library folder.
     pub fn name(&self) -> &str {
         self.path.last().unwrap_or(&self.root)
-    }
-
-    /// The folder this one is in, or `None` for a library folder.
-    pub fn parent(&self) -> Option<FolderPath> {
-        let (_, outer) = self.path.split_last()?;
-        Some(FolderPath {
-            root: self.root.clone(),
-            path: outer.to_vec(),
-        })
     }
 
     /// This folder and every folder it is in, the library folder first and
@@ -122,7 +107,6 @@ mod tests {
         assert_eq!(kids.root, "Music");
         assert_eq!(kids.path, ["Hymns", "Kids"]);
         assert_eq!(kids.depth(), 2);
-        assert!(!kids.is_root());
         assert_eq!(kids.name(), "Kids");
         assert_eq!(kids.within(), "Hymns/Kids");
         assert_eq!(kids.to_string(), "Music / Hymns / Kids");
@@ -132,18 +116,17 @@ mod tests {
         );
 
         let music = FolderPath::new("Music");
-        assert!(music.is_root());
         assert_eq!(music.name(), "Music");
         assert_eq!(music.within(), "");
-        assert_eq!(music.parent(), None);
     }
 
     #[test]
-    fn parents_and_ancestors_walk_up_to_the_root() {
-        let kids = kids();
-        assert_eq!(kids.parent(), Some(FolderPath::new("Music").child("Hymns")));
+    fn ancestors_walk_up_to_the_root() {
         assert_eq!(
-            kids.ancestors().map(|a| a.to_string()).collect::<Vec<_>>(),
+            kids()
+                .ancestors()
+                .map(|a| a.to_string())
+                .collect::<Vec<_>>(),
             ["Music", "Music / Hymns", "Music / Hymns / Kids"]
         );
     }

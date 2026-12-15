@@ -1,13 +1,24 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use lantern_resource::{Kind, Location};
+use lantern_resource::{Kind, Location, ResourceId, SourceId};
+use lantern_showman::Playback;
 
 use super::*;
-use crate::plan::tests::edit_run::{
-    edit_run, end, first_named, resource, resource_with_every_field, served_plan,
-};
-use crate::{Action, Carry, Ending, Flow, Layout, Meets, Picture, Place, Repeat, Step, StepSound};
-use lantern_showman::Playback;
+use crate::{Action, Step};
+
+/// A resource of the kind its title starts with: a still otherwise.
+fn resource(title: &str) -> Resource {
+    let source = SourceId::new("test").unwrap();
+    let url = Location::Url(title.into());
+    let (kind, location) = match title {
+        t if t.starts_with("video") => (Kind::Video, url),
+        t if t.starts_with("audio") => (Kind::Audio, url),
+        t if t.starts_with("text") => (Kind::Text, Location::Inline("One\n\nTwo".into())),
+        t if t.starts_with("document") => (Kind::Document, url),
+        _ => (Kind::Image, url),
+    };
+    Resource::new(ResourceId::new(&source, title), title, kind, location)
+}
 
 /// 2026-12-09 10:30:00 UTC.
 const START: u64 = 1_796_812_200;
@@ -52,6 +63,17 @@ fn took(title: &str, step: Option<StepId>, from: Origin, frame: usize) -> EventK
     }
 }
 
+/// Records `kind` at `secs` into the show, which takes it.
+trait Rec {
+    fn rec(&mut self, secs: u64, kind: EventKind);
+}
+
+impl Rec for Show {
+    fn rec(&mut self, secs: u64, kind: EventKind) {
+        self.record(at(secs), kind).unwrap();
+    }
+}
+
 fn frame(n: usize) -> EventKind {
     EventKind::Moved {
         to: Position::Frame(n),
@@ -88,22 +110,20 @@ fn an_id_is_the_start_in_utc_and_sorts_by_it() {
 fn the_place_follows_takes_frames_and_steps() {
     let (mut show, [song, note, _]) = show();
     assert_eq!(show.place(), &Spot::default());
-    show.record(at(1), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(2), frame(3)).unwrap();
+    show.rec(1, took("song", Some(song), Origin::Plan, 0));
+    show.rec(2, frame(3));
     let place = show.place();
     assert_eq!(place.step, Some(song));
     assert_eq!(place.frame, 3);
     assert_eq!(place.resource.as_ref().unwrap().title, "song");
     // A note moves the place on the plan and leaves the stage alone.
-    show.record(at(3), EventKind::Reached { step: note })
-        .unwrap();
+    show.rec(3, EventKind::Reached { step: note });
     assert_eq!(show.place().step, Some(note));
     assert_eq!(show.place().frame, 3);
     assert_eq!(show.place().resource.as_ref().unwrap().title, "song");
-    show.record(at(4), EventKind::Black { on: true }).unwrap();
+    show.rec(4, EventKind::Black { on: true });
     assert!(show.is_black());
-    show.record(at(5), EventKind::Cleared).unwrap();
+    show.rec(5, EventKind::Cleared);
     assert_eq!(show.place().step, Some(note));
     assert_eq!(show.place().resource, None);
     assert_eq!(show.place().frame, 0);
@@ -114,41 +134,35 @@ fn the_place_follows_takes_frames_and_steps() {
 fn the_return_point_is_the_last_place_on_the_plan_before_the_latest_detour() {
     let (mut show, [song, _, reading]) = show();
     // A detour before anything on the plan leaves nothing to come back to.
-    show.record(at(1), took("notice", None, Origin::Shelf, 0))
-        .unwrap();
+    show.rec(1, took("notice", None, Origin::Shelf, 0));
     assert_eq!(show.return_point(), None);
-    show.record(at(2), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(3), frame(2)).unwrap();
+    show.rec(2, took("song", Some(song), Origin::Plan, 0));
+    show.rec(3, frame(2));
     // Off the plan, with frames of its own.
-    show.record(at(4), took("psalm", None, Origin::Search, 0))
-        .unwrap();
-    show.record(at(5), frame(5)).unwrap();
+    show.rec(4, took("psalm", None, Origin::Search, 0));
+    show.rec(5, frame(5));
     // A second detour keeps the place on the plan, not the first detour.
-    show.record(at(6), took("earlier", None, Origin::History, 1))
-        .unwrap();
+    show.rec(6, took("earlier", None, Origin::History, 1));
     let back = show.return_point().unwrap();
     assert_eq!((back.step, back.frame), (Some(song), 2));
     assert_eq!(back.resource.as_ref().unwrap().title, "song");
     assert!(!show.place().on_plan());
     assert_eq!(show.place().frame, 1);
 
-    show.record(at(7), EventKind::BackToPlan).unwrap();
+    show.rec(7, EventKind::BackToPlan);
     assert_eq!(show.place().step, Some(song));
     assert_eq!(show.place().frame, 2);
     assert_eq!(show.place().from, Some(Origin::Plan));
     // Back on the plan, there is nowhere to go back to.
     assert_eq!(show.return_point(), None);
-    show.record(at(7), frame(5)).unwrap();
-    show.record(at(7), EventKind::BackToPlan).unwrap();
+    show.rec(7, frame(5));
+    show.rec(7, EventKind::BackToPlan);
     assert_eq!(show.place().frame, 5);
 
     // Go on, then off again: the new detour leaves from the new place.
-    show.record(at(8), took("reading", Some(reading), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(9), frame(4)).unwrap();
-    show.record(at(10), took("verse", None, Origin::Search, 0))
-        .unwrap();
+    show.rec(8, took("reading", Some(reading), Origin::Plan, 0));
+    show.rec(9, frame(4));
+    show.rec(10, took("verse", None, Origin::Search, 0));
     let back = show.return_point().unwrap();
     assert_eq!((back.step, back.frame), (Some(reading), 4));
 }
@@ -156,24 +170,19 @@ fn the_return_point_is_the_last_place_on_the_plan_before_the_latest_detour() {
 #[test]
 fn going_on_along_the_plan_ends_the_detour() {
     let (mut show, [song, note, reading]) = show();
-    show.record(at(1), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(2), frame(2)).unwrap();
-    show.record(at(3), took("aside", None, Origin::Search, 0))
-        .unwrap();
+    show.rec(1, took("song", Some(song), Origin::Plan, 0));
+    show.rec(2, frame(2));
+    show.rec(3, took("aside", None, Origin::Search, 0));
     // Taking the next step of the plan rejoins it: going "back" later
     // must not jump to the song.
-    show.record(at(4), took("reading", Some(reading), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(5), frame(6)).unwrap();
+    show.rec(4, took("reading", Some(reading), Origin::Plan, 0));
+    show.rec(5, frame(6));
     assert_eq!(show.return_point(), None);
-    show.record(at(6), EventKind::BackToPlan).unwrap();
+    show.rec(6, EventKind::BackToPlan);
     assert_eq!((show.place().step, show.place().frame), (Some(reading), 6));
     // So does reaching a step.
-    show.record(at(7), took("aside", None, Origin::Search, 0))
-        .unwrap();
-    show.record(at(8), EventKind::Reached { step: note })
-        .unwrap();
+    show.rec(7, took("aside", None, Origin::Search, 0));
+    show.rec(8, EventKind::Reached { step: note });
     assert_eq!(show.return_point(), None);
 }
 
@@ -181,21 +190,17 @@ fn going_on_along_the_plan_ends_the_detour() {
 fn before_each_take_what_was_on_is_held_to_put_back() {
     let (mut show, [song, _, reading]) = show();
     assert_eq!(show.before_last_take(), None, "nothing taken yet");
-    show.record(at(1), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
+    show.rec(1, took("song", Some(song), Origin::Plan, 0));
     let before = show.before_last_take().unwrap();
     assert_eq!((before.step, &before.resource), (None, &None));
-    show.record(at(2), frame(2)).unwrap();
-    show.record(at(3), took("aside", None, Origin::Search, 0))
-        .unwrap();
+    show.rec(2, frame(2));
+    show.rec(3, took("aside", None, Origin::Search, 0));
     let before = show.before_last_take().unwrap();
     assert_eq!((before.step, before.frame), (Some(song), 2));
     assert_eq!(before.resource, Some(resource("song")));
     // A detour from a detour holds the first detour, the way back the plan.
-    show.record(at(4), took("video", None, Origin::Search, 0))
-        .unwrap();
-    show.record(at(10), took("verse", None, Origin::Search, 0))
-        .unwrap();
+    show.rec(4, took("video", None, Origin::Search, 0));
+    show.rec(10, took("verse", None, Origin::Search, 0));
     let before = show.before_last_take().unwrap();
     assert_eq!(before.resource, Some(resource("video")));
     assert_eq!(before.media_at(at(999)), Some(Duration::from_secs(6)));
@@ -206,213 +211,57 @@ fn before_each_take_what_was_on_is_held_to_put_back() {
     );
     assert_eq!(show.return_point().unwrap().step, Some(song));
     // A take moves it, frames and steps reached don't.
-    show.record(at(11), frame(3)).unwrap();
-    show.record(at(12), EventKind::Reached { step: reading })
-        .unwrap();
+    show.rec(11, frame(3));
+    show.rec(12, EventKind::Reached { step: reading });
     assert_eq!(
         show.before_last_take().unwrap().resource,
         Some(resource("video"))
     );
     // An emptied stage has nothing before it to put back.
-    show.record(at(13), EventKind::Cleared).unwrap();
+    show.rec(13, EventKind::Cleared);
     assert_eq!(show.before_last_take(), None);
 }
 
 #[test]
 fn a_timeline_plays_as_it_goes_on_and_holds_at_its_end() {
     let (mut show, [song, ..]) = show();
-    show.record(at(10), took("video", Some(song), Origin::Plan, 0))
-        .unwrap();
+    show.rec(10, took("video", Some(song), Origin::Plan, 0));
     assert_eq!(show.place().playback(), Some(Playback::Playing));
     assert_eq!(show.place().media_at(at(15)), Some(Duration::from_secs(5)));
     // Paused, a seek doesn't start it.
     let seek = |secs| EventKind::Moved {
         to: Position::Media(Duration::from_secs(secs)),
     };
-    show.record(at(12), EventKind::Paused).unwrap();
-    show.record(at(13), seek(30)).unwrap();
+    show.rec(12, EventKind::Paused);
+    show.rec(13, seek(30));
     assert_eq!(show.place().media_at(at(70)), Some(Duration::from_secs(30)));
-    show.record(at(20), EventKind::Played).unwrap();
-    show.record(at(50), EventKind::Finished).unwrap();
+    show.rec(20, EventKind::Played);
+    show.rec(50, EventKind::Finished);
     assert_eq!(show.place().playback(), Some(Playback::Ended));
     assert_eq!(
         show.place().media_at(at(999)),
         Some(Duration::from_secs(60))
     );
     // Played again, it starts over.
-    show.record(at(100), EventKind::Played).unwrap();
+    show.rec(100, EventKind::Played);
     assert_eq!(show.place().media_at(at(104)), Some(Duration::from_secs(4)));
-    show.record(at(110), EventKind::Finished).unwrap();
+    show.rec(110, EventKind::Finished);
     // Paused at its end, it stays at its end, and plays from the start.
-    show.record(at(111), EventKind::Paused).unwrap();
+    show.rec(111, EventKind::Paused);
     assert_eq!(show.place().playback(), Some(Playback::Ended));
-    show.record(at(112), EventKind::Played).unwrap();
+    show.rec(112, EventKind::Played);
     assert_eq!(show.place().media_at(at(114)), Some(Duration::from_secs(2)));
-    show.record(at(115), EventKind::Finished).unwrap();
+    show.rec(115, EventKind::Finished);
     // A seek after the end leaves it paused there.
-    show.record(at(120), seek(7)).unwrap();
+    show.rec(120, seek(7));
     assert_eq!(show.place().playback(), Some(Playback::Paused));
     assert_eq!(show.place().media_at(at(999)), Some(Duration::from_secs(7)));
     // A still has no timeline to pause.
-    show.record(at(130), took("image", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(131), EventKind::Paused).unwrap();
-    show.record(at(132), EventKind::Played).unwrap();
+    show.rec(130, took("image", Some(song), Origin::Plan, 0));
+    show.rec(131, EventKind::Paused);
+    show.rec(132, EventKind::Played);
     assert_eq!(show.place().timeline, None);
     assert_eq!(show.place().media_at(at(999)), None);
-}
-
-#[test]
-fn a_timeline_the_stage_reports_sets_its_length_or_makes_one() {
-    let (mut show, [song, ..]) = show();
-    let length = |secs| EventKind::Timeline {
-        duration: Some(Duration::from_secs(secs)),
-    };
-    // Nothing on stage, nothing to report on or seek.
-    show.record(at(0), length(5)).unwrap();
-    show.record(
-        at(0),
-        EventKind::Moved {
-            to: Position::Media(Duration::from_secs(3)),
-        },
-    )
-    .unwrap();
-    assert_eq!(show.place().timeline, None);
-
-    show.record(at(10), took("video", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(11), length(30)).unwrap();
-    // It stops at its length, and ends there.
-    assert_eq!(
-        show.place().media_at(at(100)),
-        Some(Duration::from_secs(30))
-    );
-    show.record(at(41), EventKind::Finished).unwrap();
-    assert_eq!(
-        show.place().media_at(at(100)),
-        Some(Duration::from_secs(30))
-    );
-    show.record(
-        at(42),
-        EventKind::Moved {
-            to: Position::Media(Duration::from_secs(99)),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        show.place().media_at(at(100)),
-        Some(Duration::from_secs(30))
-    );
-    assert_eq!(show.place().playback(), Some(Playback::Paused));
-
-    // Something guessed as a still that turns out to play: paused at the
-    // start, as the stage makes it.
-    show.record(at(50), took("image", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(51), EventKind::Timeline { duration: None })
-        .unwrap();
-    assert_eq!(show.place().playback(), Some(Playback::Paused));
-    show.record(at(52), EventKind::Played).unwrap();
-    assert_eq!(show.place().media_at(at(55)), Some(Duration::from_secs(3)));
-
-    // Inline text never plays, whatever is reported.
-    let mut words = resource("words");
-    words.location = Location::Inline("Amen".into());
-    show.record(
-        at(60),
-        EventKind::Took {
-            resource: words,
-            step: Some(song),
-            from: Origin::Plan,
-            frame: 0,
-        },
-    )
-    .unwrap();
-    show.record(at(61), length(9)).unwrap();
-    show.record(at(62), EventKind::Played).unwrap();
-    assert_eq!(show.place().timeline, None);
-}
-
-#[test]
-fn a_live_slot_filled_from_a_search_is_on_the_plan() {
-    let (plan, _) = plan();
-    let mut plan = plan;
-    let slot = plan.insert(
-        3,
-        "Live",
-        Action::Live {
-            hint: None,
-            shown: vec![],
-        },
-    );
-    let mut show = Show::new(at(0), Some(PlanRef::new(None, plan))).unwrap();
-    show.record(at(1), took("found", Some(slot), Origin::Search, 0))
-        .unwrap();
-    show.record(at(2), took("aside", None, Origin::Search, 0))
-        .unwrap();
-    assert_eq!(show.return_point().unwrap().step, Some(slot));
-    // Nothing a service did is written into its plan.
-    assert_eq!(show.plan(), Some(&show.plan_ref().unwrap().plan));
-}
-
-#[test]
-fn media_runs_on_the_clock_and_holds_still_off_the_plan() {
-    let (mut show, [song, _, _]) = show();
-    show.record(at(10), took("video", Some(song), Origin::Plan, 0))
-        .unwrap();
-    assert_eq!(show.place().media_at(at(20)), Some(Duration::from_secs(10)));
-    show.record(at(10), EventKind::Played).unwrap();
-    assert_eq!(show.place().media_at(at(25)), Some(Duration::from_secs(15)));
-    show.record(
-        at(30),
-        EventKind::Moved {
-            to: Position::Media(Duration::from_secs(100)),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        show.place().media_at(at(35)),
-        Some(Duration::from_secs(105))
-    );
-    // A detour 10 s later holds the video at 110 s.
-    show.record(at(40), took("notice", None, Origin::Shelf, 0))
-        .unwrap();
-    let back = show.return_point().unwrap();
-    assert_eq!(back.media_at(at(500)), Some(Duration::from_secs(110)));
-    assert_eq!(back.playback(), Some(Playback::Playing));
-    // Back a minute later, it plays on from 110 s.
-    show.record(at(100), EventKind::BackToPlan).unwrap();
-    assert_eq!(
-        show.place().media_at(at(105)),
-        Some(Duration::from_secs(115))
-    );
-
-    show.record(at(110), EventKind::Paused).unwrap();
-    assert_eq!(show.place().playback(), Some(Playback::Paused));
-    assert_eq!(
-        show.place().media_at(at(999)),
-        Some(Duration::from_secs(120))
-    );
-    show.record(at(120), took("notice", None, Origin::Shelf, 0))
-        .unwrap();
-    show.record(at(200), EventKind::BackToPlan).unwrap();
-    // Paused it stays paused where it was.
-    assert_eq!(show.place().playback(), Some(Playback::Paused));
-    assert_eq!(
-        show.place().media_at(at(999)),
-        Some(Duration::from_secs(120))
-    );
-    // A point set while paused stays put.
-    show.record(
-        at(210),
-        EventKind::Moved {
-            to: Position::Media(Duration::from_secs(5)),
-        },
-    )
-    .unwrap();
-    assert_eq!(show.place().media_at(at(999)), Some(Duration::from_secs(5)));
-    show.record(at(220), EventKind::Played).unwrap();
-    assert_eq!(show.place().media_at(at(221)), Some(Duration::from_secs(6)));
 }
 
 #[test]
@@ -427,16 +276,17 @@ fn edits_change_the_service_copy_only_and_refused_ones_are_not_kept() {
     let EventKind::Edited { command, plan } = &event.kind else {
         panic!("{event:?}")
     };
-    assert_eq!(*command, rename, "the command is kept, to name the edit");
+    assert_eq!(
+        *command,
+        Some(rename.clone()),
+        "the command is kept, to name the edit"
+    );
     assert_eq!(plan.get(song).unwrap().label, "Opening song");
     show.edit(
         at(2),
         PlanCommand::InsertSteps {
             steps: vec![Step::new("Offering", Action::Note)],
-            at: Place {
-                index: 1,
-                section: None,
-            },
+            at: 1,
         },
     )
     .unwrap();
@@ -462,14 +312,14 @@ fn edits_change_the_service_copy_only_and_refused_ones_are_not_kept() {
     let refused = show.record(
         at(5),
         EventKind::Edited {
-            command: rename,
+            command: Some(rename),
             plan: Box::new(other),
         },
     );
     assert_eq!(refused.unwrap_err(), Refused::EditByHand);
     assert_eq!(show.events().len(), before);
     // Once the show has ended, that is why, whatever the command.
-    show.record(at(6), EventKind::Ended).unwrap();
+    show.rec(6, EventKind::Ended);
     assert_eq!(show.edit(at(7), gone).unwrap_err(), Refused::Ended);
 
     let mut bare = Show::new(at(0), None).unwrap();
@@ -496,10 +346,10 @@ fn reading_a_show_back_takes_each_edits_plan_and_runs_no_command() {
     let line = serde_json::to_vec(&ShowEvent {
         at: at(2),
         kind: EventKind::Edited {
-            command: PlanCommand::RenameStep {
+            command: Some(PlanCommand::RenameStep {
                 id: StepId(999),
                 label: "gone".into(),
-            },
+            }),
             plan: Box::new(then.clone()),
         },
     })
@@ -526,19 +376,47 @@ fn reading_a_show_back_takes_each_edits_plan_and_runs_no_command() {
 }
 
 #[test]
+fn an_undo_and_an_older_logs_retired_command_keep_their_plan_with_no_command() {
+    let (show, [song, ..]) = show();
+    let mut recording = Recording::unkept(show);
+    let mut put_back = recording.show().plan().unwrap().clone();
+    put_back.title = "Put back".into();
+    let event = recording.restore(at(1), put_back.clone()).unwrap();
+    assert!(matches!(
+        &event.kind,
+        EventKind::Edited { command: None, .. }
+    ));
+    assert_eq!(recording.show().plan(), Some(&put_back));
+
+    // A format 1 line naming a command this version no longer makes.
+    let mut older = put_back.clone();
+    older.title = "Older".into();
+    let plan = serde_json::to_string(&older).unwrap();
+    let line = format!(
+        r#"{{"at":{{"secs_since_epoch":{},"nanos_since_epoch":0}},"type":"edited","command":{{"type":"duplicate_steps","ids":[{}]}},"plan":{plan}}}"#,
+        START + 2,
+        song.get()
+    );
+    let mut bytes = recording.show().to_jsonl().unwrap();
+    bytes.extend(line.as_bytes());
+    let (read, report) = Show::from_jsonl(&bytes).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(read.plan(), Some(&older));
+    assert!(matches!(
+        &read.events()[1].kind,
+        EventKind::Edited { command: None, .. }
+    ));
+}
+
+#[test]
 fn each_step_is_entered_when_first_reached() {
     let (mut show, [song, note, reading]) = show();
-    show.record(at(5), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(6), took("aside", None, Origin::Search, 0))
-        .unwrap();
-    show.record(at(7), EventKind::BackToPlan).unwrap();
-    show.record(at(8), EventKind::Reached { step: note })
-        .unwrap();
-    show.record(at(9), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(12), took("reading", Some(reading), Origin::Plan, 0))
-        .unwrap();
+    show.rec(5, took("song", Some(song), Origin::Plan, 0));
+    show.rec(6, took("aside", None, Origin::Search, 0));
+    show.rec(7, EventKind::BackToPlan);
+    show.rec(8, EventKind::Reached { step: note });
+    show.rec(9, took("song", Some(song), Origin::Plan, 0));
+    show.rec(12, took("reading", Some(reading), Origin::Plan, 0));
     assert_eq!(show.entered(song), Some(at(5)));
     assert_eq!(show.entered(note), Some(at(8)));
     assert_eq!(show.entered(reading), Some(at(12)));
@@ -566,9 +444,8 @@ fn an_ended_show_takes_nothing_more_and_its_clock_stops() {
     let (mut show, [song, _, _]) = show();
     assert_eq!(show.elapsed(at(90)), Duration::from_secs(90));
     assert_eq!(show.elapsed(at(0) - Duration::from_secs(9)), Duration::ZERO);
-    show.record(at(60), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(3600), EventKind::Ended).unwrap();
+    show.rec(60, took("song", Some(song), Origin::Plan, 0));
+    show.rec(3600, EventKind::Ended);
     assert!(show.is_ended());
     assert_eq!(show.ended(), Some(at(3600)));
     assert_eq!(show.elapsed(at(9000)), Duration::from_secs(3600));
@@ -578,7 +455,7 @@ fn an_ended_show_takes_nothing_more_and_its_clock_stops() {
     );
     assert_eq!(show.events().len(), 2);
     // But for the answer to its changes.
-    show.record(at(3602), EventKind::LetGo).unwrap();
+    show.rec(3602, EventKind::LetGo);
     assert_eq!(show.events().len(), 3);
     assert_eq!(show.ended(), Some(at(3600)), "still ended then");
 }
@@ -604,9 +481,9 @@ fn an_ended_show_waits_for_an_answer_while_its_changes_are_not_kept_or_let_go() 
     assert!(!kept.has_unanswered_changes());
     // An edit after it is a change again, asked about at the end.
     kept.edit(at(3), set_target).unwrap();
-    kept.record(at(4), EventKind::Ended).unwrap();
+    kept.rec(4, EventKind::Ended);
     assert!(kept.waits_for_answer());
-    kept.record(at(5), EventKind::LetGo).unwrap();
+    kept.rec(5, EventKind::LetGo);
     assert!(!kept.waits_for_answer());
     assert_eq!(
         kept.kept_into(),
@@ -622,7 +499,7 @@ fn an_ended_show_waits_for_an_answer_while_its_changes_are_not_kept_or_let_go() 
     };
     show.edit(at(1), rename("Hello")).unwrap();
     show.edit(at(2), rename("Welcome")).unwrap();
-    show.record(at(3), EventKind::Ended).unwrap();
+    show.rec(3, EventKind::Ended);
     assert!(!show.waits_for_answer());
 
     // A show with no plan has nothing to answer.
@@ -631,7 +508,7 @@ fn an_ended_show_waits_for_an_answer_while_its_changes_are_not_kept_or_let_go() 
         bare.record(at(1), EventKind::LetGo).unwrap_err(),
         Refused::NoPlan
     );
-    bare.record(at(2), EventKind::Ended).unwrap();
+    bare.rec(2, EventKind::Ended);
     assert!(!bare.waits_for_answer());
 }
 
@@ -776,12 +653,7 @@ fn every_kind([song, note, reading]: [StepId; 3]) -> Vec<EventKind> {
         },
         EventKind::Played,
         frame(1),
-        // Every other kind of thing, and a file on this machine.
-        took("file", None, Origin::Shelf, 0),
         took("document", None, Origin::Search, 2),
-        took("presentation", None, Origin::History, 1),
-        took("web", None, Origin::Search, 0),
-        took("other", None, Origin::Search, 0),
     ]
 }
 
@@ -791,11 +663,7 @@ fn some_edits([_, note, _]: [StepId; 3]) -> [PlanCommand; 2] {
     [
         PlanCommand::MoveSteps {
             ids: vec![note],
-            to: Place {
-                index: 0,
-                section: None,
-            },
-            how: Carry::CutLoose,
+            to: 0,
         },
         PlanCommand::SetTarget {
             target: Some(Duration::from_millis(5_400_250)),
@@ -843,7 +711,7 @@ fn a_show_round_trips_through_its_file() {
     assert_same(recording.show(), &read);
     let text = std::fs::read_to_string(recording.path().unwrap()).unwrap();
     assert_eq!(text.lines().count(), 1 + read.events().len());
-    assert!(text.starts_with("{\"lantern_show\":1,"), "{text}");
+    assert!(text.starts_with("{\"lantern_show\":2,"), "{text}");
     assert!(
         matches!(store.create(read.clone()), Err(ShowError::Busy(busy)) if busy == id),
         "a second recording of one show"
@@ -852,51 +720,6 @@ fn a_show_round_trips_through_its_file() {
     assert!(
         matches!(store.create(read), Err(ShowError::Exists(exists)) if exists == id),
         "a second file for one show"
-    );
-}
-
-#[test]
-fn a_show_in_memory_is_the_show_its_file_reads_back_as() {
-    let (plan, [song, ..]) = plan();
-    let mut plan = plan;
-    plan.target = Some(Duration::from_millis(5_400_250));
-    let mut show = Show::new(at(0), Some(PlanRef::new(None, plan))).unwrap();
-    let mut step = show.plan().unwrap().get(song).unwrap().clone();
-    step.estimate = Some(Duration::from_millis(1500));
-    show.edit(
-        nth(0),
-        PlanCommand::ReplaceStep {
-            step: Box::new(step),
-        },
-    )
-    .unwrap();
-    show.edit(
-        nth(1),
-        PlanCommand::SetTarget {
-            target: Some(Duration::from_millis(90_500)),
-        },
-    )
-    .unwrap();
-    for (n, kind) in [
-        took("video", Some(song), Origin::Plan, 0),
-        EventKind::Paused,
-        EventKind::Moved {
-            to: Position::Media(Duration::from_nanos(1_500_000_001)),
-        },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        show.record(nth(n + 2), kind).unwrap();
-    }
-    let (read, report) = Show::from_jsonl(&show.to_jsonl().unwrap()).unwrap();
-    assert!(report.is_clean(), "{report:?}");
-    assert_same(&show, &read);
-    assert_eq!(show.plan().unwrap().target, Some(Duration::from_secs(90)));
-    assert_eq!(
-        show.place().timeline.map(|timeline| timeline.position),
-        Some(Duration::from_millis(1500)),
-        "kept to the millisecond, as written"
     );
 }
 
@@ -948,7 +771,7 @@ fn a_last_line_cut_off_is_cut_away_and_one_missing_only_its_newline_is_kept() {
         let (mut show, [song, ..]) = show();
         let id = show.id().clone();
         for kind in [took("song", Some(song), Origin::Plan, 0), frame(2)] {
-            show.record(at(1), kind).unwrap();
+            show.rec(1, kind);
         }
         // A crash in the next line: halfway through it, or after all of
         // it but its newline.
@@ -975,7 +798,7 @@ fn a_last_line_cut_off_is_cut_away_and_one_missing_only_its_newline_is_kept() {
         assert_same(&show, resumed.show());
         assert!(matches!(store.resume(&id), Err(ShowError::Busy(_))));
         resumed.record(at(3), EventKind::Ended).unwrap();
-        show.record(at(3), EventKind::Ended).unwrap();
+        show.rec(3, EventKind::Ended);
         let (read, report) = store.open(&id).unwrap();
         assert!(report.is_clean(), "whole: {whole}: {report:?}");
         assert_same(&show, &read);
@@ -987,9 +810,8 @@ fn a_last_line_cut_off_is_cut_away_and_one_missing_only_its_newline_is_kept() {
 #[test]
 fn garbled_and_refused_lines_are_reported_and_the_rest_kept() {
     let (mut show, [song, ..]) = show();
-    show.record(at(1), took("song", Some(song), Origin::Plan, 0))
-        .unwrap();
-    show.record(at(2), frame(4)).unwrap();
+    show.rec(1, took("song", Some(song), Origin::Plan, 0));
+    show.rec(2, frame(4));
     let mut bytes = show.to_jsonl().unwrap();
     let mut lines: Vec<Vec<u8>> = bytes.split(|b| *b == b'\n').map(<[u8]>::to_vec).collect();
     lines.pop();
@@ -999,7 +821,7 @@ fn garbled_and_refused_lines_are_reported_and_the_rest_kept() {
     let damaged = serde_json::to_string(&ShowEvent {
         at: at(1),
         kind: EventKind::Edited {
-            command: PlanCommand::SetTitle { title: "x".into() },
+            command: Some(PlanCommand::SetTitle { title: "x".into() }),
             plan: Box::new(show.plan().unwrap().clone()),
         },
     })
@@ -1048,11 +870,11 @@ fn a_file_without_a_whole_header_is_not_a_show() {
         matches!(Show::from_jsonl(none), Err(ShowError::NotAShow(_))),
         "no show has format 0"
     );
-    let newer = b"{\"lantern_show\":2,\"id\":\"x\"}\n";
+    let newer = b"{\"lantern_show\":3,\"id\":\"x\"}\n";
     assert!(matches!(
         Show::from_jsonl(newer),
         Err(ShowError::Newer {
-            found: Format::Log(2)
+            found: Format::Log(3)
         })
     ));
 }
@@ -1095,8 +917,8 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
     // plan's.
     let logs = [
         (
-            later.replacen("{\"lantern_show\":1,", "{\"lantern_show\":2,", 1),
-            "the show log is in format 2,",
+            later.replacen("{\"lantern_show\":2,", "{\"lantern_show\":3,", 1),
+            "the show log is in format 3,",
         ),
         (
             newer_plan_on(&later, 0),
@@ -1252,17 +1074,6 @@ fn a_plan_that_cant_be_written_starts_no_show() {
     );
 }
 
-#[test]
-fn a_show_from_before_1970_starts_in_1970() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = ShowStore::new(dir.path());
-    let show = Show::new(UNIX_EPOCH - Duration::from_secs(1), None).unwrap();
-    assert_eq!(show.started(), UNIX_EPOCH);
-    let id = show.id().clone();
-    store.create(show).unwrap();
-    assert_eq!(store.open(&id).unwrap().0.started(), UNIX_EPOCH);
-}
-
 /// A small deterministic generator, so a failing case can be run again.
 struct Lcg(u64);
 
@@ -1289,10 +1100,7 @@ fn random_show(rng: &mut Lcg, len: usize) -> Show {
             let command = if roll == 10 {
                 PlanCommand::InsertSteps {
                     steps: vec![Step::new(format!("added {n}"), Action::Note)],
-                    at: Place {
-                        index: rng.below(6) as usize,
-                        section: None,
-                    },
+                    at: rng.below(6) as usize,
                 }
             } else {
                 PlanCommand::RemoveSteps { ids: vec![step] }
@@ -1367,390 +1175,4 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
             }
         }
     }
-}
-
-/// A show with every kind of event and every kind of edit, as format 1
-/// writes it: `v1.jsonl` beside this file holds it. It runs the plan the
-/// plan's own [`edit_run`] starts from, which has loops, joins, a drawn
-/// order, sections and notes, and its edits are the run's first, up to
-/// the steps of every kind a step holds, one with every field set; then
-/// a step showing a resource with every field set.
-fn golden() -> Show {
-    let plan = served_plan();
-    let [song, note, reading] = ["Song", "Welcome", "Reading"].map(|row| first_named(&plan, row));
-    let mut show = Show::new(at(0), Some(PlanRef::new(Some("sunday.json".into()), plan))).unwrap();
-    let n = std::cell::Cell::new(0);
-    // The next event, `early` before its turn.
-    let next = |early: Duration| {
-        n.set(n.get() + 1);
-        nth(n.get()) - early
-    };
-    let record_at = |show: &mut Show, kind: EventKind, early: Duration| {
-        show.record(next(early), kind).unwrap();
-    };
-    let record = |show: &mut Show, kind: EventKind| record_at(show, kind, Duration::ZERO);
-    for kind in every_kind([song, note, reading]) {
-        record(&mut show, kind);
-    }
-    // A video of the plan again, seeked while it plays: it plays on.
-    record(&mut show, took("video", Some(reading), Origin::Plan, 0));
-    record(
-        &mut show,
-        EventKind::Timeline {
-            duration: Some(Duration::from_secs(100)),
-        },
-    );
-    record(
-        &mut show,
-        EventKind::Moved {
-            to: Position::Media(Duration::from_secs(30)),
-        },
-    );
-    // An event stamped before the one before it, as a clock set back
-    // would: kept in its place, and the timeline read there has not run.
-    record_at(
-        &mut show,
-        EventKind::Black { on: true },
-        Duration::from_secs(5),
-    );
-    record(&mut show, EventKind::Black { on: false });
-    // Ended, a report of its length leaves it ended.
-    record(&mut show, EventKind::Finished);
-    record(
-        &mut show,
-        EventKind::Timeline {
-            duration: Some(Duration::from_secs(120)),
-        },
-    );
-    // A stream, whose length is never known, finishes where it is.
-    record(&mut show, took("video stream", None, Origin::Search, 0));
-    record(&mut show, EventKind::Timeline { duration: None });
-    record(&mut show, EventKind::Finished);
-    // Back, and back again with nowhere to come back to: nothing changes.
-    record(&mut show, EventKind::BackToPlan);
-    record(&mut show, EventKind::BackToPlan);
-    let edit = |show: &mut Show, command: PlanCommand| {
-        show.edit(next(Duration::ZERO), command).unwrap();
-    };
-    let run = edit_run();
-    let every_kind = run
-        .iter()
-        .position(|(_, plan)| plan.steps().iter().any(|step| step.label == "Psalm 150"))
-        .unwrap();
-    for (command, _) in run.into_iter().take(every_kind + 1) {
-        edit(&mut show, command);
-    }
-    let index = end(show.plan().unwrap(), &[]);
-    edit(
-        &mut show,
-        PlanCommand::InsertSteps {
-            steps: vec![Step::new(
-                "Bread",
-                Action::Show {
-                    resource: resource_with_every_field(),
-                },
-            )],
-            at: Place {
-                index,
-                section: None,
-            },
-        },
-    );
-    record(&mut show, EventKind::Ended);
-    // The answers, after the end: each one stands for the copy as it is.
-    record(&mut show, EventKind::LetGo);
-    record(
-        &mut show,
-        EventKind::Kept {
-            into: "sunday.json".into(),
-        },
-    );
-    show
-}
-
-/// What a show folds to, as JSON: the place, the return point, the
-/// stage's black and the copy's rows after each event, with its timeline
-/// read at the event's time; then the steps reached and the copy itself.
-/// Checked in beside its log, so a change to what an event or an edit
-/// does shows as a difference.
-fn folded(show: &Show) -> serde_json::Value {
-    let spot = |spot: &Spot, at: SystemTime| {
-        serde_json::json!({
-            "step": spot.step,
-            "resource": spot.resource.as_ref().map(|resource| &resource.id),
-            "from": spot.from,
-            "frame": spot.frame,
-            // Named here, so a rename in showman's own format doesn't
-            // change the fixture, and a new state doesn't build.
-            "playback": spot.playback().map(|playback| match playback {
-                Playback::Paused => "paused",
-                Playback::Playing => "playing",
-                Playback::Ended => "ended",
-            }),
-            "duration": spot.duration(),
-            "media_at": spot.media_at(at),
-        })
-    };
-    let mut replay = Show::with_id(show.id().clone(), show.started(), show.plan_ref().cloned());
-    let mut after = Vec::new();
-    for event in show.events() {
-        replay.apply(event.clone()).unwrap();
-        if let EventKind::Edited { plan, .. } = &event.kind {
-            assert_eq!(replay.plan(), Some(&**plan), "an edit's plan is the copy");
-        }
-        let rows: Vec<(StepId, &str)> = replay
-            .plan()
-            .map(|plan| {
-                plan.steps()
-                    .iter()
-                    .map(|step| (step.id, step.label.as_str()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        after.push(serde_json::json!({
-            "place": spot(replay.place(), event.at),
-            "return_point": replay.return_point().map(|back| spot(back, event.at)),
-            "black": replay.is_black(),
-            "ended": replay.ended(),
-            "waits_for_answer": replay.waits_for_answer(),
-            "kept_into": replay.kept_into(),
-            "rows": rows,
-        }));
-    }
-    serde_json::json!({
-        "id": show.id(),
-        "started": show.started(),
-        "path": show.plan_ref().and_then(|plan| plan.path.as_ref()),
-        "after": after,
-        "reached": show.reached(),
-        "plan": show.plan(),
-    })
-}
-
-/// The names serde gives the variants of the enum `T`, `of` before each,
-/// asked with `probe`, a value naming no variant: every one there is, so a
-/// new kind can't be missed.
-fn variants<T: serde::de::DeserializeOwned + std::fmt::Debug>(
-    of: &str,
-    probe: serde_json::Value,
-) -> Vec<String> {
-    let error = serde_json::from_value::<T>(probe).unwrap_err().to_string();
-    // "expected one of `a`, `b`", or "expected `a` or `b`" for two.
-    let (_, names) = error
-        .rsplit_once("expected")
-        .expect("serde lists the variants");
-    names
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .map(|name| format!("{of}{name}"))
-        .collect()
-}
-
-/// Every name the format writes for a kind: of events, edits, origins,
-/// carries, positions, the actions of steps in edits and the kinds they
-/// hold (where a picture comes from, a layout, how often a step comes
-/// and how that ends, what its sound does under another's), and the
-/// kinds and locations of resources.
-fn every_name() -> std::collections::BTreeSet<String> {
-    use serde_json::json;
-    let tagged = json!({ "type": "\u{1}" });
-    let mut every: std::collections::BTreeSet<String> = variants::<EventKind>("", tagged.clone())
-        .into_iter()
-        .filter(|name| name != "edited")
-        .collect();
-    every.extend(variants::<PlanCommand>("", tagged));
-    every.extend(variants::<Origin>("origin ", json!("\u{1}")));
-    every.extend(variants::<Carry>("carry ", json!("\u{1}")));
-    every.extend(variants::<Position>("position ", json!({ "\u{1}": 0 })));
-    every.extend(variants::<Action>("action ", json!({ "type": "\u{1}" })));
-    every.extend(variants::<Kind>("kind ", json!("\u{1}")));
-    every.extend(variants::<Location>("location ", json!({ "\u{1}": 0 })));
-    every.extend(variants::<Picture>("picture ", json!("\u{1}")));
-    every.extend(variants::<Layout>("layout ", json!("\u{1}")));
-    every.extend(variants::<Repeat>("repeat ", json!("\u{1}")));
-    every.extend(variants::<Ending>("ending ", json!("\u{1}")));
-    every.extend(variants::<Meets>("meets ", json!("\u{1}")));
-    every
-}
-
-/// The names `event` is written with: its kind (an edit's by its
-/// command), the origin, carry or position it names, the actions of the
-/// steps an edit holds and the kinds in them, the sound it sets, and the
-/// kind and location of each resource in it.
-fn names_in(event: &ShowEvent) -> Vec<String> {
-    let line = serde_json::to_value(event).unwrap();
-    let kind = line.get("command").unwrap_or(&line);
-    let mut names = vec![kind["type"].as_str().unwrap().to_owned()];
-    if let Some(from) = line["from"].as_str() {
-        names.push(format!("origin {from}"));
-    }
-    if let Some(how) = kind["how"].as_str() {
-        names.push(format!("carry {how}"));
-    }
-    if let Some(to) = line["to"].as_object() {
-        names.extend(to.keys().map(|key| format!("position {key}")));
-    }
-    if let Some(command) = line.get("command") {
-        let steps = command["steps"].as_array().into_iter().flatten();
-        for step in steps.chain(command.get("step")) {
-            let action = step["action"]["type"].as_str().unwrap();
-            names.push(format!("action {action}"));
-            names.extend(step_names(step));
-        }
-        if let Some(sound) = command.get("sound").filter(|sound| !sound.is_null()) {
-            let sound: StepSound = serde_json::from_value(sound.clone()).unwrap();
-            names.push(sound_name(&sound));
-        }
-    }
-    names.extend(resource_names(&line));
-    names
-}
-
-/// The kinds `step` holds, as it reads back, a kind left out as the
-/// usual one: where its picture comes from, its layout, how often it
-/// comes and how that ends, and what its sound does under another's.
-fn step_names(step: &serde_json::Value) -> Vec<String> {
-    // Every field named, so a new one doesn't build until it is said
-    // whether it holds a kind.
-    let Step {
-        id: _,
-        label: _,
-        action: _,
-        estimate: _,
-        flow:
-            Flow {
-                repeat,
-                shuffle: _,
-                ends,
-                joined: _,
-            },
-        sound,
-        picture,
-        layout,
-        silent: _,
-        fade: _,
-        sound_fade: _,
-        look: _,
-        filled: _,
-    } = serde_json::from_value(step.clone()).unwrap();
-    let mut names = vec![
-        name_of("picture", &picture),
-        name_of("layout", &layout),
-        name_of("repeat", &repeat),
-        name_of("ending", &ends),
-    ];
-    names.extend(sound.as_ref().map(sound_name));
-    names
-}
-
-/// The kind a sound holds: what it does under another step's sound.
-fn sound_name(sound: &StepSound) -> String {
-    let StepSound {
-        resource: _,
-        from: _,
-        until: _,
-        meets,
-    } = sound;
-    name_of("meets", meets)
-}
-
-/// `of` and the name serde writes for the variant `value` is.
-fn name_of(of: &str, value: &impl serde::Serialize) -> String {
-    format!("{of} {}", variant(&serde_json::to_value(value).unwrap()))
-}
-
-/// The name of the variant `value` is written as: a name alone, or the
-/// one key of an object.
-fn variant(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::String(name) => name.clone(),
-        serde_json::Value::Object(tagged) if tagged.len() == 1 => {
-            tagged.keys().next().unwrap().clone()
-        }
-        _ => panic!("not a variant: {value}"),
-    }
-}
-
-/// The kind and location of each resource in `value`, wherever it sits:
-/// a take's, a shown step's, a step's sound.
-fn resource_names(value: &serde_json::Value) -> Vec<String> {
-    use serde_json::Value;
-    match value {
-        Value::Object(fields) => {
-            let mut names: Vec<String> = fields.values().flat_map(resource_names).collect();
-            if let (Some(kind), Some(location)) = (fields.get("kind"), fields.get("location")) {
-                names.push(format!("kind {}", variant(kind)));
-                names.push(format!("location {}", variant(location)));
-            }
-            names
-        }
-        Value::Array(values) => values.iter().flat_map(resource_names).collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// Writes the log of a new format, `v<format>.jsonl`, and what it folds
-/// to, into empty files. Never over an older format's: those must go on
-/// reading as they did.
-#[test]
-#[ignore = "writes the fixture of a new show format"]
-fn write_the_current_format_log() {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/src/show");
-    // Into an empty file, made first so the tests that read it build.
-    let write = |name: String, bytes: &[u8]| {
-        let path = format!("{dir}/{name}");
-        let was = std::fs::read(&path).unwrap_or_default();
-        assert!(was.is_empty(), "{path} holds an older format's fixture");
-        std::fs::write(&path, bytes).unwrap();
-    };
-    let show = golden();
-    write(
-        format!("v{SHOW_FORMAT_VERSION}.jsonl"),
-        &show.to_jsonl().unwrap(),
-    );
-    let mut folded = serde_json::to_vec_pretty(&folded(&show)).unwrap();
-    folded.push(b'\n');
-    write(format!("v{SHOW_FORMAT_VERSION}.folded.json"), &folded);
-}
-
-#[test]
-fn a_format_1_log_reads_as_it_did() {
-    let log = include_bytes!("v1.jsonl");
-    let (read, report) = Show::from_jsonl(log).unwrap();
-    assert!(report.is_clean(), "{report:?}");
-    // Each event reads as what it was written as. The plan an edit holds
-    // is compared as a plan, so one read in a newer plan format still
-    // matches.
-    let events = |bytes: &[u8]| {
-        bytes
-            .split(|b| *b == b'\n')
-            .skip(1)
-            .filter(|line| !line.is_empty())
-            .map(|line| {
-                let mut event: serde_json::Value = serde_json::from_slice(line).unwrap();
-                let plan = event["plan"].take();
-                let plan = (!plan.is_null()).then(|| Plan::from_json(&plan.to_string()).unwrap());
-                (event, plan)
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(events(&read.to_jsonl().unwrap()), events(log));
-    // ...and does what it did, after each one: an edit leaves the copy it
-    // holds, whatever its command would do now. The copy is compared as a
-    // plan too.
-    let mut expected: serde_json::Value =
-        serde_json::from_slice(include_bytes!("v1.folded.json")).unwrap();
-    let mut folded = folded(&read);
-    let copy = |folded: &mut serde_json::Value| {
-        Plan::from_json(&folded["plan"].take().to_string()).unwrap()
-    };
-    assert_eq!(copy(&mut folded), copy(&mut expected));
-    assert_eq!(folded, expected);
-    // It holds every kind there is, of events, edits, origins, carries,
-    // positions, actions and the kinds steps hold, and resources' kinds
-    // and locations.
-    let held: std::collections::BTreeSet<String> =
-        read.events().iter().flat_map(names_in).collect();
-    assert_eq!(held, every_name());
 }

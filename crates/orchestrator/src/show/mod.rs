@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Plan, PlanCommand, PlanCommandError, StepId};
 
+pub(crate) use file::sync_dir;
 pub use file::{BadLine, Format, Listed, ReadReport, Recording, ShowEntry, ShowError, ShowStore};
 
 /// The version of the show file format this build writes, and the newest
@@ -21,9 +22,13 @@ pub use file::{BadLine, Format, Listed, ReadReport, Recording, ShowEntry, ShowEr
 /// steps and resources they hold included, makes it a new one. A change to
 /// what a command does to a plan doesn't: an edit's line holds the plan it
 /// made, and reading it back never runs the command again. Each plan in a
-/// log is read as a plan file is, upgraded and settled, under the plan's
-/// own `schema_version`. See ADR 11 in `ARCHITECTURE.md`.
-pub const SHOW_FORMAT_VERSION: u32 = 1;
+/// log is read as a plan file is, under the plan's own `schema_version`.
+/// See ADR 11 in `ARCHITECTURE.md`.
+///
+/// Format 2 places steps by row alone, as sections are flat. A format 1
+/// log still reads: an edit whose command this version no longer makes
+/// keeps the plan it made, and no command.
+pub const SHOW_FORMAT_VERSION: u32 = 2;
 
 /// The last moment a [`ShowId`] can name: 9999-12-31 23:59:59 UTC.
 const LAST: Duration = Duration::from_secs(253_402_300_799);
@@ -161,6 +166,13 @@ mod snapshot {
     }
 }
 
+/// A command as an edit's line holds it: `None` for one this version
+/// doesn't make, so the edit's plan is still read.
+fn known_command<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PlanCommand>, D::Error> {
+    let saved = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(saved).ok())
+}
+
 /// A point on a timeline, written in whole milliseconds, as the stage
 /// writes its scenes' positions.
 mod millis {
@@ -222,6 +234,7 @@ pub enum Position {
 /// What happened, in a [`ShowEvent`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum EventKind {
     /// `resource` went on stage, at `frame`. Audio and video go on
     /// playing from the start, as the stage plays them.
@@ -288,11 +301,19 @@ pub enum EventKind {
     /// left ([`Show::return_point`]).
     BackToPlan,
     /// The service's copy of the plan was changed. Recorded only with
-    /// [`Recording::edit`], which works out `plan` from the command.
+    /// [`Recording::edit`], which works out `plan` from the command, or
+    /// [`Recording::restore`], for an undo or a redo.
     Edited {
         /// The change, kept for the show's history and to name it, as for
-        /// undo. Reading the show back never runs it again.
-        command: PlanCommand,
+        /// undo. Reading the show back never runs it again. `None` for an
+        /// undo or a redo, which put back a plan kept, and for a command
+        /// this version no longer makes, read from an older log.
+        #[serde(
+            default,
+            deserialize_with = "known_command",
+            skip_serializing_if = "Option::is_none"
+        )]
+        command: Option<PlanCommand>,
         /// The copy as the change left it. It becomes the copy as it is,
         /// so what an old log's edits made never depends on what commands
         /// do now. Read back the way a plan file is, as the header's
@@ -527,9 +548,7 @@ struct Prepared {
 /// when each step was reached, what was shown ([`takes`](Self::takes)),
 /// and the service's own copy of its plan ([`plan`](Self::plan)) are all
 /// worked out from the log, so a log read back after a crash gives them
-/// all again. Not in it yet: how many times each loop has gone round, and
-/// what drawn orders are drawn from; a [`Session`](crate::Session) still
-/// keeps those.
+/// all again.
 ///
 /// The copy is the plan as it was at the start, or as the last
 /// [`EventKind::Edited`] left it: each edit holds the copy it made, so
@@ -664,6 +683,19 @@ impl Show {
         }
         let mut plan = self.copy.clone().ok_or(Refused::NoPlan)?;
         plan.apply_command(command.clone())?;
+        self.prepare_change(at, Some(command), plan)
+    }
+
+    /// The copy becoming `plan` at `at`, made ready to keep: an edit named
+    /// by `command`, or with none an undo or a redo putting back a plan
+    /// kept. Refused where the show has ended or runs no plan. Changes
+    /// nothing.
+    fn prepare_change(
+        &self,
+        at: SystemTime,
+        command: Option<PlanCommand>,
+        plan: Plan,
+    ) -> Result<Prepared, Refused> {
         let plan = Box::new(plan);
         self.ready(ShowEvent {
             at,

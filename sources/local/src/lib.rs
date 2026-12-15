@@ -17,7 +17,7 @@
 //! names file, which gives each a title to show and to search by: see
 //! [`Folder::named_by`].
 //!
-//! Hidden files and folders (starting with `.`) are skipped unless enabled.
+//! Hidden files and folders (starting with `.`) are skipped.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -35,22 +35,16 @@ pub struct Folder {
     pub path: PathBuf,
     /// Display name. Defaults to the folder's own name.
     pub label: Option<String>,
-    /// Whether to descend into sub-folders (default: yes).
-    pub recursive: bool,
-    /// Only index these kinds. Empty means every kind recognized.
-    pub kinds: Vec<Kind>,
     /// A file with titles for the folder's files: see [`Folder::named_by`].
     pub names: Option<PathBuf>,
 }
 
 impl Folder {
-    /// A recursive folder, all kinds.
+    /// The folder at `path`, sub-folders and all.
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
             label: None,
-            recursive: true,
-            kinds: Vec::new(),
             names: None,
         }
     }
@@ -80,18 +74,6 @@ impl Folder {
         self
     }
 
-    /// Don't descend into sub-folders.
-    pub fn flat(mut self) -> Self {
-        self.recursive = false;
-        self
-    }
-
-    /// Only index `kind` (can be called several times).
-    pub fn only(mut self, kind: Kind) -> Self {
-        self.kinds.push(kind);
-        self
-    }
-
     fn display_label(&self) -> String {
         self.label.clone().unwrap_or_else(|| {
             self.path.file_name().map_or_else(
@@ -108,7 +90,6 @@ pub struct LocalSource {
     id: SourceId,
     name: String,
     folders: Vec<Folder>,
-    include_hidden: bool,
     /// Its own bang, besides the `!f` every local source answers.
     bang: Option<String>,
 }
@@ -120,7 +101,6 @@ impl LocalSource {
             id,
             name: name.into(),
             folders: Vec::new(),
-            include_hidden: false,
             bang: None,
         }
     }
@@ -137,24 +117,16 @@ impl LocalSource {
         self
     }
 
-    /// Whether to index hidden files and folders.
-    pub fn include_hidden(mut self, include: bool) -> Self {
-        self.include_hidden = include;
-        self
-    }
-
     /// The configured folders.
     pub fn folders(&self) -> &[Folder] {
         &self.folders
     }
 
     fn scan_folder(&self, folder: &Folder, out: &mut Vec<Resource>) {
-        let depth = if folder.recursive { usize::MAX } else { 1 };
         let walker = WalkDir::new(&folder.path)
             .follow_links(true)
-            .max_depth(depth)
             .into_iter()
-            .filter_entry(|e| self.include_hidden || e.depth() == 0 || !is_hidden(e.file_name()));
+            .filter_entry(|e| e.depth() == 0 || !is_hidden(e.file_name()));
         let names = folder
             .names
             .as_deref()
@@ -178,9 +150,6 @@ impl LocalSource {
         let path = entry.path();
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
         let kind = Kind::from_extension(&extension)?;
-        if !folder.kinds.is_empty() && !folder.kinds.contains(&kind) {
-            return None;
-        }
 
         let within =
             FolderPath::new(folder.display_label()).join(relative_parents(&folder.path, path));
@@ -351,19 +320,6 @@ mod tests {
     }
 
     #[test]
-    fn flat_labeled_and_filtered_folders() {
-        let dir = tree();
-        let folder = Folder::new(dir.path().join("Music"))
-            .flat()
-            .labeled("Música")
-            .only(Kind::Audio);
-        let items = source([folder]).scan().unwrap();
-        assert_eq!(titles(items.clone()), ["intro"]);
-        assert_eq!(items[0].subtitle.as_deref(), Some("Música"));
-        assert_eq!(items[0].folder, Some(FolderPath::new("Música")));
-    }
-
-    #[test]
     fn every_file_records_its_folder() {
         let dir = tree();
         let deep = dir.path().join("Music/Hymns/Kids");
@@ -430,16 +386,6 @@ mod tests {
         let folder = Folder::new(dir.path().join("Music")).named_by(dir.path().join("gone.tsv"));
         let items = source([folder]).scan().unwrap();
         assert_eq!(titles(items), ["Santo santo santo", "cover", "intro"]);
-    }
-
-    #[test]
-    fn hidden_files_can_be_included() {
-        let dir = tree();
-        let items = source([Folder::new(dir.path().join("Music")).only(Kind::Audio)])
-            .include_hidden(true)
-            .scan()
-            .unwrap();
-        assert_eq!(items.len(), 3);
     }
 
     #[test]

@@ -5,11 +5,6 @@ use lantern_resource::{Query, Resource};
 use lantern_showman::{FadeTime, Layout, LookChange};
 use serde::{Deserialize, Serialize};
 
-use super::Flow;
-#[cfg(doc)]
-use super::{COLORS, DEEPEST, Plan, Span};
-use crate::timing::TimeOfDay;
-
 /// Identifies a step within its plan. Stays the same when steps are reordered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -58,40 +53,14 @@ pub enum Action {
     Blank,
     /// A reminder for the operator only. Leaves the stage as it is.
     Note,
-    /// Starts a section: the steps after it, up to the next section or
-    /// to its own end, are one part of the service, such as the music or
-    /// the sermon. Stepping through the plan passes over it. A section is
-    /// a name over some steps, with a time and what its steps do unless
-    /// they say: how the plan moves is not its to say, but a [`Span`]'s.
+    /// Starts a section: the steps after it, up to the next section, are
+    /// one part of the service, such as the music or the sermon. Stepping
+    /// through the plan passes over it.
     Section {
         /// How long the section should take.
         #[serde(default, with = "seconds", skip_serializing_if = "Option::is_none")]
         budget: Option<Duration>,
-        /// How far in it sits: 0 is a part of the plan, 1 a part of the
-        /// section before it that sits less far in, and so on to
-        /// [`DEEPEST`]. A section holds what follows it, up to the next
-        /// section no further in than itself, or to its `last`.
-        #[serde(default, skip_serializing_if = "is_zero")]
-        depth: u8,
-        /// The last row it holds, when it ends before the next section
-        /// no further in than itself: what follows is back in whatever
-        /// holds it. Its own heading for a section that holds nothing.
-        /// Without one it runs to that next section, or until what holds
-        /// it ends. See [`Plan::reach_section`].
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        last: Option<StepId>,
-        /// The time of day it should be over by, such as 11:45.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        done_by: Option<TimeOfDay>,
-        /// Which of the [`COLORS`] it is told apart by. Without one it
-        /// takes one by where it is: see [`Plan::section_colors`].
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        color: Option<u8>,
     },
-}
-
-fn is_zero(depth: &u8) -> bool {
-    *depth == 0
 }
 
 /// A sound that plays with a step, over what the step shows: music under
@@ -249,11 +218,13 @@ pub struct Step {
     /// How long the operator says the step takes, over any guess.
     #[serde(default, with = "seconds", skip_serializing_if = "Option::is_none")]
     pub estimate: Option<Duration>,
-    /// How many times the step comes, by itself. A section's heading
-    /// has none: what a section holds comes again, or in a drawn order,
-    /// by a [`Span`] attached to it. Set either with [`Plan::set_flow`].
-    #[serde(default, skip_serializing_if = "Flow::is_usual")]
-    pub flow: Flow,
+    /// Notes for the operator, shown beside the step.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notes: String,
+    /// When it is done (its time up, its video or sound ended), the plan
+    /// goes on to the next step by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub goes_on: bool,
     /// A sound that plays with the step. Only a step that shows something
     /// still (slides, a passage, a picture, pages) plays one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -276,13 +247,10 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound_fade: Option<Fade>,
     /// What this step changes of the look it is given, or for a section
-    /// what it changes for everything in it. See [`Plan::look_at`].
+    /// what it changes for everything in it. See
+    /// [`Plan::look_at`](super::Plan::look_at).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<LookChange>,
-    /// It was put here to fill a section, not picked by hand. An app
-    /// that keeps what the operator usually uses leaves it out.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub filled: bool,
 }
 
 impl Step {
@@ -296,7 +264,8 @@ impl Step {
             label: label.into(),
             action,
             estimate: None,
-            flow: Flow::default(),
+            notes: String::new(),
+            goes_on: false,
             sound: None,
             picture: Picture::Own,
             silent: false,
@@ -304,7 +273,6 @@ impl Step {
             sound_fade: None,
             layout: Layout::One,
             look: None,
-            filled: false,
         }
     }
 
@@ -326,55 +294,6 @@ impl Step {
             Picture::File(file) => file.shows_same(seen),
             Picture::Keep => true,
             Picture::Black => false,
-        }
-    }
-
-    /// How far in this section sits; `None` for a step that isn't one.
-    pub fn depth(&self) -> Option<u8> {
-        match self.action {
-            Action::Section { depth, .. } => Some(depth),
-            _ => None,
-        }
-    }
-
-    /// The last row this section was given to hold, for one that ends
-    /// before the next section; `None` for a step that isn't one.
-    pub fn last(&self) -> Option<StepId> {
-        match self.action {
-            Action::Section { last, .. } => last,
-            _ => None,
-        }
-    }
-
-    /// The time of day this section should be over by; `None` for a step
-    /// that isn't one.
-    pub fn done_by(&self) -> Option<TimeOfDay> {
-        match self.action {
-            Action::Section { done_by, .. } => done_by,
-            _ => None,
-        }
-    }
-
-    /// The colour this section was given; `None` for one that takes one
-    /// by where it is, and for a step.
-    pub fn color(&self) -> Option<u8> {
-        match self.action {
-            Action::Section { color, .. } => color,
-            _ => None,
-        }
-    }
-
-    /// Gives this section its last row, or none; nothing for a step.
-    pub(super) fn set_last(&mut self, to: Option<StepId>) {
-        if let Action::Section { last, .. } = &mut self.action {
-            *last = to;
-        }
-    }
-
-    /// Sets how far in this section sits; nothing for a step.
-    pub(super) fn set_depth(&mut self, to: u8) {
-        if let Action::Section { depth, .. } = &mut self.action {
-            *depth = to;
         }
     }
 }
