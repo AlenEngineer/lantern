@@ -42,23 +42,28 @@ struct Doc {
 struct Segment {
     docs: Vec<Doc>,
     /// Each term's docs, with the weight of the field it was found in.
-    terms: BTreeMap<String, Vec<(DocId, u8)>>,
+    terms: BTreeMap<String, Box<[(DocId, u8)]>>,
 }
 
 impl Segment {
-    fn new(resources: impl Iterator<Item = Resource>) -> Self {
+    fn new(resources: impl ExactSizeIterator<Item = Resource>) -> Self {
         let mut terms: BTreeMap<String, Vec<(DocId, u8)>> = BTreeMap::new();
-        let docs = (0..)
-            .zip(resources)
-            .map(|(doc, resource)| {
-                for (term, weight) in field_terms(&resource) {
-                    terms.entry(term).or_default().push((doc, weight));
-                }
-                Doc {
-                    title_key: tokens(&resource.title).join(" "),
-                    resource: Arc::new(resource),
-                }
-            })
+        let mut docs = Vec::with_capacity(resources.len());
+        let mut scratch: HashMap<String, u8> = HashMap::new();
+        for (doc, resource) in (0..).zip(resources) {
+            scratch.clear();
+            collect_field_terms(&resource, &mut scratch);
+            for (term, weight) in scratch.drain() {
+                terms.entry(term).or_default().push((doc, weight));
+            }
+            docs.push(Doc {
+                title_key: tokens(&resource.title).join(" "),
+                resource: Arc::new(resource),
+            });
+        }
+        let terms = terms
+            .into_iter()
+            .map(|(term, postings)| (term, postings.into_boxed_slice()))
             .collect();
         Self { docs, terms }
     }
@@ -123,8 +128,11 @@ impl Index {
         let words = tokens(&query.text);
         let segments: Vec<&Segment> = self.segments.values().collect();
 
-        let candidates: Vec<(&Doc, f32)> = if words.is_empty() {
-            self.docs().map(|doc| (doc, 0.0)).collect()
+        let mut ranked: Vec<(f32, &Doc)> = if words.is_empty() {
+            self.docs()
+                .filter(|doc| query.accepts(&doc.resource))
+                .map(|doc| (0.0, doc))
+                .collect()
         } else {
             let mut acc: Option<HashMap<DocRef, f32>> = None;
             for word in &words {
@@ -141,31 +149,25 @@ impl Index {
                 }
                 acc = Some(merged);
             }
+            let phrase = words.join(" ");
             acc.unwrap_or_default()
                 .into_iter()
-                .map(|((segment, doc), score)| (&segments[segment].docs[doc as usize], score))
+                .filter_map(|((segment, doc), score)| {
+                    let doc = &segments[segment].docs[doc as usize];
+                    if !query.accepts(&doc.resource) {
+                        return None;
+                    }
+                    let bonus = if starts_with_words(&doc.title_key, &words) {
+                        TITLE_PREFIX_BONUS
+                    } else if doc.title_key.contains(&phrase) {
+                        TITLE_PHRASE_BONUS
+                    } else {
+                        0.0
+                    };
+                    Some((score + bonus, doc))
+                })
                 .collect()
         };
-
-        let phrase = words.join(" ");
-        let mut ranked: Vec<(f32, &Doc)> = candidates
-            .into_iter()
-            .filter_map(|(doc, score)| {
-                if !query.accepts(&doc.resource) {
-                    return None;
-                }
-                let bonus = if phrase.is_empty() {
-                    0.0
-                } else if starts_with_words(&doc.title_key, &words) {
-                    TITLE_PREFIX_BONUS
-                } else if doc.title_key.contains(&phrase) {
-                    TITLE_PHRASE_BONUS
-                } else {
-                    0.0
-                };
-                Some((score + bonus, doc))
-            })
-            .collect();
 
         ranked.sort_by(|a, b| {
             b.0.total_cmp(&a.0)
@@ -262,12 +264,15 @@ fn match_word(segments: &[&Segment], word: &str) -> HashMap<DocRef, f32> {
     }
 
     // Only pay for a full scan when no source matched properly.
-    if best.is_empty() && word.chars().count() >= FUZZY_MIN_CHARS {
-        for (n, segment) in segments.iter().enumerate() {
-            for (term, postings) in &segment.terms {
-                if fuzzy(word, term) {
-                    for &(doc, weight) in postings {
-                        bump(&mut best, (n, doc), FUZZY * f32::from(weight));
+    if best.is_empty() {
+        let word_chars: Vec<char> = word.chars().collect();
+        if word_chars.len() >= FUZZY_MIN_CHARS {
+            for (n, segment) in segments.iter().enumerate() {
+                for (term, postings) in &segment.terms {
+                    if fuzzy(&word_chars, term) {
+                        for &(doc, weight) in postings {
+                            bump(&mut best, (n, doc), FUZZY * f32::from(weight));
+                        }
                     }
                 }
             }
@@ -292,7 +297,7 @@ fn bump(best: &mut HashMap<DocRef, f32>, doc: DocRef, score: f32) {
 }
 
 /// Every searchable term of a resource with the weight of the best field it appears in.
-fn field_terms(resource: &Resource) -> HashMap<String, u8> {
+fn collect_field_terms(resource: &Resource, out: &mut HashMap<String, u8>) {
     fn add(out: &mut HashMap<String, u8>, text: &str, weight: u8) {
         for term in tokens(text) {
             let entry = out.entry(term).or_insert(0);
@@ -300,62 +305,76 @@ fn field_terms(resource: &Resource) -> HashMap<String, u8> {
         }
     }
 
-    let mut out = HashMap::new();
-    add(&mut out, &resource.title, TITLE);
+    add(out, &resource.title, TITLE);
     if let Some(subtitle) = &resource.subtitle {
-        add(&mut out, subtitle, LABEL);
+        add(out, subtitle, LABEL);
     }
     for tag in &resource.tags {
-        add(&mut out, tag, LABEL);
+        add(out, tag, LABEL);
     }
     for name in resource.folder.iter().flat_map(FolderPath::segments) {
-        add(&mut out, name, LABEL);
+        add(out, name, LABEL);
     }
     if let Location::Inline(body) = &resource.location {
-        add(&mut out, body, BODY);
+        add(out, body, BODY);
     }
-    out
 }
 
 /// Whether `word` is one typo away from `term`, or from the beginning of
 /// `term` (the operator may still be typing).
-fn fuzzy(word: &str, term: &str) -> bool {
+fn fuzzy(word: &[char], term: &str) -> bool {
     if within_one_edit(word, term) {
         return true;
     }
-    let n = word.chars().count();
-    let prefix_end = term.char_indices().nth(n).map_or(term.len(), |(i, _)| i);
-    prefix_end < term.len() && within_one_edit(word, &term[..prefix_end])
+    let Some((prefix_end, _)) = term.char_indices().nth(word.len()) else {
+        return false;
+    };
+    within_one_edit(word, &term[..prefix_end])
 }
 
 /// One insertion, deletion, substitution or swap of adjacent letters.
-fn within_one_edit(a: &str, b: &str) -> bool {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let (short, long) = if a.len() <= b.len() {
-        (&a, &b)
-    } else {
-        (&b, &a)
-    };
-    match long.len() - short.len() {
-        0 => {
-            let diffs: Vec<usize> = (0..short.len()).filter(|&i| short[i] != long[i]).collect();
-            match diffs.as_slice() {
-                [] | [_] => true,
-                [i, j] => *j == i + 1 && short[*i] == long[*j] && short[*j] == long[*i],
-                _ => false,
-            }
-        }
-        1 => {
-            let same = short
-                .iter()
-                .zip(long.iter())
-                .take_while(|(x, y)| x == y)
-                .count();
-            short[same..] == long[same + 1..]
-        }
-        _ => false,
+/// Zero-allocation: compares `word` against `term.chars()` directly.
+fn within_one_edit(word: &[char], term: &str) -> bool {
+    if term.len() + 1 < word.len() || term.len() > (word.len() + 1) * 4 {
+        return false;
     }
+    let term_len = term.chars().count();
+    if word.len().abs_diff(term_len) > 1 {
+        return false;
+    }
+    let mut b = term.chars();
+    let mut i = 0;
+    while i < word.len() {
+        let Some(bc) = b.next() else {
+            return i + 1 == word.len();
+        };
+        if word[i] == bc {
+            i += 1;
+            continue;
+        }
+        return match word.len().cmp(&term_len) {
+            std::cmp::Ordering::Equal => {
+                let mut rest_a = word[i + 1..].iter().copied();
+                let mut rest_b = b;
+                let Some(next_a) = rest_a.next() else {
+                    return true;
+                };
+                let Some(next_b) = rest_b.next() else {
+                    return false;
+                };
+                if next_a == next_b {
+                    rest_a.eq(rest_b)
+                } else {
+                    next_a == bc && next_b == word[i] && rest_a.eq(rest_b)
+                }
+            }
+            std::cmp::Ordering::Greater => {
+                word[i + 1..].iter().copied().eq(std::iter::once(bc).chain(b))
+            }
+            std::cmp::Ordering::Less => word[i..].iter().copied().eq(b),
+        };
+    }
+    true
 }
 
 #[cfg(test)]

@@ -17,14 +17,6 @@
         "width": 1280,
         "height": 800,
         "visible": true
-      },
-      {
-        "label": "stage",
-        "title": "Lantern stage",
-        "url": "stage.html",
-        "fullscreen": true,
-        "decorations": false,
-        "visible": false
       }
     ],
     "security": {

@@ -38,10 +38,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // The stage window may still be open, or only hidden: closing
-            // the dashboard ends the app either way.
-            if window.label() == "dashboard" && matches!(event, WindowEvent::Destroyed) {
-                window.app_handle().exit(0);
+            // The stage window may still be open: closing the dashboard
+            // ends the app either way. If the stage window itself is closed
+            // externally, keep the dashboard's toggle in sync.
+            if matches!(event, WindowEvent::Destroyed) {
+                match window.label() {
+                    "dashboard" => window.app_handle().exit(0),
+                    "stage" => window.app_handle().state::<AppState>().stage_window_closed(),
+                    _ => {}
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![

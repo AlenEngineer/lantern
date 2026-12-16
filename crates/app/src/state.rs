@@ -4,7 +4,7 @@
 //! dashboard its snapshot, the stage its payload and the phone its own,
 //! each only when it differs from the last.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -167,6 +167,9 @@ struct Operator {
     fading: Option<(SceneId, Instant)>,
     /// The step that is on, since when, and whether its time ran out.
     step_since: Option<(StepId, Instant, bool)>,
+    /// The last second-of-day `tick()` refreshed for, so idle ticks don't
+    /// rebuild and serialize snapshots when nothing has changed.
+    last_tick_sec: Option<u32>,
     /// The logo, banner and clock over the program.
     overlays: OverlaysDto,
 }
@@ -377,6 +380,42 @@ struct Sent {
     stage: String,
 }
 
+/// The most resources kept in [`AppState::known`]: enough for every open
+/// search, folder listing and queue without growing without bound over a
+/// long session.
+const KNOWN_CAP: usize = 2_000;
+
+/// Bounded cache of resources recently handed to the webviews or phone, so
+/// they can be resolved back by id. Evicts oldest entries once full.
+#[derive(Default)]
+struct Known {
+    map: HashMap<String, Arc<Resource>>,
+    order: VecDeque<String>,
+}
+
+impl Known {
+    fn insert(&mut self, resource: Arc<Resource>) -> Arc<Resource> {
+        let key = resource.id.as_str().to_string();
+        if let Some(slot) = self.map.get_mut(&key) {
+            *slot = Arc::clone(&resource);
+            return resource;
+        }
+        while self.map.len() >= KNOWN_CAP {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.map.remove(&oldest);
+        }
+        self.order.push_back(key.clone());
+        self.map.insert(key, Arc::clone(&resource));
+        resource
+    }
+
+    fn get(&self, id: &str) -> Option<Arc<Resource>> {
+        self.map.get(id).cloned()
+    }
+}
+
 /// Tauri's managed state. See the [module docs](self).
 pub struct AppState {
     pub engine: Engine,
@@ -384,9 +423,9 @@ pub struct AppState {
     dirs: Dirs,
     operator: Mutex<Operator>,
     setup: Mutex<Setup>,
-    /// Every resource the webviews or the phone were given, by id, to
-    /// find it again when they name it.
-    known: Mutex<HashMap<String, Arc<Resource>>>,
+    /// Recently seen resources the webviews or the phone were given, by id,
+    /// to find them again when they name them.
+    known: Mutex<Known>,
     configured: Mutex<Vec<SourceId>>,
     applying: Mutex<()>,
     rendering: Mutex<HashSet<PathBuf>>,
@@ -509,14 +548,16 @@ impl AppState {
         self.render_pages(&stage, up.upcoming());
         let (snapshot, payload, phone) = self.snapshot(&stage);
         let snapshot_json = serde_json::to_string(&snapshot).unwrap_or_default();
-        let stage_json = serde_json::to_string(&payload).unwrap_or_default();
         if sent.snapshot != snapshot_json {
             let _ = self.app.emit_to("dashboard", "snapshot", &snapshot);
             sent.snapshot = snapshot_json;
         }
-        if sent.stage != stage_json {
-            let _ = self.app.emit_to("stage", "stage", &payload);
-            sent.stage = stage_json;
+        if self.app.get_webview_window("stage").is_some() {
+            let stage_json = serde_json::to_string(&payload).unwrap_or_default();
+            if sent.stage != stage_json {
+                let _ = self.app.emit_to("stage", "stage", &payload);
+                sent.stage = stage_json;
+            }
         }
         let showing = self.engine.show_id().is_some() && self.engine.runs_a_plan()
             || snapshot.stage_window_open;
@@ -817,6 +858,16 @@ impl AppState {
                 false
             }
         };
+        let in_show = self.engine.show_id().is_some();
+        let prev_sec = op.last_tick_sec;
+        let clock_moved = match prev_sec {
+            Some(prev) if in_show => prev != since,
+            Some(prev) => prev / 60 != since / 60,
+            None => false,
+        };
+        if faded.is_some() || time_up || clock_moved || prev_sec.is_none() {
+            op.last_tick_sec = Some(since);
+        }
         drop(op);
         if let Some(id) = faded {
             self.engine.faded(id);
@@ -824,20 +875,24 @@ impl AppState {
         if time_up {
             self.engine.go_on_by_itself();
         }
-        self.refresh();
+        if faded.is_some() || time_up || clock_moved {
+            self.refresh();
+        }
     }
 
     // ----- Resources by id -----------------------------------------------
 
     fn remember(&self, resource: &Resource) -> Arc<Resource> {
-        let shared = Arc::new(resource.clone());
-        lock(&self.known).insert(resource.id.as_str().to_string(), Arc::clone(&shared));
-        shared
+        self.remember_arc(Arc::new(resource.clone()))
+    }
+
+    fn remember_arc(&self, resource: Arc<Resource>) -> Arc<Resource> {
+        lock(&self.known).insert(resource)
     }
 
     fn resolve(&self, id: &str) -> Reply<Arc<Resource>> {
         if let Some(found) = lock(&self.known).get(id) {
-            return Ok(Arc::clone(found));
+            return Ok(found);
         }
         let in_plan = self.engine.read_plan(|plan| {
             plan.standby
@@ -1537,11 +1592,13 @@ impl AppState {
                             error: None,
                         });
                     }
-                    self.remember(&resource);
+                    let listed = self.listed(&resource);
+                    let warning = snapshot::problem(&resource);
+                    self.remember_arc(resource);
                     fresh.push(SearchHit {
-                        resource: self.listed(&resource),
+                        resource: listed,
                         source_id: source,
-                        warning: snapshot::problem(&resource),
+                        warning,
                     });
                 }
                 response.results.splice(at..at, fresh);
@@ -1598,11 +1655,24 @@ impl AppState {
     }
 
     pub fn set_stage_window(&self, open: bool) -> Reply {
-        let stage = self
-            .app
-            .get_webview_window("stage")
-            .ok_or("the stage window is gone")?;
         if open {
+            let stage = match self.app.get_webview_window("stage") {
+                Some(stage) => stage,
+                None => {
+                    lock(&self.sent).stage.clear();
+                    tauri::WebviewWindowBuilder::new(
+                        &self.app,
+                        "stage",
+                        tauri::WebviewUrl::App("stage.html".into()),
+                    )
+                    .title("Lantern stage")
+                    .fullscreen(true)
+                    .decorations(false)
+                    .visible(false)
+                    .build()
+                    .map_err(|err| err.to_string())?
+                }
+            };
             stage.show().map_err(|err| err.to_string())?;
             let output = lock(&self.setup).loaded.config.stage_output.clone();
             if let (Some(output), Ok(title)) = (output, stage.title()) {
@@ -1610,10 +1680,30 @@ impl AppState {
             }
             stage.set_fullscreen(true).map_err(|err| err.to_string())?;
         } else {
-            stage.hide().map_err(|err| err.to_string())?;
+            lock(&self.operator).stage_window_open = false;
+            lock(&self.sent).stage.clear();
+            if let Some(stage) = self.app.get_webview_window("stage") {
+                stage.destroy().map_err(|err| err.to_string())?;
+            }
+            return Ok(());
         }
         lock(&self.operator).stage_window_open = open;
         Ok(())
+    }
+
+    /// Called when the stage window is destroyed (including by the window
+    /// manager), so the dashboard toggle stays accurate.
+    pub fn stage_window_closed(&self) {
+        let was_open = {
+            let mut op = lock(&self.operator);
+            let was = op.stage_window_open;
+            op.stage_window_open = false;
+            was
+        };
+        lock(&self.sent).stage.clear();
+        if was_open {
+            self.refresh();
+        }
     }
 
     pub fn get_config(&self) -> crate::ipc::ConfigDto {
@@ -2266,5 +2356,16 @@ mod tests {
         assert_eq!(row_of(&plan, None, 1), 2);
         assert_eq!(row_of(&plan, None, 2), 3, "past the last: the end");
         assert_eq!(row_of(&plan, Some(a), 0), 1, "without the one moving");
+    }
+
+    #[test]
+    fn known_cache_evicts_oldest_entries_at_cap() {
+        let mut known = Known::default();
+        for n in 0..=(KNOWN_CAP as u32) {
+            known.insert(item(n));
+        }
+        assert_eq!(known.map.len(), KNOWN_CAP);
+        assert!(known.get("test:0").is_none(), "oldest entry evicted");
+        assert!(known.get(&format!("test:{KNOWN_CAP}")).is_some());
     }
 }

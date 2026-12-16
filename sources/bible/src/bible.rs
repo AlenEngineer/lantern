@@ -181,6 +181,7 @@ impl Bible {
                 .map(|verses| verses.iter().map(|t| clean(t)).collect())
                 .collect();
         }
+        bible.shrink_to_fit();
         Ok(bible)
     }
 
@@ -217,7 +218,17 @@ impl Bible {
                 .map_err(|_| error("bad verse number"))?;
             bible.set_verse(book, chapter, verse, text);
         }
+        bible.shrink_to_fit();
         Ok(bible)
+    }
+
+    fn shrink_to_fit(&mut self) {
+        for chapters in &mut self.books {
+            for verses in chapters.iter_mut() {
+                verses.shrink_to_fit();
+            }
+            chapters.shrink_to_fit();
+        }
     }
 
     /// Loads a `.json` or `.tsv` file.
