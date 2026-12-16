@@ -21,7 +21,17 @@
   import Icon from '../Icon.svelte';
   import Select from '../Select.svelte';
   import Thumb from '../Thumb.svelte';
-  import { bangGlyph, call, FALLBACK_BANGS, promoteBang, searchFeed } from '../util.svelte';
+  import TranslationFilter from '../TranslationFilter.svelte';
+  import {
+    bangGlyph,
+    bangTitle,
+    builtinBang,
+    call,
+    FALLBACK_BANGS,
+    promoteBang,
+    searchFeed,
+    translationFilter,
+  } from '../util.svelte';
   import { asset } from '../../stage/scene';
   import type { PlanFeedback, StyleScope } from './feedback.svelte';
   import { resourcePath, setDrag, showRunning } from './plan';
@@ -53,15 +63,30 @@
   const bangs = $derived(response?.bangs.length ? response.bangs.map((b) => b.bang) : FALLBACK_BANGS);
   const query = $derived(chip ? `!${chip} ${text}` : text);
   const searching = $derived(!!chip || !!text.trim());
-  const hits = $derived(searching ? (response?.results ?? []) : []);
+  const translations = translationFilter(() => response);
+  const hits = $derived(searching ? (response?.results ?? []).filter(translations.keeps) : []);
+  /** An online source (YouTube, images): asked only on Enter. */
+  const online = $derived(!!chip && (response?.bangs.find((b) => b.bang === chip)?.onRequest ?? ['yt', 'gi', 'g'].includes(chip)));
+  /** The query last sent with Enter. */
+  let submitted = $state<string | null>(null);
+  const failed = $derived(searching ? (response?.groups.filter((g) => g.error) ?? []) : []);
 
   $effect(() => search.stop);
+  let typed: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
     const q = query;
     if (!searching) return;
-    const id = setTimeout(() => search.run(q, false), 150);
-    return () => clearTimeout(id);
+    typed = setTimeout(() => search.run(q, false), 150);
+    return () => clearTimeout(typed);
   });
+
+  /** Enter: ask every source the query names, the online ones too. */
+  function submit() {
+    if (!searching) return;
+    clearTimeout(typed);
+    submitted = query;
+    search.run(query, true);
+  }
 
   function promote(confirm: boolean): boolean {
     const p = chip ? null : promoteBang(text, bangs, confirm);
@@ -82,6 +107,9 @@
     else if (e.key === 'Backspace' && chip && input?.selectionEnd === 0) {
       e.preventDefault();
       chip = null;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      submit();
     } else if (e.key === 'Escape' && (text || chip)) {
       e.stopPropagation();
       text = '';
@@ -210,10 +238,10 @@
   const BACKGROUNDS = ['#0c0c0e', '#111827', '#1c1917', '#172554', '#1f1629'];
   const TEXT_COLORS = ['#ffffff', '#f5efe6', '#e2e8f0', '#fde68a'];
   const FONTS = [
-    { value: '', label: 'Default' },
-    { value: 'Inter', label: 'Inter' },
-    { value: 'Georgia, serif', label: 'Georgia' },
-    { value: 'monospace', label: 'Monospace' },
+    { value: '', label: 'Default', font: 'var(--ui)' },
+    { value: 'Inter', label: 'Inter', font: "'Inter', sans-serif" },
+    { value: 'Georgia, serif', label: 'Georgia', font: 'Georgia, serif' },
+    { value: 'monospace', label: 'Monospace', font: 'var(--mono)' },
   ] as const;
   type Font = (typeof FONTS)[number]['value'];
   const SIZE_MIN = 40;
@@ -236,15 +264,9 @@
   const sets = (l: LookOverrideDto | null | undefined, keys: Key[]) =>
     !!l && keys.some((k) => (k === 'noImage' ? l.noImage : l[k] != null && l[k] !== ''));
 
-  /** Where the shown look of these settings comes from, from where the style is edited. */
-  function origin(keys: Key[]): string {
-    if (sets(own, keys)) return 'Custom';
-    if (scope === 'plan') return 'Default';
-    if (scope === 'step' && sets(scopeSection?.look, keys)) return 'Inherited from Section';
-    return 'Inherited from Plan';
-  }
-  const backdropFrom = $derived(origin(BACKDROP_KEYS));
-  const typeFrom = $derived(origin(TYPE_KEYS));
+  /** Whether the scope edited has its own backdrop, or its own type: what Reset undoes. */
+  const ownBackdrop = $derived(sets(own, BACKDROP_KEYS));
+  const ownType = $derived(sets(own, TYPE_KEYS));
 </script>
 
 {#snippet hover(r: ResourceRef)}
@@ -291,11 +313,13 @@
     <div class="bangs">
       {#each bangs as b (b)}
         {@const g = bangGlyph(b)}
-        <button class="chip" class:on={chip === b} title="{g.label} · !{b}" aria-label={g.label} onclick={() => toggleBang(b)}>
-          <Icon name={g.icon} size={12} />{#if chip === b}<span>{g.label}</span>{/if}
+        {@const title = bangTitle(b, response)}
+        <button class="chip" class:on={chip === b} {title} aria-label={title} onclick={() => toggleBang(b)}>
+          <Icon name={g.icon} size={12} />{#if !builtinBang(b)}<i class="tag">!{b}</i>{:else if chip === b}<span>{g.label}</span>{/if}
         </button>
       {/each}
     </div>
+    <TranslationFilter filter={translations} />
 
     <div class="scroll">
       {#if searching}
@@ -314,7 +338,19 @@
             {#if plan}<button class="add" aria-label="Add to the plan" onclick={() => addToPlan(h.resource)}><Icon name="plus" size={13} /></button>{/if}
           </div>
         {:else}
-          <p class="hint">{response?.busy ? 'Looking…' : 'Nothing found.'}</p>
+          {#if online && text.trim() && submitted !== query}
+            <p class="hint">Press Enter to search {chip ? bangGlyph(chip).label : ''}</p>
+          {:else if response?.busy}
+            <p class="hint">Searching…</p>
+          {:else if !failed.length}
+            <p class="hint">Nothing found.</p>
+          {/if}
+        {/each}
+        {#if response?.busy && hits.length}
+          <p class="hint">Searching…</p>
+        {/if}
+        {#each failed as g (g.sourceId)}
+          <p class="hint warn"><Icon name="warn" size={12} />{g.name}: {g.error}</p>
         {/each}
       {:else}
         {#if folders.length}
@@ -388,7 +424,6 @@
         <div class="grp">
           <div class="row">
             <span class="k">Backdrop</span>
-            <span class="src" class:custom={backdropFrom === 'Custom'}>{backdropFrom}</span>
           </div>
           <div class="bd" style:background={look.background}>
             {#if look.image}<img src={asset(look.image)} alt="" style:opacity={1 - look.dim / 100} />{/if}
@@ -412,14 +447,15 @@
           </div>
           <div class="action-row">
             <button class="quiet-btn" disabled={!look.image} onclick={() => patch({ noImage: true })}>Clear image</button>
-            <button class="quiet-btn" onclick={() => patch({ image: null, noImage: false, dim: null, background: null })}>Reset</button>
+            {#if ownBackdrop}
+              <button class="quiet-btn" onclick={() => patch({ image: null, noImage: false, dim: null, background: null })}>Reset</button>
+            {/if}
           </div>
         </div>
 
         <div class="grp">
           <div class="row">
             <span class="k">Typography</span>
-            <span class="src" class:custom={typeFrom === 'Custom'}>{typeFrom}</span>
           </div>
           <div class="row">
             <span class="lb">Font</span>
@@ -434,7 +470,9 @@
               <span class="num">{size}</span>
               <button aria-label="Larger" disabled={size >= SIZE_MAX} onclick={() => patch({ maxSize: Math.min(SIZE_MAX, size + SIZE_STEP) })}>+</button>
             </span>
-            <button class="reset" disabled={own?.maxSize == null} onclick={() => patch({ maxSize: null })}>Reset</button>
+            {#if own?.maxSize != null}
+              <button class="reset" onclick={() => patch({ maxSize: null })}>Reset</button>
+            {/if}
           </div>
           <div class="row">
             <span class="lb">Color</span>
@@ -444,9 +482,11 @@
               {/each}
             </div>
           </div>
-          <div class="action-row">
-            <button class="quiet-btn" onclick={() => patch({ font: null, maxSize: null, text: null })}>Reset</button>
-          </div>
+          {#if ownType}
+            <div class="action-row">
+              <button class="quiet-btn" onclick={() => patch({ font: null, maxSize: null, text: null })}>Reset</button>
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
@@ -574,6 +614,16 @@
     margin: 10px 6px;
     font-size: 12px;
     color: var(--outline);
+  }
+  .hint.warn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--tally-warn);
+  }
+  .chip .tag {
+    font: 600 11px var(--mono);
+    font-style: normal;
   }
   .hit {
     display: grid;
@@ -732,13 +782,6 @@
     flex: none;
     font-size: 12.5px;
     color: var(--on-surface-variant);
-  }
-  .src {
-    font-size: 11px;
-    color: var(--outline);
-  }
-  .src.custom {
-    color: var(--primary);
   }
   .target {
     margin: 8px 2px 0;
@@ -924,12 +967,8 @@
     font-size: 12px;
     color: var(--outline);
   }
-  .reset:hover:not([disabled]) {
+  .reset:hover {
     color: var(--on-surface-variant);
-  }
-  .reset[disabled] {
-    opacity: 0.4;
-    cursor: default;
   }
   .quiet-btn[disabled] {
     opacity: 0.4;

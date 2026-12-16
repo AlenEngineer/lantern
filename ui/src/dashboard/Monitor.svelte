@@ -3,7 +3,8 @@
   scene views draw on a 1920×1080 stage scaled to the monitor's width, so text
   breaks, looks and bands match the audience's screen; the label, tally,
   badges and transport sit over it at the dashboard's own size. The `stage`
-  role is Plan Mode's editing view: no tally, nothing dimmed, never on air.
+  role is Plan Mode's editing view: no tally, nothing dimmed, never on air,
+  and no label (the Stage panel names the step above it).
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -66,13 +67,15 @@
 </script>
 
 <div class="mon {role === 'stage' ? 'stage-role' : role}" class:none={!scene} data-t={role === 'program' ? tally : undefined}>
-  <div class="lab">
-    <span class="k">{role.toUpperCase()}</span>
-    {#if scene}
-      <span class="tt"><Icon name={resourceIcon(scene.resource)} size={13} />{scene.resource.title}</span>
-      <span class="r num">{right}</span>
-    {/if}
-  </div>
+  {#if role !== 'stage'}
+    <div class="lab">
+      <span class="k">{role.toUpperCase()}</span>
+      {#if scene}
+        <span class="tt"><Icon name={resourceIcon(scene.resource)} size={13} />{scene.resource.title}</span>
+        <span class="r num">{right}</span>
+      {/if}
+    </div>
+  {/if}
   <div class="screen" bind:clientWidth={width}>
     {#if (scene || role === 'program') && width > 0}
       <div class="stage" style:transform="scale({scale})">
@@ -183,9 +186,6 @@
   }
   .preview .stage {
     filter: brightness(0.82);
-  }
-  .stage-role .k {
-    color: var(--outline);
   }
   .stage-role .screen {
     box-shadow: 0 0 0 1px var(--hair), 0 18px 48px rgba(0, 0, 0, 0.35);

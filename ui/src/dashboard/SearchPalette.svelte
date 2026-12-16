@@ -4,7 +4,8 @@
   import type { SearchDefault, SearchHit, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
   import Thumb from './Thumb.svelte';
-  import { bangGlyph, call, FALLBACK_BANGS, promoteBang, searchFeed } from './util.svelte';
+  import TranslationFilter from './TranslationFilter.svelte';
+  import { bangGlyph, bangTitle, call, FALLBACK_BANGS, promoteBang, searchFeed, translationFilter } from './util.svelte';
 
   interface Props {
     initial: string;
@@ -40,7 +41,12 @@
     sel = 0;
   });
 
-  const hits = $derived(response?.results ?? []);
+  const translations = translationFilter(() => response);
+  const hits = $derived((response?.results ?? []).filter(translations.keeps));
+  $effect(() => {
+    void translations.active;
+    sel = 0;
+  });
   const groupName = $derived(new Map(response?.groups.map((g) => [g.sourceId, g.name]) ?? []));
   const bangs = $derived(
     response?.bangs.length ? response.bangs.map((b) => b.bang) : FALLBACK_BANGS,
@@ -130,11 +136,12 @@
   </div>
   <div class="bangs">
     {#each bangs as b (b)}
-      <button class="chip" class:on={chip === b} onclick={() => setBang(b)}>
+      <button class="chip" class:on={chip === b} title={bangTitle(b, response)} onclick={() => setBang(b)}>
         <Icon name={bangGlyph(b).icon} size={12} /><i>!{b}</i>
       </button>
     {/each}
   </div>
+  <TranslationFilter filter={translations} />
   <div class="res">
     {#each hits as h, i (h.resource.id + h.sourceId)}
       <button

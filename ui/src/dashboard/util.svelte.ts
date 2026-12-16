@@ -2,7 +2,7 @@
 // one place where a failed backend call becomes a visible toast.
 
 import { ipc, on } from '../lib/ipc';
-import type { ResourceRef, SearchResponse } from '../lib/types';
+import type { ResourceRef, SearchGroup, SearchHit, SearchResponse } from '../lib/types';
 
 export const toast = $state<{ text: string | null }>({ text: null });
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -50,7 +50,7 @@ export function resourceIcon(r: Pick<ResourceRef, 'id' | 'kind'>): string {
 
 const builtinBangs: Record<string, { icon: string; label: string }> = {
   b: { icon: 'book', label: 'Bible' },
-  f: { icon: 'folder', label: 'Folders' },
+  f: { icon: 'folder', label: 'All folders' },
   yt: { icon: 'youtube', label: 'YouTube' },
   gi: { icon: 'image', label: 'Images' },
   t: { icon: 'clock', label: 'Time' },
@@ -76,6 +76,17 @@ export function promoteBang(text: string, bangs: readonly string[], confirm: boo
   const ended = m[2] !== undefined || confirm;
   if (!ended && bangs.some((b) => b !== bang && b.startsWith(bang))) return null;
   return { bang, rest: (m[2] ?? '').trimStart() };
+}
+
+/** A bang's tooltip: `Bible (!b)`, or a folder's name, `himnario (!h)`. */
+export function bangTitle(bang: string, response: SearchResponse | null): string {
+  const name = builtinBangs[bang]?.label ?? response?.bangs.find((b) => b.bang === bang)?.name ?? '';
+  return name ? `${name} (!${bang})` : `!${bang}`;
+}
+
+/** Whether a bang is one of the built-ins, drawn by its icon alone. */
+export function builtinBang(bang: string): boolean {
+  return bang in builtinBangs;
 }
 
 /** The bangs to offer before the backend has named its own. */
@@ -121,5 +132,47 @@ export function searchFeed() {
       }, (e) => call(Promise.reject(e)));
     },
     stop: () => void unlisten.then((f) => f()),
+  };
+}
+
+/** The year in a translation's name, "RVG 2004", or -1. */
+function year(name: string): number {
+  return Number(/\b(1[5-9]|20)\d\d\b/.exec(name)?.[0] ?? -1);
+}
+
+const ALL = '*';
+
+/**
+ * Which Bible translation a `!b` search shows: with more than one, the
+ * newest (by the year in its name, else the first listed) until the
+ * operator picks another, or all of them. One per caller; call while a
+ * component initializes.
+ */
+export function translationFilter(response: () => SearchResponse | null) {
+  let picked = $state<string | null>(null);
+  const list = $derived.by((): SearchGroup[] => {
+    const r = response();
+    if (r?.parsedScope.type !== 'bang' || r.parsedScope.bang !== 'b' || r.groups.length < 2) return [];
+    return [...r.groups].sort((a, b) => year(b.name) - year(a.name));
+  });
+  /** The source shown, or null for all. */
+  const active = $derived(
+    !list.length || picked === ALL ? null : list.some((g) => g.sourceId === picked) ? picked : list[0].sourceId,
+  );
+  return {
+    /** The translations to choose from; empty when there is no choice. */
+    get list() {
+      return list;
+    },
+    get active() {
+      return active;
+    },
+    /** A translation's source, or null for all. */
+    pick(sourceId: string | null) {
+      picked = sourceId ?? ALL;
+    },
+    keeps(hit: SearchHit): boolean {
+      return !active || hit.sourceId === active;
+    },
   };
 }

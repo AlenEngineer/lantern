@@ -17,7 +17,9 @@ const EXACT: f32 = 2.0;
 const PREFIX: f32 = 1.0;
 const FUZZY: f32 = 0.5;
 
-/// Bonus when the whole query is the beginning of the title.
+/// Bonus when the query's words begin the title's, in order, each word
+/// the whole or the start of the title's: `ose 3` begins `Oseas 3:1`
+/// (not `Oseas 1:3`), and `himno 4` begins `Himno 40`.
 const TITLE_PREFIX_BONUS: f32 = 4.0;
 /// Bonus when the whole query appears somewhere in the title.
 const TITLE_PHRASE_BONUS: f32 = 2.0;
@@ -154,7 +156,7 @@ impl Index {
                 }
                 let bonus = if phrase.is_empty() {
                     0.0
-                } else if doc.title_key.starts_with(&phrase) {
+                } else if starts_with_words(&doc.title_key, &words) {
                     TITLE_PREFIX_BONUS
                 } else if doc.title_key.contains(&phrase) {
                     TITLE_PHRASE_BONUS
@@ -272,6 +274,14 @@ fn match_word(segments: &[&Segment], word: &str) -> HashMap<DocRef, f32> {
         }
     }
     best
+}
+
+/// Whether each of `words` is the start of the title word in its place.
+fn starts_with_words(title_key: &str, words: &[String]) -> bool {
+    let mut title = title_key.split(' ');
+    words
+        .iter()
+        .all(|word| title.next().is_some_and(|t| t.starts_with(word.as_str())))
 }
 
 fn bump(best: &mut HashMap<DocRef, f32>, doc: DocRef, score: f32) {
@@ -480,6 +490,16 @@ mod tests {
         assert_eq!(
             titles(&index.search(&Query::new("04"))),
             titles(&index.search(&Query::new("4")))
+        );
+    }
+
+    #[test]
+    fn a_book_and_chapter_find_that_chapter_first() {
+        let titled = ["Oseas 1:3", "Oseas 3:3", "Oseas 3:1", "Oseas 3"];
+        let index = index_of(titled.map(|title| file("bible", title, Kind::Text)));
+        assert_eq!(
+            titles(&index.search(&Query::new("ose 3"))),
+            ["Oseas 3", "Oseas 3:1", "Oseas 3:3", "Oseas 1:3"]
         );
     }
 

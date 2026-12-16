@@ -1502,9 +1502,24 @@ impl AppState {
     ) {
         match event {
             SearchEvent::Hits { origin, hits } => {
+                // A source's own reading of the query (a Bible reference, say)
+                // beats the index's word match over the same source's
+                // resources: its hits go ahead of those, and replace any
+                // the index already listed.
+                let mut at = response.results.len();
                 if let Origin::Source(id) = &origin {
                     mark(&mut response.groups, id.as_str(), None);
+                    let ids: HashSet<&str> = hits.iter().map(|h| h.resource.id.as_str()).collect();
+                    response
+                        .results
+                        .retain(|r| !ids.contains(r.resource.id.as_str()));
+                    at = response
+                        .results
+                        .iter()
+                        .position(|r| r.source_id == id.as_str())
+                        .unwrap_or(response.results.len());
                 }
+                let mut fresh = Vec::with_capacity(hits.len());
                 for Hit { resource, .. } in hits {
                     let source = resource.id.source().to_string();
                     if !response.groups.iter().any(|g| g.source_id == source) {
@@ -1519,12 +1534,13 @@ impl AppState {
                         });
                     }
                     self.remember(&resource);
-                    response.results.push(SearchHit {
+                    fresh.push(SearchHit {
                         resource: self.listed(&resource),
                         source_id: source,
                         warning: snapshot::problem(&resource),
                     });
                 }
+                response.results.splice(at..at, fresh);
             }
             SearchEvent::Failed { source, error } => {
                 mark(&mut response.groups, source.as_str(), Some(error));

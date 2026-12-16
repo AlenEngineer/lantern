@@ -3,7 +3,8 @@
 
   interface Props {
     value: T;
-    options: readonly { value: T; label: string }[];
+    /** `font`: a font family to draw the option (and the trigger, when picked) in. */
+    options: readonly { value: T; label: string; font?: string }[];
     ariaLabel?: string;
     disabled?: boolean;
   }
@@ -125,7 +126,7 @@
   onclick={() => (open ? close() : show())}
   onkeydown={keydown}
 >
-  <span class="label">{current?.label ?? ''}</span>
+  <span class="label" style:font-family={current?.font}>{current?.label ?? ''}</span>
   <Icon name="down" size={13} />
 </button>
 
@@ -156,7 +157,7 @@
         onpointerenter={() => (active = i)}
         onclick={() => pick(i)}
       >
-        <span>{o.label}</span>
+        <span style:font-family={o.font}>{o.label}</span>
         {#if o.value === value}<span class="dot" aria-hidden="true"></span>{/if}
       </div>
     {/each}
