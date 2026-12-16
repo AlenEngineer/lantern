@@ -63,6 +63,24 @@ export function bangGlyph(bang: string): { icon: string; label: string } {
   return builtinBangs[bang] ?? { icon: 'folder', label: `!${bang}` };
 }
 
+/**
+ * A typed `!bang` at the start of `text`, made a chip: at once when no
+ * other bang starts with it, else once a space (or `confirm`, a Tab) ends
+ * it, so `!g` still lets `!gi` be typed. Null when there is none to make.
+ */
+export function promoteBang(text: string, bangs: readonly string[], confirm: boolean): { bang: string; rest: string } | null {
+  const m = /^!(\S+)(\s[\s\S]*)?$/.exec(text);
+  if (!m) return null;
+  const bang = m[1].toLowerCase();
+  if (!bangs.includes(bang)) return null;
+  const ended = m[2] !== undefined || confirm;
+  if (!ended && bangs.some((b) => b !== bang && b.startsWith(bang))) return null;
+  return { bang, rest: (m[2] ?? '').trimStart() };
+}
+
+/** The bangs to offer before the backend has named its own. */
+export const FALLBACK_BANGS = ['b', 'f', 'yt', 'gi', 't', 'x'];
+
 /** "1 step", "4 steps". */
 export function stepCount(n: number): string {
   return `${n} ${n === 1 ? 'step' : 'steps'}`;

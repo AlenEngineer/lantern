@@ -1,0 +1,465 @@
+<!--
+  The play: the plan's sections and steps in order, or the saved plans when
+  none is open. Steps reorder by drag or Alt+↑/↓; a library item dropped
+  here becomes a step. A sound that keeps playing draws a thin line down
+  the steps it plays under.
+-->
+<script lang="ts">
+  import { ipc } from '../../lib/ipc';
+  import type { AppSnapshot, ClockDto, PlanListItem, Section, Step } from '../../lib/types';
+  import Icon from '../Icon.svelte';
+  import Thumb from '../Thumb.svelte';
+  import { call, fmtMs, stepCount } from '../util.svelte';
+  import { dragsOurs, readDrag, setDrag, type DragPayload, type Selection } from './plan';
+
+  interface Props {
+    snapshot: AppSnapshot;
+    selection: Selection;
+    /** Where `+ Slide`, `+ Clock` and `+ Section` insert. */
+    insertAt: number;
+    onselect: (s: Selection) => void;
+    ondrop: (d: DragPayload, at: number) => void;
+    onadd: (kind: 'step' | 'section', p: Promise<unknown>) => void;
+  }
+  let { snapshot, selection, insertAt, onselect, ondrop, onadd }: Props = $props();
+
+  const plan = $derived(snapshot.plan);
+  const steps = $derived(plan?.steps ?? []);
+  const total = $derived(steps.reduce((n, s) => n + (s.durationMs ?? 0), 0));
+
+  // ── Saved plans ──
+  let plans = $state<PlanListItem[]>([]);
+  $effect(() => {
+    if (!plan) ipc.listPlans().then((p) => (plans = p), () => (plans = []));
+  });
+  let newName = $state<string | null>(null);
+
+  function createPlan() {
+    const name = newName?.trim();
+    newName = null;
+    if (name) call(ipc.newPlan(name));
+  }
+
+  // ── Steps ──
+  /** The steps before the first section, then each section's. */
+  const groups = $derived.by(() => {
+    const head = steps.filter((s) => s.section === null);
+    const out: { section: Section | null; steps: Step[] }[] = head.length ? [{ section: null, steps: head }] : [];
+    plan?.sections.forEach((section, si) => out.push({ section, steps: steps.filter((s) => s.section === si) }));
+    return out;
+  });
+
+  /** The steps a kept-on sound plays under: from the step that sets it to
+   * its section's end, or to the next step with a sound of its own. */
+  const carried = $derived.by(() => {
+    const under = new Set<number>();
+    for (const g of groups) {
+      let playing: string | null = null;
+      for (const s of g.steps) {
+        if (s.sound) playing = s.sound.keepPlaying ? s.sound.resource.id : null;
+        if (playing) under.add(s.id);
+      }
+    }
+    return under;
+  });
+
+  const isSel = (kind: 'step' | 'section', id: number) => selection?.kind === kind && selection.id === id;
+
+  function rowKey(e: KeyboardEvent, s: Step, i: number) {
+    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      const to = i + (e.key === 'ArrowUp' ? -1 : 1);
+      if (to >= 0 && to < steps.length) call(ipc.planMoveStep(s.id, to));
+    } else if (e.key === 'Delete') {
+      e.preventDefault();
+      call(ipc.planRemoveStep(s.id));
+      const next = steps[i + 1] ?? steps[i - 1];
+      onselect(next ? { kind: 'step', id: next.id } : null);
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = steps[i + (e.key === 'ArrowUp' ? -1 : 1)];
+      if (next) {
+        onselect({ kind: 'step', id: next.id });
+        document.getElementById(`step-${next.id}`)?.focus();
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onselect({ kind: 'step', id: s.id });
+    }
+  }
+
+  let dropAt = $state<number | null>(null);
+  function over(e: DragEvent, at: number) {
+    if (!dragsOurs(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dropAt = at;
+  }
+  function drop(e: DragEvent, at: number) {
+    e.preventDefault();
+    e.stopPropagation();
+    dropAt = null;
+    const d = readDrag(e);
+    if (d) ondrop(d, at);
+  }
+
+  function sectionFlags(sec: Section): string[] {
+    const flags: string[] = [];
+    if (sec.auto) flags.push('Straight on');
+    if (sec.loop) flags.push(sec.loopMode === 'count' && sec.loopCount ? `Loop ×${sec.loopCount}` : 'Loop');
+    if (sec.shuffle && (sec.auto || sec.loop)) flags.push('Mix');
+    return flags;
+  }
+
+  function sectionTime(sec: Section): string {
+    const own = steps.slice(sec.firstStep, sec.firstStep + sec.stepCount).reduce((n, s) => n + (s.durationMs ?? 0), 0);
+    const spent = sec.elapsedMs != null ? fmtMs(sec.elapsedMs) : fmtMs(own);
+    return sec.plannedMs ? `${spent} / ${fmtMs(sec.plannedMs)}` : spent;
+  }
+
+  const COUNTDOWN: ClockDto = { mode: 'down', seconds: 300, minutesOfDay: null, heading: null };
+  function addSlide() {
+    onadd('step', ipc.planAddText('New slide', 'centered', insertAt));
+  }
+  function addClock() {
+    onadd('step', ipc.planAddClock(COUNTDOWN, insertAt));
+  }
+  function addSection() {
+    onadd('section', ipc.planAddSection('New section', insertAt));
+  }
+
+  function start() {
+    call(ipc.setMode('show').then(() => ipc.take()));
+  }
+</script>
+
+{#snippet row(s: Step)}
+  {@const i = steps.indexOf(s)}
+  <div
+    id="step-{s.id}"
+    class="step list-row"
+    class:sel={isSel('step', s.id)}
+    class:past={s.place === 'done'}
+    class:drop={dropAt === i}
+    class:carry={carried.has(s.id)}
+    role="option"
+    aria-selected={isSel('step', s.id)}
+    tabindex="0"
+    draggable="true"
+    ondragstart={(e) => setDrag(e, { step: s.id })}
+    ondragover={(e) => over(e, i)}
+    ondragleave={() => dropAt === i && (dropAt = null)}
+    ondrop={(e) => drop(e, i)}
+    onclick={() => onselect({ kind: 'step', id: s.id })}
+    onkeydown={(e) => rowKey(e, s, i)}
+  >
+    <span class="n num">{i + 1}</span>
+    <span class="tb"><Thumb resource={s.resource} icon={s.clock ? 'clock' : s.kind === 'live' ? 'monitor' : 'note'} /></span>
+    <span class="tt">
+      <b>{s.title}</b>
+      {#if s.problem}
+        <small class="bad"><Icon name="warn" size={11} />{s.problem}</small>
+      {:else if s.sound}
+        <small class="snd">♪ {s.sound.resource.title}</small>
+      {:else}
+        <small>{s.clock ? 'Clock' : s.textBody != null ? 'Text' : (s.resource?.kind ?? s.kind)}</small>
+      {/if}
+    </span>
+    <span class="d num">{s.durationMs != null ? fmtMs(s.durationMs) : s.detail}</span>
+  </div>
+{/snippet}
+
+<aside class="outline">
+  {#if !plan}
+    <header class="hd"><b>Plans</b></header>
+    <div class="scroll">
+      {#each plans as p (p.id)}
+        <button class="plrow list-row" onclick={() => call(ipc.openPlan(p.id))}>
+          <b>{p.name}</b>
+          <small class="num">{[p.startsAt, stepCount(p.stepCount)].filter(Boolean).join(' · ')}</small>
+        </button>
+      {/each}
+      {#if newName === null}
+        <div class="action-row foot">
+          <button class="quiet-btn" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
+        </div>
+      {:else}
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          class="field"
+          placeholder="Plan name, then Enter"
+          autofocus
+          bind:value={newName}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') createPlan();
+            if (e.key === 'Escape') (e.stopPropagation(), (newName = null));
+          }}
+          onblur={() => (newName = null)}
+        />
+      {/if}
+    </div>
+  {:else}
+    <header class="hd">
+      <div class="ttl">
+        <b>{plan.name}</b>
+        <small class="num">{stepCount(steps.length)} · {fmtMs(total)}</small>
+      </div>
+      <button class="go" onclick={start}><Icon name="play" size={12} />Start Show</button>
+    </header>
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+      class="scroll"
+      role="listbox"
+      tabindex="-1"
+      aria-label="Steps"
+      onclick={(e) => e.target === e.currentTarget && onselect(null)}
+      ondragover={(e) => over(e, steps.length)}
+      ondragleave={(e) => e.target === e.currentTarget && (dropAt = null)}
+      ondrop={(e) => drop(e, steps.length)}
+    >
+      {#each groups as g (g.section?.id ?? 'head')}
+        {#if g.section}
+          {@const sec = g.section}
+          <button class="sec" class:sel={isSel('section', sec.id)} onclick={() => onselect({ kind: 'section', id: sec.id })}>
+            <span class="nm">{sec.title}</span>
+            <span class="tm num">{sectionTime(sec)}</span>
+            {#if sectionFlags(sec).length}
+              <span class="flags">
+                {#each sectionFlags(sec) as f (f)}<span class="flag">{f}</span>{/each}
+              </span>
+            {/if}
+          </button>
+        {/if}
+        {#each g.steps as s (s.id)}{@render row(s)}{/each}
+        {#if g.section && !g.steps.length}
+          <div class="empty">No steps yet: drag one here, or add below.</div>
+        {/if}
+      {/each}
+      {#if dropAt === steps.length}<div class="endmark"></div>{/if}
+    </div>
+    <div class="action-row foot adds">
+      <button class="quiet-btn" onclick={addSlide}><Icon name="plus" size={13} />Slide</button>
+      <button class="quiet-btn" onclick={addClock}><Icon name="plus" size={13} />Clock</button>
+      <button class="quiet-btn" onclick={addSection}><Icon name="plus" size={13} />Section</button>
+    </div>
+  {/if}
+</aside>
+
+<style>
+  .outline {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-dim);
+    border-right: 1px solid var(--hair);
+  }
+  .hd {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    min-height: 64px;
+    padding: 12px 14px 10px 16px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .hd b {
+    display: block;
+    font-size: 15px;
+    font-weight: 650;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .ttl {
+    flex: 1;
+    min-width: 0;
+  }
+  .ttl small {
+    display: block;
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: var(--outline);
+  }
+  .go {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--on-primary);
+    background: var(--primary);
+  }
+  .go:hover {
+    filter: brightness(1.08);
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 8px 12px;
+    outline: none;
+  }
+  .plrow b {
+    display: block;
+    font-size: 13px;
+  }
+  .plrow small {
+    font-size: 11.5px;
+    color: var(--outline);
+  }
+  .foot {
+    margin-top: 8px;
+  }
+  .adds {
+    flex: none;
+    margin: 0;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--hair);
+  }
+  .adds .quiet-btn {
+    padding: 7px 8px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .field {
+    display: block;
+    width: 100%;
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--surface-container-lowest);
+    box-shadow: inset 0 0 0 1px var(--outline-variant);
+  }
+
+  .sec {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    width: 100%;
+    margin-top: 14px;
+    padding: 8px 8px 7px;
+    border-radius: 8px;
+    transition: background-color 0.12s;
+  }
+  .sec:first-child {
+    margin-top: 4px;
+  }
+  .sec:hover {
+    background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+  }
+  .sec.sel {
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+  }
+  .sec .nm {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font: 700 11px/1.3 var(--ui);
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--on-surface-variant);
+  }
+  .tm {
+    font-size: 11px;
+    color: var(--outline);
+  }
+  .flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    width: 100%;
+  }
+  .flag {
+    padding: 2px 7px;
+    border-radius: 10px;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--on-surface-variant);
+    background: color-mix(in srgb, var(--on-surface) 7%, transparent);
+  }
+
+  .step {
+    position: relative;
+    display: grid;
+    grid-template-columns: 18px 40px minmax(0, 1fr) auto;
+    gap: 9px;
+    align-items: center;
+    padding: 7px 8px 7px 6px;
+    cursor: grab;
+  }
+  .step.sel {
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+  }
+  .step.past {
+    opacity: 0.5;
+  }
+  .step.drop {
+    box-shadow: inset 0 2px 0 var(--primary);
+  }
+  /* The line of a sound kept playing, down the gutter of each step it plays under. */
+  .step.carry::before {
+    content: '';
+    position: absolute;
+    left: 1px;
+    top: 0;
+    bottom: -1px;
+    width: 2px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--primary) 45%, transparent);
+  }
+  .n,
+  .d {
+    font-size: 11.5px;
+    color: var(--outline);
+    text-align: right;
+  }
+  .tb {
+    display: block;
+    height: 24px;
+  }
+  .tt {
+    min-width: 0;
+  }
+  .tt b,
+  .tt small {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tt b {
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .tt small {
+    font-size: 11px;
+    color: var(--outline);
+  }
+  .tt small.snd {
+    color: color-mix(in srgb, var(--primary) 70%, var(--outline));
+  }
+  .tt small.bad {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--tally-warn);
+  }
+  .empty {
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--outline);
+  }
+  .endmark {
+    height: 2px;
+    margin-top: 2px;
+    background: var(--primary);
+    border-radius: 1px;
+  }
+</style>

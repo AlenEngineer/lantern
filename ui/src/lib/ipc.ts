@@ -6,16 +6,32 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   AppSnapshot,
+  ClockDto,
   ConfigDto,
   Events,
   FolderTreeNode,
+  LookPatch,
+  LookTarget,
   MediaControl,
   MediaReport,
   Mode,
   PlanListItem,
+  ResourceRef,
   ShowQuickSettings,
   StagePayload,
+  StepSoundInput,
+  TextLayout,
 } from './types';
+
+/** What `setSection` may change besides how the section runs. */
+export interface SectionExtras {
+  /** With `looping`, the rounds in all; left out, it loops for ever. */
+  loopCount?: number | null;
+  /** A new title. */
+  title?: string | null;
+  /** Its budget; 0 takes it away. */
+  plannedMs?: number | null;
+}
 
 export const ipc = {
   getSnapshot: () => invoke<AppSnapshot>('get_snapshot'),
@@ -48,8 +64,41 @@ export const ipc = {
     invoke<void>('plan_add_step', { resourceId, at }),
   planRemoveStep: (stepId: number) => invoke<void>('plan_remove_step', { stepId }),
   planMoveStep: (stepId: number, to: number) => invoke<void>('plan_move_step', { stepId, to }),
-  setSection: (sectionId: number, auto: boolean, looping: boolean, shuffle: boolean) =>
-    invoke<void>('set_section', { sectionId, auto, looping, shuffle }),
+  setSection: (
+    sectionId: number,
+    auto: boolean,
+    looping: boolean,
+    shuffle: boolean,
+    extras: SectionExtras = {},
+  ) =>
+    invoke<void>('set_section', {
+      sectionId,
+      auto,
+      looping,
+      shuffle,
+      loopCount: extras.loopCount ?? null,
+      title: extras.title ?? null,
+      plannedMs: extras.plannedMs ?? null,
+    }),
+  /** `at` counts listed steps, as `planAddStep`'s does: sections aren't listed. */
+  planAddSection: (title: string, at: number) =>
+    invoke<void>('plan_add_section', { title, at }),
+  planAddText: (text: string, layout: TextLayout, at: number) =>
+    invoke<void>('plan_add_text', { text, layout, at }),
+  planEditText: (stepId: number, text: string, layout: TextLayout) =>
+    invoke<void>('plan_edit_text', { stepId, text, layout }),
+  planAddClock: (clock: ClockDto, at: number) => invoke<void>('plan_add_clock', { clock, at }),
+  planEditClock: (stepId: number, clock: ClockDto) =>
+    invoke<void>('plan_edit_clock', { stepId, clock }),
+  setStepAdvance: (stepId: number, auto: boolean) =>
+    invoke<void>('set_step_advance', { stepId, auto }),
+  /** null takes the step's sound away. */
+  setStepSound: (stepId: number, sound: StepSoundInput | null) =>
+    invoke<void>('set_step_sound', { stepId, sound }),
+  setLook: (target: LookTarget, patch: LookPatch) => invoke<void>('set_look', { target, patch }),
+  /** The files in a library folder (a `FolderTreeNode.path`) or a folder on
+   * disk (`~/Music`), by name, at most 200. */
+  listFolderFiles: (path: string) => invoke<ResourceRef[]>('list_folder_files', { path }),
 
   /** Starts a search; results arrive as `search` events carrying the returned seq. */
   search: (text: string, enter: boolean) => invoke<number>('search', { text, enter }),

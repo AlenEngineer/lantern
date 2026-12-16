@@ -2,7 +2,8 @@
   A dashboard monitor: the stage window in miniature. The same backdrop and
   scene views draw on a 1920×1080 stage scaled to the monitor's width, so text
   breaks, looks and bands match the audience's screen; the label, tally,
-  badges and transport sit over it at the dashboard's own size.
+  badges and transport sit over it at the dashboard's own size. The `stage`
+  role is Plan Mode's editing view: no tally, nothing dimmed, never on air.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -15,7 +16,7 @@
 
   interface Props {
     scene: Scene | null;
-    role: 'preview' | 'program';
+    role: 'preview' | 'program' | 'stage';
     /** The program ring: live red, detour amber, covered hatched, idle quiet. */
     tally?: 'live' | 'warn' | 'blk' | 'idle';
     look: LookDto;
@@ -64,9 +65,9 @@
   const unseen = $derived(scene && !covered && drawn(scene) === 'none' ? scene : null);
 </script>
 
-<div class="mon {role}" class:none={!scene} data-t={role === 'program' ? tally : undefined}>
+<div class="mon {role === 'stage' ? 'stage-role' : role}" class:none={!scene} data-t={role === 'program' ? tally : undefined}>
   <div class="lab">
-    <span class="k">{role === 'preview' ? 'PREVIEW' : 'PROGRAM'}</span>
+    <span class="k">{role.toUpperCase()}</span>
     {#if scene}
       <span class="tt"><Icon name={resourceIcon(scene.resource)} size={13} />{scene.resource.title}</span>
       <span class="r num">{right}</span>
@@ -79,7 +80,13 @@
         {#if scene && !covered}
           {#key scene.id}
             <div class="layer">
-              <SceneView {scene} {look} unit={textScale} {fadeMs} monitor={role} />
+              <SceneView
+                {scene}
+                {look}
+                unit={textScale}
+                {fadeMs}
+                monitor={role === 'program' ? 'program' : 'preview'}
+              />
             </div>
           {/key}
         {/if}
@@ -176,6 +183,12 @@
   }
   .preview .stage {
     filter: brightness(0.82);
+  }
+  .stage-role .k {
+    color: var(--outline);
+  }
+  .stage-role .screen {
+    box-shadow: 0 0 0 1px var(--hair), 0 18px 48px rgba(0, 0, 0, 0.35);
   }
   .program .screen {
     outline: 2px solid var(--outline-variant);

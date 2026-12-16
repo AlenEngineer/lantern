@@ -43,6 +43,77 @@ export interface ResourceRef {
   thumb?: string | null;
 }
 
+/** How many rounds a section makes: `count` is `Section.loopCount` in all. */
+export type LoopMode = 'once' | 'forever' | 'count';
+
+/** How a text step is set on stage. Kept in its resource's `layout` meta. */
+export type TextLayout = 'centered' | 'title_subtitle' | 'lower_third' | 'split';
+
+export type ClockMode = 'now' | 'up' | 'down' | 'until';
+
+/** A clock step: the time of day, a timer, a countdown of `seconds`, or
+ * one to `minutesOfDay` (minutes after midnight). Sent back as it is to
+ * add or edit one. */
+export interface ClockDto {
+  mode: ClockMode;
+  seconds?: number | null;
+  minutesOfDay?: number | null;
+  /** A line set above it, such as "We start in". */
+  heading?: string | null;
+}
+
+/** A sound that plays with a step. */
+export interface StepSoundDto {
+  resource: ResourceRef;
+  /** It goes on under the steps after it, to its section's end. */
+  keepPlaying: boolean;
+  /** Under a step with a sound of its own it is lowered, not faded out. */
+  duck: boolean;
+}
+
+export interface StepSoundInput {
+  /** A resource id from search, the library or the plan. */
+  resourceId: string;
+  keepPlaying?: boolean;
+  duck?: boolean;
+}
+
+/** What one level (the plan, a section, a step) changes of the look; an
+ * unset field comes from the level above. Colours are `#rrggbb`. */
+export interface LookOverrideDto {
+  background: string | null;
+  /** The image's path as typed, home as `~`. */
+  image: string | null;
+  /** The image as a URL the webview loads. */
+  imageUrl: string | null;
+  /** Takes away the image the levels above give. */
+  noImage: boolean;
+  /** How far the image is dimmed under text, in percent (0–100). */
+  dim: number | null;
+  text: string | null;
+  font: string | null;
+  /** The largest text is set, in points on a 1080-line stage. */
+  maxSize: number | null;
+}
+
+export type LookTarget =
+  | { scope: 'plan' }
+  | { scope: 'section'; id: number }
+  | { scope: 'step'; id: number };
+
+/** A change to one level's look: a field left out stays, `null` clears it
+ * (it comes from above again), a value sets it. */
+export interface LookPatch {
+  background?: string | null;
+  /** A path; `~` is home. */
+  image?: string | null;
+  noImage?: boolean;
+  dim?: number | null;
+  text?: string | null;
+  font?: string | null;
+  maxSize?: number | null;
+}
+
 /** A plan section: a heading and the steps under it. */
 export interface Section {
   /** The heading step's id. */
@@ -56,6 +127,13 @@ export interface Section {
   shuffle: boolean;
   plannedMs: number | null;
   elapsedMs: number | null;
+  loopMode: LoopMode;
+  /** The rounds in all when `loopMode` is `count`. */
+  loopCount: number | null;
+  /** What the section changes of the plan's look. */
+  look: LookOverrideDto | null;
+  /** The look its steps get, before their own changes. */
+  effectiveLook: LookDto;
 }
 
 export interface Step {
@@ -69,9 +147,21 @@ export interface Step {
   /** A few words at the row's end: its length, "live", "black". */
   detail: string;
   durationMs: number | null;
+  /** It goes on by itself when done: its own or its section's. */
   auto: boolean;
+  /** Its own setting, apart from its section's: what `setStepAdvance` sets. */
+  ownAuto: boolean;
   /** Why it can't be shown, if it can't. */
   problem: string | null;
+  /** The words of an editable text step (not a clock): slides apart by a blank line. */
+  textBody: string | null;
+  textLayout: TextLayout;
+  clock: ClockDto | null;
+  sound: StepSoundDto | null;
+  /** What the step changes of its section's look. */
+  look: LookOverrideDto | null;
+  /** The look it goes on stage with: plan, then section, then step. */
+  effectiveLook: LookDto;
 }
 
 export interface PlanDto {
@@ -79,6 +169,9 @@ export interface PlanDto {
   name: string;
   sections: Section[];
   steps: Step[];
+  /** What the plan's own look changes of the look for all plans. */
+  look: LookOverrideDto | null;
+  effectiveLook: LookDto;
 }
 
 /** Something lined up to play next, ahead of the plan. */
@@ -117,6 +210,9 @@ export interface Scene {
   /** The plan step it came from; null for a search or queue pick. */
   stepId: number | null;
   queued: boolean;
+  textLayout: TextLayout;
+  /** A clock's line above it. */
+  clockHeading: string | null;
 }
 
 /** How the stage looks. Colours are `#rrggbb`. */

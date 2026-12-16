@@ -9,10 +9,11 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use crate::config;
 
 use crate::ipc::{
-    AppSnapshot, ConfigDto, FolderTreeNode, MediaControl, MediaReport, Mode, PlanListItem,
-    ShowQuickSettings, StagePayload,
+    AppSnapshot, ClockDto, ConfigDto, FolderTreeNode, LookPatch, LookTarget, MediaControl,
+    MediaReport, Mode, PlanListItem, ResourceRef, ShowQuickSettings, StagePayload, StepSoundInput,
+    TextLayout,
 };
-use crate::state::AppState;
+use crate::state::{AppState, SectionSettings};
 
 type Reply<T = ()> = Result<T, String>;
 
@@ -147,18 +148,92 @@ pub fn plan_move_step(state: State<'_, AppState>, step_id: u64, to: usize) -> Re
     pushed(&state, state.plan_move_step(step_id, to))
 }
 
+/// How a section runs. `loop_count` (with `looping`) makes it go round
+/// that many times in all, else for ever; `title` renames it; `planned_ms`
+/// sets its budget, 0 taking it away. Each left out stays as it is.
 #[tauri::command]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is an argument the UI names"
+)]
 pub fn set_section(
     state: State<'_, AppState>,
     section_id: u64,
     auto: bool,
     looping: bool,
     shuffle: bool,
+    loop_count: Option<u32>,
+    title: Option<String>,
+    planned_ms: Option<u64>,
 ) -> Reply {
-    pushed(
-        &state,
-        state.set_section(section_id, auto, looping, shuffle),
-    )
+    let set = SectionSettings {
+        auto,
+        looping,
+        shuffle,
+        loop_count,
+        title,
+        planned_ms,
+    };
+    pushed(&state, state.set_section(section_id, set))
+}
+
+#[tauri::command]
+pub fn plan_add_section(state: State<'_, AppState>, title: String, at: usize) -> Reply {
+    pushed(&state, state.plan_add_section(&title, at))
+}
+
+#[tauri::command]
+pub fn plan_add_text(
+    state: State<'_, AppState>,
+    text: String,
+    layout: TextLayout,
+    at: usize,
+) -> Reply {
+    pushed(&state, state.plan_add_text(&text, layout, at))
+}
+
+#[tauri::command]
+pub fn plan_edit_text(
+    state: State<'_, AppState>,
+    step_id: u64,
+    text: String,
+    layout: TextLayout,
+) -> Reply {
+    pushed(&state, state.plan_edit_text(step_id, &text, layout))
+}
+
+#[tauri::command]
+pub fn plan_add_clock(state: State<'_, AppState>, clock: ClockDto, at: usize) -> Reply {
+    pushed(&state, state.plan_add_clock(&clock, at))
+}
+
+#[tauri::command]
+pub fn plan_edit_clock(state: State<'_, AppState>, step_id: u64, clock: ClockDto) -> Reply {
+    pushed(&state, state.plan_edit_clock(step_id, &clock))
+}
+
+#[tauri::command]
+pub fn set_step_advance(state: State<'_, AppState>, step_id: u64, auto: bool) -> Reply {
+    pushed(&state, state.set_step_advance(step_id, auto))
+}
+
+#[tauri::command]
+pub fn set_step_sound(
+    state: State<'_, AppState>,
+    step_id: u64,
+    sound: Option<StepSoundInput>,
+) -> Reply {
+    pushed(&state, state.set_step_sound(step_id, sound))
+}
+
+#[tauri::command]
+pub fn set_look(state: State<'_, AppState>, target: LookTarget, patch: LookPatch) -> Reply {
+    pushed(&state, state.set_look(target, &patch))
+}
+
+#[tauri::command]
+pub fn list_folder_files(state: State<'_, AppState>, path: String) -> Vec<ResourceRef> {
+    state.list_folder_files(&path)
 }
 
 #[tauri::command]

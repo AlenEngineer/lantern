@@ -12,18 +12,22 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
-    Action, Engine, Hit, Kind, Origin, Plan, PlanCommand, Resource, Scene, SceneId, Scope,
-    SearchEvent, SectionLoop, ShowStore, SourceId, StageState, Step, StepId, TakenFrom,
+    Action, Edit, Engine, Hit, Kind, Look, LookChange, Meets, Origin, Plan, PlanCommand, Resource,
+    Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowStore, SourceId, StageState, Step,
+    StepId, StepSound, TakenFrom, natural,
 };
+use lantern_source_clock::{Clock, ClockSource};
+use lantern_source_text::TextSource;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
 use crate::desktop::{self, Desktop};
 use crate::ipc::{
-    AppSnapshot, ConfigSummary, CoverScope, MatugenColors, MediaControl, Mode, ParsedScope,
-    PlanListItem, QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit,
-    SearchResponse, ShowQuickSettings, ShowState, StagePayload, StageSnapshot,
+    AppSnapshot, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch, LookTarget,
+    MatugenColors, MediaControl, Mode, ParsedScope, PlanListItem, QueueItem, RemoteState,
+    RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse, ShowQuickSettings,
+    ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout,
 };
 use crate::remote::Remote;
 use crate::snapshot::{self, resource_ref};
@@ -593,6 +597,8 @@ impl AppState {
             current.as_ref().map(|s| s.id),
             &timing,
             &listed,
+            &setup.loaded.config.stage,
+            self.dirs.home.as_deref(),
         );
 
         let show_state = op.show_state(engine, stage, has_plan);
@@ -1129,26 +1135,239 @@ impl AppState {
         })
     }
 
-    /// How a section runs: on by itself, round again, shuffled. Its budget
-    /// stays.
-    pub fn set_section(&self, id: u64, auto: bool, looping: bool, shuffle: bool) -> Reply {
-        let section = StepId::from_raw(id);
-        let budget = self
-            .engine
-            .read_plan(|plan| match plan.get(section).map(|s| &s.action) {
-                Some(Action::Section { budget, .. }) => Ok(*budget),
-                _ => Err(format!("step {section} is no section")),
-            })?;
-        self.command(PlanCommand::SetSection {
-            section,
-            budget,
-            auto_advance: auto,
-            loop_mode: if looping {
-                SectionLoop::Forever
-            } else {
-                SectionLoop::Once
-            },
-            shuffle,
+    /// A new section titled `title`, before the `at`th listed step.
+    pub fn plan_add_section(&self, title: &str, at: usize) -> Reply {
+        let title = title.trim();
+        let title = if title.is_empty() { "Section" } else { title };
+        let row = self.engine.read_plan(|plan| row_of(plan, None, at));
+        self.command(PlanCommand::InsertSteps {
+            steps: vec![Step::new(title, Action::section(None))],
+            at: row,
+        })
+    }
+
+    /// A new text step of `text`, laid out as `layout`, before the `at`th
+    /// listed step.
+    pub fn plan_add_text(&self, text: &str, layout: TextLayout, at: usize) -> Reply {
+        let resource = text_source()?
+            .written(text)
+            .ok_or("there is no text to show")?;
+        self.plan_insert(laid_out(resource, layout), at)
+    }
+
+    /// The text step `id` with its words changed to `text` and laid out as
+    /// `layout`: the same step, with its sound, look and going on.
+    pub fn plan_edit_text(&self, id: u64, text: &str, layout: TextLayout) -> Reply {
+        let source = text_source()?;
+        self.replace_shown(id, |was| {
+            let edited = source.edited(was, text).ok_or("there is no text to show")?;
+            Ok(laid_out(edited, layout))
+        })
+    }
+
+    /// A new clock step before the `at`th listed step.
+    pub fn plan_add_clock(&self, clock: &ClockDto, at: usize) -> Reply {
+        self.plan_insert(clock_resource(clock)?, at)
+    }
+
+    /// The clock step `id` counting as `clock` says: the same step, with
+    /// its sound, look and going on.
+    pub fn plan_edit_clock(&self, id: u64, clock: &ClockDto) -> Reply {
+        let made = clock_resource(clock)?;
+        self.replace_shown(id, |_| Ok(made))
+    }
+
+    /// Puts a step showing `resource`, labeled with its title, before the
+    /// `at`th listed step.
+    fn plan_insert(&self, resource: Resource, at: usize) -> Reply {
+        self.remember(&resource);
+        let row = self.engine.read_plan(|plan| row_of(plan, None, at));
+        let step = Step::new(resource.title.clone(), Action::Show { resource });
+        self.command(PlanCommand::InsertSteps {
+            steps: vec![step],
+            at: row,
+        })
+    }
+
+    /// The step `id`, which shows something, showing what `make` makes of
+    /// what it shows instead. A label that was the old title follows it.
+    fn replace_shown(&self, id: u64, make: impl FnOnce(&Resource) -> Reply<Resource>) -> Reply {
+        let mut step = self.step(id)?;
+        let Action::Show { resource } = &step.action else {
+            return Err(format!("step {} shows nothing", step.id));
+        };
+        let relabel = step.label == resource.title;
+        let made = make(resource)?;
+        if relabel {
+            step.label.clone_from(&made.title);
+        }
+        self.remember(&made);
+        step.action = Action::Show { resource: made };
+        self.replace(step)
+    }
+
+    /// How a section runs: on by itself, round again (`loop_count` times
+    /// in all, or with none for ever), shuffled; and, when given, its
+    /// title and its budget (0 takes the budget away).
+    pub fn set_section(&self, id: u64, set: SectionSettings) -> Reply {
+        let mut step = self.step(id)?;
+        let Action::Section { budget, .. } = step.action else {
+            return Err(format!("step {} is no section", step.id));
+        };
+        let budget = match set.planned_ms {
+            None => budget,
+            Some(0) => None,
+            Some(ms) => Some(Duration::from_millis(ms)),
+        };
+        let loop_mode = match (set.looping, set.loop_count) {
+            (false, _) => SectionLoop::Once,
+            (true, None) => SectionLoop::Forever,
+            (true, Some(n)) => SectionLoop::Count(n),
+        };
+        let title = set.title.map(|t| t.trim().to_string());
+        match title.filter(|t| !t.is_empty() && *t != step.label) {
+            Some(title) => {
+                step.label = title;
+                step.action = Action::Section {
+                    budget,
+                    auto_advance: set.auto,
+                    loop_mode,
+                    shuffle: set.shuffle,
+                };
+                self.replace(step)
+            }
+            // Its name as it was: kept for undo as a section's edit.
+            None => self.command(PlanCommand::SetSection {
+                section: step.id,
+                budget,
+                auto_advance: set.auto,
+                loop_mode,
+                shuffle: set.shuffle,
+            }),
+        }
+    }
+
+    /// Whether the step `id` goes on by itself when done.
+    pub fn set_step_advance(&self, id: u64, auto: bool) -> Reply {
+        let mut step = self.step(id)?;
+        step.goes_on = auto;
+        self.replace(step)
+    }
+
+    /// Gives the step `id` a sound to play with it, or takes it away. One
+    /// that keeps playing goes on under the steps after it to its
+    /// section's end, lowered under any with a sound of their own when it
+    /// ducks, else fading as they come.
+    pub fn set_step_sound(&self, id: u64, sound: Option<StepSoundInput>) -> Reply {
+        let step = StepId::from_raw(id);
+        let sound = match sound {
+            None => None,
+            Some(input) => {
+                let resource = (*self.resolve(&input.resource_id)?).clone();
+                let until = match input.keep_playing {
+                    true => self.engine.read_plan(|plan| section_end(plan, step)),
+                    false => None,
+                };
+                Some(Box::new(StepSound {
+                    until,
+                    meets: if input.duck {
+                        Meets::Under
+                    } else {
+                        Meets::Fade
+                    },
+                    ..StepSound::new(resource)
+                }))
+            }
+        };
+        self.command(PlanCommand::SetStepSound { id: step, sound })
+    }
+
+    /// Changes the look of the plan, a section or a step as `patch` says.
+    pub fn set_look(&self, target: LookTarget, patch: &LookPatch) -> Reply {
+        let home = self.dirs.home.clone();
+        let image = |path: &str| -> PathBuf {
+            let base = home.as_deref().unwrap_or(Path::new("/"));
+            resolve(Path::new(path.trim()), base, home.as_deref())
+        };
+        let id = match target {
+            LookTarget::Plan => {
+                let usual = lock(&self.setup).loaded.config.stage.clone();
+                let made = self.engine.edit_plan_as(Edit::new("Change look"), |plan| {
+                    let mut look = plan.look.clone().unwrap_or_else(|| usual.clone());
+                    patch_plan_look(&mut look, &usual, patch, &image)?;
+                    plan.look = (look != usual).then_some(look);
+                    Ok::<_, String>(())
+                });
+                if let Some(why) = self.engine.refused_edit() {
+                    return Err(why.to_string());
+                }
+                made?;
+                self.save_plan();
+                return Ok(());
+            }
+            LookTarget::Section { id } | LookTarget::Step { id } => id,
+        };
+        let mut step = self.step(id)?;
+        if matches!(target, LookTarget::Section { .. }) != step.is_section() {
+            return Err(format!("step {} is not what the look was set for", step.id));
+        }
+        let mut change = step.look.take().unwrap_or_default();
+        patch_change(&mut change, patch, &image)?;
+        step.look = (!change.is_empty()).then_some(change);
+        self.replace(step)
+    }
+
+    /// Every indexed file in the library folder `path` (as the folder tree
+    /// names it, `Music/Hymns`) or, failing that, under the folder on disk
+    /// at `path`: by name, at most [`FOLDER_FILES`].
+    pub fn list_folder_files(&self, path: &str) -> Vec<ResourceRef> {
+        let path = path.trim().trim_end_matches('/');
+        let folders = self.engine.folders();
+        let named = folders.iter().find(|summary| {
+            let folder = &summary.folder;
+            let joined = std::iter::once(folder.root.as_str())
+                .chain(folder.path.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join("/");
+            joined == path
+        });
+        let mut found = match named {
+            Some(summary) => self.engine.folder_resources(&summary.folder),
+            None => {
+                let home = self.dirs.home.as_deref();
+                let dir = resolve(Path::new(path), home.unwrap_or(Path::new("/")), home);
+                folders
+                    .iter()
+                    .filter(|summary| summary.folder.path.is_empty())
+                    .flat_map(|summary| self.engine.folder_resources(&summary.folder))
+                    .filter(|r| r.location.as_path().is_some_and(|p| p.starts_with(&dir)))
+                    .collect()
+            }
+        };
+        found.sort_by(|a, b| natural(&a.title, &b.title));
+        found.dedup_by(|a, b| a.id == b.id);
+        found
+            .iter()
+            .take(FOLDER_FILES)
+            .map(|resource| {
+                self.remember(resource);
+                self.listed(resource)
+            })
+            .collect()
+    }
+
+    /// A copy of the step `id` of the plan that runs.
+    fn step(&self, id: u64) -> Reply<Step> {
+        let id = StepId::from_raw(id);
+        self.engine
+            .read_plan(|plan| plan.get(id).cloned())
+            .ok_or_else(|| format!("there is no step {id}"))
+    }
+
+    /// Puts `step` in place of the step with its id: one edit for undo.
+    fn replace(&self, step: Step) -> Reply {
+        self.command(PlanCommand::ReplaceStep {
+            step: Box::new(step),
         })
     }
 
@@ -1612,6 +1831,151 @@ fn mark(groups: &mut [SearchGroup], source: &str, error: Option<String>) {
 
 fn found(ok: bool, what: &str) -> Reply {
     ok.then_some(()).ok_or_else(|| format!("no such {what}"))
+}
+
+/// The most files [`AppState::list_folder_files`] lists.
+const FOLDER_FILES: usize = 200;
+
+/// How [`AppState::set_section`] sets a section.
+#[derive(Debug, Clone, Default)]
+pub struct SectionSettings {
+    pub auto: bool,
+    pub looping: bool,
+    pub shuffle: bool,
+    pub loop_count: Option<u32>,
+    pub title: Option<String>,
+    pub planned_ms: Option<u64>,
+}
+
+fn text_source() -> Reply<TextSource> {
+    SourceId::new("text")
+        .map(TextSource::new)
+        .map_err(|err| err.to_string())
+}
+
+/// `resource` laid out as `layout`: centered is kept as no layout at all.
+fn laid_out(mut resource: Resource, layout: TextLayout) -> Resource {
+    match layout {
+        TextLayout::Centered => {
+            resource.meta.remove(TextLayout::META);
+        }
+        layout => {
+            resource
+                .meta
+                .insert(TextLayout::META.to_string(), layout.name().to_string());
+        }
+    }
+    resource
+}
+
+/// The clock `dto` asks for, with its heading if it has one.
+fn clock_resource(dto: &ClockDto) -> Reply<Resource> {
+    let clock = match dto.mode {
+        ClockMode::Now => Clock::Now,
+        ClockMode::Up => Clock::Up,
+        ClockMode::Down => match dto.seconds {
+            Some(seconds @ 1..) => Clock::Down(Duration::from_secs(seconds)),
+            _ => return Err("a countdown needs a length".into()),
+        },
+        ClockMode::Until => match dto.minutes_of_day {
+            Some(minutes @ 0..1440) => Clock::Until(Duration::from_secs(minutes * 60)),
+            _ => return Err("a countdown to a time needs a time of day".into()),
+        },
+    };
+    let source = SourceId::new("clock")
+        .map(ClockSource::new)
+        .map_err(|err| err.to_string())?;
+    let resource = source.resource(clock);
+    Ok(match dto.heading.as_deref().map(str::trim) {
+        Some(heading) if !heading.is_empty() => {
+            resource.with_meta(snapshot::HEADING, heading.to_string())
+        }
+        _ => resource,
+    })
+}
+
+/// The last step of the section `step` is in, or of the plan before the
+/// first section: where a sound that keeps playing from `step` stops.
+/// `None` when `step` is that last step.
+fn section_end(plan: &Plan, step: StepId) -> Option<StepId> {
+    let at = plan.position(step)?;
+    let end = plan.steps()[at + 1..]
+        .iter()
+        .take_while(|s| !s.is_section())
+        .last()?;
+    Some(end.id)
+}
+
+fn colour(text: &str) -> Reply<Rgb> {
+    text.parse()
+}
+
+/// Changes a section's or a step's `change` as `patch` says.
+fn patch_change(
+    change: &mut LookChange,
+    patch: &LookPatch,
+    image: &dyn Fn(&str) -> PathBuf,
+) -> Reply {
+    if let Some(background) = &patch.background {
+        change.background = background.as_deref().map(colour).transpose()?;
+    }
+    if let Some(text) = &patch.text {
+        change.text = text.as_deref().map(colour).transpose()?;
+    }
+    if let Some(path) = &patch.image {
+        change.image = path.as_deref().filter(|p| !p.trim().is_empty()).map(image);
+    }
+    if let Some(no_image) = patch.no_image {
+        change.no_image = no_image;
+    }
+    if let Some(dim) = patch.dim {
+        change.dim = dim.map(|dim| dim.min(100));
+    }
+    if let Some(font) = &patch.font {
+        change.font = font.clone().filter(|f| !f.trim().is_empty());
+    }
+    if let Some(max) = patch.max_size {
+        change.max_size = max.map(|max| max.max(1));
+    }
+    Ok(())
+}
+
+/// Changes the plan's whole `look` as `patch` says: a field cleared takes
+/// `usual`'s again.
+fn patch_plan_look(
+    look: &mut Look,
+    usual: &Look,
+    patch: &LookPatch,
+    image: &dyn Fn(&str) -> PathBuf,
+) -> Reply {
+    if let Some(background) = &patch.background {
+        look.background = background.as_deref().map_or(Ok(usual.background), colour)?;
+    }
+    if let Some(text) = &patch.text {
+        look.text = text.as_deref().map_or(Ok(usual.text), colour)?;
+    }
+    if let Some(path) = &patch.image {
+        look.image = match path.as_deref().filter(|p| !p.trim().is_empty()) {
+            Some(path) => Some(image(path)),
+            None => usual.image.clone(),
+        };
+    }
+    if patch.no_image == Some(true) {
+        look.image = None;
+    }
+    if let Some(dim) = patch.dim {
+        look.dim = dim.map_or(usual.dim, |dim| dim.min(100));
+    }
+    if let Some(font) = &patch.font {
+        look.font = match font.as_deref().filter(|f| !f.trim().is_empty()) {
+            Some(font) => Some(font.to_string()),
+            None => usual.font.clone(),
+        };
+    }
+    if let Some(max) = patch.max_size {
+        look.max_size = max.map_or(usual.max_size, |max| max.max(1));
+    }
+    Ok(())
 }
 
 fn step_resource(step: &Step) -> Option<&Resource> {

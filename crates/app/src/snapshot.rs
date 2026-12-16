@@ -3,18 +3,26 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
-    Action, Layout, Location, Look, Media, MediaReport, Phase, Plan, Playback, Resource, Scene,
-    SceneId, SectionLoop, StepId, Timed, Timing, fit_stanzas, slide_labels, timing,
+    Action, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase, Plan,
+    Playback, Resource, Scene, SceneId, SectionLoop, StepId, Timed, Timing, fit_stanzas,
+    slide_labels, timing,
 };
+use lantern_source_clock::Clock;
 
-use crate::ipc::{self, LayoutDto, LookDto, MediaState, PlanDto, ResourceRef};
-use crate::media;
+use crate::ipc::{
+    self, ClockDto, ClockMode, LayoutDto, LookDto, LookOverrideDto, MediaState, PlanDto,
+    ResourceRef, StepSoundDto, TextLayout,
+};
+use crate::{config, media};
+
+/// The meta key a clock resource keeps the line above it under.
+pub const HEADING: &str = "heading";
 
 /// A scene's id as the webviews carry it.
 pub fn scene_raw(id: SceneId) -> u64 {
@@ -99,7 +107,79 @@ pub fn scene(
         fade_in_ms: scene.fade_in.map(|fade| ms(fade.duration())),
         step_id: step_id.map(StepId::get),
         queued,
+        text_layout: text_layout(resource),
+        clock_heading: resource.meta.get(HEADING).cloned(),
     }
+}
+
+/// How a text resource is laid out on stage.
+pub fn text_layout(resource: &Resource) -> TextLayout {
+    TextLayout::named(resource.meta.get(TextLayout::META).map(String::as_str))
+}
+
+/// What a clock resource counts, and its heading; `None` for any other.
+pub fn clock_dto(resource: &Resource) -> Option<ClockDto> {
+    let clock = Clock::of(resource)?;
+    let (mode, seconds, minutes_of_day) = match clock {
+        Clock::Now => (ClockMode::Now, None, None),
+        Clock::Up => (ClockMode::Up, None, None),
+        Clock::Down(length) => (ClockMode::Down, Some(length.as_secs()), None),
+        Clock::Until(time) => (ClockMode::Until, None, Some(time.as_secs() / 60)),
+    };
+    Some(ClockDto {
+        mode,
+        seconds,
+        minutes_of_day,
+        heading: resource.meta.get(HEADING).cloned(),
+    })
+}
+
+/// The words of a text the operator can edit: inline text that isn't a
+/// clock.
+pub fn text_body(resource: &Resource) -> Option<String> {
+    let editable = resource.kind == Kind::Text && Clock::of(resource).is_none();
+    editable
+        .then(|| resource.location.as_text().map(str::to_string))
+        .flatten()
+}
+
+/// `path` as the dashboard shows it, home as `~`.
+fn shown_path(path: &Path, home: Option<&Path>) -> String {
+    home.map_or_else(|| path.to_path_buf(), |home| config::tilde(path, home))
+        .display()
+        .to_string()
+}
+
+/// What a section or a step changes of the look. `None` when nothing.
+pub fn look_change(change: Option<&LookChange>, home: Option<&Path>) -> Option<LookOverrideDto> {
+    let change = change.filter(|change| !change.is_empty())?;
+    Some(LookOverrideDto {
+        background: change.background.map(|c| c.to_string()),
+        image: change.image.as_deref().map(|path| shown_path(path, home)),
+        image_url: change.image.as_deref().map(media::file_url),
+        no_image: change.no_image,
+        dim: change.dim,
+        text: change.text.map(|c| c.to_string()),
+        font: change.font.clone(),
+        max_size: change.max_size,
+    })
+}
+
+/// What the plan's own look changes of `usual`, the look for all plans.
+/// `None` when it has none, or one the same as `usual`.
+pub fn plan_look(own: Option<&Look>, usual: &Look, home: Option<&Path>) -> Option<LookOverrideDto> {
+    let own = own.filter(|own| *own != usual)?;
+    let image = own.image.as_deref().filter(|_| own.image != usual.image);
+    Some(LookOverrideDto {
+        background: (own.background != usual.background).then(|| own.background.to_string()),
+        image: image.map(|path| shown_path(path, home)),
+        image_url: image.map(media::file_url),
+        no_image: own.image.is_none() && usual.image.is_some(),
+        dim: (own.dim != usual.dim).then_some(own.dim),
+        text: (own.text != usual.text).then(|| own.text.to_string()),
+        font: own.font.clone().filter(|_| own.font != usual.font),
+        max_size: (own.max_size != usual.max_size).then_some(own.max_size),
+    })
 }
 
 /// Something coming up that isn't in the engine's preview: the queue's
@@ -210,6 +290,8 @@ pub fn plan(
     current: Option<StepId>,
     timing: &Timing,
     listed: &dyn Fn(&Resource) -> ResourceRef,
+    usual: &Look,
+    home: Option<&Path>,
 ) -> PlanDto {
     let at = current.and_then(|current| plan.position(current));
     let mut sections: Vec<ipc::Section> = Vec::new();
@@ -237,6 +319,17 @@ pub fn plan(
                     Phase::Done { took } => took.map(ms),
                     Phase::Coming { .. } => None,
                 }),
+                loop_mode: match loop_mode {
+                    SectionLoop::Once => ipc::LoopMode::Once,
+                    SectionLoop::Forever => ipc::LoopMode::Forever,
+                    SectionLoop::Count(_) => ipc::LoopMode::Count,
+                },
+                loop_count: match loop_mode {
+                    SectionLoop::Count(n) => Some(*n),
+                    _ => None,
+                },
+                look: look_change(step.look.as_ref(), home),
+                effective_look: look(&plan.look_at(row, usual)),
             });
             continue;
         }
@@ -273,7 +366,18 @@ pub fn plan(
             detail,
             duration_ms: (estimate.basis != timing::Basis::Guess).then(|| ms(estimate.length)),
             auto: plan.goes_on(step.id),
+            own_auto: step.goes_on,
             problem: resource.and_then(problem),
+            text_body: resource.and_then(text_body),
+            text_layout: resource.map(text_layout).unwrap_or_default(),
+            clock: resource.and_then(clock_dto),
+            sound: step.sound.as_ref().map(|sound| StepSoundDto {
+                resource: listed(&sound.resource),
+                keep_playing: sound.until.is_some(),
+                duck: sound.meets == Meets::Under,
+            }),
+            look: look_change(step.look.as_ref(), home),
+            effective_look: look(&plan.look_at(row, usual)),
         });
     }
     PlanDto {
@@ -281,6 +385,8 @@ pub fn plan(
         name: plan.title.clone(),
         sections,
         steps,
+        look: plan_look(plan.look.as_ref(), usual, home),
+        effective_look: look(plan.look.as_ref().unwrap_or(usual)),
     }
 }
 

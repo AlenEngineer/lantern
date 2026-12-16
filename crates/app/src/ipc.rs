@@ -135,6 +135,146 @@ pub struct Section {
     pub shuffle: bool,
     pub planned_ms: Option<u64>,
     pub elapsed_ms: Option<u64>,
+    pub loop_mode: LoopMode,
+    pub loop_count: Option<u32>,
+    pub look: Option<LookOverrideDto>,
+    pub effective_look: LookDto,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoopMode {
+    #[default]
+    Once,
+    Forever,
+    Count,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextLayout {
+    #[default]
+    Centered,
+    TitleSubtitle,
+    LowerThird,
+    Split,
+}
+
+impl TextLayout {
+    /// The meta key a text resource keeps its layout under.
+    pub const META: &'static str = "layout";
+
+    /// The layout `value` names; anything else is centered.
+    pub fn named(value: Option<&str>) -> TextLayout {
+        match value {
+            Some("title_subtitle") => TextLayout::TitleSubtitle,
+            Some("lower_third") => TextLayout::LowerThird,
+            Some("split") => TextLayout::Split,
+            _ => TextLayout::Centered,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TextLayout::Centered => "centered",
+            TextLayout::TitleSubtitle => "title_subtitle",
+            TextLayout::LowerThird => "lower_third",
+            TextLayout::Split => "split",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClockMode {
+    #[default]
+    Now,
+    Up,
+    Down,
+    Until,
+}
+
+/// A clock step as the dashboard edits it, and as it sends one back.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockDto {
+    pub mode: ClockMode,
+    #[serde(default)]
+    pub seconds: Option<u64>,
+    #[serde(default)]
+    pub minutes_of_day: Option<u64>,
+    #[serde(default)]
+    pub heading: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepSoundDto {
+    pub resource: ResourceRef,
+    pub keep_playing: bool,
+    pub duck: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepSoundInput {
+    pub resource_id: String,
+    #[serde(default)]
+    pub keep_playing: bool,
+    #[serde(default)]
+    pub duck: bool,
+}
+
+/// What one level changes of the look: unset fields come from above.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LookOverrideDto {
+    pub background: Option<String>,
+    pub image: Option<String>,
+    pub image_url: Option<String>,
+    pub no_image: bool,
+    pub dim: Option<u8>,
+    pub text: Option<String>,
+    pub font: Option<String>,
+    pub max_size: Option<u16>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "scope", rename_all = "snake_case")]
+pub enum LookTarget {
+    Plan,
+    Section { id: u64 },
+    Step { id: u64 },
+}
+
+/// A change to one level's look. Each field: absent leaves it, `null`
+/// clears it (it comes from the level above again), a value sets it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LookPatch {
+    #[serde(default, deserialize_with = "present")]
+    pub background: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub image: Option<Option<String>>,
+    #[serde(default)]
+    pub no_image: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    pub dim: Option<Option<u8>>,
+    #[serde(default, deserialize_with = "present")]
+    pub text: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub font: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    pub max_size: Option<Option<u16>>,
+}
+
+/// A field that is there, `null` or not: absent is the outer `None`.
+fn present<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -149,7 +289,15 @@ pub struct Step {
     pub detail: String,
     pub duration_ms: Option<u64>,
     pub auto: bool,
+    /// The step's own "goes on by itself", apart from its section's.
+    pub own_auto: bool,
     pub problem: Option<String>,
+    pub text_body: Option<String>,
+    pub text_layout: TextLayout,
+    pub clock: Option<ClockDto>,
+    pub sound: Option<StepSoundDto>,
+    pub look: Option<LookOverrideDto>,
+    pub effective_look: LookDto,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -159,6 +307,8 @@ pub struct PlanDto {
     pub name: String,
     pub sections: Vec<Section>,
     pub steps: Vec<Step>,
+    pub look: Option<LookOverrideDto>,
+    pub effective_look: LookDto,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -225,6 +375,8 @@ pub struct Scene {
     pub fade_in_ms: Option<u64>,
     pub step_id: Option<u64>,
     pub queued: bool,
+    pub text_layout: TextLayout,
+    pub clock_heading: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

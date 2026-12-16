@@ -4,7 +4,7 @@
   import type { SearchDefault, SearchHit, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
   import Thumb from './Thumb.svelte';
-  import { bangGlyph, call, searchFeed } from './util.svelte';
+  import { bangGlyph, call, FALLBACK_BANGS, promoteBang, searchFeed } from './util.svelte';
 
   interface Props {
     initial: string;
@@ -12,8 +12,6 @@
     onClose: () => void;
   }
   let { initial, settings, onClose }: Props = $props();
-
-  const fallbackBangs = ['b', 'f', 'yt', 'gi', 't', 'x'];
 
   let text = $state(untrack(() => initial));
   /** The bang the search is scoped to, without its `!`; `text` is then
@@ -45,7 +43,7 @@
   const hits = $derived(response?.results ?? []);
   const groupName = $derived(new Map(response?.groups.map((g) => [g.sourceId, g.name]) ?? []));
   const bangs = $derived(
-    response?.bangs.length ? response.bangs.map((b) => b.bang) : fallbackBangs,
+    response?.bangs.length ? response.bangs.map((b) => b.bang) : FALLBACK_BANGS,
   );
   $effect(() => {
     void bangs;
@@ -63,14 +61,10 @@
    * so `!g` still lets `!gi` be typed.
    */
   function promote(confirm: boolean): boolean {
-    const m = chip ? null : /^!(\S+)(\s[\s\S]*)?$/.exec(text);
-    if (!m) return false;
-    const bang = m[1].toLowerCase();
-    if (!bangs.includes(bang)) return false;
-    const ended = m[2] !== undefined || confirm;
-    if (!ended && bangs.some((b) => b !== bang && b.startsWith(bang))) return false;
-    chip = bang;
-    text = (m[2] ?? '').trimStart();
+    const p = chip ? null : promoteBang(text, bangs, confirm);
+    if (!p) return false;
+    chip = p.bang;
+    text = p.rest;
     return true;
   }
 

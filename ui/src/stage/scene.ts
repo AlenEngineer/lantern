@@ -15,13 +15,28 @@ export function asset(src: string): string {
   return src;
 }
 
-/** The stage's typeface: the look's font, else the UI face. The monitors use it too, so their lines break alike. */
+const GENERIC_FONTS = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'system-ui', 'ui-monospace', 'ui-serif']);
+
+/** The stage's typeface: the look's font, else the UI face. The monitors use it too, so their lines break alike.
+ * A font given as a list (`Georgia, serif`) or a generic family is used as it is; a single name is quoted. */
 export function textFont(look: LookDto | null | undefined): string {
-  return look?.font ? `"${look.font}", var(--ui)` : 'var(--ui)';
+  const font = look?.font?.trim();
+  if (!font) return 'var(--ui)';
+  const bare = font.includes(',') || GENERIC_FONTS.has(font);
+  return `${bare ? font : `"${font}"`}, var(--ui)`;
+}
+
+/** What a clock scene counts (`now`, `up`, `down:300`, `until:630`), from its
+ * `clock:` resource id; null for any other scene. */
+export function clockSpec(scene: Scene): string | null {
+  const [source, spec] = scene.resource.id.split(/:(.*)/s);
+  return source === 'clock' && spec ? spec : null;
 }
 
 export function drawn(scene: Scene): Drawn {
   if (scene.media.type === 'failed') return 'none';
+  const spec = clockSpec(scene);
+  if (spec) return spec === 'now' ? 'clock' : spec === 'up' ? 'timer' : 'countdown';
   const kind = scene.resource.kind;
   if (kind === 'text') return 'text';
   if (kind === 'clock' || kind === 'timer' || kind === 'countdown') return kind as Drawn;
