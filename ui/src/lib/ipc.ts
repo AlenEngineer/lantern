@@ -99,6 +99,8 @@ export const ipc = {
   /** The files in a library folder (a `FolderTreeNode.path`) or a folder on
    * disk (`~/Music`), by name, at most 200. */
   listFolderFiles: (path: string) => invoke<ResourceRef[]>('list_folder_files', { path }),
+  /** The library's sound files, by name, at most 100. */
+  listAudioFiles: () => invoke<ResourceRef[]>('list_audio_files'),
 
   /** Starts a search; results arrive as `search` events carrying the returned seq. */
   search: (text: string, enter: boolean) => invoke<number>('search', { text, enter }),

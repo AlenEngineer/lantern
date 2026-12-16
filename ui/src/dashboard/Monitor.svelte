@@ -234,7 +234,7 @@
     gap: 0.6em;
     padding: 0 8%;
     text-align: center;
-    color: #cfc8bf;
+    color: var(--on-surface-variant);
     font-size: 3.4cqw;
   }
   .fail {
@@ -256,7 +256,7 @@
     letter-spacing: 0.12em;
     color: #fff;
     background: var(--hatch-bright);
-    box-shadow: inset 0 0 0 1px #8a847c;
+    box-shadow: inset 0 0 0 1px var(--outline);
     text-shadow: 0 0 3px #000;
   }
   .badge.mute {

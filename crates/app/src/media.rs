@@ -3,11 +3,13 @@
 //! video and sound), YouTube's own player for YouTube, and PNG pages for
 //! PDFs and office files (`pdftoppm`, after LibreOffice for anything that
 //! isn't a PDF), cached by the file's path, size and time. Thumbnails are
-//! the picture itself, YouTube's own, a video's frame (`ffmpeg`) or a
-//! document's first page once rendered.
+//! YouTube's own, or a local file's, made when a webview first asks the
+//! loopback server for it (`/t/`): a small picture as it is, a big one or
+//! a video's frame scaled by `ffmpeg`, a PDF's first page (`pdftoppm`),
+//! a deck's own thumbnail or a document's first page once rendered.
 
-use std::collections::BTreeMap;
 use std::collections::hash_map::RandomState;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -15,7 +17,7 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use lantern_engine::{Kind, Location, Resource};
@@ -31,8 +33,20 @@ const PATIENCE: Duration = Duration::from_secs(180);
 /// once having done nothing.
 static CONVERTING: Mutex<()> = Mutex::new(());
 
-/// The longest `ffmpeg` may take to pull one frame.
+/// The longest `ffmpeg` or `pdftoppm` may take to make one thumbnail.
 const FRAME_PATIENCE: Duration = Duration::from_secs(20);
+
+/// The longest `unzip` may take to pull a deck's own thumbnail.
+const UNZIP_PATIENCE: Duration = Duration::from_secs(2);
+
+/// How wide a thumbnail is made.
+const THUMB_WIDTH: u32 = 320;
+
+/// A picture this small is its own thumbnail.
+const SMALL_PICTURE: u64 = 150_000;
+
+/// The most thumbnails made at once.
+const MOST_THUMBING: usize = 4;
 
 /// Where LibreOffice is looked for, in order.
 const OFFICE: [&str; 4] = [
@@ -63,31 +77,62 @@ pub fn youtube_id(resource: &Resource) -> Option<&str> {
     resource.meta.get("youtube_id").map(String::as_str)
 }
 
-/// A small picture of `resource` for the dashboard's lists, if one is at
-/// hand now; never waits. A local video's comes once [`grab_frame`] has
-/// made it at [`frame_path`].
+/// A small picture of `resource` for the dashboard's lists; never waits.
+/// A local file's is a loopback URL the server makes the picture for the
+/// first time it is asked ([`thumbnail`]), the same URL for the same file
+/// everywhere, so a webview loads it once.
 pub fn thumb_url(cache: &Path, resource: &Resource) -> Option<String> {
     let given = || resource.meta.get(Resource::THUMBNAIL).cloned();
     match (&resource.kind, &resource.location) {
         (Kind::Video, _) if youtube_id(resource).is_some() => given().or_else(|| {
             youtube_id(resource).map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"))
         }),
-        (Kind::Image, Location::File(path)) => Some(file_url(path)),
         (Kind::Image, Location::Url(url)) => given().or_else(|| Some(url.clone())),
-        (Kind::Video, Location::File(path)) => {
-            let frame = frame_path(cache, path)?;
-            frame.is_file().then(|| file_url(&frame))
+        (kind, Location::File(path)) => {
+            let thumb = Thumb::of(kind)?;
+            THUMB_CACHE.get_or_init(|| cache.to_path_buf());
+            match served_url(path, Some(thumb), "t") {
+                Some(url) => Some(url),
+                // Without the server, only what is at hand.
+                None => match thumb {
+                    Thumb::Image => Some(asset_url(path)),
+                    Thumb::Video => None,
+                    Thumb::Pages => cached_pages(cache, path)?
+                        .first()
+                        .map(|page| asset_url(page)),
+                },
+            }
         }
-        (Kind::Document | Kind::Presentation, Location::File(path)) => cached_pages(cache, path)?
-            .first()
-            .map(|page| file_url(page)),
         _ => None,
     }
 }
 
-/// Where the thumbnail of the local video `path` is kept: a file that
-/// changes gets another.
-pub fn frame_path(cache: &Path, path: &Path) -> Option<PathBuf> {
+/// What a local file's thumbnail is made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Thumb {
+    Image,
+    Video,
+    Pages,
+}
+
+impl Thumb {
+    fn of(kind: &Kind) -> Option<Thumb> {
+        match kind {
+            Kind::Image => Some(Thumb::Image),
+            Kind::Video => Some(Thumb::Video),
+            Kind::Document | Kind::Presentation => Some(Thumb::Pages),
+            _ => None,
+        }
+    }
+}
+
+/// The cache folder thumbnails are kept under, from the first
+/// [`thumb_url`].
+static THUMB_CACHE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Where the thumbnail made of `path` is kept: a file that changes gets
+/// another.
+fn frame_path(cache: &Path, path: &Path) -> Option<PathBuf> {
     Some(
         cache
             .join("thumbs")
@@ -95,36 +140,196 @@ pub fn frame_path(cache: &Path, path: &Path) -> Option<PathBuf> {
     )
 }
 
-/// Pulls one frame of the video `path` a second in, 240 wide, into
-/// `frame`. Blocks for up to [`FRAME_PATIENCE`]: call it off the UI.
-pub fn grab_frame(path: &Path, frame: &Path) -> Result<(), String> {
-    if frame.is_file() {
-        return Ok(());
+/// The file to send as the thumbnail of `path`, making it the first time:
+/// `None` if it can't be made. One thumbnail is made once however many
+/// ask for it at once, at most [`MOST_THUMBING`] at a time, and one that
+/// failed isn't tried again this run. Blocks while it is made.
+fn thumbnail(cache: &Path, path: &Path, thumb: Thumb) -> Option<PathBuf> {
+    if thumb == Thumb::Image && std::fs::metadata(path).ok()?.len() <= SMALL_PICTURE {
+        return Some(path.to_path_buf());
     }
-    let dir = frame.parent().ok_or("no folder for thumbnails")?;
+    if thumb == Thumb::Pages
+        && let Some(page) = cached_pages(cache, path).and_then(|pages| pages.into_iter().next())
+    {
+        return Some(page);
+    }
+    let made = frame_path(cache, path)?;
+    let original = (thumb == Thumb::Image).then(|| path.to_path_buf());
+    if made.is_file() {
+        return Some(made);
+    }
+    let one = {
+        let mut making = lock(&MAKING);
+        if making.failed.contains(&made) {
+            return original;
+        }
+        making.busy.entry(made.clone()).or_default().clone()
+    };
+    let result = {
+        let _same = lock(&one);
+        if made.is_file() {
+            Ok(())
+        } else if lock(&MAKING).failed.contains(&made) {
+            Err("it failed before".to_string())
+        } else {
+            let _slot = Slot::take();
+            make_thumbnail(path, &made, thumb)
+        }
+    };
+    let mut making = lock(&MAKING);
+    making.busy.remove(&made);
+    match result {
+        Ok(()) => Some(made),
+        Err(reason) => {
+            if making.failed.insert(made) {
+                crate::log(format!("thumbnail: {}: {reason}", path.display()));
+            }
+            original
+        }
+    }
+}
+
+/// The thumbnails being made, each with the lock those asking for it
+/// wait on, and those that couldn't be.
+#[derive(Default)]
+struct Making {
+    busy: HashMap<PathBuf, Arc<Mutex<()>>>,
+    failed: HashSet<PathBuf>,
+}
+
+static MAKING: LazyLock<Mutex<Making>> = LazyLock::new(Mutex::default);
+
+/// One of the [`MOST_THUMBING`] places to make a thumbnail in, held while
+/// one is made.
+struct Slot;
+
+static SLOTS: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+impl Slot {
+    fn take() -> Slot {
+        let (taken, freed) = &SLOTS;
+        let mut taken = lock(taken);
+        while *taken >= MOST_THUMBING {
+            taken = freed.wait(taken).unwrap_or_else(PoisonError::into_inner);
+        }
+        *taken += 1;
+        Slot
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let (taken, freed) = &SLOTS;
+        *lock(taken) -= 1;
+        freed.notify_one();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Makes the thumbnail of `path` at `made`, [`THUMB_WIDTH`] wide, by way
+/// of a part file renamed into place once whole.
+fn make_thumbnail(path: &Path, made: &Path, thumb: Thumb) -> Result<(), String> {
+    let dir = made.parent().ok_or("no folder for thumbnails")?;
     std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-    let part = frame.with_extension("part.jpg");
-    let mut ffmpeg = Command::new("ffmpeg")
-        .args(["-y", "-v", "error", "-ss", "1", "-i"])
+    let part = made.with_extension("part.jpg");
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let wrote = match (thumb, ext.as_str()) {
+        // A second in, past a fade from black; a shorter clip from its start.
+        (Thumb::Video, _) => {
+            let scale = format!("scale={THUMB_WIDTH}:-2");
+            ffmpeg_frame(path, &part, Some("1"), &scale)
+                .or_else(|_| ffmpeg_frame(path, &part, None, &scale))
+        }
+        (Thumb::Image, _) => ffmpeg_frame(
+            path,
+            &part,
+            None,
+            &format!("scale='min({THUMB_WIDTH},iw)':-2"),
+        ),
+        (Thumb::Pages, "pdf") => first_page(path, &part),
+        (Thumb::Pages, "pptx") => deck_thumbnail(path, &part),
+        (Thumb::Pages, _) => Err("its pages aren't rendered yet".into()),
+    };
+    let made = wrote.and_then(|()| std::fs::rename(&part, made).map_err(|err| err.to_string()));
+    if made.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    made
+}
+
+/// One frame of `path` (`at` seconds in), scaled by `scale`, into `out`.
+fn ffmpeg_frame(path: &Path, out: &Path, at: Option<&str>, scale: &str) -> Result<(), String> {
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.args(["-y", "-v", "error", "-threads", "1"]);
+    if let Some(at) = at {
+        ffmpeg.args(["-ss", at]);
+    }
+    let mut ffmpeg = ffmpeg
+        .arg("-i")
         .arg(path)
-        .args(["-frames:v", "1", "-vf", "scale=240:-2"])
-        .arg(&part)
+        .args(["-frames:v", "1", "-vf", scale, "-q:v", "5"])
+        .arg(out)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|err| format!("ffmpeg: {err}"))?;
-    let made = match finish(&mut ffmpeg, FRAME_PATIENCE) {
-        Ok(status) if status.success() && part.is_file() => {
-            std::fs::rename(&part, frame).map_err(|err| err.to_string())
-        }
+    match finish(&mut ffmpeg, FRAME_PATIENCE) {
+        Ok(status) if status.success() && out.is_file() => Ok(()),
         Ok(_) => Err("ffmpeg couldn't read it".into()),
         Err(err) => Err(format!("ffmpeg: {err}")),
-    };
-    if made.is_err() {
-        let _ = std::fs::remove_file(&part);
     }
-    made
+}
+
+/// The first page of the PDF `path` as a JPEG into `out`.
+fn first_page(path: &Path, out: &Path) -> Result<(), String> {
+    // It adds ".jpg" to the name it is given.
+    let prefix = out.with_extension("");
+    let mut pdftoppm = Command::new("pdftoppm")
+        .args(["-jpeg", "-singlefile", "-f", "1", "-l", "1", "-scale-to"])
+        .arg(THUMB_WIDTH.to_string())
+        .arg(path)
+        .arg(&prefix)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("pdftoppm: {err}"))?;
+    match finish(&mut pdftoppm, FRAME_PATIENCE) {
+        Ok(status) if status.success() && out.is_file() => Ok(()),
+        Ok(_) => Err("pdftoppm couldn't read it".into()),
+        Err(err) => Err(format!("pdftoppm: {err}")),
+    }
+}
+
+/// The thumbnail a PowerPoint file keeps of its first slide, into `out`.
+fn deck_thumbnail(path: &Path, out: &Path) -> Result<(), String> {
+    let file = File::create(out).map_err(|err| err.to_string())?;
+    let mut unzip = Command::new("unzip")
+        .arg("-p")
+        .arg(path)
+        .arg("docProps/thumbnail.jpeg")
+        .stdin(Stdio::null())
+        .stdout(file)
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("unzip: {err}"))?;
+    finish(&mut unzip, UNZIP_PATIENCE).map_err(|err| format!("unzip: {err}"))?;
+    let mut magic = [0; 2];
+    File::open(out)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .map_err(|_| "it keeps no thumbnail".to_string())?;
+    match magic {
+        [0xFF, 0xD8] => Ok(()),
+        _ => Err("it keeps no thumbnail".into()),
+    }
 }
 
 /// Waits for `child` to end, killing it past `patience`.
@@ -174,13 +379,24 @@ struct Loopback {
 
 static LOOPBACK: OnceLock<Option<Loopback>> = OnceLock::new();
 
-/// The files the loopback server may send, by the id in their URL. Only
-/// files a resource points to are ever put here.
-static SERVED: Mutex<BTreeMap<u64, PathBuf>> = Mutex::new(BTreeMap::new());
+/// The files the loopback server may send, by the id in their URL, with
+/// what their thumbnail is made from when one was asked for. Only files a
+/// resource points to are ever put here, and a file keeps its id all run,
+/// so its URLs are the same wherever it is shown.
+struct Served {
+    files: BTreeMap<u64, (PathBuf, Option<Thumb>)>,
+    ids: BTreeMap<PathBuf, u64>,
+}
+
+static SERVED: Mutex<Served> = Mutex::new(Served {
+    files: BTreeMap::new(),
+    ids: BTreeMap::new(),
+});
 
 /// Connections being answered, and the most there may be.
 static ANSWERING: AtomicUsize = AtomicUsize::new(0);
-const MOST_ANSWERING: usize = 16;
+/// Room for the media playing and the thumbnails being made at once.
+const MOST_ANSWERING: usize = 32;
 
 /// How long a connection may sit without reading or being read: a paused
 /// player's connection closes, and it asks again for the bytes it needs.
@@ -192,17 +408,36 @@ const HEAD_MAX: u64 = 16 * 1024;
 /// The loopback URL of `path`, starting the server the first time;
 /// `None` if it couldn't start.
 fn loopback_url(path: &Path) -> Option<String> {
+    served_url(path, None, "m")
+}
+
+/// The loopback URL of `path` under `route`, its id given the first time
+/// and kept, and what its thumbnail is made from once known.
+fn served_url(path: &Path, thumb: Option<Thumb>, route: &str) -> Option<String> {
     let server = LOOPBACK.get_or_init(start).as_ref()?;
-    let mut key = DefaultHasher::new();
-    path.hash(&mut key);
-    let id = key.finish();
-    SERVED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .entry(id)
-        .or_insert_with(|| path.to_path_buf());
+    let mut served = lock(&SERVED);
+    let id = match served.ids.get(path) {
+        Some(&id) => id,
+        None => {
+            // From the path's hash, stepping past any taken by another.
+            let mut key = DefaultHasher::new();
+            path.hash(&mut key);
+            let mut id = key.finish();
+            while served.files.contains_key(&id) {
+                id = id.wrapping_add(1);
+            }
+            served.ids.insert(path.to_path_buf(), id);
+            served.files.insert(id, (path.to_path_buf(), None));
+            id
+        }
+    };
+    if let Some(thumb) = thumb
+        && let Some((_, known)) = served.files.get_mut(&id)
+    {
+        *known = Some(thumb);
+    }
     Some(format!(
-        "http://127.0.0.1:{}/m/{}/{id}",
+        "http://127.0.0.1:{}/{route}/{}/{id}",
         server.port, server.token
     ))
 }
@@ -321,10 +556,12 @@ fn answer(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
         }
     };
     let route = target.split('?').next().unwrap_or_default();
-    let Some((given, id)) = route
-        .strip_prefix("/m/")
-        .and_then(|rest| rest.split_once('/'))
-    else {
+    let (thumbs, rest) = match (route.strip_prefix("/m/"), route.strip_prefix("/t/")) {
+        (Some(rest), _) => (false, rest),
+        (_, Some(rest)) => (true, rest),
+        _ => return refuse(&mut stream, "404 Not Found", ""),
+    };
+    let Some((given, id)) = rest.split_once('/') else {
         return refuse(&mut stream, "404 Not Found", "");
     };
     let same = given.len() == token.len()
@@ -336,12 +573,24 @@ fn answer(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
     if !same {
         return refuse(&mut stream, "403 Forbidden", "");
     }
-    let path = id.parse::<u64>().ok().and_then(|id| {
-        let served = SERVED.lock().unwrap_or_else(PoisonError::into_inner);
-        served.get(&id).cloned()
-    });
+    let file = id
+        .parse::<u64>()
+        .ok()
+        .and_then(|id| lock(&SERVED).files.get(&id).cloned());
+    let path = match (file, thumbs) {
+        (Some((path, _)), false) => Some(path),
+        (Some((path, Some(thumb))), true) => THUMB_CACHE
+            .get()
+            .and_then(|cache| thumbnail(cache, &path, thumb)),
+        _ => None,
+    };
     let Some(path) = path else {
         return refuse(&mut stream, "404 Not Found", "");
+    };
+    // A thumbnail's URL names the file it is of: it doesn't change this run.
+    let keep = match thumbs {
+        true => "Cache-Control: public, max-age=31536000, immutable\r\n",
+        false => "",
     };
     let Ok(mut file) = File::open(&path) else {
         return refuse(&mut stream, "404 Not Found", "");
@@ -362,7 +611,7 @@ fn answer(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
     };
     stream.write_all(
         format!(
-            "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {count}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n{extra}\r\n",
+            "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {count}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n{keep}{extra}\r\n",
             mime(&path)
         )
         .as_bytes(),
@@ -570,7 +819,6 @@ mod tests {
         let source = SourceId::new("t").unwrap();
         let at = |kind, location| Resource::new(ResourceId::new(&source, "r"), "R", kind, location);
         let url = |text: &str| Location::Url(text.into());
-        let video = at(Kind::Video, Location::File(clip.clone()));
         let cases = [
             (
                 at(Kind::Video, url("https://youtu.be/abc")).with_meta("youtube_id", "abc"),
@@ -586,7 +834,6 @@ mod tests {
                 Some("https://x/big.jpg"),
             ),
             (at(Kind::Audio, Location::File(clip.clone())), None),
-            (video.clone(), None),
         ];
         for (resource, thumb) in cases {
             assert_eq!(
@@ -596,10 +843,12 @@ mod tests {
                 resource.kind
             );
         }
-        let frame = frame_path(&dir, &clip).unwrap();
-        std::fs::create_dir_all(frame.parent().unwrap()).unwrap();
-        std::fs::write(&frame, b"jpg").unwrap();
-        assert!(thumb_url(&dir, &video).is_some(), "a pulled frame shows");
+        let video = thumb_url(&dir, &at(Kind::Video, Location::File(clip.clone()))).unwrap();
+        assert_eq!(
+            video.replacen("/t/", "/m/", 1),
+            file_url(&clip),
+            "a file has one id wherever it is shown"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -628,6 +877,25 @@ mod tests {
         assert!(ask(&forged, "").starts_with("HTTP/1.1 403"));
         let unknown = format!("{}/1", route.rsplit_once('/').unwrap().0);
         assert!(ask(&unknown, "").starts_with("HTTP/1.1 404"));
+        let picture = dir.join("small.png");
+        std::fs::write(&picture, b"png").unwrap();
+        let resource = Resource::new(
+            lantern_engine::ResourceId::new(&lantern_engine::SourceId::new("t").unwrap(), "p"),
+            "P",
+            Kind::Image,
+            Location::File(picture),
+        );
+        let thumb = thumb_url(&dir, &resource).unwrap();
+        let thumb = ask(
+            thumb.split_once(port).unwrap().1.trim_start_matches('/'),
+            "",
+        );
+        assert!(thumb.starts_with("HTTP/1.1 200"), "{thumb}");
+        assert!(thumb.contains("immutable"), "{thumb}");
+        assert!(
+            thumb.ends_with("\r\n\r\npng"),
+            "a small picture is its own thumbnail"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

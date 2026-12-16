@@ -2,7 +2,8 @@
   The audience's stage: fullscreen, no cursor. What is on program, or the
   picture left under a sound, crossfades in over the look's backdrop; a
   sound plays unseen; the cover fades over everything and takes the sound
-  with it, leaving the scene as it was beneath.
+  with it, leaving the scene as it was beneath. The plan's companion sound
+  plays unseen beside it, lowered while another sound is on.
 -->
 <script lang="ts">
   import { ipc, on } from './lib/ipc';
@@ -33,6 +34,38 @@
 
   const audible = (scene: Scene) => scene.id === program?.id && !stage?.muted && !coverHears;
 
+  // ── The companion sound ──
+  const companion = $derived(stage?.companionSound ?? null);
+  const companionMuted = $derived(!!stage?.muted || coverHears);
+  let companionEl = $state<HTMLAudioElement>();
+  let rampedEl: HTMLAudioElement | null = null;
+  const DUCK = 0.25;
+  const RAMP_MS = 400;
+
+  $effect(() => {
+    const el = companionEl;
+    const c = companion;
+    if (!el || !c) return;
+    el.muted = companionMuted;
+    const target = c.ducked ? DUCK : 1;
+    if (!companionMuted) el.play().catch(() => {});
+    // A fresh sound starts at its level; a playing one glides to the new one.
+    if (el !== rampedEl) {
+      rampedEl = el;
+      el.volume = target;
+      return;
+    }
+    const from = el.volume;
+    if (from === target) return;
+    const t0 = performance.now();
+    let raf = requestAnimationFrame(function glide(now) {
+      const k = Math.min(1, (now - t0) / RAMP_MS);
+      el.volume = from + (target - from) * k;
+      if (k < 1) raf = requestAnimationFrame(glide);
+    });
+    return () => cancelAnimationFrame(raf);
+  });
+
   /** Only the scene on program speaks for its media; one fading out has been replaced. */
   const report = (sceneId: number) => (r: MediaReport) => {
     if (sceneId !== program?.id) return;
@@ -62,6 +95,11 @@
     {#if sound}
       {#key sound.id}
         <MediaStage scene={sound} video={false} audible={audible(sound)} fadeMs={s.fadeMs} report={report(sound.id)} />
+      {/key}
+    {/if}
+    {#if companion}
+      {#key companion.id}
+        <audio bind:this={companionEl} src={companion.src} autoplay muted={companionMuted}></audio>
       {/key}
     {/if}
     <div class="cover" style:opacity={coverSees ? 1 : 0} style:transition="opacity {s.fadeMs}ms linear">

@@ -38,9 +38,14 @@ export interface ResourceRef {
   kind: ResourceKind;
   /** Where it is from and what it is: "Himnario · video". */
   facts: string;
-  /** A small picture of it for lists: absent for sound, text, clocks,
-   * and a video whose frame is still being pulled. */
+  /** A small picture of it for lists: absent for sound, text and clocks.
+   * A local file's is made when first loaded, and answers 404 when it
+   * can't be: show the kind's icon then. */
   thumb?: string | null;
+  /** What to play or show it from: a local picture, video or sound by the
+   * loopback server, a URL, or YouTube's player. Absent for documents,
+   * text and clocks. */
+  src?: string | null;
 }
 
 /** How many rounds a section makes: `count` is `Section.loopCount` in all. */
@@ -238,6 +243,19 @@ export interface StageSnapshot {
   cover: boolean;
   muted: boolean;
   look: LookDto;
+  /** The sound the plan plays apart from the program while a service runs:
+   * a step's own in place of what it shows, one an earlier step left
+   * going, or the background track. */
+  companionSound: CompanionSoundDto | null;
+}
+
+export interface CompanionSoundDto {
+  /** Its scene's id: another when it is put on again. */
+  id: string;
+  title: string;
+  src: string;
+  /** Lowered under another sound. */
+  ducked: boolean;
 }
 
 export interface Timing {
@@ -427,6 +445,9 @@ export interface StagePayload {
   fadeMs: number;
   textScale: number;
   look: LookDto;
+  /** The plan's sound apart from the program, as `StageSnapshot.companionSound`.
+   * Optional: absent until the backend's stage payload carries it. */
+  companionSound?: CompanionSoundDto | null;
 }
 
 /** What the stage window learned about a scene's media. */
@@ -442,8 +463,16 @@ export type MediaControl =
   | { type: 'pause' }
   | { type: 'seek'; positionMs: number };
 
+/** The program's timeline moved on, and nothing else about it changed. */
+export interface MediaTick {
+  sceneId: number;
+  positionMs: number;
+  durationMs: number | null;
+}
+
 export interface Events {
   snapshot: AppSnapshot;
+  'media-tick': MediaTick;
   stage: StagePayload;
   search: SearchResponse;
 }

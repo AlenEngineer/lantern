@@ -13,24 +13,12 @@
 
   let { step }: { step: Step } = $props();
 
-  const TRACKS_SHOWN = 40;
-
   let open = $state(false);
   let tracks = $state<ResourceRef[] | null>(null);
 
-  /** The sound files of the library's top folders, read once when first opened. */
-  async function loadTracks() {
-    const tree = await ipc.folderTree();
-    const lists = await Promise.all(tree.map((n) => ipc.listFolderFiles(n.path).catch(() => [])));
-    const seen = new Set<string>();
-    tracks = lists
-      .flat()
-      .filter((r) => r.kind === 'audio' && !seen.has(r.id) && seen.add(r.id))
-      .slice(0, TRACKS_SHOWN);
-  }
-
+  /** The library's sound files, read once when first opened. */
   $effect(() => {
-    if (open && tracks === null) loadTracks().catch(() => (tracks = []));
+    if (open && tracks === null) ipc.listAudioFiles().then((t) => (tracks = t), () => (tracks = []));
   });
 
   const sound = $derived(step.sound);

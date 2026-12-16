@@ -342,7 +342,7 @@
     color: #fff;
     background: var(--hatch-bright);
     text-shadow: 0 0 3px #000;
-    box-shadow: inset 0 0 0 1px #8a847c;
+    box-shadow: inset 0 0 0 1px var(--outline);
   }
   .chipst.open {
     outline: 1.5px solid color-mix(in srgb, #fff 55%, transparent);

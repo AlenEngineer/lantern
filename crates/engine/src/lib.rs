@@ -187,6 +187,18 @@ impl Engine {
             .collect()
     }
 
+    /// The indexed resources of `kind` in `folder` or one of its
+    /// sub-folders, as [`folder_resources`](Self::folder_resources) gives
+    /// them, copying only those of that kind.
+    pub fn folder_resources_of(&self, folder: &FolderPath, kind: Kind) -> Vec<Resource> {
+        self.searcher
+            .folder_resources(folder)
+            .into_iter()
+            .filter(|resource| resource.kind == kind)
+            .map(|resource| (*resource).clone())
+            .collect()
+    }
+
     // ----- Plan ----------------------------------------------------------
     //
     // "The plan" is the plan that runs: while a service runs, its copy in

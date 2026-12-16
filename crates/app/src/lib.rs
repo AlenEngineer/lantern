@@ -80,6 +80,7 @@ pub fn run() {
             commands::set_step_sound,
             commands::set_look,
             commands::list_folder_files,
+            commands::list_audio_files,
             commands::search,
             commands::folder_tree,
             commands::set_quick_settings,

@@ -10,14 +10,14 @@ use std::time::{Duration, SystemTime};
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
     Action, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase, Plan,
-    Playback, Resource, Scene, SceneId, SectionLoop, StepId, Timed, Timing, fit_stanzas,
-    slide_labels, timing,
+    Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId, Timed, Timing,
+    fit_stanzas, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
 use crate::ipc::{
-    self, ClockDto, ClockMode, LayoutDto, LookDto, LookOverrideDto, MediaState, PlanDto,
-    ResourceRef, StepSoundDto, TextLayout,
+    self, ClockDto, ClockMode, CompanionSoundDto, LayoutDto, LookDto, LookOverrideDto, MediaState,
+    MediaTick, PlanDto, ResourceRef, StepSoundDto, TextLayout,
 };
 use crate::{config, media};
 
@@ -41,6 +41,27 @@ fn ms(d: Duration) -> u64 {
     u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// `event` as a [`MediaTick`], when all it does to `stage` (the state before
+/// it) is move the program's timeline: same playback, same duration.
+pub fn position_tick(stage: &StageState, event: &StageEvent) -> Option<MediaTick> {
+    let StageEvent::Media {
+        scene,
+        media: Media::Timed(now),
+    } = event
+    else {
+        return None;
+    };
+    let program = stage.program.as_ref().filter(|p| p.id == *scene)?;
+    let Media::Timed(was) = &program.media else {
+        return None;
+    };
+    (was.playback == now.playback && was.duration == now.duration).then(|| MediaTick {
+        scene_id: scene_raw(*scene),
+        position_ms: ms(now.position),
+        duration_ms: now.duration.map(ms),
+    })
+}
+
 pub fn resource_ref(r: &Resource) -> ResourceRef {
     let from = r
         .subtitle
@@ -55,7 +76,28 @@ pub fn resource_ref(r: &Resource) -> ResourceRef {
             None => r.kind.name().to_string(),
         },
         thumb: None,
+        src: match r.kind {
+            Kind::Image | Kind::Video | Kind::Audio | Kind::Web => media::src(r),
+            _ => None,
+        },
     }
+}
+
+/// The sound the plan plays apart from the program: a step's own in place
+/// of what it shows, or one an earlier step left going; else the
+/// background track, lowered while another sound is heard.
+pub fn companion_sound(stage: &StageState) -> Option<CompanionSoundDto> {
+    let (scene, ducked) = match (&stage.bed, &stage.track) {
+        (Some(bed), _) => (bed, false),
+        (None, Some(track)) => (track, stage.lowered),
+        (None, None) => return None,
+    };
+    Some(CompanionSoundDto {
+        id: scene_raw(scene.id).to_string(),
+        title: scene.resource.title.clone(),
+        src: media::src(&scene.resource)?,
+        ducked,
+    })
 }
 
 /// Why `r` can't be shown, if it can't: its file is gone.

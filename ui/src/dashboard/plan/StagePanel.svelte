@@ -11,6 +11,7 @@
   import Icon from '../Icon.svelte';
   import Monitor from '../Monitor.svelte';
   import { call, fmtMs, stepCount } from '../util.svelte';
+  import MediaPreview from './MediaPreview.svelte';
   import MusicPopover from './MusicPopover.svelte';
   import {
     dragKind,
@@ -20,6 +21,7 @@
     parseHhmm,
     parseMmss,
     readDrag,
+    resourcePath,
     slidesOf,
     stepScene,
     type DragPayload,
@@ -154,6 +156,22 @@
   });
   const frames = $derived(scene?.frames ?? []);
 
+  /** A local video or sound, played right here: its loopback URL. */
+  const localSrc = $derived.by(() => {
+    const r = step?.resource;
+    if (!r?.src || (r.kind !== 'video' && r.kind !== 'audio') || !resourcePath(r)) return null;
+    return r.src;
+  });
+
+  /** The line under a file: its facts, then its length or a detail they don't already say. */
+  function factsLine(s: Step): string {
+    const parts = (s.resource?.facts ?? s.kind).split(' · ').filter(Boolean);
+    const seen = new Set(parts.map((p) => p.toLowerCase()));
+    if (s.durationMs != null) parts.push(fmtMs(s.durationMs));
+    else if (s.detail && s.detail.toLowerCase() !== s.resource?.kind && !seen.has(s.detail.toLowerCase())) parts.push(s.detail);
+    return parts.join(' · ');
+  }
+
   /** The slide the caret is in, so the monitor follows the writing. */
   function followCaret(e: Event) {
     const el = e.currentTarget as HTMLTextAreaElement;
@@ -224,16 +242,32 @@
     {#if step && scene}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="pv" ondragover={over} ondragleave={() => (dropKind = null)} ondrop={drop}>
-        <Monitor
-          {scene}
-          role="stage"
-          look={step.effectiveLook}
-          textScale={snapshot.showQuickSettings.textScale}
-        >
-          {#if dropKind}
-            <div class="dropzone"><span>{dropHint}</span></div>
-          {/if}
-        </Monitor>
+        {#if localSrc && step.resource}
+          {#key `${step.id}:${localSrc}`}
+            <MediaPreview
+              {scene}
+              resource={step.resource}
+              src={localSrc}
+              look={step.effectiveLook}
+              textScale={snapshot.showQuickSettings.textScale}
+            >
+              {#if dropKind}
+                <div class="dropzone"><span>{dropHint}</span></div>
+              {/if}
+            </MediaPreview>
+          {/key}
+        {:else}
+          <Monitor
+            {scene}
+            role="stage"
+            look={step.effectiveLook}
+            textScale={snapshot.showQuickSettings.textScale}
+          >
+            {#if dropKind}
+              <div class="dropzone"><span>{dropHint}</span></div>
+            {/if}
+          </Monitor>
+        {/if}
         {#if frames.length > 1}
           <div class="chips" role="tablist" aria-label="Slides">
             {#each frames as f, i (i)}
@@ -339,9 +373,7 @@
           </div>
         {:else}
           <div class="bar">
-            <span class="facts">
-              {step.resource?.facts ?? step.kind}{step.durationMs != null ? ` · ${fmtMs(step.durationMs)}` : step.detail ? ` · ${step.detail}` : ''}
-            </span>
+            <span class="facts">{factsLine(step)}</span>
             <span class="grow"></span>
             {@render advance(step)}
             <MusicPopover {step} />

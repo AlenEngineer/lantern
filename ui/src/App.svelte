@@ -15,7 +15,17 @@
   $effect(() => {
     ipc.getSnapshot().then((s) => (snapshot = s), (e) => (error = String(e)));
     const unlisten = on('snapshot', (s) => (snapshot = s));
-    return () => void unlisten.then((stop) => stop());
+    // The program's timeline moving on comes alone, between snapshots.
+    const unlistenTick = on('media-tick', (t) => {
+      const p = snapshot?.stage.program;
+      if (p?.id !== t.sceneId || p.media.type !== 'timed') return;
+      p.media.positionMs = t.positionMs;
+      if (t.durationMs !== null) p.media.durationMs = t.durationMs;
+    });
+    return () => {
+      void unlisten.then((stop) => stop());
+      void unlistenTick.then((stop) => stop());
+    };
   });
 
   // The desktop's Matugen roles override theme.css's neutrals. The tally

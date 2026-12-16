@@ -90,6 +90,11 @@ pub fn media_control(state: State<'_, AppState>, control: MediaControl) -> Reply
 
 #[tauri::command]
 pub fn report_media(state: State<'_, AppState>, scene_id: u64, report: MediaReport) -> Reply {
+    // A position alone reaches the dashboard as a `media-tick`, sent by
+    // the stage feed: no reason to draw every window again.
+    if matches!(report, MediaReport::Position { .. }) {
+        return state.report_media(scene_id, report);
+    }
     pushed(&state, state.report_media(scene_id, report))
 }
 
@@ -234,6 +239,11 @@ pub fn set_look(state: State<'_, AppState>, target: LookTarget, patch: LookPatch
 #[tauri::command]
 pub fn list_folder_files(state: State<'_, AppState>, path: String) -> Vec<ResourceRef> {
     state.list_folder_files(&path)
+}
+
+#[tauri::command]
+pub fn list_audio_files(state: State<'_, AppState>) -> Vec<ResourceRef> {
+    state.list_audio_files()
 }
 
 #[tauri::command]

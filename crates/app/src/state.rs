@@ -7,7 +7,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -389,11 +388,6 @@ pub struct AppState {
     configured: Mutex<Vec<SourceId>>,
     applying: Mutex<()>,
     rendering: Mutex<HashSet<PathBuf>>,
-    /// The video thumbnails asked for this run, made or not: one that
-    /// failed isn't tried again.
-    thumbing: Mutex<HashSet<PathBuf>>,
-    /// Hands the one thread pulling video frames its next (video, frame).
-    grabber: Mutex<Option<Sender<(PathBuf, PathBuf)>>>,
     reindexing: Mutex<HashSet<SourceId>>,
     search_seq: AtomicU64,
     phone_seq: AtomicU64,
@@ -453,8 +447,6 @@ impl AppState {
             configured: Mutex::default(),
             applying: Mutex::default(),
             rendering: Mutex::default(),
-            thumbing: Mutex::default(),
-            grabber: Mutex::default(),
             reindexing: Mutex::default(),
             search_seq: AtomicU64::new(0),
             phone_seq: AtomicU64::new(0),
@@ -472,10 +464,26 @@ impl AppState {
         std::thread::spawn(move || {
             let state = state(&app);
             let feed = state.engine.subscribe();
-            while feed.events.recv().is_ok() {
-                // A burst of changes is drawn once.
-                while feed.events.try_recv().is_ok() {}
-                state.refresh();
+            let mut mirror = feed.state;
+            while let Ok(first) = feed.events.recv() {
+                // A burst of changes is drawn once. One where the program's
+                // timeline only moved on is told the dashboard as its last
+                // position, with no need to draw the windows again.
+                let mut last = None;
+                let mut only_moved = true;
+                for event in std::iter::once(first).chain(feed.events.try_iter()) {
+                    match snapshot::position_tick(&mirror, &event) {
+                        Some(tick) => last = Some(tick),
+                        None => only_moved = false,
+                    }
+                    mirror.apply(&event);
+                }
+                match last.filter(|_| only_moved) {
+                    Some(tick) => {
+                        let _ = state.app.emit_to("dashboard", "media-tick", &tick);
+                    }
+                    None => state.refresh(),
+                }
             }
         });
         let app = self.app.clone();
@@ -652,6 +660,9 @@ impl AppState {
                 .collect(),
             search: lock(&self.phone_search).clone(),
         };
+        let companion_sound = engine
+            .show_id()
+            .and_then(|_| snapshot::companion_sound(stage));
         let payload = StagePayload {
             program: program.clone(),
             under: stage.under.as_ref().map(&scene),
@@ -662,6 +673,7 @@ impl AppState {
             fade_ms: op.quick.fade_ms,
             text_scale: op.quick.text_scale,
             look: look.clone(),
+            companion_sound: companion_sound.clone(),
         };
         let snapshot = AppSnapshot {
             mode: op.mode,
@@ -676,6 +688,7 @@ impl AppState {
                 cover: covered,
                 muted,
                 look,
+                companion_sound,
             },
             timing: snapshot::timing_dto(&plan, &timing, engine.started()),
             undo_label,
@@ -744,47 +757,13 @@ impl AppState {
         }
     }
 
-    /// `resource` as the dashboard lists it, with its thumbnail.
+    /// `resource` as the dashboard lists it, with its thumbnail: a URL
+    /// the loopback server makes the picture for when it is first loaded.
     fn listed(&self, resource: &Resource) -> ResourceRef {
         ResourceRef {
-            thumb: self.thumb(resource),
+            thumb: media::thumb_url(&self.dirs.cache, resource),
             ..resource_ref(resource)
         }
-    }
-
-    /// The thumbnail of `resource` if there is one now. A local video's is
-    /// made off the UI the first time it's asked for, and a refresh shows it.
-    fn thumb(&self, resource: &Resource) -> Option<String> {
-        let thumb = media::thumb_url(&self.dirs.cache, resource);
-        if thumb.is_none()
-            && resource.kind == Kind::Video
-            && let Some(path) = resource.location.as_path()
-            && let Some(frame) = media::frame_path(&self.dirs.cache, path)
-            && lock(&self.thumbing).insert(frame.clone())
-        {
-            self.grab(path.to_path_buf(), frame);
-        }
-        thumb
-    }
-
-    /// Queues a frame of `video` for `frame`, starting the thread that
-    /// pulls them, one at a time, the first time.
-    fn grab(&self, video: PathBuf, frame: PathBuf) {
-        let mut grabber = lock(&self.grabber);
-        let sender = grabber.get_or_insert_with(|| {
-            let (sender, frames) = std::sync::mpsc::channel::<(PathBuf, PathBuf)>();
-            let app = self.app.clone();
-            std::thread::spawn(move || {
-                for (video, frame) in frames {
-                    match media::grab_frame(&video, &frame) {
-                        Ok(()) => state(&app).refresh(),
-                        Err(reason) => log(format!("thumbnail: {}: {reason}", video.display())),
-                    }
-                }
-            });
-            sender
-        });
-        let _ = sender.send((video, frame));
     }
 
     /// Twice a second: the time of day for the plan's timing, a fade-out
@@ -1356,6 +1335,31 @@ impl AppState {
             .collect()
     }
 
+    /// The library's sound files, by name, at most [`AUDIO_FILES`]: the
+    /// tracks a step's background music is picked from.
+    pub fn list_audio_files(&self) -> Vec<ResourceRef> {
+        let mut found: Vec<Resource> = self
+            .engine
+            .folders()
+            .iter()
+            .filter(|summary| summary.folder.path.is_empty())
+            .flat_map(|summary| {
+                self.engine
+                    .folder_resources_of(&summary.folder, Kind::Audio)
+            })
+            .collect();
+        found.sort_by(|a, b| natural(&a.title, &b.title).then_with(|| a.id.cmp(&b.id)));
+        found.dedup_by(|a, b| a.id == b.id);
+        found
+            .iter()
+            .take(AUDIO_FILES)
+            .map(|resource| {
+                self.remember(resource);
+                self.listed(resource)
+            })
+            .collect()
+    }
+
     /// A copy of the step `id` of the plan that runs.
     fn step(&self, id: u64) -> Reply<Step> {
         let id = StepId::from_raw(id);
@@ -1835,6 +1839,9 @@ fn found(ok: bool, what: &str) -> Reply {
 
 /// The most files [`AppState::list_folder_files`] lists.
 const FOLDER_FILES: usize = 200;
+
+/// The most tracks [`AppState::list_audio_files`] lists.
+const AUDIO_FILES: usize = 100;
 
 /// How [`AppState::set_section`] sets a section.
 #[derive(Debug, Clone, Default)]

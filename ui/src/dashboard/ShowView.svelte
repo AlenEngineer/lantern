@@ -858,7 +858,7 @@
     background: var(--hatch);
     color: #fff;
     box-shadow:
-      inset 0 0 0 1.5px #8a847c,
+      inset 0 0 0 1.5px var(--outline),
       0 0 0 3px rgba(0, 0, 0, 0.55);
     text-shadow: 0 0 4px #000;
   }

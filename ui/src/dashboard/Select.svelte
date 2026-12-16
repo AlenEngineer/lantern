@@ -18,6 +18,14 @@
 
   const current = $derived(options.find((o) => o.value === value));
 
+  /** The tallest the menu grows before it scrolls, in pixels. */
+  const MENU_MAX = 360;
+
+  // The option the keys reach stays in sight in a menu that scrolls.
+  $effect(() => {
+    if (open) menu?.querySelector(`#${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
+  });
+
   /**
    * The menu lives under <body>: a transformed or filtered ancestor (the
    * modal) would otherwise anchor `position: fixed` to itself.
@@ -30,7 +38,7 @@
   function place() {
     if (!trigger) return;
     const r = trigger.getBoundingClientRect();
-    const height = options.length * 38 + 10;
+    const height = Math.min(options.length * 38 + 10, MENU_MAX);
     const above = r.bottom + 4 + height > window.innerHeight && r.top - 4 - height > 0;
     pos = { left: r.left, top: above ? r.top - 4 : r.bottom + 4, width: r.width, above };
   }
@@ -197,6 +205,8 @@
   .menu {
     position: fixed;
     z-index: 60;
+    max-height: 360px;
+    overflow-y: auto;
     padding: 5px;
     border-radius: 10px;
   }

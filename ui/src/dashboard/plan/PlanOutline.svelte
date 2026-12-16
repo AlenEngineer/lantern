@@ -2,11 +2,12 @@
   The play: the plan's sections and steps in order, or the saved plans when
   none is open. Steps reorder by drag or Alt+↑/↓; a library item dropped
   here becomes a step. A sound that keeps playing draws a thin line down
-  the steps it plays under.
+  the steps it plays under. Shift- or Ctrl-click picks several steps, to
+  group them under a new section.
 -->
 <script lang="ts">
   import { ipc } from '../../lib/ipc';
-  import type { AppSnapshot, ClockDto, PlanListItem, Section, Step } from '../../lib/types';
+  import type { AppSnapshot, PlanListItem, Section, Step } from '../../lib/types';
   import Icon from '../Icon.svelte';
   import Thumb from '../Thumb.svelte';
   import { call, fmtMs, stepCount } from '../util.svelte';
@@ -15,7 +16,7 @@
   interface Props {
     snapshot: AppSnapshot;
     selection: Selection;
-    /** Where `+ Slide`, `+ Clock` and `+ Section` insert. */
+    /** Where `+ Slide` inserts. */
     insertAt: number;
     onselect: (s: Selection) => void;
     ondrop: (d: DragPayload, at: number) => void;
@@ -65,8 +66,43 @@
 
   const isSel = (kind: 'step' | 'section', id: number) => selection?.kind === kind && selection.id === id;
 
+  // ── Several steps picked, to group ──
+  let picked = $state<number[]>([]);
+  /** Where a Shift-click range starts: the step last clicked. */
+  let anchor: number | null = null;
+  /** The picked steps still in the plan, in plan order. */
+  const group = $derived(steps.filter((s) => picked.includes(s.id)));
+
+  function click(e: MouseEvent, s: Step) {
+    const i = steps.indexOf(s);
+    if (e.shiftKey) {
+      const from = steps.findIndex((x) => x.id === (anchor ?? (selection?.kind === 'step' ? selection.id : s.id)));
+      const [a, b] = from < 0 ? [i, i] : [Math.min(from, i), Math.max(from, i)];
+      picked = steps.slice(a, b + 1).map((x) => x.id);
+    } else if (e.ctrlKey || e.metaKey) {
+      const base = picked.length ? picked : selection?.kind === 'step' ? [selection.id] : [];
+      picked = base.includes(s.id) ? base.filter((id) => id !== s.id) : [...base, s.id];
+      anchor = s.id;
+    } else {
+      picked = [];
+      anchor = s.id;
+    }
+    onselect({ kind: 'step', id: s.id });
+  }
+
+  function groupIntoSection() {
+    const first = group[0];
+    if (!first) return;
+    picked = [];
+    onadd('section', ipc.planAddSection('New section', steps.indexOf(first)));
+  }
+
   function rowKey(e: KeyboardEvent, s: Step, i: number) {
-    if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    if (e.key === 'Escape' && picked.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      picked = [];
+    } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       const to = i + (e.key === 'ArrowUp' ? -1 : 1);
       if (to >= 0 && to < steps.length) call(ipc.planMoveStep(s.id, to));
@@ -117,15 +153,8 @@
     return sec.plannedMs ? `${spent} / ${fmtMs(sec.plannedMs)}` : spent;
   }
 
-  const COUNTDOWN: ClockDto = { mode: 'down', seconds: 300, minutesOfDay: null, heading: null };
   function addSlide() {
     onadd('step', ipc.planAddText('New slide', 'centered', insertAt));
-  }
-  function addClock() {
-    onadd('step', ipc.planAddClock(COUNTDOWN, insertAt));
-  }
-  function addSection() {
-    onadd('section', ipc.planAddSection('New section', insertAt));
   }
 
   function start() {
@@ -138,19 +167,19 @@
   <div
     id="step-{s.id}"
     class="step list-row"
-    class:sel={isSel('step', s.id)}
+    class:sel={isSel('step', s.id) || picked.includes(s.id)}
     class:past={s.place === 'done'}
     class:drop={dropAt === i}
     class:carry={carried.has(s.id)}
     role="option"
-    aria-selected={isSel('step', s.id)}
+    aria-selected={isSel('step', s.id) || picked.includes(s.id)}
     tabindex="0"
     draggable="true"
     ondragstart={(e) => setDrag(e, { step: s.id })}
     ondragover={(e) => over(e, i)}
     ondragleave={() => dropAt === i && (dropAt = null)}
     ondrop={(e) => drop(e, i)}
-    onclick={() => onselect({ kind: 'step', id: s.id })}
+    onclick={(e) => click(e, s)}
     onkeydown={(e) => rowKey(e, s, i)}
   >
     <span class="n num">{i + 1}</span>
@@ -165,7 +194,10 @@
         <small>{s.clock ? 'Clock' : s.textBody != null ? 'Text' : (s.resource?.kind ?? s.kind)}</small>
       {/if}
     </span>
-    <span class="d num">{s.durationMs != null ? fmtMs(s.durationMs) : s.detail}</span>
+    <span class="d num">
+      {#if s.auto}<span class="auto" title={s.ownAuto ? 'Goes on by itself' : 'Goes on by itself: its section runs straight on'}>↷</span>{/if}
+      {s.durationMs != null ? fmtMs(s.durationMs) : s.detail}
+    </span>
   </div>
 {/snippet}
 
@@ -212,6 +244,7 @@
       role="listbox"
       tabindex="-1"
       aria-label="Steps"
+      aria-multiselectable="true"
       onclick={(e) => e.target === e.currentTarget && onselect(null)}
       ondragover={(e) => over(e, steps.length)}
       ondragleave={(e) => e.target === e.currentTarget && (dropAt = null)}
@@ -237,10 +270,17 @@
       {/each}
       {#if dropAt === steps.length}<div class="endmark"></div>{/if}
     </div>
-    <div class="action-row foot adds">
-      <button class="quiet-btn" onclick={addSlide}><Icon name="plus" size={13} />Slide</button>
-      <button class="quiet-btn" onclick={addClock}><Icon name="plus" size={13} />Clock</button>
-      <button class="quiet-btn" onclick={addSection}><Icon name="plus" size={13} />Section</button>
+    <div class="adds">
+      {#if picked.length}
+        <div class="multi" role="toolbar" aria-label="Picked steps">
+          <span class="cnt num">{stepCount(group.length)} picked</span>
+          <button class="grp" disabled={!group.length} onclick={groupIntoSection}>Group into section</button>
+          <button class="cancel" onclick={() => (picked = [])}>Cancel</button>
+        </div>
+      {/if}
+      <div class="action-row">
+        <button class="quiet-btn" onclick={addSlide}><Icon name="plus" size={13} />Slide</button>
+      </div>
     </div>
   {/if}
 </aside>
@@ -316,7 +356,6 @@
   }
   .adds {
     flex: none;
-    margin: 0;
     padding: 10px 12px 12px;
     border-top: 1px solid var(--hair);
   }
@@ -324,6 +363,49 @@
     padding: 7px 8px;
     gap: 6px;
     font-size: 12.5px;
+  }
+  .multi {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 6px 6px 6px 10px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface-container-low));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 24%, transparent);
+  }
+  .multi .cnt {
+    flex: 1;
+    min-width: 0;
+    font-size: 11.5px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+  }
+  .multi button {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .multi .grp {
+    color: var(--on-primary);
+    background: var(--primary);
+  }
+  .multi .grp:hover:not([disabled]) {
+    filter: brightness(1.08);
+  }
+  .multi .grp[disabled] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .multi .cancel {
+    color: var(--outline);
+  }
+  .multi .cancel:hover {
+    color: var(--on-surface-variant);
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
   }
   .field {
     display: block;
@@ -394,9 +476,6 @@
     padding: 7px 8px 7px 6px;
     cursor: grab;
   }
-  .step.sel {
-    background: color-mix(in srgb, var(--primary) 12%, transparent);
-  }
   .step.past {
     opacity: 0.5;
   }
@@ -419,6 +498,22 @@
     font-size: 11.5px;
     color: var(--outline);
     text-align: right;
+  }
+  .d {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+  }
+  .auto {
+    display: inline-grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    font: 700 11px/1 var(--ui);
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
   }
   .tb {
     display: block;

@@ -101,8 +101,14 @@
     );
   });
 
-  /** The top folders and the ones right under them, as pills. */
-  const pills = $derived(tree.flatMap((n) => [n, ...n.children]).filter((n) => n.total > 0));
+  /** The top folders and the ones right under them, as one switcher; a
+   * subfolder indented under its folder. */
+  const folders = $derived(
+    tree.flatMap((n) => [
+      ...(n.total > 0 ? [{ value: n.path, label: `${n.name} · ${n.total}` }] : []),
+      ...n.children.filter((c) => c.total > 0).map((c) => ({ value: c.path, label: `\u00a0\u00a0└ ${c.name} · ${c.total}` })),
+    ]),
+  );
 
   $effect(() => {
     const path = folder;
@@ -155,6 +161,16 @@
     if (scope === 'plan' && plan) return { scope: 'plan' };
     return null;
   });
+  /** What the style changes, in words: the step, its act, or the plan. */
+  const scopeLine = $derived(
+    scope === 'step' && step
+      ? `Only this step · ${step.title}`
+      : scope === 'section' && act
+        ? `All ${act.stepCount} ${act.stepCount === 1 ? 'step' : 'steps'} in ${act.title}`
+        : scope === 'plan' && plan
+          ? `Whole plan · ${plan.name} (default)`
+          : '',
+  );
   const own = $derived<LookOverrideDto | null>(
     scope === 'step' ? (step?.look ?? null) : scope === 'section' ? (act?.look ?? null) : (plan?.look ?? null),
   );
@@ -197,6 +213,22 @@
   });
 
   const same = (a: string | null | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
+
+  type Key = 'background' | 'image' | 'noImage' | 'dim' | 'text' | 'font' | 'maxSize';
+  const BACKDROP_KEYS: Key[] = ['image', 'noImage', 'background', 'dim'];
+  const TYPE_KEYS: Key[] = ['font', 'maxSize', 'text'];
+  const sets = (l: LookOverrideDto | null | undefined, keys: Key[]) =>
+    !!l && keys.some((k) => (k === 'noImage' ? l.noImage : l[k] != null && l[k] !== ''));
+
+  /** Where the shown look of these settings comes from, from where the style is edited. */
+  function origin(keys: Key[]): string {
+    if (sets(own, keys)) return 'Custom';
+    if (scope === 'plan') return 'Default';
+    if (scope === 'step' && sets(act?.look, keys)) return 'Inherited from Act';
+    return 'Inherited from Plan';
+  }
+  const backdropFrom = $derived(origin(BACKDROP_KEYS));
+  const typeFrom = $derived(origin(TYPE_KEYS));
 </script>
 
 {#snippet hover(r: ResourceRef)}
@@ -243,7 +275,9 @@
     <div class="bangs">
       {#each bangs as b (b)}
         {@const g = bangGlyph(b)}
-        <button class="chip" class:on={chip === b} onclick={() => toggleBang(b)}><Icon name={g.icon} size={12} />{g.label}</button>
+        <button class="chip" class:on={chip === b} title="{g.label} · !{b}" aria-label={g.label} onclick={() => toggleBang(b)}>
+          <Icon name={g.icon} size={12} />{#if chip === b}<span>{g.label}</span>{/if}
+        </button>
       {/each}
     </div>
 
@@ -267,13 +301,9 @@
           <p class="hint">{response?.busy ? 'Looking…' : 'Nothing found.'}</p>
         {/each}
       {:else}
-        {#if pills.length}
+        {#if folders.length}
           <div class="folders">
-            {#each pills as n (n.path)}
-              <button class="chip" class:on={folder === n.path} onclick={() => (folder = n.path)}>
-                <Icon name="folder" size={12} />{n.name}<span class="num ct">{n.total}</span>
-              </button>
-            {/each}
+            <Select ariaLabel="Folder" options={folders} bind:value={() => folder ?? '', (v) => (folder = v || null)} />
           </div>
         {:else}
           <p class="hint">No library folders yet: add them in Settings.</p>
@@ -315,6 +345,9 @@
         ]}
         onchange={(v) => (chosen = v)}
       />
+      {#if scopeLine}
+        <p class="target" title={scopeLine}>{scopeLine}</p>
+      {/if}
       {#if running}
         <p class="hint">The plan’s look stays as it is while the show is on.</p>
       {/if}
@@ -339,7 +372,7 @@
         <div class="grp">
           <div class="row">
             <span class="k">Backdrop</span>
-            <span class="src">{own?.image || own?.noImage || own?.background || own?.dim != null ? 'Own' : 'From above'}</span>
+            <span class="src" class:custom={backdropFrom === 'Custom'}>{backdropFrom}</span>
           </div>
           <div class="bd" style:background={look.background}>
             {#if look.image}<img src={asset(look.image)} alt="" style:opacity={1 - look.dim / 100} />{/if}
@@ -368,7 +401,10 @@
         </div>
 
         <div class="grp">
-          <div class="k">Typography</div>
+          <div class="row">
+            <span class="k">Typography</span>
+            <span class="src" class:custom={typeFrom === 'Custom'}>{typeFrom}</span>
+          </div>
           <div class="row">
             <span class="lb">Font</span>
             <span class="sel">
@@ -475,14 +511,19 @@
     flex: 1;
     color: var(--on-surface);
   }
-  .bangs,
-  .folders {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
+  /* One row, whatever the bangs: icons, the picked one named. */
   .bangs {
+    display: flex;
+    gap: 4px;
     padding: 8px 12px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bangs .chip {
+    flex: none;
+    min-width: 28px;
+    justify-content: center;
+    padding: 0 8px;
   }
   .folders {
     padding: 6px 4px 10px;
@@ -506,10 +547,6 @@
     color: var(--on-primary-container);
     background: var(--primary-container);
     box-shadow: none;
-  }
-  .ct {
-    font-size: 10.5px;
-    opacity: 0.7;
   }
   .scroll {
     flex: 1;
@@ -683,6 +720,17 @@
   .src {
     font-size: 11px;
     color: var(--outline);
+  }
+  .src.custom {
+    color: var(--primary);
+  }
+  .target {
+    margin: 8px 2px 0;
+    font-size: 11.5px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .layouts {
     display: grid;

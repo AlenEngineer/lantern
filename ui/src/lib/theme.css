@@ -47,8 +47,8 @@
   --hatch-bright: repeating-linear-gradient(-45deg, #050505 0 5px, #6a655e 5px 8px);
 
   --hair: color-mix(in srgb, var(--outline-variant) 75%, transparent);
-  --popup-bg: color-mix(in srgb, var(--surface-container) 78%, transparent);
-  --popup-blur: blur(18px);
+  --popup-bg: color-mix(in srgb, var(--surface-container) 68%, transparent);
+  --popup-blur: blur(22px);
   --ui: 'Inter', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --serif: 'Source Serif 4', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
@@ -115,9 +115,10 @@ input {
     0 28px 72px rgba(0, 0, 0, 0.55);
 }
 
-/* A row in a list: bare at rest with a hairline under it; a soft rounded
-   card only while hovered, focused, pressed or picked (`.sel`). The last
-   row of a run, and the row above a highlighted one, drop the hairline. */
+/* A row in a list: bare at rest with a hairline under it; a faint rounded
+   tint while hovered, focused or pressed, and a primary-tinted card when
+   picked (`.sel`). The last row of a run, and the row above a highlighted
+   one, drop the hairline. */
 .list-row {
   display: block;
   width: 100%;
@@ -135,7 +136,11 @@ input {
   outline: 0;
   border-radius: 8px;
   border-bottom-color: transparent;
-  background: color-mix(in srgb, var(--on-surface) 7%, transparent);
+  background: color-mix(in srgb, var(--on-surface) 4%, transparent);
+}
+.list-row.sel {
+  background: color-mix(in srgb, var(--primary) 13%, var(--surface-container-low));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 28%, transparent);
 }
 .list-row:has(+ .list-row:is(:hover, :focus-visible, :active, .sel)) {
   border-bottom-color: transparent;

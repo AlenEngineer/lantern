@@ -121,6 +121,10 @@ pub struct ResourceRef {
     pub facts: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb: Option<String>,
+    /// What a webview plays or shows it from: a local picture, video or
+    /// sound by the loopback server, a URL, or YouTube's player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -404,6 +408,20 @@ pub struct StageSnapshot {
     pub cover: bool,
     pub muted: bool,
     pub look: LookDto,
+    /// The sound the plan plays apart from the program, while a service runs.
+    pub companion_sound: Option<CompanionSoundDto>,
+}
+
+/// A sound playing apart from the program ([`StageSnapshot::companion_sound`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionSoundDto {
+    /// Its scene's id: another when it is put on again.
+    pub id: String,
+    pub title: String,
+    pub src: String,
+    /// It is lowered under another sound.
+    pub ducked: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -624,6 +642,17 @@ pub struct StagePayload {
     pub fade_ms: u32,
     pub text_scale: f64,
     pub look: LookDto,
+    pub companion_sound: Option<CompanionSoundDto>,
+}
+
+/// The program's timeline moved on and nothing else about it changed:
+/// all the dashboard is sent, in place of a whole snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaTick {
+    pub scene_id: u64,
+    pub position_ms: u64,
+    pub duration_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
