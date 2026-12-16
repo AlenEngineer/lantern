@@ -3,6 +3,7 @@
   import type { AppSnapshot, PlanListItem, ResourceRef, Step } from '../lib/types';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
+  import OverlaysPopover from './OverlaysPopover.svelte';
   import Thumb from './Thumb.svelte';
   import { call, fmtMs, stepCount } from './util.svelte';
 
@@ -82,6 +83,22 @@
   let scrub = $state<number | null>(null);
   const takeWord = $derived(st === 'ready' ? 'BEGIN' : 'TAKE');
   const canTake = $derived(st === 'ready' || !!stage.preview);
+
+  // ── Overlays on air: each a chip under the program, one click to take it down ──
+  const overlays = $derived(stage.overlays);
+  const onAir = $derived.by(() => {
+    const o = overlays;
+    const out: { key: 'logo' | 'banner' | 'clock'; label: string }[] = [];
+    if (o.logo.enabled && o.logo.url) out.push({ key: 'logo', label: 'Logo' });
+    if (o.banner.enabled && o.banner.title.trim())
+      out.push({ key: 'banner', label: `${o.banner.position === 'top' ? 'Alert' : 'Lower third'}: ${o.banner.title}` });
+    if (o.clock.enabled) out.push({ key: 'clock', label: 'Clock' });
+    return out;
+  });
+  function takeDown(key: 'logo' | 'banner' | 'clock') {
+    const o = overlays;
+    call(ipc.setOverlays({ ...o, [key]: { ...o[key], enabled: false } }));
+  }
 </script>
 
 {#snippet queued()}
@@ -244,44 +261,56 @@
         warning={snapshot.preflightWarning}
       />
       <div class="flow"><Icon name="arrow" size={20} /></div>
-      <Monitor
-        scene={st === 'crash_pickup' ? null : program}
-        role="program"
-        {tally}
-        look={stage.look}
-        textScale={snapshot.showQuickSettings.textScale}
-        fadeMs={snapshot.showQuickSettings.fadeMs}
-        covered={stage.covered}
-        muted={stage.muted}
-        backdrop={snapshot.showQuickSettings.backdrop}
-      >
-        {#if timed && st !== 'crash_pickup'}
-          {@const dur = timed.durationMs ?? 0}
-          <div class="transport">
-            <button
-              aria-label={timed.playback === 'playing' ? 'Pause' : 'Play'}
-              onclick={() => call(ipc.mediaControl({ type: timed.playback === 'playing' ? 'pause' : 'play' }))}
-            >
-              <Icon name={timed.playback === 'playing' ? 'pause' : 'play'} size={12} />
-            </button>
-            <input
-              type="range"
-              min="0"
-              max={dur}
-              step="100"
-              disabled={!dur}
-              value={scrub ?? timed.positionMs}
-              oninput={(e) => (scrub = e.currentTarget.valueAsNumber)}
-              onchange={(e) => {
-                call(ipc.mediaControl({ type: 'seek', positionMs: e.currentTarget.valueAsNumber }));
-                scrub = null;
-                e.currentTarget.blur();
-              }}
-            />
-            <span class="num">{dur ? `−${fmtMs(dur - timed.positionMs)}` : fmtMs(timed.positionMs)}</span>
+      <div class="pgm">
+        <Monitor
+          scene={st === 'crash_pickup' ? null : program}
+          role="program"
+          {tally}
+          look={stage.look}
+          textScale={snapshot.showQuickSettings.textScale}
+          fadeMs={snapshot.showQuickSettings.fadeMs}
+          covered={stage.covered}
+          muted={stage.muted}
+          backdrop={snapshot.showQuickSettings.backdrop}
+          {overlays}
+        >
+          {#if timed && st !== 'crash_pickup'}
+            {@const dur = timed.durationMs ?? 0}
+            <div class="transport">
+              <button
+                aria-label={timed.playback === 'playing' ? 'Pause' : 'Play'}
+                onclick={() => call(ipc.mediaControl({ type: timed.playback === 'playing' ? 'pause' : 'play' }))}
+              >
+                <Icon name={timed.playback === 'playing' ? 'pause' : 'play'} size={12} />
+              </button>
+              <input
+                type="range"
+                min="0"
+                max={dur}
+                step="100"
+                disabled={!dur}
+                value={scrub ?? timed.positionMs}
+                oninput={(e) => (scrub = e.currentTarget.valueAsNumber)}
+                onchange={(e) => {
+                  call(ipc.mediaControl({ type: 'seek', positionMs: e.currentTarget.valueAsNumber }));
+                  scrub = null;
+                  e.currentTarget.blur();
+                }}
+              />
+              <span class="num">{dur ? `−${fmtMs(dur - timed.positionMs)}` : fmtMs(timed.positionMs)}</span>
+            </div>
+          {/if}
+        </Monitor>
+        {#if onAir.length}
+          <div class="onair" aria-label="Overlays on air">
+            {#each onAir as o (o.key)}
+              <button class="oc" title="Take down: {o.label}" onclick={() => takeDown(o.key)}>
+                <span class="ot">{o.label}</span><Icon name="x" size={11} />
+              </button>
+            {/each}
           </div>
         {/if}
-      </Monitor>
+      </div>
     </div>
 
     {#if program && program.frames.length > 1 && st !== 'crash_pickup'}
@@ -305,6 +334,7 @@
       <button class="b cov" class:on={stage.cover} onclick={() => call(ipc.setCover(!stage.cover))}>
         <Icon name="cover" size={15} />Cover<span class="kb">Ctrl B</span>
       </button>
+      <OverlaysPopover {overlays} />
       <button class="undo" disabled={!snapshot.undoLabel} onclick={() => call(ipc.undo())}>
         <Icon name="undo" size={15} />
         {#if snapshot.undoLabel}<q>{snapshot.undoLabel}</q>{/if}
@@ -742,6 +772,39 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1fr);
     align-items: start;
+  }
+  .pgm {
+    min-width: 0;
+  }
+  .onair {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .oc {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    height: 26px;
+    padding: 0 8px 0 11px;
+    border-radius: 13px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--primary) 12%, var(--surface-container));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 38%, transparent);
+    transition: background-color 0.12s;
+  }
+  .oc:hover {
+    background: color-mix(in srgb, var(--primary) 22%, var(--surface-container));
+  }
+  .ot {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .flow {
     align-self: stretch;

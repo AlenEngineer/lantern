@@ -24,9 +24,9 @@ use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
 use crate::desktop::{self, Desktop};
 use crate::ipc::{
     AppSnapshot, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch, LookTarget,
-    MatugenColors, MediaControl, Mode, ParsedScope, PlanListItem, QueueItem, RemoteState,
-    RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse, ShowQuickSettings,
-    ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout,
+    MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem, QueueItem,
+    RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
+    ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout,
 };
 use crate::remote::Remote;
 use crate::snapshot::{self, resource_ref};
@@ -167,6 +167,8 @@ struct Operator {
     fading: Option<(SceneId, Instant)>,
     /// The step that is on, since when, and whether its time ran out.
     step_since: Option<(StepId, Instant, bool)>,
+    /// The logo, banner and clock over the program.
+    overlays: OverlaysDto,
 }
 
 /// What the next Take puts on air, first found first: the step picked, the
@@ -674,6 +676,7 @@ impl AppState {
             text_scale: op.quick.text_scale,
             look: look.clone(),
             companion_sound: companion_sound.clone(),
+            overlays: op.overlays.clone(),
         };
         let snapshot = AppSnapshot {
             mode: op.mode,
@@ -689,6 +692,7 @@ impl AppState {
                 muted,
                 look,
                 companion_sound,
+                overlays: op.overlays.clone(),
             },
             timing: snapshot::timing_dto(&plan, &timing, engine.started()),
             undo_label,
@@ -1562,6 +1566,34 @@ impl AppState {
             return Err("a fade up to a minute and a text scale from 0.25 to 4".into());
         }
         lock(&self.operator).set_quick(&self.engine, settings);
+        Ok(())
+    }
+
+    /// Puts up the overlays as given: the logo's file found from home and
+    /// served like any picture, its opacity kept from 10 to 100.
+    pub fn set_overlays(&self, mut overlays: OverlaysDto) -> Reply {
+        let home = self.dirs.home.as_deref();
+        let logo = &mut overlays.logo;
+        let path = logo.path.take().map(|p| p.trim().to_string());
+        let path = path.filter(|p| !p.is_empty());
+        match path {
+            Some(path) => {
+                let found = resolve(Path::new(&path), home.unwrap_or(Path::new("/")), home);
+                logo.url = Some(media::file_url(&found));
+                let shown = match home {
+                    Some(home) => crate::config::tilde(&found, home),
+                    None => found,
+                };
+                logo.path = Some(shown.display().to_string());
+            }
+            None => {
+                logo.path = None;
+                logo.url = None;
+                logo.enabled = false;
+            }
+        }
+        logo.opacity = logo.opacity.clamp(10, 100);
+        lock(&self.operator).overlays = overlays;
         Ok(())
     }
 

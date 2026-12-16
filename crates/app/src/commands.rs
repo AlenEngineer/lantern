@@ -10,8 +10,8 @@ use crate::config;
 
 use crate::ipc::{
     AppSnapshot, ClockDto, ConfigDto, FolderTreeNode, LookPatch, LookTarget, MediaControl,
-    MediaReport, Mode, PlanListItem, ResourceRef, ShowQuickSettings, StagePayload, StepSoundInput,
-    TextLayout,
+    MediaReport, Mode, OverlaysDto, PlanListItem, ResourceRef, ShowQuickSettings, StagePayload,
+    StepSoundInput, TextLayout,
 };
 use crate::state::{AppState, SectionSettings};
 
@@ -262,6 +262,11 @@ pub fn set_quick_settings(state: State<'_, AppState>, settings: ShowQuickSetting
 }
 
 #[tauri::command]
+pub fn set_overlays(state: State<'_, AppState>, overlays: OverlaysDto) -> Reply {
+    pushed(&state, state.set_overlays(overlays))
+}
+
+#[tauri::command]
 pub fn set_stage_window(state: State<'_, AppState>, open: bool) -> Reply {
     pushed(&state, state.set_stage_window(open))
 }
@@ -282,6 +287,7 @@ pub fn save_config(state: State<'_, AppState>, config: ConfigDto) -> Reply {
 pub enum PickFileKind {
     Bible,
     Json,
+    Image,
 }
 
 /// A folder from the desktop's picker, opened at `start`; `None` if cancelled.
@@ -311,6 +317,7 @@ pub async fn pick_file(
     let (name, extensions): (&str, &[&str]) = match kind {
         PickFileKind::Bible => ("Bible files", &["json", "tsv"]),
         PickFileKind::Json => ("JSON files", &["json"]),
+        PickFileKind::Image => ("Images", &["png", "jpg", "jpeg", "webp", "svg"]),
     };
     let mut dialog = app.dialog().file().add_filter(name, extensions);
     if let Some(dir) = start_dir(start.as_deref(), home.as_deref()) {

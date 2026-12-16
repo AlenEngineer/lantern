@@ -19,6 +19,7 @@
     TextLayout,
   } from '../../lib/types';
   import Icon from '../Icon.svelte';
+  import OverlayControls from '../OverlayControls.svelte';
   import Select from '../Select.svelte';
   import Thumb from '../Thumb.svelte';
   import TranslationFilter from '../TranslationFilter.svelte';
@@ -488,6 +489,18 @@
             </div>
           {/if}
         </div>
+
+        {#if scope === 'plan'}
+          <div class="grp">
+            <div class="row">
+              <span class="k">Overlays</span>
+            </div>
+            <OverlayControls
+              overlays={snapshot.stage.overlays}
+              onset={(next) => fx.track(ipc.setOverlays(next), 'plan')}
+            />
+          </div>
+        {/if}
       {/if}
     </div>
   {/if}

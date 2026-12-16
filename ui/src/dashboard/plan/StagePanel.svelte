@@ -292,6 +292,7 @@
             role="stage"
             look={step.effectiveLook}
             textScale={snapshot.showQuickSettings.textScale}
+            overlays={snapshot.stage.overlays}
           >
             {@render overlay()}
           </Monitor>

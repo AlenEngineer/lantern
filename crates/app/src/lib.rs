@@ -84,6 +84,7 @@ pub fn run() {
             commands::search,
             commands::folder_tree,
             commands::set_quick_settings,
+            commands::set_overlays,
             commands::set_stage_window,
             commands::get_config,
             commands::save_config,

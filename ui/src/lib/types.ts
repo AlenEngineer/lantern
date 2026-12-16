@@ -247,6 +247,45 @@ export interface StageSnapshot {
    * a step's own in place of what it shows, one an earlier step left
    * going, or the background track. */
   companionSound: CompanionSoundDto | null;
+  overlays: OverlaysDto;
+}
+
+/** A corner of the stage an overlay sits in. */
+export type OverlayCorner = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right';
+/** Where the alert sits: a bar at the top, or a lower third. */
+export type BannerPosition = 'top' | 'bottom_left';
+
+/** A picture kept in a corner over whatever is on, such as the church's logo. */
+export interface LogoOverlay {
+  enabled: boolean;
+  /** As the operator chose it, home written as `~`. */
+  path: string | null;
+  /** What the webviews load it from: set by the app from `path`, never by the UI. */
+  url: string | null;
+  corner: OverlayCorner;
+  /** Percent, 10 to 100. */
+  opacity: number;
+}
+
+/** An alert bar or lower third: a title and an optional subtitle. */
+export interface BannerOverlay {
+  enabled: boolean;
+  title: string;
+  subtitle: string | null;
+  position: BannerPosition;
+}
+
+/** The time of day, small, in a corner. */
+export interface ClockOverlay {
+  enabled: boolean;
+  corner: OverlayCorner;
+}
+
+/** What sits over the program: above the picture, under the Cover. */
+export interface OverlaysDto {
+  logo: LogoOverlay;
+  banner: BannerOverlay;
+  clock: ClockOverlay;
 }
 
 export interface CompanionSoundDto {
@@ -448,6 +487,7 @@ export interface StagePayload {
   /** The plan's sound apart from the program, as `StageSnapshot.companionSound`.
    * Optional: absent until the backend's stage payload carries it. */
   companionSound?: CompanionSoundDto | null;
+  overlays: OverlaysDto;
 }
 
 /** What the stage window learned about a scene's media. */

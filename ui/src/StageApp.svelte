@@ -2,7 +2,8 @@
   The audience's stage: fullscreen, no cursor. What is on program, or the
   picture left under a sound, crossfades in over the look's backdrop; a
   sound plays unseen; the cover fades over everything and takes the sound
-  with it, leaving the scene as it was beneath. The plan's companion sound
+  with it, leaving the scene as it was beneath. The overlays (logo, alert,
+  clock) sit between the scene and the cover. The plan's companion sound
   plays unseen beside it, lowered while another sound is on.
 -->
 <script lang="ts">
@@ -11,6 +12,7 @@
   import Backdrop from './stage/Backdrop.svelte';
   import Crossfade from './stage/Crossfade.svelte';
   import MediaStage from './stage/MediaStage.svelte';
+  import OverlaysLayer from './stage/OverlaysLayer.svelte';
   import SceneView from './stage/SceneView.svelte';
 
   /** The height, in lines, that look sizes are given for. */
@@ -101,6 +103,9 @@
       {#key companion.id}
         <audio bind:this={companionEl} src={companion.src} autoplay muted={companionMuted}></audio>
       {/key}
+    {/if}
+    {#if s.overlays}
+      <OverlaysLayer overlays={s.overlays} />
     {/if}
     <div class="cover" style:opacity={coverSees ? 1 : 0} style:transition="opacity {s.fadeMs}ms linear">
       {#if s.backdrop === 'image'}

@@ -410,6 +410,89 @@ pub struct StageSnapshot {
     pub look: LookDto,
     /// The sound the plan plays apart from the program, while a service runs.
     pub companion_sound: Option<CompanionSoundDto>,
+    pub overlays: OverlaysDto,
+}
+
+/// A corner of the stage an overlay sits in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayCorner {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Where the alert banner sits: a bar at the top, or a lower third.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BannerPosition {
+    #[default]
+    Top,
+    BottomLeft,
+}
+
+/// A picture kept in a corner over whatever is on, such as the church's logo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogoOverlay {
+    pub enabled: bool,
+    /// As the operator chose it, home written as `~`.
+    pub path: Option<String>,
+    /// What the webviews load it from: set by the app, never by the UI.
+    pub url: Option<String>,
+    pub corner: OverlayCorner,
+    /// Percent, 10 to 100.
+    pub opacity: u8,
+}
+
+impl Default for LogoOverlay {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            path: None,
+            url: None,
+            corner: OverlayCorner::TopRight,
+            opacity: 85,
+        }
+    }
+}
+
+/// An alert bar or lower third with a title and an optional subtitle.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BannerOverlay {
+    pub enabled: bool,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub position: BannerPosition,
+}
+
+/// The time of day, small, in a corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClockOverlay {
+    pub enabled: bool,
+    pub corner: OverlayCorner,
+}
+
+impl Default for ClockOverlay {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            corner: OverlayCorner::BottomRight,
+        }
+    }
+}
+
+/// What sits over the program, above the picture and under the Cover.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlaysDto {
+    pub logo: LogoOverlay,
+    pub banner: BannerOverlay,
+    pub clock: ClockOverlay,
 }
 
 /// A sound playing apart from the program ([`StageSnapshot::companion_sound`]).
@@ -643,6 +726,7 @@ pub struct StagePayload {
     pub text_scale: f64,
     pub look: LookDto,
     pub companion_sound: Option<CompanionSoundDto>,
+    pub overlays: OverlaysDto,
 }
 
 /// The program's timeline moved on and nothing else about it changed:

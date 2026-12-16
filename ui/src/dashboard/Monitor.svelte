@@ -8,8 +8,9 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Backdrop as BackdropKind, LookDto, Scene } from '../lib/types';
+  import type { Backdrop as BackdropKind, LookDto, OverlaysDto, Scene } from '../lib/types';
   import Backdrop from '../stage/Backdrop.svelte';
+  import OverlaysLayer from '../stage/OverlaysLayer.svelte';
   import { drawn } from '../stage/scene';
   import SceneView from '../stage/SceneView.svelte';
   import Icon from './Icon.svelte';
@@ -30,6 +31,8 @@
     /** What the cover shows: black, or the look's backdrop. */
     backdrop?: BackdropKind;
     warning?: string | null;
+    /** Drawn over the scene and under the cover, as the stage draws them. */
+    overlays?: OverlaysDto | null;
     children?: Snippet;
   }
   let {
@@ -43,6 +46,7 @@
     muted = false,
     backdrop = 'black',
     warning = null,
+    overlays = null,
     children,
   }: Props = $props();
 
@@ -92,6 +96,9 @@
               />
             </div>
           {/key}
+        {/if}
+        {#if overlays}
+          <OverlaysLayer {overlays} />
         {/if}
         {#if covered && backdrop === 'image'}
           <div class="layer"><Backdrop {look} /></div>

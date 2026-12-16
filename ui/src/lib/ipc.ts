@@ -15,6 +15,7 @@ import type {
   MediaControl,
   MediaReport,
   Mode,
+  OverlaysDto,
   PlanListItem,
   ResourceRef,
   ShowQuickSettings,
@@ -108,6 +109,8 @@ export const ipc = {
 
   setQuickSettings: (settings: ShowQuickSettings) =>
     invoke<void>('set_quick_settings', { settings }),
+  /** The logo's `url` is the app's to set: it is worked out from `path`. */
+  setOverlays: (overlays: OverlaysDto) => invoke<void>('set_overlays', { overlays }),
   setStageWindow: (open: boolean) => invoke<void>('set_stage_window', { open }),
   getConfig: () => invoke<ConfigDto>('get_config'),
   saveConfig: (config: ConfigDto) => invoke<void>('save_config', { config }),
@@ -115,7 +118,7 @@ export const ipc = {
   pickFolder: (start?: string | null) =>
     invoke<string | null>('pick_folder', { start: start ?? null }),
   /** A file from the desktop's picker, opened beside `start`; null if cancelled. */
-  pickFile: (kind: 'bible' | 'json', start?: string | null) =>
+  pickFile: (kind: 'bible' | 'json' | 'image', start?: string | null) =>
     invoke<string | null>('pick_file', { kind, start: start ?? null }),
 };
 
