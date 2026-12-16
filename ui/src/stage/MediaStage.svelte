@@ -26,7 +26,13 @@
   let lastPosition = 0;
 
   const still = $derived(monitor === 'preview');
-  const src = $derived(scene.src ? asset(scene.src) + (still ? '#t=0.1' : '') : undefined);
+  const src = $derived(scene.src ? asset(scene.src) + (still ? '#t=1' : '') : undefined);
+  let thumbBroken = $state(false);
+  $effect(() => {
+    void scene.resource.thumb;
+    thumbBroken = false;
+  });
+  const poster = $derived(still && video && !thumbBroken ? scene.resource.thumb : null);
 
   function player(m: HTMLMediaElement): Player {
     return {
@@ -71,30 +77,42 @@
   }
 </script>
 
-<svelte:element
-  this={video ? 'video' : 'audio'}
-  bind:this={el}
-  {src}
-  muted={!!monitor}
-  preload={still ? 'metadata' : 'auto'}
-  playsinline
-  disablepictureinpicture
-  onloadedmetadata={(e: Event) => {
-    const d = (e.currentTarget as HTMLMediaElement).duration;
-    report({ type: 'timeline', durationMs: Number.isFinite(d) ? Math.round(d * 1000) : null });
-  }}
-  onloadeddata={() => onready?.()}
-  ontimeupdate={(e: Event) => {
-    if (performance.now() - lastPosition >= POSITION_EVERY_MS) position(e.currentTarget as HTMLMediaElement);
-  }}
-  onseeked={(e: Event) => position(e.currentTarget as HTMLMediaElement)}
-  onpause={(e: Event) => position(e.currentTarget as HTMLMediaElement)}
-  onended={() => report({ type: 'ended' })}
-  onerror={(e: Event) => failed(e.currentTarget as HTMLMediaElement)}
-></svelte:element>
+{#if poster}
+  <img
+    class="poster"
+    src={poster}
+    alt=""
+    draggable="false"
+    onload={() => onready?.()}
+    onerror={() => (thumbBroken = true)}
+  />
+{:else}
+  <svelte:element
+    this={video ? 'video' : 'audio'}
+    bind:this={el}
+    {src}
+    muted={!!monitor}
+    preload={still ? 'metadata' : 'auto'}
+    playsinline
+    disablepictureinpicture
+    onloadedmetadata={(e: Event) => {
+      const d = (e.currentTarget as HTMLMediaElement).duration;
+      report({ type: 'timeline', durationMs: Number.isFinite(d) ? Math.round(d * 1000) : null });
+    }}
+    onloadeddata={() => onready?.()}
+    ontimeupdate={(e: Event) => {
+      if (performance.now() - lastPosition >= POSITION_EVERY_MS) position(e.currentTarget as HTMLMediaElement);
+    }}
+    onseeked={(e: Event) => position(e.currentTarget as HTMLMediaElement)}
+    onpause={(e: Event) => position(e.currentTarget as HTMLMediaElement)}
+    onended={() => report({ type: 'ended' })}
+    onerror={(e: Event) => failed(e.currentTarget as HTMLMediaElement)}
+  ></svelte:element>
+{/if}
 
 <style>
-  video {
+  video,
+  .poster {
     width: 100%;
     height: 100%;
     object-fit: contain;
