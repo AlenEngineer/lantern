@@ -10,6 +10,7 @@
   import BackstagePanel from './plan/BackstagePanel.svelte';
   import PlanOutline from './plan/PlanOutline.svelte';
   import StagePanel from './plan/StagePanel.svelte';
+  import { PlanFeedback } from './plan/feedback.svelte';
   import type { DragPayload, Selection } from './plan/plan';
   import { TextDraft } from './plan/textDraft.svelte';
   import { call, typing } from './util.svelte';
@@ -34,7 +35,11 @@
     selStep ? selIndex + 1 : selSection ? selSection.firstStep + selSection.stepCount : steps.length,
   );
 
-  const draft = new TextDraft();
+  const fx = new PlanFeedback();
+  const draft = new TextDraft((id) => {
+    fx.textSaved = { stepId: id, seq: (fx.textSaved?.seq ?? 0) + 1 };
+    fx.saved('slide', id);
+  });
   $effect(() => draft.follow(selStep));
   onDestroy(() => draft.flush());
 
@@ -94,10 +99,14 @@
   function dropOnStage(d: DragPayload) {
     if (!selStep || !d.resource) return;
     if (d.resourceKind === 'image' && d.path) {
-      call(ipc.setLook({ scope: 'step', id: selStep.id }, { image: d.path, noImage: false }));
+      fx.track(ipc.setLook({ scope: 'step', id: selStep.id }, { image: d.path, noImage: false }), 'slide', selStep.id);
     } else if (d.resourceKind === 'audio') {
       const keep = selStep.sound?.keepPlaying ?? true;
-      call(ipc.setStepSound(selStep.id, { resourceId: d.resource, keepPlaying: keep, duck: selStep.sound?.duck ?? true }));
+      fx.track(
+        ipc.setStepSound(selStep.id, { resourceId: d.resource, keepPlaying: keep, duck: selStep.sound?.duck ?? true }),
+        'slide',
+        selStep.id,
+      );
     } else {
       call(ipc.planAddStep(d.resource, insertAt));
     }
@@ -114,6 +123,7 @@
     {snapshot}
     {selection}
     {insertAt}
+    {fx}
     onselect={(s) => (selection = s)}
     ondrop={dropOnOutline}
     onadd={addThen}
@@ -124,6 +134,7 @@
     stepIndex={selIndex}
     section={selSection}
     {draft}
+    {fx}
     {insertAt}
     backstageButton={narrow}
     backstageOpen={drawerOpen}
@@ -138,6 +149,7 @@
       step={selStep}
       section={selSection}
       {draft}
+      {fx}
       {insertAt}
       drawer={narrow}
       onclose={() => (drawerOpen = false)}

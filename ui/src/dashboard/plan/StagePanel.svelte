@@ -6,11 +6,13 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { fade, scale } from 'svelte/transition';
   import { ipc } from '../../lib/ipc';
   import type { AppSnapshot, ClockDto, ClockMode, Scene, Section, Step } from '../../lib/types';
   import Icon from '../Icon.svelte';
   import Monitor from '../Monitor.svelte';
-  import { call, fmtMs, stepCount } from '../util.svelte';
+  import { fmtMs, stepCount } from '../util.svelte';
+  import { replay, type PlanFeedback } from './feedback.svelte';
   import MediaPreview from './MediaPreview.svelte';
   import MusicPopover from './MusicPopover.svelte';
   import {
@@ -38,6 +40,7 @@
     stepIndex: number;
     section: Section | null;
     draft: TextDraft;
+    fx: PlanFeedback;
     insertAt: number;
     /** Backstage is a drawer, opened from here. */
     backstageButton: boolean;
@@ -53,6 +56,7 @@
     stepIndex,
     section,
     draft,
+    fx,
     insertAt,
     backstageButton,
     backstageOpen,
@@ -101,7 +105,7 @@
     if (!step) return;
     clock = next;
     custom = clockText(next);
-    call(ipc.planEditClock(step.id, next));
+    fx.track(ipc.planEditClock(step.id, next), 'slide', step.id);
   }
 
   /** In half an hour, on a five-minute mark: where a new "until" starts. */
@@ -199,7 +203,35 @@
   }
 
   const auto = $derived(step?.ownAuto ?? false);
+
+  // ── Saved, shown ──
+  /** A save that changes what the preview shows: its seq, to shimmer the frame. */
+  const stageFlash = $derived.by(() => {
+    const f = fx.flash;
+    if (!f || !step) return null;
+    if (f.scope === 'plan') return f.seq;
+    if (f.scope === 'slide') return f.targetId === step.id ? f.seq : null;
+    return sectionOf && f.targetId === sectionOf.id ? f.seq : null;
+  });
+
+  /** "Saved" by the slide count, for a moment after the words land. */
+  let savedShown = $state(false);
+  /** The step's id alone, so a fresh snapshot of the same step doesn't restart the fade. */
+  const shownId = $derived(step?.id ?? null);
+  $effect(() => {
+    savedShown = shownId != null && fx.textSaved?.stepId === shownId;
+    if (!savedShown) return;
+    const id = setTimeout(() => (savedShown = false), 1400);
+    return () => clearTimeout(id);
+  });
 </script>
+
+{#snippet overlay()}
+  <div class="shimmer" use:replay={['lantern-stage-flash', stageFlash]}></div>
+  {#if dropKind}
+    <div class="dropzone" transition:scale={{ start: 0.97, duration: 140 }}><span>{dropHint}</span></div>
+  {/if}
+{/snippet}
 
 {#snippet advance(s: Step)}
   <div class="ctl">
@@ -211,7 +243,7 @@
         { value: 'wait', label: 'Wait' },
         { value: 'auto', label: 'Auto' },
       ]}
-      onchange={(v) => call(ipc.setStepAdvance(s.id, v === 'auto'))}
+      onchange={(v) => fx.track(ipc.setStepAdvance(s.id, v === 'auto'), 'slide', s.id)}
     />
     {#if s.auto && !s.ownAuto}<span class="note">Its section runs straight on</span>{/if}
   </div>
@@ -251,9 +283,7 @@
               look={step.effectiveLook}
               textScale={snapshot.showQuickSettings.textScale}
             >
-              {#if dropKind}
-                <div class="dropzone"><span>{dropHint}</span></div>
-              {/if}
+              {@render overlay()}
             </MediaPreview>
           {/key}
         {:else}
@@ -263,9 +293,7 @@
             look={step.effectiveLook}
             textScale={snapshot.showQuickSettings.textScale}
           >
-            {#if dropKind}
-              <div class="dropzone"><span>{dropHint}</span></div>
-            {/if}
+            {@render overlay()}
           </Monitor>
         {/if}
         {#if frames.length > 1}
@@ -302,10 +330,13 @@
           ></textarea>
           <div class="bar">
             <span class="facts num">{slidesOf(draft.text).length || 0} {slidesOf(draft.text).length === 1 ? 'slide' : 'slides'} · blank line = new slide</span>
+            {#if savedShown}
+              <span class="saved" role="status" in:fade={{ duration: 180 }} out:fade={{ duration: 320 }}>Saved</span>
+            {/if}
             <VersePopover {step} {stepIndex} />
             <span class="grow"></span>
             {@render advance(step)}
-            <MusicPopover {step} />
+            <MusicPopover {step} {fx} />
           </div>
         {:else if isClock && clock}
           <div class="clockgrid">
@@ -369,19 +400,19 @@
           <div class="bar">
             <span class="grow"></span>
             {@render advance(step)}
-            <MusicPopover {step} />
+            <MusicPopover {step} {fx} />
           </div>
         {:else}
           <div class="bar">
             <span class="facts">{factsLine(step)}</span>
             <span class="grow"></span>
             {@render advance(step)}
-            <MusicPopover {step} />
+            <MusicPopover {step} {fx} />
           </div>
         {/if}
       </div>
     {:else if section}
-      {#key section.id}<SectionSettings {section} />{/key}
+      {#key section.id}<SectionSettings {section} {fx} />{/key}
     {:else if plan}
       <div class="overview">
         <div class="k">The plan</div>
@@ -453,15 +484,22 @@
     min-width: min(100%, 420px);
     margin: 0 auto;
   }
-  .dropzone {
+  .shimmer {
     position: absolute;
     inset: 0;
+    z-index: 4;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+  .dropzone {
+    position: absolute;
+    inset: 4px;
     z-index: 5;
     display: grid;
     place-items: center;
+    border: 2px dashed var(--primary);
     border-radius: 6px;
     background: color-mix(in srgb, var(--surface-container-lowest) 62%, transparent);
-    box-shadow: inset 0 0 0 2px var(--primary);
   }
   .dropzone span {
     padding: 8px 14px;
@@ -542,6 +580,11 @@
   .facts {
     font-size: 12px;
     color: var(--outline);
+  }
+  .saved {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--primary) 80%, var(--outline));
   }
   .ctl {
     display: flex;

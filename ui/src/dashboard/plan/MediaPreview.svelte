@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { fade } from 'svelte/transition';
   import type { LookDto, ResourceRef, Scene } from '../../lib/types';
   import Icon from '../Icon.svelte';
   import Monitor from '../Monitor.svelte';
@@ -71,7 +72,7 @@
       bind:volume
     ></video>
     <button class="hit" aria-label={paused ? 'Play' : 'Pause'} onclick={toggle}>
-      {#if paused}<span class="big"><Icon name="play" size={22} /></span>{/if}
+      {#if paused}<span class="big" transition:fade={{ duration: 180 }}><Icon name="play" size={22} /></span>{/if}
     </button>
   {:else}
     <div class="aud">
@@ -158,18 +159,37 @@
     outline: 0;
     box-shadow: inset 0 0 0 2px var(--primary);
   }
+  /* The play glyph (Icon's 'M5 3l9 5-9 5z' on 16×16) is already optically
+     centred: its centroid sits on the box's centre, and its bounding box
+     ~2px right of it at this size. So no padding nudges it further. */
   .big {
     display: grid;
     place-items: center;
-    width: 54px;
-    height: 54px;
-    padding-left: 3px;
+    width: 56px;
+    height: 56px;
     border-radius: 50%;
+    transition: transform 0.14s cubic-bezier(0.2, 0.6, 0.3, 1);
     color: var(--on-surface);
     background: var(--popup-bg);
     -webkit-backdrop-filter: var(--popup-blur);
     backdrop-filter: var(--popup-blur);
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-surface) 14%, transparent);
+  }
+  .hit:hover .big {
+    transform: scale(1.04);
+  }
+  .hit:active .big {
+    transform: scale(0.95);
+    transition-duration: 0.06s;
+  }
+  .disc {
+    transition: transform 0.14s cubic-bezier(0.2, 0.6, 0.3, 1);
+  }
+  .card:hover .disc {
+    transform: scale(1.04);
+  }
+  .card:active .disc {
+    transform: scale(0.95);
   }
   .aud {
     position: absolute;

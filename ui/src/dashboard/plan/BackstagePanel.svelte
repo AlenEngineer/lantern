@@ -1,6 +1,7 @@
 <!--
   Backstage: the Library (search, or browse a folder's files) and Style
-  (the look of the step, its act or the whole plan). Library items drag
+  (the look of the slide, its section or the whole plan). While Style is
+  open, the outline lights up what it changes. Library items drag
   onto the outline to become steps, or onto the stage to dress the step.
 -->
 <script lang="ts">
@@ -22,6 +23,7 @@
   import Thumb from '../Thumb.svelte';
   import { bangGlyph, call, FALLBACK_BANGS, promoteBang, searchFeed } from '../util.svelte';
   import { asset } from '../../stage/scene';
+  import type { PlanFeedback, StyleScope } from './feedback.svelte';
   import { resourcePath, setDrag, showRunning } from './plan';
   import Segmented from './Segmented.svelte';
   import type { TextDraft } from './textDraft.svelte';
@@ -31,12 +33,13 @@
     step: Step | null;
     section: Section | null;
     draft: TextDraft;
+    fx: PlanFeedback;
     insertAt: number;
     /** Shown as a drawer over the stage, with a close button. */
     drawer: boolean;
     onclose: () => void;
   }
-  let { snapshot, step, section, draft, insertAt, drawer, onclose }: Props = $props();
+  let { snapshot, step, section, draft, fx, insertAt, drawer, onclose }: Props = $props();
 
   const plan = $derived(snapshot.plan);
   let tab = $state<'library' | 'style'>('library');
@@ -135,52 +138,65 @@
 
   function useAsBackdrop(r: ResourceRef) {
     const path = resourcePath(r);
-    if (path && target) call(ipc.setLook(target, { image: path, noImage: false }));
+    if (path && target) setLook(target, { image: path, noImage: false });
   }
 
   function useAsMusic(r: ResourceRef) {
     if (!step) return;
-    call(ipc.setStepSound(step.id, { resourceId: r.id, keepPlaying: step.sound?.keepPlaying ?? true, duck: step.sound?.duck ?? true }));
+    const p = ipc.setStepSound(step.id, { resourceId: r.id, keepPlaying: step.sound?.keepPlaying ?? true, duck: step.sound?.duck ?? true });
+    fx.track(p, 'slide', step.id);
   }
 
   // ── Style ──
   type Scope = 'step' | 'section' | 'plan';
   const running = $derived(showRunning(snapshot));
-  /** The act the style's Act scope dresses: the section picked, or the picked step's. */
-  const act = $derived(section ?? (step?.section != null ? (plan?.sections[step.section] ?? null) : null));
+  /** The section the style's Section scope dresses: the section picked, or the picked step's. */
+  const scopeSection = $derived(section ?? (step?.section != null ? (plan?.sections[step.section] ?? null) : null));
   let chosen = $state<Scope | null>(null);
   const scope = $derived.by((): Scope | null => {
     const ok = (s: Scope | null) =>
-      s === 'step' ? !!step : s === 'section' ? !!act : s === 'plan' ? !!plan && !running : false;
+      s === 'step' ? !!step : s === 'section' ? !!scopeSection : s === 'plan' ? !!plan && !running : false;
     if (ok(chosen)) return chosen;
-    return step ? 'step' : act ? 'section' : ok('plan') ? 'plan' : null;
+    return step ? 'step' : scopeSection ? 'section' : ok('plan') ? 'plan' : null;
   });
   const target = $derived.by((): LookTarget | null => {
     if (scope === 'step' && step) return { scope: 'step', id: step.id };
-    if (scope === 'section' && act) return { scope: 'section', id: act.id };
+    if (scope === 'section' && scopeSection) return { scope: 'section', id: scopeSection.id };
     if (scope === 'plan' && plan) return { scope: 'plan' };
     return null;
   });
-  /** What the style changes, in words: the step, its act, or the plan. */
+  /** What the style changes, in words: the slide, its section, or the plan. */
   const scopeLine = $derived(
     scope === 'step' && step
-      ? `Only this step · ${step.title}`
-      : scope === 'section' && act
-        ? `All ${act.stepCount} ${act.stepCount === 1 ? 'step' : 'steps'} in ${act.title}`
+      ? `Only this slide · ${step.title}`
+      : scope === 'section' && scopeSection
+        ? `All ${scopeSection.stepCount} ${scopeSection.stepCount === 1 ? 'slide' : 'slides'} in ${scopeSection.title}`
         : scope === 'plan' && plan
           ? `Whole plan · ${plan.name} (default)`
           : '',
   );
   const own = $derived<LookOverrideDto | null>(
-    scope === 'step' ? (step?.look ?? null) : scope === 'section' ? (act?.look ?? null) : (plan?.look ?? null),
+    scope === 'step' ? (step?.look ?? null) : scope === 'section' ? (scopeSection?.look ?? null) : (plan?.look ?? null),
   );
   const look = $derived<LookDto>(
-    (scope === 'step' ? step?.effectiveLook : scope === 'section' ? act?.effectiveLook : plan?.effectiveLook) ??
+    (scope === 'step' ? step?.effectiveLook : scope === 'section' ? scopeSection?.effectiveLook : plan?.effectiveLook) ??
       snapshot.stage.look,
   );
 
+  const SHOWN: Record<Scope, StyleScope> = { step: 'slide', section: 'section', plan: 'plan' };
+
+  /** The outline shows what the Style tab changes, while it is open. */
+  $effect(() => {
+    fx.styleScope = tab === 'style' && scope ? SHOWN[scope] : null;
+  });
+  $effect(() => () => (fx.styleScope = null));
+
+  function setLook(t: LookTarget, p: LookPatch) {
+    fx.track(ipc.setLook(t, p), SHOWN[t.scope], t.scope === 'plan' ? undefined : t.id);
+  }
+
   function patch(p: LookPatch) {
-    if (target) call(ipc.setLook(target, p));
+    if (target) setLook(target, p);
   }
 
   const LAYOUTS: { value: TextLayout; label: string }[] = [
@@ -224,7 +240,7 @@
   function origin(keys: Key[]): string {
     if (sets(own, keys)) return 'Custom';
     if (scope === 'plan') return 'Default';
-    if (scope === 'step' && sets(act?.look, keys)) return 'Inherited from Act';
+    if (scope === 'step' && sets(scopeSection?.look, keys)) return 'Inherited from Section';
     return 'Inherited from Plan';
   }
   const backdropFrom = $derived(origin(BACKDROP_KEYS));
@@ -234,7 +250,7 @@
 {#snippet hover(r: ResourceRef)}
   <span class="acts">
     {#if r.kind === 'image' && resourcePath(r) && target}
-      <button title="Use as the backdrop of the {scope === 'section' ? 'act' : scope}" onclick={() => useAsBackdrop(r)}>Backdrop</button>
+      <button title="Use as the backdrop of the {scope === 'step' ? 'slide' : scope}" onclick={() => useAsBackdrop(r)}>Backdrop</button>
     {/if}
     {#if r.kind === 'audio' && step}
       <button title="Play under this step" onclick={() => useAsMusic(r)}>♪ Music</button>
@@ -339,8 +355,8 @@
         ariaLabel="What the style changes"
         value={scope}
         options={[
-          { value: 'step', label: 'Scene', disabled: !step },
-          { value: 'section', label: 'Act', disabled: !act },
+          { value: 'step', label: 'Slide', disabled: !step },
+          { value: 'section', label: 'Section', disabled: !scopeSection },
           { value: 'plan', label: 'Plan', disabled: !plan || running, title: running ? 'The show is on' : undefined },
         ]}
         onchange={(v) => (chosen = v)}

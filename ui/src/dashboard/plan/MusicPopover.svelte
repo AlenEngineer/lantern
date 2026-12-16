@@ -7,11 +7,11 @@
   import { ipc } from '../../lib/ipc';
   import type { ResourceRef, Step } from '../../lib/types';
   import Icon from '../Icon.svelte';
-  import { call } from '../util.svelte';
+  import type { PlanFeedback } from './feedback.svelte';
   import Popover from './Popover.svelte';
   import Toggle from './Toggle.svelte';
 
-  let { step }: { step: Step } = $props();
+  let { step, fx }: { step: Step; fx: PlanFeedback } = $props();
 
   let open = $state(false);
   let tracks = $state<ResourceRef[] | null>(null);
@@ -24,7 +24,7 @@
   const sound = $derived(step.sound);
 
   function set(resourceId: string, keepPlaying: boolean, duck: boolean) {
-    call(ipc.setStepSound(step.id, { resourceId, keepPlaying, duck }));
+    fx.track(ipc.setStepSound(step.id, { resourceId, keepPlaying, duck }), 'slide', step.id);
   }
 </script>
 
@@ -52,7 +52,7 @@
   />
   {#if sound}
     <div class="action-row rm">
-      <button class="quiet-btn" onclick={() => call(ipc.setStepSound(step.id, null))}><Icon name="x" size={13} />Remove music</button>
+      <button class="quiet-btn" onclick={() => fx.track(ipc.setStepSound(step.id, null), 'slide', step.id)}><Icon name="x" size={13} />Remove music</button>
     </div>
   {/if}
   <div class="k lh">Tracks</div>

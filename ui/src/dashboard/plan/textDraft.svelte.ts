@@ -16,6 +16,12 @@ export class TextDraft {
   layout = $state<TextLayout>('centered');
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #onsaved: (stepId: number) => void;
+
+  /** `onsaved` hears of each save that the backend took. */
+  constructor(onsaved: (stepId: number) => void = () => {}) {
+    this.#onsaved = onsaved;
+  }
 
   /** Follows the step picked: a new step saves the last one's edits and
    * starts from its own words; the same step takes the backend's words
@@ -51,6 +57,7 @@ export class TextDraft {
     clearTimeout(this.#timer);
     if (!this.#dirty || this.stepId == null || !slidesOf(this.text).length) return;
     this.#dirty = false;
-    call(ipc.planEditText(this.stepId, this.text, this.layout));
+    const id = this.stepId;
+    call(ipc.planEditText(id, this.text, this.layout).then(() => this.#onsaved(id)));
   }
 }

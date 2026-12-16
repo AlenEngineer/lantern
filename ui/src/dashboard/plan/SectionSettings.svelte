@@ -6,12 +6,13 @@
   import { untrack } from 'svelte';
   import { ipc } from '../../lib/ipc';
   import type { Section } from '../../lib/types';
-  import { call, fmtMs } from '../util.svelte';
+  import { fmtMs } from '../util.svelte';
+  import type { PlanFeedback } from './feedback.svelte';
   import { mmss, parseMmss } from './plan';
   import Segmented from './Segmented.svelte';
   import Toggle from './Toggle.svelte';
 
-  let { section }: { section: Section } = $props();
+  let { section, fx }: { section: Section; fx: PlanFeedback } = $props();
 
   type Loop = 'off' | 'forever' | 'count';
   const MIN_ROUNDS = 2;
@@ -39,12 +40,14 @@
    * command takes it all at once, and a count left out loops for ever. */
   function save(change: { auto?: boolean; loop?: Loop; rounds?: number; shuffle?: boolean; title?: string; plannedMs?: number }) {
     const mode = change.loop ?? loop;
-    call(
+    fx.track(
       ipc.setSection(section.id, change.auto ?? section.auto, mode !== 'off', change.shuffle ?? section.shuffle, {
         loopCount: mode === 'count' ? (change.rounds ?? rounds) : null,
         title: change.title ?? null,
         plannedMs: change.plannedMs ?? null,
       }),
+      'section',
+      section.id,
     );
   }
 

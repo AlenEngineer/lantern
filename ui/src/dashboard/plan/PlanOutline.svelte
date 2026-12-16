@@ -3,14 +3,19 @@
   none is open. Steps reorder by drag or Alt+↑/↓; a library item dropped
   here becomes a step. A sound that keeps playing draws a thin line down
   the steps it plays under. Shift- or Ctrl-click picks several steps, to
-  group them under a new section.
+  group them under a new section. While Backstage's Style tab is open, what
+  it changes lights up here: the slide, its section or the whole plan; a
+  change that saved, or a step just added, pulses where it landed.
 -->
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { scale } from 'svelte/transition';
   import { ipc } from '../../lib/ipc';
   import type { AppSnapshot, PlanListItem, Section, Step } from '../../lib/types';
   import Icon from '../Icon.svelte';
   import Thumb from '../Thumb.svelte';
   import { call, fmtMs, stepCount } from '../util.svelte';
+  import { replay, type PlanFeedback } from './feedback.svelte';
   import { dragsOurs, readDrag, setDrag, type DragPayload, type Selection } from './plan';
 
   interface Props {
@@ -18,11 +23,12 @@
     selection: Selection;
     /** Where `+ Slide` inserts. */
     insertAt: number;
+    fx: PlanFeedback;
     onselect: (s: Selection) => void;
     ondrop: (d: DragPayload, at: number) => void;
     onadd: (kind: 'step' | 'section', p: Promise<unknown>) => void;
   }
-  let { snapshot, selection, insertAt, onselect, ondrop, onadd }: Props = $props();
+  let { snapshot, selection, insertAt, fx, onselect, ondrop, onadd }: Props = $props();
 
   const plan = $derived(snapshot.plan);
   const steps = $derived(plan?.steps ?? []);
@@ -65,6 +71,40 @@
   });
 
   const isSel = (kind: 'step' | 'section', id: number) => selection?.kind === kind && selection.id === id;
+
+  // ── Show, don't tell ──
+  /** The section the Style tab's Section scope dresses: the one picked, or the picked step's. */
+  const scopedSection = $derived.by(() => {
+    if (selection?.kind === 'section') return selection.id;
+    const id = selection?.kind === 'step' ? selection.id : null;
+    const at = steps.find((s) => s.id === id)?.section;
+    return at != null ? (plan?.sections[at]?.id ?? null) : null;
+  });
+  const flashKey = (scope: 'slide' | 'section' | 'plan', id?: number) =>
+    fx.flash?.scope === scope && fx.flash.targetId === id ? fx.flash.seq : null;
+
+  /** The step just added, to pulse and bring into view. */
+  let fresh = $state<{ id: number; seq: number } | null>(null);
+  let known: { plan: string | null; ids: Set<number> } | null = null;
+  $effect(() => {
+    const ids = steps.map((s) => s.id);
+    const planId = plan?.id ?? null;
+    untrack(() => {
+      const before = known;
+      known = { plan: planId, ids: new Set(ids) };
+      if (!before || before.plan !== planId) return;
+      const added = ids.filter((id) => !before.ids.has(id));
+      if (added.length !== 1) return;
+      const id = added[0];
+      fresh = { id, seq: (fresh?.seq ?? 0) + 1 };
+      tick().then(() => document.getElementById(`step-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+    });
+  });
+  const pulseKey = (id: number) => {
+    const f = flashKey('slide', id);
+    if (f != null) return `f${f}`;
+    return fresh?.id === id ? `n${fresh.seq}` : null;
+  };
 
   // ── Several steps picked, to group ──
   let picked = $state<number[]>([]);
@@ -171,6 +211,8 @@
     class:past={s.place === 'done'}
     class:drop={dropAt === i}
     class:carry={carried.has(s.id)}
+    class:accent={fx.styleScope === 'slide' && isSel('step', s.id)}
+    use:replay={['lantern-saved', pulseKey(s.id)]}
     role="option"
     aria-selected={isSel('step', s.id) || picked.includes(s.id)}
     tabindex="0"
@@ -195,7 +237,7 @@
       {/if}
     </span>
     <span class="d num">
-      {#if s.auto}<span class="auto" title={s.ownAuto ? 'Goes on by itself' : 'Goes on by itself: its section runs straight on'}>↷</span>{/if}
+      {#if s.auto}<span class="auto" transition:scale={{ start: 0.5, duration: 160 }} title={s.ownAuto ? 'Goes on by itself' : 'Goes on by itself: its section runs straight on'}>↷</span>{/if}
       {s.durationMs != null ? fmtMs(s.durationMs) : s.detail}
     </span>
   </div>
@@ -241,6 +283,8 @@
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
       class="scroll"
+      class:scoped={fx.styleScope === 'plan'}
+      use:replay={['lantern-saved', flashKey('plan')]}
       role="listbox"
       tabindex="-1"
       aria-label="Steps"
@@ -251,22 +295,28 @@
       ondrop={(e) => drop(e, steps.length)}
     >
       {#each groups as g (g.section?.id ?? 'head')}
-        {#if g.section}
-          {@const sec = g.section}
-          <button class="sec" class:sel={isSel('section', sec.id)} onclick={() => onselect({ kind: 'section', id: sec.id })}>
-            <span class="nm">{sec.title}</span>
-            <span class="tm num">{sectionTime(sec)}</span>
-            {#if sectionFlags(sec).length}
-              <span class="flags">
-                {#each sectionFlags(sec) as f (f)}<span class="flag">{f}</span>{/each}
-              </span>
-            {/if}
-          </button>
-        {/if}
-        {#each g.steps as s (s.id)}{@render row(s)}{/each}
-        {#if g.section && !g.steps.length}
-          <div class="empty">No steps yet: drag one here, or add below.</div>
-        {/if}
+        <div
+          class="group"
+          class:scoped={fx.styleScope === 'section' && g.section != null && g.section.id === scopedSection}
+          use:replay={['lantern-saved', g.section ? flashKey('section', g.section.id) : null]}
+        >
+          {#if g.section}
+            {@const sec = g.section}
+            <button class="sec" class:sel={isSel('section', sec.id)} onclick={() => onselect({ kind: 'section', id: sec.id })}>
+              <span class="nm">{sec.title}</span>
+              <span class="tm num">{sectionTime(sec)}</span>
+              {#if sectionFlags(sec).length}
+                <span class="flags">
+                  {#each sectionFlags(sec) as f (f)}<span class="flag">{f}</span>{/each}
+                </span>
+              {/if}
+            </button>
+          {/if}
+          {#each g.steps as s (s.id)}{@render row(s)}{/each}
+          {#if g.section && !g.steps.length}
+            <div class="empty">No steps yet: drag one here, or add below.</div>
+          {/if}
+        </div>
       {/each}
       {#if dropAt === steps.length}<div class="endmark"></div>{/if}
     </div>
@@ -342,6 +392,27 @@
     overflow-y: auto;
     padding: 6px 8px 12px;
     outline: none;
+    transition: background-color 0.2s, box-shadow 0.2s;
+  }
+  /* The Style tab dresses the whole plan: the whole list is framed. */
+  .scroll.scoped {
+    background: color-mix(in srgb, var(--primary) 4%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent);
+  }
+  .group {
+    margin-top: 12px;
+    border-radius: 10px;
+    transition: background-color 0.2s, box-shadow 0.2s;
+  }
+  .group:first-child {
+    margin-top: 4px;
+  }
+  /* The Style tab dresses this section: its header and every step light up together. */
+  .group.scoped {
+    background: color-mix(in srgb, var(--primary) 7%, transparent);
+    box-shadow:
+      inset 2px 0 0 var(--primary),
+      inset 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent);
   }
   .plrow b {
     display: block;
@@ -423,13 +494,9 @@
     align-items: baseline;
     gap: 4px 8px;
     width: 100%;
-    margin-top: 14px;
     padding: 8px 8px 7px;
     border-radius: 8px;
     transition: background-color 0.12s;
-  }
-  .sec:first-child {
-    margin-top: 4px;
   }
   .sec:hover {
     background: color-mix(in srgb, var(--on-surface) 5%, transparent);
@@ -483,7 +550,7 @@
     box-shadow: inset 0 2px 0 var(--primary);
   }
   /* The line of a sound kept playing, down the gutter of each step it plays under. */
-  .step.carry::before {
+  .step::before {
     content: '';
     position: absolute;
     left: 1px;
@@ -492,6 +559,22 @@
     width: 2px;
     border-radius: 1px;
     background: color-mix(in srgb, var(--primary) 45%, transparent);
+    opacity: 0;
+    transition: opacity 0.2s, background-color 0.2s;
+  }
+  .step.carry::before {
+    opacity: 1;
+  }
+  /* The Style tab dresses only this slide. */
+  .step.accent::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 5px;
+    bottom: 5px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--primary);
   }
   .n,
   .d {
