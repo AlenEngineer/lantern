@@ -125,10 +125,11 @@ jobs:
       - run: scripts/antigravity-agents.sh --check
       - run: shellcheck scripts/*.sh
 
-  # The one check the main-branch ruleset requires: it passes only when every
-  # job above passed or was skipped (the PR-only jobs, on a push to main).
-  # Any other result fails it: failure, cancelled, abandoned (a job that never
-  # got a runner) or anything GitHub adds later.
+  # The one check of this workflow the main-branch ruleset requires: it passes
+  # only when every other job passed or was skipped (the PR-only jobs, on a
+  # push to main). Any other result fails it, naming the job: failure,
+  # cancelled, abandoned (a job that never got a runner) or anything GitHub
+  # adds later. scripts/test-release.sh fails when needs leaves a job out.
   check:
     name: check
     if: always()
@@ -136,12 +137,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "job results: $RESULTS"
-          for result in $RESULTS; do
-            case $result in
-              success|skipped) ;;
-              *) echo "a job ended $result"; exit 1 ;;
-            esac
-          done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          failed=$(jq -r '[to_entries[] | select(.value.result | IN("success", "skipped") | not)
+            | "\(.key) (\(.value.result))"] | join(", ")' <<<"$NEEDS")
+          if [[ -n $failed ]]; then
+            echo "::error::jobs that did not pass: $failed"
+            exit 1
+          fi
