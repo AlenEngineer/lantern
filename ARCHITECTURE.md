@@ -315,6 +315,9 @@ Showman is the model of the audience window. It doesn't draw anything.
   (stanzas, pages, slides). `Timed` has a playback state, a position and a
   duration. `Failed` means the stage can't present the scene. The Showman
   guesses the shape from the resource, and the stage window corrects it.
+  Rule: `Media::Frames` state is private behind `Scene`'s queries
+  (`position`, `has_frame`, `uncounted`), and only this crate turns a frame
+  **(check)**: Rust's visibility.
 - **Playback**: timed media starts *paused*, because pressing play should be
   deliberate. Only the stage can report `Ended`. From there, play replays
   from the start and a seek returns to paused.

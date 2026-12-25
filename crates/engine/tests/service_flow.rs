@@ -7,9 +7,9 @@ use std::thread;
 use std::time::Duration;
 
 use lantern_engine::{
-    Action, Capabilities, Engine, Kind, Location, Media, MediaReport, Moved, Plan, Playback, Query,
-    Resource, ResourceId, ShowStore, Source, SourceError, SourceId, StageEvent, StageFeed,
-    TakenFrom,
+    Action, Capabilities, Engine, Frames, Kind, Location, Media, MediaReport, Moved, Plan,
+    Playback, Query, Resource, ResourceId, ShowStore, Source, SourceError, SourceId, StageEvent,
+    StageFeed, TakenFrom,
 };
 
 /// A tiny offline "hymnal": the kind of extension a real one would be.
@@ -347,10 +347,7 @@ fn a_preview_report_never_reaches_program() {
     assert!(engine.report(notes, pages(3)));
     assert_eq!(
         engine.stage().program.unwrap().media,
-        Media::Frames {
-            frame: 0,
-            count: None
-        },
+        Media::Frames(Frames::new(None)),
         "the bulletin's pages are still to be counted"
     );
 

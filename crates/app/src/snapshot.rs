@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
-    Action, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase, Plan,
-    Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId, Timed, Timing,
-    fit_stanzas, slide_labels, timing,
+    Action, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase,
+    Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId, Timed,
+    Timing, fit_stanzas, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
@@ -238,13 +238,7 @@ pub fn upcoming(
     let scene = Scene {
         id: scene_id(hasher.finish() | 1 << 63)?,
         resource: Arc::new(resource.clone()),
-        media: Timed::guessed(resource).map_or(
-            Media::Frames {
-                frame: 0,
-                count: None,
-            },
-            Media::Timed,
-        ),
+        media: Timed::guessed(resource).map_or(Media::Frames(Frames::new(None)), Media::Timed),
         fade_in: None,
         layout: Layout::One,
     };
@@ -275,9 +269,9 @@ fn text_frames(body: &str, resource: &Resource) -> Vec<ipc::Frame> {
 
 fn media_state(m: &Media) -> MediaState {
     match m {
-        Media::Frames { frame, count } => MediaState::Frames {
-            frame: *frame,
-            count: count.map(NonZeroUsize::get),
+        Media::Frames(frames) => MediaState::Frames {
+            frame: frames.current(),
+            count: frames.count().map(NonZeroUsize::get),
         },
         Media::Timed(timed) => MediaState::Timed {
             playback: match timed.playback {

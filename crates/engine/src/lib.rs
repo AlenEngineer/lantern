@@ -53,7 +53,7 @@ pub use lantern_searcher::{
 };
 use lantern_showman::Showman;
 pub use lantern_showman::{
-    FadeOut, FadeTime, Look, LookChange, Media, MediaReport, Playback, Rgb, Scene, SceneId,
+    FadeOut, FadeTime, Frames, Look, LookChange, Media, MediaReport, Playback, Rgb, Scene, SceneId,
     StageEvent, StageFeed, StageState, Timed, fit_frames, fit_stanzas, slide_labels,
 };
 
@@ -1456,7 +1456,7 @@ fn still_on(scene: &Scene) -> bool {
     match &scene.media {
         Media::Timed(timed) => timed.playback != Playback::Ended,
         Media::Failed { .. } => false,
-        Media::Frames { .. } => true,
+        Media::Frames(_) => true,
     }
 }
 
