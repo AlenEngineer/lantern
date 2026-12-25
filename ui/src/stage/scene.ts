@@ -2,7 +2,7 @@
 // and the small facts read off its resource.
 
 import { convertFileSrc } from '@tauri-apps/api/core';
-import type { Frame, LookDto, MediaReport, Scene } from '../lib/types';
+import type { Frame, LookDto, MediaReport, ResourceRef, Scene } from '../lib/types';
 
 export type Report = (report: MediaReport) => void;
 
@@ -53,13 +53,32 @@ export function frame(scene: Scene): Frame | undefined {
 
 /** "Juan 3:16 · RVG" for a Bible passage; a hymn's stanza has none. */
 export function reference(scene: Scene): string | null {
-  const [source] = scene.resource.id.split(':', 1);
-  if (!source.startsWith('bible-')) return null;
   const title = scene.resource.title;
   const verse = frame(scene)?.label.replace(/[a-z]+$/, '');
   const chapter = title.lastIndexOf(':');
   const at = verse && chapter > 0 && scene.frames.length > 1 ? `${title.slice(0, chapter)}:${verse}` : title;
-  return `${at} · ${source.slice('bible-'.length).toUpperCase()}`;
+  return cited(scene.resource, at);
+}
+
+/** `at` with its translation, when `resource` is a Bible passage. */
+function cited(resource: ResourceRef, at: string): string | null {
+  const [source] = resource.id.split(':', 1);
+  return source.startsWith('bible-') ? `${at} · ${source.slice('bible-'.length).toUpperCase()}` : null;
+}
+
+/** How snapshot.rs sends a layout's second text: its words, in its `src`. */
+const WORDS = 'data:text/plain;charset=utf-8,';
+
+export type Second = { text: string; reference: string | null } | { picture: string };
+
+/** What a layout's second is drawn from: its words, or its picture. One with neither, such as
+ * a document not rendered yet, is named. */
+export function drawnSecond(second: ResourceRef): Second {
+  const { src, kind, title } = second;
+  if (src?.startsWith(WORDS))
+    return { text: decodeURIComponent(src.slice(WORDS.length)), reference: cited(second, title) };
+  if (src && kind !== 'video' && kind !== 'audio') return { picture: src };
+  return { text: title, reference: null };
 }
 
 /** The video id of a YouTube scene, from its `youtube:<id>` resource or its link. */

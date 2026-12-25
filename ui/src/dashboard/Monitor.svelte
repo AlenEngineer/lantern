@@ -261,10 +261,10 @@
     border-radius: 4px;
     font: 700 9.5px/1 var(--mono);
     letter-spacing: 0.12em;
-    color: #fff;
+    color: var(--on-surface);
     background: var(--hatch-bright);
     box-shadow: inset 0 0 0 1px var(--outline);
-    text-shadow: 0 0 3px #000;
+    text-shadow: 0 0 3px var(--tally-blackout);
   }
   .badge.mute {
     z-index: 2;
@@ -287,7 +287,7 @@
     border-radius: 12px;
     font-size: 12px;
     font-weight: 600;
-    color: #2a1a00;
+    color: var(--tally-blackout);
     background: var(--tally-warn);
     white-space: nowrap;
     overflow: hidden;

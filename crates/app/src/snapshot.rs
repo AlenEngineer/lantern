@@ -140,10 +140,10 @@ pub fn scene(
         layout: match &scene.layout {
             Layout::One => LayoutDto::One,
             Layout::Beside(second) => LayoutDto::Beside {
-                second: resource_ref(second),
+                second: second_ref(second, pages),
             },
             Layout::LowerThird(second) => LayoutDto::LowerThird {
-                second: resource_ref(second),
+                second: second_ref(second, pages),
             },
         },
         fade_in_ms: scene.fade_in.map(|fade| ms(fade.duration())),
@@ -152,6 +152,33 @@ pub fn scene(
         text_layout: text_layout(resource),
         clock_heading: resource.meta.get(HEADING).cloned(),
     }
+}
+
+/// A layout's second thing, with what the stage draws it from in `src`: a
+/// text's own words as a `data:` URL, a document's first page once it is
+/// rendered, and a picture's URL as ever.
+fn second_ref(second: &Resource, pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>) -> ResourceRef {
+    let listed = resource_ref(second);
+    let src = match &second.location {
+        Location::Inline(words) => Some(text_url(words)),
+        _ if media::is_paged(second) => {
+            pages(second).and_then(|pages| pages.first().map(|page| media::file_url(page)))
+        }
+        _ => listed.src,
+    };
+    ResourceRef { src, ..listed }
+}
+
+/// `words` as a URL that holds them.
+fn text_url(words: &str) -> String {
+    let mut url = String::from("data:text/plain;charset=utf-8,");
+    for byte in words.bytes() {
+        match byte.is_ascii_alphanumeric() {
+            true => url.push(char::from(byte)),
+            false => url.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    url
 }
 
 /// How a text resource is laid out on stage.
@@ -487,23 +514,26 @@ pub fn timing_dto(
     (dto != ipc::Timing::default()).then_some(dto)
 }
 
-/// The phone's copy of the plan, its sections as rows of their own.
+/// The phone's copy of the plan, its sections as rows of their own, those
+/// with no steps too.
 pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
     use lantern_remote::{Place, Step, StepKind};
+    let headings = |n: usize| {
+        let here = plan.sections.iter().filter(move |s| s.first_step == n);
+        here.map(|section| Step {
+            id: section.id,
+            label: section.title.clone(),
+            kind: StepKind::Section,
+            place: Place::Ahead,
+            detail: section
+                .planned_ms
+                .map_or_else(String::new, |planned| clock(Duration::from_millis(planned))),
+            problem: None,
+        })
+    };
     let mut steps = Vec::new();
     for (n, step) in plan.steps.iter().enumerate() {
-        if let Some(section) = plan.sections.iter().find(|s| s.first_step == n) {
-            steps.push(Step {
-                id: section.id,
-                label: section.title.clone(),
-                kind: StepKind::Section,
-                place: Place::Ahead,
-                detail: section
-                    .planned_ms
-                    .map_or_else(String::new, |planned| clock(Duration::from_millis(planned))),
-                problem: None,
-            });
-        }
+        steps.extend(headings(n));
         steps.push(Step {
             id: step.id,
             label: step.title.clone(),
@@ -521,6 +551,7 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
             problem: step.problem.clone(),
         });
     }
+    steps.extend(headings(plan.steps.len()));
     lantern_remote::Plan {
         name: plan.name.clone(),
         steps,
@@ -532,10 +563,12 @@ pub fn phone_live(scene: &ipc::Scene) -> lantern_remote::Live {
     let (playing, slides, failed) = match &scene.media {
         MediaState::Frames { frame, count } => (
             None,
-            Some(lantern_remote::Slides {
-                at: frame + 1,
-                of: *count,
-            }),
+            count
+                .is_none_or(|n| n > 1)
+                .then_some(lantern_remote::Slides {
+                    at: frame + 1,
+                    of: *count,
+                }),
             None,
         ),
         MediaState::Timed { playback, .. } => {
@@ -603,5 +636,73 @@ pub fn phone_found(response: &ipc::SearchResponse, waiting: bool) -> lantern_rem
                     .collect(),
             })
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lantern_engine::{ResourceId, SourceId};
+
+    fn resource(kind: Kind, location: Location) -> Resource {
+        let source = SourceId::new("t").unwrap();
+        Resource::new(ResourceId::new(&source, "r"), "Title", kind, location)
+    }
+
+    #[test]
+    fn the_phone_counts_slides_from_one_and_only_where_there_are_several() {
+        let deck = resource(Kind::Document, Location::File("a.pdf".into()));
+        let mut scene = upcoming(&deck, None, false, &|_| None).unwrap();
+        let mut slides = |frame, count| {
+            scene.media = MediaState::Frames { frame, count };
+            phone_live(&scene).slides.map(|s| (s.at, s.of))
+        };
+        assert_eq!(slides(1, Some(3)), Some((2, Some(3))));
+        assert_eq!(slides(0, None), Some((1, None)), "not counted yet");
+        assert_eq!(slides(0, Some(1)), None, "a single picture");
+    }
+
+    #[test]
+    fn the_phone_lists_every_heading_those_with_no_steps_too() {
+        let section = |title: &str, first_step| ipc::Section {
+            title: title.into(),
+            first_step,
+            ..ipc::Section::default()
+        };
+        let plan = PlanDto {
+            sections: vec![
+                section("Empty", 0),
+                section("Music", 0),
+                section("Later", 1),
+                section("Last", 1),
+            ],
+            steps: vec![ipc::Step {
+                title: "Song".into(),
+                ..ipc::Step::default()
+            }],
+            ..PlanDto::default()
+        };
+        let rows = phone_plan(&plan).steps;
+        let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, ["Empty", "Music", "Song", "Later", "Last"]);
+    }
+
+    #[test]
+    fn a_layouts_second_carries_what_the_stage_draws_it_from() {
+        let src = |kind, location| second_ref(&resource(kind, location), &|_| None).src;
+        assert_eq!(
+            src(Kind::Text, Location::Inline("Fe, 100%\nsí".into())).as_deref(),
+            Some("data:text/plain;charset=utf-8,Fe%2C%20100%25%0As%C3%AD")
+        );
+        let picture = "https://example.org/a.jpg";
+        assert_eq!(
+            src(Kind::Image, Location::Url(picture.into())).as_deref(),
+            Some(picture)
+        );
+        assert_eq!(
+            src(Kind::Document, Location::File("a.pdf".into())),
+            None,
+            "its pages aren't rendered yet"
+        );
     }
 }

@@ -1,6 +1,7 @@
 // What a <video>/<audio> element and a YouTube player share: following the
 // backend's timed state, and ramping volume so a cover or mute never clicks.
 
+import type { TransitionConfig } from 'svelte/transition';
 import type { MediaState } from '../lib/types';
 
 export interface Player {
@@ -28,6 +29,8 @@ export function follow(player: Player, media: MediaState): void {
 
 export interface Fader {
   to(level: number, ms: number): void;
+  /** An `out:` transition that keeps a player until what is left of its sound has faded, over `ms` from full. */
+  leave(ms: number): TransitionConfig;
   stop(): void;
 }
 
@@ -48,6 +51,14 @@ export function fader(apply: (level: number) => void, level: number): Fader {
         if (t < 1) timer = window.setTimeout(step, 16);
       };
       step();
+    },
+    leave(ms) {
+      clearTimeout(timer);
+      const from = level;
+      return {
+        duration: from > 0 ? Math.max(ms * from, AUDIO_MIN_MS) : 0,
+        tick: (t) => apply((level = from * t)),
+      };
     },
     stop: () => clearTimeout(timer),
   };

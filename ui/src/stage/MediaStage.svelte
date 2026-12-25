@@ -2,7 +2,8 @@
   A local video or sound. Follows the backend's play, pause and seek, ramps
   its volume to silence when muted or when a cover takes the sound, and
   tells the backend its length, where it is about once a second, and when
-  it ends or fails. On a dashboard monitor it is always muted, and a
+  it ends or fails. Taken off, it stays until its sound has faded, and
+  reports nothing more. On a dashboard monitor it is always muted, and a
   preview holds its first frame instead of following.
 -->
 <script lang="ts">
@@ -19,7 +20,12 @@
     onready?: () => void;
     monitor?: 'preview' | 'program';
   }
-  let { scene, video, audible, fadeMs, report, onready, monitor }: Props = $props();
+  let { scene, video, audible, fadeMs, report: tell, onready, monitor }: Props = $props();
+
+  let leaving = false;
+  const report: Report = (r) => {
+    if (!leaving) tell(r);
+  };
 
   const POSITION_EVERY_MS = 1000;
   let el = $state<HTMLMediaElement>();
@@ -66,6 +72,11 @@
   });
   $effect(() => () => volume?.stop());
 
+  function leave(_: Element) {
+    leaving = true;
+    return volume?.leave(fadeMs) ?? {};
+  }
+
   function position(m: HTMLMediaElement) {
     lastPosition = performance.now();
     report({ type: 'position', positionMs: Math.round(m.currentTime * 1000) });
@@ -107,6 +118,7 @@
     onpause={(e: Event) => position(e.currentTarget as HTMLMediaElement)}
     onended={() => report({ type: 'ended' })}
     onerror={(e: Event) => failed(e.currentTarget as HTMLMediaElement)}
+    out:leave|global
   ></svelte:element>
 {/if}
 

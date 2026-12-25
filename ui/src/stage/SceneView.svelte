@@ -11,7 +11,7 @@
   import ClockStage from './ClockStage.svelte';
   import MediaStage from './MediaStage.svelte';
   import Picture from './Picture.svelte';
-  import { drawn, frame, reference, youtubeId, type Report } from './scene';
+  import { drawn, drawnSecond, frame, reference, youtubeId, type Report } from './scene';
   import TextStage from './TextStage.svelte';
   import YouTubeStage from './YouTubeStage.svelte';
 
@@ -34,6 +34,9 @@
   };
   const how = $derived(drawn(scene));
   const layout = $derived(scene.layout);
+  const second = $derived(layout.type === 'one' ? null : drawnSecond(layout.second));
+  /** A band is a quarter of the stage: its words are set smaller, to fit more of them. */
+  const bandLook = $derived({ ...look, minSize: 24, maxSize: Math.min(look.maxSize, 90) });
 
   onMount(() => {
     if (how !== 'picture' && how !== 'video' && how !== 'youtube') onready();
@@ -41,7 +44,8 @@
 </script>
 
 <div class="scene" class:beside={layout.type === 'beside'}>
-  {#if layout.type === 'beside'}
+  <!-- Under all but a lone picture, which has its own ground: what this fades in over never shows past its edges. -->
+  {#if layout.type === 'beside' || how !== 'picture'}
     <Backdrop {look} />
   {/if}
   <div class="main">
@@ -51,34 +55,38 @@
       <MediaStage {scene} video {audible} {fadeMs} {report} {onready} {monitor} />
     {:else if how === 'youtube'}
       <YouTubeStage id={youtubeId(scene) ?? ''} {scene} {audible} {fadeMs} {report} {onready} monitor={!!monitor} />
-    {:else}
-      {#if layout.type !== 'beside'}
-        <Backdrop {look} />
-      {/if}
-      {#if how === 'text'}
-        <TextStage
-          text={frame(scene)?.text ?? ''}
-          reference={reference(scene)}
-          layout={scene.textLayout}
-          {look}
-          {unit}
-          {fadeMs}
-        />
-      {:else if how === 'clock' || how === 'timer' || how === 'countdown'}
-        <ClockStage kind={how} {scene} {look} {unit} heading={scene.clockHeading?.trim() || null} />
-      {/if}
+    {:else if how === 'text'}
+      <TextStage
+        text={frame(scene)?.text ?? ''}
+        reference={reference(scene)}
+        layout={scene.textLayout}
+        {look}
+        {unit}
+        {fadeMs}
+      />
+    {:else if how === 'clock' || how === 'timer' || how === 'countdown'}
+      <ClockStage kind={how} {scene} {look} {unit} heading={scene.clockHeading?.trim() || null} />
     {/if}
   </div>
-  {#if layout.type === 'beside'}
+  {#if second && layout.type === 'beside'}
     <div class="second">
-      <TextStage text={layout.second.title} {look} {unit} {fadeMs} />
+      {#if 'picture' in second}
+        <Picture src={second.picture} {fadeMs} background={look.background} onready={() => {}} />
+      {:else}
+        <TextStage text={second.text} reference={second.reference} {look} {unit} {fadeMs} />
+      {/if}
     </div>
-  {:else if layout.type === 'lower_third'}
+  {:else if second}
     <div
       class="band"
       style:--band={look.band ?? 'var(--primary-container)'}
     >
-      <TextStage text={layout.second.title} {look} {unit} {fadeMs} />
+      {#if 'picture' in second}
+        <Picture src={second.picture} {fadeMs} background="transparent" onready={() => {}} />
+      {:else}
+        {@const cite = look.noReference ? null : second.reference}
+        <TextStage text={cite ? `${cite}\n${second.text}` : second.text} look={bandLook} {unit} {fadeMs} />
+      {/if}
     </div>
   {/if}
 </div>

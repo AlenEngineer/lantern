@@ -124,6 +124,8 @@
     volume.to(target, fadeMs);
   });
   $effect(() => () => volume?.stop());
+
+  const leave = (_: Element) => volume?.leave(fadeMs) ?? {};
 </script>
 
 {#if monitor}
@@ -135,7 +137,7 @@
     </svg>
   </div>
 {:else}
-  <div class="youtube" class:failed>
+  <div class="youtube" class:failed out:leave|global>
     <div bind:this={host}></div>
   </div>
 {/if}
