@@ -4,13 +4,16 @@
   sound plays unseen; the cover fades over everything and takes the sound
   with it, leaving the scene as it was beneath. The overlays (logo, alert,
   clock) sit between the scene and the cover. The plan's companion sound
-  plays unseen beside it, lowered while another sound is on.
+  plays unseen beside it, lowered while another sound is on. What the plan
+  fades out as it goes on fades over the length the plan gives it.
 -->
 <script lang="ts">
   import { ipc, on } from './lib/ipc';
   import type { MediaReport, Scene, StagePayload } from './lib/types';
   import Backdrop from './stage/Backdrop.svelte';
+  import CompanionSound from './stage/CompanionSound.svelte';
   import Crossfade from './stage/Crossfade.svelte';
+  import FadeOut from './stage/FadeOut.svelte';
   import MediaStage from './stage/MediaStage.svelte';
   import OverlaysLayer from './stage/OverlaysLayer.svelte';
   import SceneView from './stage/SceneView.svelte';
@@ -34,39 +37,14 @@
   const coverSees = $derived(!!stage?.covered && stage.coverScope !== 'audio');
   const coverHears = $derived(!!stage?.covered && stage.coverScope !== 'visual');
 
-  const audible = (scene: Scene) => scene.id === program?.id && !stage?.muted && !coverHears;
+  const silenced = $derived(!!stage?.muted || coverHears);
+  const fadingOut = $derived(stage?.fadingOut ?? null);
 
-  // ── The companion sound ──
+  const audible = (scene: Scene) => scene.id === program?.id && !silenced && !fadingOut;
+  /** A mute or a cover takes the sound at once, whatever the plan is fading. */
+  const soundMs = $derived(fadingOut && !silenced ? fadingOut.durationMs : (stage?.fadeMs ?? 0));
+
   const companion = $derived(stage?.companionSound ?? null);
-  const companionMuted = $derived(!!stage?.muted || coverHears);
-  let companionEl = $state<HTMLAudioElement>();
-  let rampedEl: HTMLAudioElement | null = null;
-  const DUCK = 0.25;
-  const RAMP_MS = 400;
-
-  $effect(() => {
-    const el = companionEl;
-    const c = companion;
-    if (!el || !c) return;
-    el.muted = companionMuted;
-    const target = c.ducked ? DUCK : 1;
-    if (!companionMuted) el.play().catch(() => {});
-    // A fresh sound starts at its level; a playing one glides to the new one.
-    if (el !== rampedEl) {
-      rampedEl = el;
-      el.volume = target;
-      return;
-    }
-    const from = el.volume;
-    if (from === target) return;
-    const t0 = performance.now();
-    let raf = requestAnimationFrame(function glide(now) {
-      const k = Math.min(1, (now - t0) / RAMP_MS);
-      el.volume = from + (target - from) * k;
-      if (k < 1) raf = requestAnimationFrame(glide);
-    });
-    return () => cancelAnimationFrame(raf);
-  });
 
   /** Only the scene on program speaks for its media; one fading out has been replaced. */
   const report = (sceneId: number) => (r: MediaReport) => {
@@ -83,25 +61,37 @@
     <Backdrop look={s.look} />
     <Crossfade item={visual} key={visual?.id} fadeMs={visual?.fadeInMs ?? s.fadeMs}>
       {#snippet layer(scene: Scene, ready: () => void)}
-        <SceneView
-          {scene}
-          look={s.look}
-          {unit}
+        <FadeOut
+          on={scene.id === visual?.id}
+          over={fadingOut?.picture ? fadingOut.durationMs : null}
           fadeMs={s.fadeMs}
-          audible={audible(scene)}
-          report={report(scene.id)}
-          onready={ready}
-        />
+        >
+          <SceneView
+            {scene}
+            look={s.look}
+            {unit}
+            fadeMs={s.fadeMs}
+            {soundMs}
+            audible={audible(scene)}
+            report={report(scene.id)}
+            onready={ready}
+          />
+        </FadeOut>
       {/snippet}
     </Crossfade>
     {#if sound}
       {#key sound.id}
-        <MediaStage scene={sound} video={false} audible={audible(sound)} fadeMs={s.fadeMs} report={report(sound.id)} />
+        <MediaStage scene={sound} video={false} audible={audible(sound)} fadeMs={soundMs} report={report(sound.id)} />
       {/key}
     {/if}
     {#if companion}
       {#key companion.id}
-        <audio bind:this={companionEl} src={companion.src} autoplay muted={companionMuted}></audio>
+        <CompanionSound
+          sound={companion}
+          muted={silenced}
+          leavingMs={fadingOut?.companion ? fadingOut.durationMs : null}
+          fadeMs={s.companionFadeMs}
+        />
       {/key}
     {/if}
     {#if s.overlays}

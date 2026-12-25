@@ -37,9 +37,15 @@ export interface Fader {
 /** Ramps a 0–1 level. Timers, not animation frames, so it runs in a hidden window too. */
 export function fader(apply: (level: number) => void, level: number): Fader {
   let timer = 0;
+  let aim = level;
+  let over = 0;
   apply(level);
   return {
     to(target, ms) {
+      // Asked again for the ramp it is on, it goes on: starting over would draw it out.
+      if (target === aim && ms === over) return;
+      aim = target;
+      over = ms;
       clearTimeout(timer);
       if (target === level) return;
       const from = level;
@@ -53,6 +59,7 @@ export function fader(apply: (level: number) => void, level: number): Fader {
       step();
     },
     leave(ms) {
+      aim = 0;
       clearTimeout(timer);
       const from = level;
       return {

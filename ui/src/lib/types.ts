@@ -489,10 +489,23 @@ export interface StagePayload {
   fadeMs: number;
   textScale: number;
   look: LookDto;
-  /** The plan's sound apart from the program, as `StageSnapshot.companionSound`.
-   * Optional: absent until the backend's stage payload carries it. */
-  companionSound?: CompanionSoundDto | null;
+  /** What is on is fading out, for the plan to go on once it has. */
+  fadingOut: FadeOutDto | null;
+  /** The sound the plan plays apart from the program, as `StageSnapshot.companionSound`. */
+  companionSound: CompanionSoundDto | null;
+  /** How long the companion sound that went last takes to go; 0 is at once. */
+  companionFadeMs: number;
+  /** None while planning, unlike `StageSnapshot.overlays`. */
   overlays: OverlaysDto;
+}
+
+/** How what is on fades out: the program's sound always does. */
+export interface FadeOutDto {
+  durationMs: number;
+  /** What is seen fades too. */
+  picture: boolean;
+  /** The companion sound fades with it. */
+  companion: boolean;
 }
 
 /** What the stage window learned about a scene's media. */

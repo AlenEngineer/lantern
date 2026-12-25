@@ -13,7 +13,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use lantern_engine::{
     Action, Answer, Edit, Engine, Frames, Hit, Kind, Look, LookChange, Media, Meets, Moved, Origin,
     Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowStore,
-    SourceId, StageState, Step, StepId, StepSound, TakenFrom, natural, timing,
+    SourceId, StageEvent, StageFeed, StageState, Step, StepId, StepSound, TakenFrom, natural,
+    timing,
 };
 use lantern_source_clock::{Clock, ClockSource};
 use lantern_source_text::TextSource;
@@ -23,9 +24,9 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
 use crate::desktop::{self, Desktop};
 use crate::ipc::{
-    AppSnapshot, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch, LookTarget,
-    MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem, QueueItem,
-    RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
+    AppSnapshot, BannerOverlay, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch,
+    LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem,
+    QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
     ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout,
 };
 use crate::remote::Remote;
@@ -548,10 +549,12 @@ impl Operator {
     /// Whether the step on goes on by itself at `now`: what is seen for it
     /// has had its share of the step's length, its slides or pages sharing
     /// it. Counted anew from each of them, and not under a cover, on a
-    /// detour, or while the stage plays or fades something to its own end.
+    /// detour, or while the stage plays or fades something to its own end,
+    /// or a show a crash cut short waits to be picked up.
     fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
         let timed = |scene: &Scene| scene.timed().is_some();
-        let waits = stage.blackout
+        let waits = engine.waits_to_pick_up()
+            || stage.blackout
             || stage.fading_out.is_some()
             || stage.program.as_ref().is_some_and(timed)
             || !engine.goes_on()
@@ -593,9 +596,44 @@ impl Operator {
         !in_use || asked.is_some_and(|asked| now.duration_since(asked) <= TWICE)
     }
 
+    /// Puts up the overlays as given: the logo's file found from home and
+    /// served like any picture, its opacity kept from 10 to 100.
+    fn set_overlays(&mut self, mut overlays: OverlaysDto, home: Option<&Path>) {
+        let logo = &mut overlays.logo;
+        let path = logo.path.take().map(|p| p.trim().to_string());
+        let path = path.filter(|p| !p.is_empty());
+        match path {
+            Some(path) => {
+                let found = resolve(Path::new(&path), home.unwrap_or(Path::new("/")), home);
+                logo.url = Some(media::file_url(&found));
+                let shown = match home {
+                    Some(home) => crate::config::tilde(&found, home),
+                    None => found,
+                };
+                logo.path = Some(shown.display().to_string());
+            }
+            None => {
+                logo.path = None;
+                logo.url = None;
+                logo.enabled = false;
+            }
+        }
+        logo.opacity = logo.opacity.clamp(10, 100);
+        self.overlays = overlays;
+    }
+
+    /// The overlays the projector gets: none while planning, when they are
+    /// only set up.
+    fn overlays_on_stage(&self) -> OverlaysDto {
+        match self.mode {
+            Mode::Show => self.overlays.clone(),
+            Mode::Plan => OverlaysDto::default(),
+        }
+    }
+
     /// Ends the show and goes to Plan: what it left on air, lined up,
-    /// queued or covered goes with it. Says what of it isn't kept in a plan
-    /// ([`unkept`]).
+    /// queued or covered goes with it, and so does the alert. Says what of
+    /// it isn't kept in a plan ([`unkept`]).
     fn end_show(&mut self, engine: &Engine, home: Option<&Path>) -> Option<String> {
         let left = unkept(engine, home);
         engine.end_show();
@@ -609,6 +647,7 @@ impl Operator {
         self.cued_step = None;
         self.queue = Queue::default();
         self.queued_scene = None;
+        self.overlays.banner = BannerOverlay::default();
         left
     }
 }
@@ -621,6 +660,61 @@ fn plays_own_sound(engine: &Engine, stage: &StageState, id: StepId) -> bool {
         .as_ref()
         .is_some_and(|bed| matches!(bed.media, Media::Failed { .. }));
     !failed && engine.plays_apart().is_some_and(|(_, owner)| owner == id)
+}
+
+/// Whether the sound apart from the program is the current step's own and
+/// ends with it, rather than keep going under the steps after.
+fn ends_apart(engine: &Engine) -> bool {
+    let Some((step, (_, owner))) = engine.current_step().zip(engine.plays_apart()) else {
+        return false;
+    };
+    let until = step.sound.as_ref().and_then(|sound| sound.until);
+    step.id == owner && until.is_none_or(|until| until == owner)
+}
+
+/// How long the background track takes to go where another sound takes its
+/// place on the stage: the engine only lowers it there, so gives no length.
+const REPLACED_MS: u32 = 2_000;
+
+/// How long the companion sound that went last takes to go
+/// ([`StagePayload::companion_fade_ms`]). The stage's state doesn't keep it,
+/// only the event that took the sound off says.
+struct CompanionFade {
+    feed: StageFeed,
+    ms: u32,
+}
+
+impl CompanionFade {
+    fn new(feed: StageFeed) -> CompanionFade {
+        CompanionFade { feed, ms: 0 }
+    }
+
+    /// Catches up with the stage first. Of several changes since the last
+    /// time, the first is the one that took off what was heard.
+    fn ms(&mut self) -> u32 {
+        fn heard(stage: &StageState) -> Option<SceneId> {
+            let scene = stage.bed.as_ref().or(stage.track.as_ref());
+            scene.map(|scene| scene.id)
+        }
+        let StageFeed { state, events } = &mut self.feed;
+        let mut on = heard(state);
+        for event in events.try_iter() {
+            let had_bed = state.bed.is_some();
+            state.apply(&event);
+            if on.is_none() || heard(state) == on {
+                continue;
+            }
+            on = None;
+            self.ms = match event {
+                StageEvent::Bed { fade_out, .. } if had_bed => {
+                    fade_out.map_or(0, snapshot::fade_ms)
+                }
+                StageEvent::Track { fade_out, .. } => fade_out.map_or(0, snapshot::fade_ms),
+                _ => REPLACED_MS,
+            };
+        }
+        self.ms
+    }
 }
 
 /// The config and what comes of it.
@@ -684,6 +778,7 @@ pub struct AppState {
     app: AppHandle,
     dirs: Dirs,
     operator: Mutex<Operator>,
+    companion_fade: Mutex<CompanionFade>,
     setup: Mutex<Setup>,
     /// Recently seen resources the webviews or the phone were given, by id,
     /// to find them again when they name them.
@@ -744,6 +839,7 @@ impl AppState {
         }
         let colors = read_colors(&loaded.config);
         AppState {
+            companion_fade: Mutex::new(CompanionFade::new(engine.subscribe())),
             engine,
             app,
             dirs,
@@ -1000,8 +1096,10 @@ impl AppState {
             fade_ms: op.quick.fade_ms,
             text_scale: op.quick.text_scale,
             look: look.clone(),
+            fading_out: snapshot::fade_out(stage, ends_apart(engine)),
             companion_sound: companion_sound.clone(),
-            overlays: op.overlays.clone(),
+            companion_fade_ms: lock(&self.companion_fade).ms(),
+            overlays: op.overlays_on_stage(),
         };
         let snapshot = AppSnapshot {
             mode: op.mode,
@@ -1882,31 +1980,9 @@ impl AppState {
         Ok(())
     }
 
-    /// Puts up the overlays as given: the logo's file found from home and
-    /// served like any picture, its opacity kept from 10 to 100.
-    pub fn set_overlays(&self, mut overlays: OverlaysDto) -> Reply {
-        let home = self.dirs.home.as_deref();
-        let logo = &mut overlays.logo;
-        let path = logo.path.take().map(|p| p.trim().to_string());
-        let path = path.filter(|p| !p.is_empty());
-        match path {
-            Some(path) => {
-                let found = resolve(Path::new(&path), home.unwrap_or(Path::new("/")), home);
-                logo.url = Some(media::file_url(&found));
-                let shown = match home {
-                    Some(home) => crate::config::tilde(&found, home),
-                    None => found,
-                };
-                logo.path = Some(shown.display().to_string());
-            }
-            None => {
-                logo.path = None;
-                logo.url = None;
-                logo.enabled = false;
-            }
-        }
-        logo.opacity = logo.opacity.clamp(10, 100);
-        lock(&self.operator).overlays = overlays;
+    /// Puts up the overlays ([`Operator::set_overlays`]).
+    pub fn set_overlays(&self, overlays: OverlaysDto) -> Reply {
+        lock(&self.operator).set_overlays(overlays, self.dirs.home.as_deref());
         Ok(())
     }
 
@@ -2485,7 +2561,7 @@ fn slug(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lantern_engine::{Kind, Location, MediaReport, ResourceId};
+    use lantern_engine::{Fade, FadeTime, Kind, Location, MediaReport, ResourceId};
 
     fn item(n: u32) -> Arc<Resource> {
         let source = SourceId::new("test").unwrap();
@@ -2857,6 +2933,98 @@ mod tests {
         });
         assert_eq!(turned, [1, 2, 0]);
         assert_ne!(engine.stage().program.unwrap().id, first, "round again");
+    }
+
+    #[test]
+    fn an_auto_step_a_crash_cut_short_waits_to_be_picked_up_then_goes_on() {
+        let dir = std::env::temp_dir().join(format!("lantern-pickup-{}", std::process::id()));
+        let on_shows = || {
+            let engine = Engine::new();
+            engine.keep_shows(ShowStore::new(&dir));
+            engine
+        };
+        let mut plan = Plan::new("t");
+        let auto = Action::Section {
+            budget: None,
+            auto_advance: true,
+            loop_mode: SectionLoop::Once,
+            shuffle: false,
+        };
+        plan.push("Before", auto);
+        for n in [1, 2] {
+            plan.show((*item(n)).clone());
+        }
+        let crashed = on_shows();
+        crashed.load_plan(plan);
+        crashed.start_show(None).unwrap();
+        crashed.next();
+        drop(crashed);
+
+        let engine = on_shows();
+        let show = engine.unfinished_show().unwrap().unwrap();
+        engine.resume_show(show.id()).unwrap();
+        let mut op = showing();
+        let now = Instant::now();
+        let up_after_an_hour = |op: &mut Operator| {
+            [now, now + Duration::from_secs(3600)]
+                .map(|at| op.time_up(&engine, &engine.stage(), at))
+        };
+        assert_eq!(up_after_an_hour(&mut op), [false, false], "not picked up");
+        op.next(&engine).unwrap();
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 1"), "where it was");
+        assert_eq!(up_after_an_hour(&mut op), [false, true], "picked up");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_stage_is_told_how_long_what_goes_takes_to_fade() {
+        let sound = |title| StepSound::new(made(title, Kind::Audio, Location::File(title.into())));
+        let mut plan = Plan::new("t");
+        let welcome = plan.show((*item(1)).clone());
+        let hymn = plan.show(made("Hymn", Kind::Video, Location::File("h.mp4".into())));
+        let reading = plan.show((*item(2)).clone());
+        plan.show((*item(3)).clone());
+        plan.get_mut(welcome).unwrap().sound = Some(StepSound {
+            until: Some(hymn),
+            ..sound("piano.mp3")
+        });
+        let read = plan.get_mut(reading).unwrap();
+        read.sound = Some(sound("strings.mp3"));
+        read.fade = Fade {
+            fade_in: None,
+            fade_out: FadeTime::from_secs(3),
+        };
+        let engine = Engine::new();
+        engine.load_plan(plan);
+        let mut companion = CompanionFade::new(engine.subscribe());
+        let mut next = || {
+            engine.next();
+            let fading = snapshot::fade_out(&engine.stage(), ends_apart(&engine));
+            let fading = fading.map(|f| (f.duration_ms, f.picture, f.companion));
+            (fading, companion.ms())
+        };
+        assert_eq!(next(), (None, 0), "the piano starts");
+        assert_eq!(next(), (None, 2_000), "it gives way to the hymn");
+        next();
+        assert_eq!(next().0, Some((3_000, true, true)), "the reading fades");
+        assert_eq!(next(), (None, 0), "gone on from before it had faded");
+    }
+
+    #[test]
+    fn overlays_reach_the_projector_only_in_show_and_the_alert_ends_with_it() {
+        let (engine, mut op, ..) = running();
+        let mut set = OverlaysDto::default();
+        set.clock.enabled = true;
+        set.banner.enabled = true;
+        set.banner.title = "Car lights on".into();
+        op.set_overlays(set.clone(), None);
+        assert_eq!(op.overlays_on_stage(), set);
+        op.end_show(&engine, None);
+        assert_eq!(op.overlays_on_stage(), OverlaysDto::default(), "planning");
+        op.set_mode(&engine, Mode::Show, None).unwrap();
+        let on = op.overlays_on_stage();
+        assert!(on.clock.enabled, "kept for the next show");
+        assert_eq!(on.banner, BannerOverlay::default());
     }
 
     #[test]

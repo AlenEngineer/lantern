@@ -727,8 +727,25 @@ pub struct StagePayload {
     pub fade_ms: u32,
     pub text_scale: f64,
     pub look: LookDto,
+    /// What is on is fading out, for the plan to go on once it has.
+    pub fading_out: Option<FadeOutDto>,
     pub companion_sound: Option<CompanionSoundDto>,
+    /// How long the companion sound that went last takes to go; 0 is at once.
+    pub companion_fade_ms: u32,
+    /// None while planning, whatever is set up for the show.
     pub overlays: OverlaysDto,
+}
+
+/// How what is on fades out: the program's sound always does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FadeOutDto {
+    /// From when the stage was told.
+    pub duration_ms: u32,
+    /// What is seen fades too.
+    pub picture: bool,
+    /// The companion sound fades with it.
+    pub companion: bool,
 }
 
 /// The program's timeline moved on and nothing else about it changed:

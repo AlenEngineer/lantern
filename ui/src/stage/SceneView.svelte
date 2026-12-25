@@ -20,13 +20,15 @@
     look: LookDto;
     unit: number;
     fadeMs: number;
+    /** How long its sound takes to come or go, where that isn't `fadeMs`. */
+    soundMs?: number;
     audible?: boolean;
     report?: Report;
     onready?: () => void;
     /** A dashboard monitor's miniature: never heard, never the authority on playback. */
     monitor?: 'preview' | 'program';
   }
-  let { scene, look, unit, fadeMs, audible: stageAudible = false, report: stageReport, onready = () => {}, monitor }: Props = $props();
+  let { scene, look, unit, fadeMs, soundMs, audible: stageAudible = false, report: stageReport, onready = () => {}, monitor }: Props = $props();
 
   const audible = $derived(!monitor && stageAudible);
   const report: Report = (r) => {
@@ -52,9 +54,9 @@
     {#if how === 'picture' && scene.src}
       <Picture src={scene.src} {fadeMs} background={look.background} {onready} />
     {:else if how === 'video'}
-      <MediaStage {scene} video {audible} {fadeMs} {report} {onready} {monitor} />
+      <MediaStage {scene} video {audible} fadeMs={soundMs ?? fadeMs} {report} {onready} {monitor} />
     {:else if how === 'youtube'}
-      <YouTubeStage id={youtubeId(scene) ?? ''} {scene} {audible} {fadeMs} {report} {onready} monitor={!!monitor} />
+      <YouTubeStage id={youtubeId(scene) ?? ''} {scene} {audible} fadeMs={soundMs ?? fadeMs} {report} {onready} monitor={!!monitor} />
     {:else if how === 'text'}
       <TextStage
         text={frame(scene)?.text ?? ''}

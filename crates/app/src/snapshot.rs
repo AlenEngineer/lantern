@@ -9,15 +9,15 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
-    Action, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase,
-    Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId, Timed,
-    Timing, fit_stanzas, slide_labels, timing,
+    Action, FadeTime, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets,
+    Phase, Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId,
+    Timed, Timing, fit_stanzas, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
 use crate::ipc::{
-    self, ClockDto, ClockMode, CompanionSoundDto, LayoutDto, LookDto, LookOverrideDto, MediaState,
-    MediaTick, PlanDto, ResourceRef, StepSoundDto, TextLayout,
+    self, ClockDto, ClockMode, CompanionSoundDto, FadeOutDto, LayoutDto, LookDto, LookOverrideDto,
+    MediaState, MediaTick, PlanDto, ResourceRef, StepSoundDto, TextLayout,
 };
 use crate::{config, media};
 
@@ -97,6 +97,22 @@ pub fn companion_sound(stage: &StageState) -> Option<CompanionSoundDto> {
         title: scene.resource.title.clone(),
         src: media::src(&scene.resource)?,
         ducked,
+    })
+}
+
+/// `fade` in milliseconds.
+pub fn fade_ms(fade: FadeTime) -> u32 {
+    u32::try_from(ms(fade.duration())).unwrap_or(u32::MAX)
+}
+
+/// What is on fading out, if it is. `ends_apart`: the sound apart from the
+/// program ends with the step. Under a picture that fades it always goes,
+/// as the stage is cleared then.
+pub fn fade_out(stage: &StageState, ends_apart: bool) -> Option<FadeOutDto> {
+    stage.fading_out.map(|fade| FadeOutDto {
+        duration_ms: fade_ms(fade.over),
+        picture: fade.picture,
+        companion: fade.picture || ends_apart,
     })
 }
 
