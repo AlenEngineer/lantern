@@ -2,6 +2,80 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-fn main() {
-    lantern_app::run();
+use std::ffi::OsString;
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+Usage: lantern [OPTION]
+
+With no option, opens the dashboard.
+
+Options:
+  -h, --help     Print this help
+  -V, --version  Print the version
+
+Environment:
+  LANTERN_CONFIG  The config file to use instead of the default";
+
+/// What the command line asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    Run,
+    Help,
+    Version,
+}
+
+/// What `args`, without the program's name, ask for: the first option when
+/// there are several. An argument Lantern doesn't know is the error.
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Ask, OsString> {
+    let mut ask = Ask::Run;
+    for arg in args {
+        let asked = match arg.to_str() {
+            Some("-h" | "--help") => Ask::Help,
+            Some("-V" | "--version") => Ask::Version,
+            _ => return Err(arg),
+        };
+        if ask == Ask::Run {
+            ask = asked;
+        }
+    }
+    Ok(ask)
+}
+
+/// Reads the arguments before anything else: only a plain `lantern` may
+/// reach the config, the data folder or the desktop.
+fn main() -> ExitCode {
+    match parse_args(std::env::args_os().skip(1)) {
+        Ok(Ask::Run) => lantern_app::run(),
+        Ok(Ask::Help) => println!("{USAGE}"),
+        Ok(Ask::Version) => println!("lantern {}", env!("CARGO_PKG_VERSION")),
+        Err(arg) => {
+            eprintln!("lantern: unknown argument `{}`, try --help", arg.display());
+            return ExitCode::from(2);
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_command_line_runs_the_app() {
+        let cases: [(&[&str], Result<Ask, &str>); 8] = [
+            (&[], Ok(Ask::Run)),
+            (&["--help"], Ok(Ask::Help)),
+            (&["-h"], Ok(Ask::Help)),
+            (&["--version"], Ok(Ask::Version)),
+            (&["-V"], Ok(Ask::Version)),
+            (&["--version", "--help"], Ok(Ask::Version)),
+            (&["plan.json"], Err("plan.json")),
+            (&["--version", "--nope"], Err("--nope")),
+        ];
+        for (args, asked) in cases {
+            let parsed = parse_args(args.iter().map(OsString::from));
+            assert_eq!(parsed, asked.map_err(OsString::from), "{args:?}");
+        }
+    }
 }

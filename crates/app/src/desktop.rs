@@ -10,6 +10,9 @@
 //! off the developer's bus by these lines. For a notification daemon
 //! without `Inhibit`, the config's `on_service_start` and `on_service_end`
 //! commands run as showing starts and ends.
+//!
+//! This crate's unit tests reach none of it: the bus, the commands and
+//! Hyprland are each skipped in a test build.
 
 use std::process::{Command, Stdio};
 use std::sync::mpsc::Sender;
@@ -68,6 +71,9 @@ impl Desktop {
 
 /// Runs the operator's own command in a shell, without waiting for it.
 fn run_hook(command: &str) {
+    if cfg!(test) {
+        return;
+    }
     log(format!("desktop: running `{command}`"));
     let (shell, flag) = match cfg!(windows) {
         true => ("cmd", "/C"),
@@ -118,6 +124,9 @@ pub fn place_on(title: &str, output: &str) {
 
 /// `hyprctl args`'s output, when Hyprland runs and answers.
 fn hyprctl(args: &[&str]) -> Option<String> {
+    if cfg!(test) {
+        return None;
+    }
     std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
     let output = Command::new("hyprctl")
         .args(args)
