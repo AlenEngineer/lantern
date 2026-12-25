@@ -211,13 +211,15 @@ keeps the run folder. Its header says what each setting is for, and is the one p
 written.
 
 Still yours inside it: `XDG_RUNTIME_DIR`, `TMPDIR`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP`,
-`LANTERN_CONFIG` if you set one, and, with the remote turned on, the network and port 7373.
+and `LANTERN_CONFIG` if you set one. The phone remote binds loopback only when `ISOLATED_RUN`
+is set.
 
-`lantern` takes no arguments: `lantern --version`, or any argument, starts the full app.
+`lantern --version` and `lantern --help` answer and exit without reading config or data; any
+unknown argument exits 2 before touching the host.
 
-**Tests.** `scripts/isolated.sh -- cargo test -p lantern-app` (or `--workspace`): the app's test
-build never asks the bus, but its tests read Hyprland's outputs, and the stage's cache and the
-phone's data folder come from the environment.
+**Tests.** `scripts/isolated.sh -- cargo test -p lantern-app` (or `--workspace`): the app's
+unit tests skip the bus, service hooks and Hyprland, while the stage's cache and the phone's
+data folder still come from the environment.
 
 **Scripted.** `scripts/e2e.sh <script> <outdir>` builds the app, runs it on two headless
 outputs, follows a script from `scripts/e2e/` and screenshots both windows at every `shot`;

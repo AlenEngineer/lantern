@@ -368,9 +368,10 @@ fn within_one_edit(word: &[char], term: &str) -> bool {
                     next_a == bc && next_b == word[i] && rest_a.eq(rest_b)
                 }
             }
-            std::cmp::Ordering::Greater => {
-                word[i + 1..].iter().copied().eq(std::iter::once(bc).chain(b))
-            }
+            std::cmp::Ordering::Greater => word[i + 1..]
+                .iter()
+                .copied()
+                .eq(std::iter::once(bc).chain(b)),
             std::cmp::Ordering::Less => word[i..].iter().copied().eq(b),
         };
     }

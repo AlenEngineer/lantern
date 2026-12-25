@@ -533,7 +533,7 @@ pub fn phone_live(scene: &ipc::Scene) -> lantern_remote::Live {
         MediaState::Frames { frame, count } => (
             None,
             Some(lantern_remote::Slides {
-                at: *frame,
+                at: frame + 1,
                 of: *count,
             }),
             None,

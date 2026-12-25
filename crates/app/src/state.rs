@@ -183,7 +183,7 @@ enum Up {
     Cued(StepId),
     Lined,
     Queued(Arc<Resource>),
-    Step(Step),
+    Step(Box<Step>),
     Nothing,
 }
 
@@ -224,7 +224,9 @@ impl Operator {
         if let Some(front) = self.queue.front() {
             return Up::Queued(front);
         }
-        engine.up_next().map_or(Up::Nothing, Up::Step)
+        engine
+            .up_next()
+            .map_or(Up::Nothing, |step| Up::Step(Box::new(step)))
     }
 
     fn show_state(&self, engine: &Engine, stage: &StageState, has_plan: bool) -> ShowState {
@@ -1081,7 +1083,7 @@ impl AppState {
                 })
             })
             .collect();
-        plans.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+        plans.sort_by_key(|a| std::cmp::Reverse(a.modified_ms));
         plans
     }
 
@@ -2268,7 +2270,8 @@ mod tests {
     /// The step the preview shows, and Take goes to.
     fn coming(op: &Operator, engine: &Engine) -> Option<StepId> {
         match op.up(engine, &engine.stage()) {
-            Up::Cued(id) | Up::Step(Step { id, .. }) => Some(id),
+            Up::Cued(id) => Some(id),
+            Up::Step(step) => Some(step.id),
             _ => None,
         }
     }

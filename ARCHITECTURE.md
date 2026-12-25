@@ -733,9 +733,10 @@ engine.next();                            // next stanza or next step
 2. Implement `Source`. Pick `Capabilities::INDEXED`, `LIVE`, or both, or
    `ON_REQUEST` for a slow or metered live source. Return its `bangs()` if
    the operator should be able to search it alone.
-3. Build ids with `ResourceId::new(self.id(), key)` and a stable key:
-   short, on one line, not the content (hash it if the content is all
-   there is).
+3. Build ids with `ResourceId::try_new(self.id(), key)` (or
+   `ResourceId::for_file(self.id(), path)` for file paths) and a stable
+   key: short, on one line, not the content (hash it if the content is
+   all there is).
 4. Choose the `Kind` by *how it should be presented*. Put source-specific
    data in `meta` and document the keys in the crate docs.
 5. For live sources, return `Ok(vec![])` quickly for queries that aren't

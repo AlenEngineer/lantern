@@ -44,7 +44,10 @@ pub fn run() {
             if matches!(event, WindowEvent::Destroyed) {
                 match window.label() {
                     "dashboard" => window.app_handle().exit(0),
-                    "stage" => window.app_handle().state::<AppState>().stage_window_closed(),
+                    "stage" => window
+                        .app_handle()
+                        .state::<AppState>()
+                        .stage_window_closed(),
                     _ => {}
                 }
             }
