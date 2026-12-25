@@ -68,13 +68,14 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    message are named.
 3. **Check locally what you touched**: `cargo fmt --all`, then
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
-   crate you changed (`--workspace` when you changed something many crates use). A change to
-   the app's screens runs `scripts/e2e.sh` on the matching script in `scripts/e2e/`. The app,
-   its tests and `scripts/e2e.sh` run [off your desktop](#running-lantern-off-your-desktop). CI
-   runs the full suite: the whole workspace on Linux, the app on Windows, and the engine crates
-   (everything but `lantern-app`, which needs GStreamer) on Windows and macOS.
+   crate you changed (`--workspace` when you changed something many crates use), and
+   `bun run --cwd ui check && bun run --cwd ui build` for `ui/` changes. A change to the app's
+   screens runs `scripts/e2e.sh` on the matching script in `scripts/e2e/`. The app, its tests
+   and `scripts/e2e.sh` run [off your desktop](#running-lantern-off-your-desktop). CI runs the
+   full suite: `ui/` type-check and build, the whole Rust workspace on Linux, the app on
+   Windows, and the engine crates (everything but `lantern-app`) on Windows and macOS.
 4. **Update `CHANGELOG.md`** under *Unreleased*: CI requires a new line there for any change
-   under `crates/` or `sources/`. If users or extension authors wouldn't notice it (a
+   under `crates/`, `sources/` or `ui/`. If users or extension authors wouldn't notice it (a
    refactor, tests), add the `no-changelog` label to the pull request instead; that re-runs
    only the changelog check.
 5. **Open the PR** from the template (`.github/pull_request_template.md`), describing *why*,
@@ -98,11 +99,14 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    - **About the PR**: a line it adds or changes, its title or description, or a behaviour it
      claims or changes, even when an older bug is what breaks it.
    - **Must-fix**: a finding about the PR where the PR breaks or doesn't deliver what it
-     claims, makes anything worse than on `main` (a regression it introduces, however small),
-     or can lose a user's data or work. It is fixed on the PR as new commits, at its cause:
-     the rule it breaks, on every path that reaches it, not only the case the review saw. Or
-     it is shown wrong in a PR comment. One that needs the owner's call goes to the owner,
-     and their answer is posted on the PR.
+     claims, makes anything worse than on `main` (a regression it introduces, however small,
+     time included), goes against a recorded decision (AGENTS.md, "Where to look") without
+     saying so, or can lose a user's data or work. It is fixed on the PR as new commits, at
+     its cause: the rule it breaks, on every path that reaches it, not only the case the
+     review saw. A second must-fix on the same operation isn't patched a third time: the
+     operation is reshaped to go through one function that holds the rule. Or it is shown
+     wrong in a PR comment. One that needs the owner's call goes to the owner, and their
+     answer is posted on the PR.
    - **Every other finding**, about the PR or not: a small, localized non-must-fix on lines the
      PR itself adds or changes (a doc typo, a missing re-export, a one-line nit, splitting a
      helper the PR just added) may be fixed alongside a must-fix round instead of being filed,
@@ -128,8 +132,10 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    `needs-5whys`, commenting `Doesn't hold on main at <sha>: <what was checked>.`), and update
    stale file/line references to the final head. Then whoever merges (for agents, the `ship`
    flow) fills in the end of the description's Reviews section: how many rounds the reviews
-   took, the time from opened to merged, and the finding issues filed. It becomes the merged
-   commit's message, so a later five-whys pass can measure whether rounds converge.
+   took, the time from opened to merged, and the finding issues filed. It also checks that
+   Decided holds every must-fix's rule and every answer from the owner. The description
+   becomes the merged commit's message unchanged, so a later five-whys pass can measure
+   whether rounds converge and `git blame` on a line reaches its reason.
 
 ## Findings and root causes
 
@@ -140,8 +146,10 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    Otherwise file it with the finding form: `type:finding`, `needs-5whys`, an area, a severity
    and a reach, and a body that names the PR it came from, where it was seen, how to see it
    and its scenario. A `reach:contrived` finding, one only constructed inputs reach, is not
-   filed: the PR's Findings line lists it as "contrived, not filed". Agents use the
-   `file-finding` skill.
+   filed: the PR's Findings line lists it as "contrived, not filed". A finding that a
+   recorded decision settles is not filed either: one against the owner's decision is put to
+   the owner with the decision quoted ("reopen it?"), and one against an agent's decision is
+   filed naming it. Agents use the `file-finding` skill.
 2. **Five whys** run when ten or more `needs-5whys` issues are open, and before each release
    (agents: the `root-causes` skill). A pass reads every open `needs-5whys` and `candidate-root`
    issue together (the ten-issue trigger counts only `needs-5whys`). First a triage gives each
@@ -150,13 +158,14 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    is for ideas decided against), and goes no further.
    - A finding explained by an **existing open `type:root`** is always added to its checklist.
    - A **new `type:root`** built from finding issues (counting both `needs-5whys` and earlier
-     `candidate-root` findings) is filed when the cause repeats: **3 or more findings**, or
-     **2+ findings that include `sev:room` or `sev:operator`**. The bar applies only to new
-     roots built from finding issues; a `cause:process` root found from how the work went is
-     filed as before.
+     `candidate-root` findings) is filed when the cause repeats: **3 or more findings**,
+     **2+ findings that include `sev:room` or `sev:operator`**, or **1 finding with
+     `sev:room` and `reach:normal`**. The bar applies only to new roots built from finding
+     issues; a `cause:process` root found from how the work went is filed as before.
    - **Any other cause** below that bar moves from `needs-5whys` to `candidate-root` with a
      comment naming the candidate cause, so it does not re-trigger the ten-issue gate and is
-     re-checked in the next pass.
+     re-checked in the next pass. Any change to the findings pipeline's state labels moves
+     every open finding to the new labels in the same PR.
    Each new `type:root` gets an area and one `cause:` label (`scripts/labels.sh` says what each
    means); its body holds the chain, the fix at the root, a small first step, and a checklist
    of the findings it explains. Each rooted finding is then closed as a duplicate of its root,
@@ -166,14 +175,20 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    labelled `scheduled` once there; the first is next. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
    least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
-   `reach:unusual` and 0 for `reach:contrived`. A root's score is the sum over its findings,
-   and the higher score ranks first. A tie goes to the root with the most severe finding, then
-   to the one with more findings, then to the older issue. Roots with no scored finding
+   `reach:unusual` and 0 for `reach:contrived`. A root's score is the sum over its open
+   (unticked) findings (a box is ticked only once its fix is on `main`), and the higher score
+   ranks first. A tie goes to the root with the most severe open finding, then to the one
+   with more open findings, then to the older issue. Roots with no scored finding
    (usually `cause:process`, found from how the work went) rank after every scored root, the
    one seen in more PRs first, then the older issue. Each release fixes at least one
    ([Releasing](#releasing)).
-4. **A root's fix** is an ordinary PR. Before its issue is closed, the fixer checks each
-   finding on its checklist against `main`.
+4. **A root's fix** is an ordinary PR. It writes the rule that keeps the class away as one
+   line in the design document the design review reads ([ARCHITECTURE.md](ARCHITECTURE.md),
+   or [docs/DESIGN.md](docs/DESIGN.md) for the app's look), and where a check can express the
+   rule (a compiler or linter rule, a type, a test or a CI grep that fails the next time the
+   cause appears) it adds that check to CI in the same PR and marks the line **(check)**.
+   Until a line's root is fixed, the line covers only what a PR adds. Before its issue is
+   closed, the fixer checks each finding on its checklist against `main`.
 5. **Working a finding on its own.** Nobody fixes a finding issue directly unless it has the
    worst severity, `sev:room`, and `reach:normal`. Every other finding waits for its root.
 

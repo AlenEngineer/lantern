@@ -34,9 +34,14 @@ order, and say what each place said:
 5. [docs/DESIGN.md](docs/DESIGN.md): how the screens look.
 6. [docs/GUIDE.md](docs/GUIDE.md): how the app behaves, as promised to operators.
 7. [CHANGELOG.md](CHANGELOG.md): what shipped when.
-8. `git log -S "<text>"` and `git blame`: when and why the code became what it is.
+8. `git log -S "<text>"`, `git log -L` and `git blame`: when and why the code became what it
+   is. Each merged commit's **Decided** section holds the choices its PR made and why.
 9. `type:root` issues, open and closed: the structural causes already known
    (`gh issue list --state all --label type:root`).
+
+Together these are the **decision record**. Each decision says who made it: the owner (their
+words, or a link to where they said it) or an agent (the run or PR it came from). An agent may
+question an agent's decision; an owner's decision changes only when the owner says so.
 
 A new idea goes through these, in this order, before it is proposed, and is then filed with the
 feature form. The `propose-idea` skill does both. GitHub Discussions are off here: ideas, and

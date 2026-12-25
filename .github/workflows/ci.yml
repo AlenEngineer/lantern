@@ -12,6 +12,17 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  # The Svelte 5 frontend: type-check and production bundle.
+  ui:
+    name: ui (Svelte check & build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --cwd ui --frozen-lockfile
+      - run: bun run --cwd ui check
+      - run: bun run --cwd ui build
+
   # The whole workspace, app included.
   linux:
     name: fmt, clippy, test (Linux)
@@ -19,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/linux-deps
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -27,14 +40,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
 
-  # The app on Windows, with GStreamer's MSVC build: it compiles, its
-  # lints hold and its tests pass there too.
+  # The app on Windows (Tauri uses WebView2, preinstalled on windows-latest).
   windows:
     name: app (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/windows-deps
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -42,37 +55,7 @@ jobs:
       - run: cargo clippy -p lantern-app --all-targets
       - run: cargo test -p lantern-app
 
-  # The Windows download: lantern.exe with GStreamer and poppler beside
-  # it, tried with neither installed. Its screenshots and log are kept
-  # next to it.
-  windows-download:
-    name: Windows download
-    if: github.event_name == 'pull_request'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/windows-deps
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: release
-      - uses: ./.github/actions/windows-package
-        with:
-          name: lantern-x86_64-windows
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lantern-windows
-          path: lantern-x86_64-windows
-          retention-days: 14
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lantern-windows-shots
-          path: windows-shots*
-          retention-days: 14
-
-  # The engine stays portable, on macOS as well. The app needs GStreamer;
-  # it is built on Linux and Windows.
+  # The engine stays portable, on macOS as well.
   engine:
     name: clippy, test engine (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -98,17 +81,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/linux-deps
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: release
-      - run: cargo build --release -p lantern-app -p lantern-web
+      - run: cargo build --release -p lantern-app
       - uses: actions/upload-artifact@v4
         with:
           name: lantern-linux
-          path: |
-            target/release/lantern
-            target/release/lantern-web
+          path: target/release/lantern
           retention-days: 14
 
   msrv:
@@ -117,6 +100,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/linux-deps
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
       - uses: dtolnay/rust-toolchain@1.100
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets
@@ -138,6 +123,7 @@ jobs:
       - run: scripts/release-check.sh
       - run: scripts/check-labels.sh
       - run: scripts/antigravity-agents.sh --check
+      - run: shellcheck scripts/*.sh
 
   # The one check the main-branch ruleset requires: it passes only when every
   # job above passed or was skipped (the PR-only jobs, on a push to main).
@@ -146,7 +132,7 @@ jobs:
   check:
     name: check
     if: always()
-    needs: [linux, windows, windows-download, engine, binary, msrv, release-check]
+    needs: [ui, linux, windows, engine, binary, msrv, release-check]
     runs-on: ubuntu-latest
     steps:
       - env:

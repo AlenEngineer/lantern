@@ -9,7 +9,17 @@ CONTRIBUTING.md has the steps to merge.
 
 ## Change
 
-<!-- How this fixes it. For a refactor, say "behaviour-identical". -->
+<!-- How this fixes it. For a refactor, say "behaviour-identical". When this reshapes a type,
+contract, or rule, list the readers (`rg` and its result), each old field (moved or dropped and
+why), and each copy its findings named (deleted or kept and why). -->
+
+## Decided
+
+<!-- Each choice this PR made that someone could have made differently: what was chosen, what
+was turned down and why, one line each, tagged (owner) with their words or a link, or (agent).
+Include each must-fix's rule (its "Fix for" comment) and every answer from the owner. Write
+"nothing beyond the Change" if there was none. It becomes part of the merged commit, so
+git blame on a line reaches its reason without GitHub. -->
 
 ## Verification
 
