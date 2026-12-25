@@ -198,6 +198,27 @@ impl Up {
     }
 }
 
+/// Loads `plan` at `path` into `engine` and `op`. A running no-plan show is
+/// ended first so an opened plan takes over (and a new empty plan from
+/// "Keep as a plan" receives its steps and saves to disk).
+fn load_plan_into(engine: &Engine, op: &mut Operator, plan: Plan, path: PathBuf) {
+    let was_no_plan_show = engine.show_id().is_some() && !engine.runs_a_plan();
+    if was_no_plan_show {
+        engine.end_show();
+    }
+    engine.load_plan(plan);
+    // Not when empty: any stage action ends a wait to pick up.
+    if engine.stage().preview.is_some() {
+        engine.clear_preview();
+    }
+    op.plan_file = Some(path.clone());
+    op.cued_step = None;
+    op.queued_scene = None;
+    if was_no_plan_show && op.mode == Mode::Show && !engine.plan_is_empty() {
+        let _ = engine.start_show(Some(path));
+    }
+}
+
 /// Whether the stage is off the plan: something shown on the fly, or a
 /// way back to the plan held.
 fn detour(engine: &Engine) -> bool {
@@ -1099,15 +1120,8 @@ impl AppState {
     fn load_plan(&self, plan: Plan, path: PathBuf) {
         let before = self.engine.read_prepared(|plan| plan.folders.clone());
         let reindex = before != plan.folders;
-        self.engine.load_plan(plan);
-        // Not when empty: any stage action ends a wait to pick up.
-        if self.engine.stage().preview.is_some() {
-            self.engine.clear_preview();
-        }
         let mut op = lock(&self.operator);
-        op.plan_file = Some(path);
-        op.cued_step = None;
-        op.queued_scene = None;
+        load_plan_into(&self.engine, &mut op, plan, path);
         drop(op);
         if reindex {
             self.apply_sources();
@@ -2435,5 +2449,51 @@ mod tests {
         assert_eq!(known.map.len(), KNOWN_CAP);
         assert!(known.get("test:0").is_none(), "oldest entry evicted");
         assert!(known.get(&format!("test:{KNOWN_CAP}")).is_some());
+    }
+
+    #[test]
+    fn opening_or_keeping_a_plan_during_a_no_plan_show_ends_the_old_show() {
+        let engine = Engine::new();
+        engine.start_show_without_plan().unwrap();
+        let mut op = Operator {
+            mode: Mode::Show,
+            ..Operator::default()
+        };
+
+        let mut opened = Plan::new("Sunday");
+        opened.push(
+            "Opening",
+            Action::Show {
+                resource: (*item(1)).clone(),
+            },
+        );
+        load_plan_into(&engine, &mut op, opened, PathBuf::from("sunday.json"));
+        assert!(engine.runs_a_plan());
+        assert_eq!(
+            engine.up_next().map(|s| s.label),
+            Some("Opening".to_string())
+        );
+
+        engine.end_show();
+        engine.start_show_without_plan().unwrap();
+        load_plan_into(
+            &engine,
+            &mut op,
+            Plan::new("Kept"),
+            PathBuf::from("kept.json"),
+        );
+        assert!(engine.show_id().is_none());
+        engine
+            .apply_command(PlanCommand::InsertSteps {
+                steps: vec![Step::new(
+                    "Item 1",
+                    Action::Show {
+                        resource: (*item(1)).clone(),
+                    },
+                )],
+                at: 0,
+            })
+            .unwrap();
+        assert_eq!(engine.read_prepared(|p| p.steps().len()), 1);
     }
 }
