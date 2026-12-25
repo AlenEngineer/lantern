@@ -131,3 +131,5 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
 - `Escape` closes the topmost open surface.
 - Acts that end or break the show (ending it, closing the stage window
   while on air) take two presses, and show that the first one landed.
+- Ending a show whose changes are in no plan file says so, and where they
+  are.

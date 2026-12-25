@@ -2,7 +2,7 @@
   import { ipc } from '../lib/ipc';
   import type { AppSnapshot, CoverScope, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
-  import { call } from './util.svelte';
+  import { call, endShow } from './util.svelte';
 
   interface Props {
     snapshot: AppSnapshot;
@@ -54,7 +54,7 @@
 
   let endArmed = $state(false);
   let endTimer: ReturnType<typeof setTimeout> | undefined;
-  function endShow() {
+  function pressEnd() {
     if (!endArmed) {
       endArmed = true;
       clearTimeout(endTimer);
@@ -63,7 +63,7 @@
     }
     endArmed = false;
     menuOpen = false;
-    call(ipc.endShow());
+    endShow();
   }
 
   const scopes: [CoverScope, string][] = [
@@ -169,7 +169,7 @@
             <Icon name="gear" size={15} />Settings<span class="r kb">Ctrl ,</span>
           </button>
           {#if running || snapshot.showState === 'crash_pickup'}
-            <button class="mi end" class:arm={endArmed} onclick={endShow}>
+            <button class="mi end" class:arm={endArmed} onclick={pressEnd}>
               <Icon name="x" size={15} />{endArmed ? 'Click again to end' : 'End the show'}
             </button>
           {/if}

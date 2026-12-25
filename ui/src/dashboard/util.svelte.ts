@@ -7,13 +7,24 @@ import type { ResourceRef, SearchGroup, SearchHit, SearchResponse } from '../lib
 export const toast = $state<{ text: string | null }>({ text: null });
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+function say(text: string, ms: number): void {
+  toast.text = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toast.text = null), ms);
+}
+
 /** Runs a backend call; a failure shows as a toast instead of vanishing. */
 export function call(p: Promise<unknown>): void {
-  p.catch((e) => {
-    toast.text = String(e);
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toast.text = null), 4000);
-  });
+  p.catch((e) => say(String(e), 4000));
+}
+
+/** Ends the show, and says where its changes are when no plan has them. */
+export function endShow(): void {
+  call(
+    ipc.endShow().then((left: unknown) => {
+      if (typeof left === 'string') say(left, 12_000);
+    }),
+  );
 }
 
 /** 125000 → "2:05"; 3725000 → "1:02:05". */

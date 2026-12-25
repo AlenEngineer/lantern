@@ -58,6 +58,16 @@ const IDLE: Duration = Duration::from_secs(120);
 /// a phone that has stopped reading is written to.
 const REQUEST: Duration = Duration::from_secs(10);
 
+/// Who can reach a [`Server`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// Whoever can reach any address of this machine: a phone on its
+    /// network.
+    Network,
+    /// This machine alone.
+    ThisMachine,
+}
+
 /// The remote, listening. Dropping it stops it.
 pub struct Server {
     shared: Arc<Shared>,
@@ -104,19 +114,23 @@ impl Drop for Slot {
 }
 
 impl Server {
-    /// Starts listening on every address of this machine, IPv4 and IPv6,
-    /// at `port` (0 for any free one). Requests must carry `token`. `act`
-    /// is called with each command a phone sends, on a thread of the
-    /// server's.
+    /// Starts listening over IPv4 and IPv6 to whom `reach` says, at `port`
+    /// (0 for any free one). Requests must carry `token`. `act` is called
+    /// with each command a phone sends, on a thread of the server's.
     pub fn start(
         port: u16,
+        reach: Reach,
         token: impl Into<String>,
         act: impl Fn(Command) + Send + Sync + 'static,
     ) -> io::Result<Server> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))?;
+        let (v4, v6) = match reach {
+            Reach::Network => (Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED),
+            Reach::ThisMachine => (Ipv4Addr::LOCALHOST, Ipv6Addr::LOCALHOST),
+        };
+        let listener = TcpListener::bind((v4, port))?;
         // A phone given an IPv6 address, as over Tailscale, needs one of
         // these too. A machine without IPv6 still serves IPv4.
-        let listener_v6 = ipv6_listener(listener.local_addr()?.port()).ok();
+        let listener_v6 = ipv6_listener(v6, listener.local_addr()?.port()).ok();
         let shared = Arc::new(Shared {
             at: listener.local_addr()?,
             token: token.into(),
@@ -164,9 +178,9 @@ impl Drop for Server {
     }
 }
 
-/// A listener on every IPv6 address of this machine, at `port`. IPv6 only,
-/// so it doesn't take the port from the IPv4 listener beside it.
-fn ipv6_listener(port: u16) -> io::Result<TcpListener> {
+/// A listener on the IPv6 address `at`, at `port`. IPv6 only, so it
+/// doesn't take the port from the IPv4 listener beside it.
+fn ipv6_listener(at: Ipv6Addr, port: u16) -> io::Result<TcpListener> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
     socket.set_only_v6(true)?;
@@ -174,7 +188,7 @@ fn ipv6_listener(port: u16) -> io::Result<TcpListener> {
     // back while the last run's connections close.
     #[cfg(unix)]
     socket.set_reuse_address(true)?;
-    socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
+    socket.bind(&SocketAddr::from((at, port)).into())?;
     socket.listen(128)?;
     Ok(socket.into())
 }
@@ -322,7 +336,7 @@ mod tests {
 
     fn server() -> (Server, mpsc::Receiver<Command>) {
         let (sent, received) = mpsc::channel();
-        let server = Server::start(0, "secret", move |command| {
+        let server = Server::start(0, Reach::Network, "secret", move |command| {
             let _ = sent.send(command);
         })
         .unwrap();
@@ -452,6 +466,19 @@ mod tests {
         let mut page = String::new();
         stream.read_to_string(&mut page).unwrap();
         assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+    }
+
+    /// 127.0.0.2 is this machine too, but not the loopback address: only a
+    /// server on every address answers there.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_server_for_this_machine_alone_is_on_no_other_address() {
+        for (reach, elsewhere) in [(Reach::Network, true), (Reach::ThisMachine, false)] {
+            let server = Server::start(0, reach, "secret", |_| {}).unwrap();
+            let answers = |at| TcpStream::connect((at, server.port())).is_ok();
+            assert!(answers(Ipv4Addr::LOCALHOST), "{reach:?}");
+            assert_eq!(answers(Ipv4Addr::new(127, 0, 0, 2)), elsewhere, "{reach:?}");
+        }
     }
 
     #[test]

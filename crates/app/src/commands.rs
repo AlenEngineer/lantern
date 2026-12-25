@@ -74,7 +74,7 @@ pub fn undo(state: State<'_, AppState>) -> Reply {
 }
 
 #[tauri::command]
-pub fn end_show(state: State<'_, AppState>) -> Reply {
+pub fn end_show(state: State<'_, AppState>) -> Reply<Option<String>> {
     pushed(&state, state.end_show())
 }
 

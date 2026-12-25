@@ -4,7 +4,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::Path;
 
-use lantern_remote::{Command, Server};
+use lantern_remote::{Command, Reach, Server};
 
 use crate::log;
 
@@ -18,16 +18,22 @@ pub struct Remote {
 
 impl Remote {
     /// Listens on `port` with the token kept in `data`, handing each
-    /// command a phone sends to `act`.
+    /// command a phone sends to `act`. Under `scripts/isolated.sh`, which
+    /// sets `ISOLATED_RUN`, a run stays off the network too: only this
+    /// machine reaches it.
     pub fn start(
         port: u16,
         data: &Path,
         act: impl Fn(Command) + Send + Sync + 'static,
     ) -> Result<Remote, String> {
         let token = token(&data.join("remote-token"));
-        let server = Server::start(port, token.clone(), act)
+        let (reach, address) = match std::env::var_os("ISOLATED_RUN") {
+            Some(_) => (Reach::ThisMachine, None),
+            None => (Reach::Network, lan_address()),
+        };
+        let server = Server::start(port, reach, token.clone(), act)
             .map_err(|err| format!("the remote can't listen on port {port}: {err}"))?;
-        let host = lan_address().map_or_else(|| "localhost".to_string(), host);
+        let host = address.map_or_else(|| "localhost".to_string(), host);
         let url = format!("http://{host}:{}/?t={token}", server.port());
         log(format!("remote: on port {}", server.port()));
         let qr_svg = qr_svg(&url)

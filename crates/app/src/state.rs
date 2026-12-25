@@ -428,6 +428,7 @@ pub struct AppState {
     known: Mutex<Known>,
     configured: Mutex<Vec<SourceId>>,
     applying: Mutex<()>,
+    restarting: Mutex<()>,
     rendering: Mutex<HashSet<PathBuf>>,
     reindexing: Mutex<HashSet<SourceId>>,
     search_seq: AtomicU64,
@@ -487,6 +488,7 @@ impl AppState {
             known: Mutex::default(),
             configured: Mutex::default(),
             applying: Mutex::default(),
+            restarting: Mutex::default(),
             rendering: Mutex::default(),
             reindexing: Mutex::default(),
             search_seq: AtomicU64::new(0),
@@ -982,9 +984,12 @@ impl AppState {
             .ok_or_else(|| "nothing to undo".to_string())
     }
 
-    pub fn end_show(&self) -> Reply {
-        lock(&self.operator).end_show(&self.engine);
-        Ok(())
+    /// Ends the show, and says what of it isn't kept in a plan ([`unkept`]).
+    pub fn end_show(&self) -> Reply<Option<String>> {
+        let mut op = lock(&self.operator);
+        let left = unkept(&self.engine, self.dirs.home.as_deref());
+        op.end_show(&self.engine);
+        Ok(left)
     }
 
     pub fn go_frame(&self, frame: usize) -> Reply {
@@ -1846,50 +1851,68 @@ impl AppState {
         }
     }
 
-    /// Stops the remote, and starts it again if the config says so.
+    /// Stops the remote, and starts it again if the config says so, on a
+    /// worker: the last server's port may take a moment to come free, and
+    /// the stage is never drawn while [`setup`](Self::setup) is held.
     fn restart_remote(&self) {
-        let mut setup = lock(&self.setup);
-        setup.remote = None;
-        if !setup.loaded.config.remote {
-            setup.remote_status = RemoteStatus::default();
-            return;
-        }
-        let port = setup.loaded.config.remote_port.unwrap_or(REMOTE_PORT);
         let app = self.app.clone();
-        let act = move |command| {
+        std::thread::spawn(move || {
             let state = state(&app);
-            state.phone(command);
+            let _one_at_a_time = lock(&state.restarting);
+            let (last, on, port) = {
+                let mut setup = lock(&state.setup);
+                let on = setup.loaded.config.remote;
+                setup.remote_status = RemoteStatus {
+                    state: match on {
+                        true => RemoteState::Starting,
+                        false => RemoteState::Off,
+                    },
+                    ..RemoteStatus::default()
+                };
+                let port = setup.loaded.config.remote_port.unwrap_or(REMOTE_PORT);
+                (setup.remote.take(), on, port)
+            };
+            drop(last);
             state.refresh();
-        };
-        // The last server's port may take a moment to come free.
-        let act = Arc::new(act);
-        let mut started = Err(String::new());
-        for _ in 0..10 {
-            let act = Arc::clone(&act);
-            started = Remote::start(port, &self.dirs.data, move |command| (*act)(command));
-            if started.is_ok() {
-                break;
+            if !on {
+                return;
             }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        match started {
-            Ok(remote) => {
-                setup.remote_status = RemoteStatus {
-                    state: RemoteState::On,
-                    url: Some(remote.url.clone()),
-                    error: None,
-                };
-                setup.remote = Some(remote);
+            let mut started = Err(String::new());
+            for _ in 0..10 {
+                let app = app.clone();
+                started = Remote::start(port, &state.dirs.data, move |command| {
+                    let state = app.state::<AppState>();
+                    state.phone(command);
+                    state.refresh();
+                });
+                if started.is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
             }
-            Err(error) => {
-                log(format!("remote: {error}"));
-                setup.remote_status = RemoteStatus {
-                    state: RemoteState::Failed,
-                    url: None,
-                    error: Some(error),
-                };
+            {
+                let mut setup = lock(&state.setup);
+                match started {
+                    Ok(remote) => {
+                        setup.remote_status = RemoteStatus {
+                            state: RemoteState::On,
+                            url: Some(remote.url.clone()),
+                            error: None,
+                        };
+                        setup.remote = Some(remote);
+                    }
+                    Err(error) => {
+                        log(format!("remote: {error}"));
+                        setup.remote_status = RemoteStatus {
+                            state: RemoteState::Failed,
+                            url: None,
+                            error: Some(error),
+                        };
+                    }
+                }
             }
-        }
+            state.refresh();
+        });
     }
 
     /// What a phone asked for, as if pressed here.
@@ -2123,6 +2146,26 @@ fn patch_plan_look(
     Ok(())
 }
 
+/// What the show running did to its copy of the plan that no plan file
+/// has, and where it is found once the show ends. `None` with nothing.
+fn unkept(engine: &Engine, home: Option<&Path>) -> Option<String> {
+    let show = engine.show();
+    if !show.has_unanswered_changes() {
+        return None;
+    }
+    let what = match show.grows() {
+        true => "What was shown isn't kept as a plan",
+        false => "The changes made during the show aren't in the plan",
+    };
+    Some(match engine.show_file() {
+        Some(file) => {
+            let file = home.map_or_else(|| file.clone(), |home| crate::config::tilde(&file, home));
+            format!("{what}. It's all in the show's log: {}", file.display())
+        }
+        None => format!("{what}, and the show's log couldn't be written"),
+    })
+}
+
 fn step_resource(step: &Step) -> Option<&Resource> {
     match &step.action {
         Action::Show { resource } => Some(resource),
@@ -2292,6 +2335,28 @@ mod tests {
             op.show_state(&engine, &engine.stage(), true),
             ShowState::Ready
         );
+    }
+
+    #[test]
+    fn ending_a_show_says_when_its_changes_are_in_no_plan_and_where_they_are() {
+        let (engine, _, _, [_, b, _]) = running();
+        assert_eq!(unkept(&engine, None), None, "a plan played as it was made");
+        let remove = PlanCommand::RemoveSteps { ids: vec![b] };
+        engine.apply_command(remove).unwrap();
+        let said = unkept(&engine, None).unwrap();
+        assert!(said.contains("couldn't be written"), "no store: {said}");
+
+        let dir = std::env::temp_dir().join(format!("lantern-unkept-{}", std::process::id()));
+        engine.keep_shows(ShowStore::new(&dir));
+        engine.start_show_without_plan().unwrap();
+        assert_eq!(unkept(&engine, None), None, "nothing shown yet");
+        engine.show_now(item(9));
+        let file = engine.show_file().unwrap();
+        let said = unkept(&engine, None).unwrap();
+        assert!(said.contains(&file.display().to_string()), "{said}");
+        engine.end_show();
+        assert_eq!(unkept(&engine, None), None, "no show runs");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn titles(queue: &Queue) -> Vec<String> {

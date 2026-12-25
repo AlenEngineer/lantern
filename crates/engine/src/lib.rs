@@ -650,8 +650,8 @@ impl Engine {
     }
 
     /// Everything taken onto the stage in the show, oldest first, with
-    /// the step it was shown for: what was shown, for usage reports and
-    /// the list of what Live showed.
+    /// the step it was shown for: what was shown, for usage reports. An
+    /// undone take is one too, from [`TakenFrom::History`].
     pub fn takes(&self) -> Vec<Shown> {
         lock(&self.run)
             .show()

@@ -5,7 +5,7 @@
   import Monitor from './Monitor.svelte';
   import OverlaysPopover from './OverlaysPopover.svelte';
   import Thumb from './Thumb.svelte';
-  import { call, fmtMs, stepCount } from './util.svelte';
+  import { call, endShow, fmtMs, stepCount } from './util.svelte';
 
   let { snapshot, session }: { snapshot: AppSnapshot; session: ResourceRef[] } = $props();
 
@@ -28,13 +28,15 @@
     newName = null;
     if (name) call(ipc.newPlan(name));
   }
+  /** Each thing once: undoing a take puts one back on, which is no new entry. */
+  const shown = $derived(session.filter((r, i) => session.findIndex((s) => s.id === r.id) === i));
   let keepName = $state<string | null>(null);
   async function keepSession() {
     const name = keepName?.trim();
     keepName = null;
     if (!name) return;
     await ipc.newPlan(name);
-    for (const [i, r] of session.entries()) await ipc.planAddStep(r.id, i);
+    for (const [i, r] of shown.entries()) await ipc.planAddStep(r.id, i);
   }
 
   // ── Plan: sections, folded once done ──
@@ -146,15 +148,15 @@
       </div>
       <div class="divider"></div>
       {#if snapshot.queue.length}<div class="loose">{@render queued()}</div>{/if}
-      <div class="colhead">This session<span class="meta num">{session.length || ''}</span></div>
+      <div class="colhead">This session<span class="meta num">{shown.length || ''}</span></div>
       <div class="sess">
-        {#each session as r, i (i)}
+        {#each shown as r (r.id)}
           <div class="srow list-row">
             <span class="tb"><Thumb resource={r} /></span>
             <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
           </div>
         {/each}
-        {#if session.length}
+        {#if shown.length}
           {#if keepName === null}
             <button class="keep" onclick={() => (keepName = '')}>Keep as a plan</button>
           {:else}
@@ -246,7 +248,7 @@
         <span class="ic"><Icon name="warn" size={15} /></span>
         <b>Closed unexpectedly</b>
         <button class="pick" onclick={() => call(ipc.returnToPlan())}>Pick up</button>
-        <button class="end" onclick={() => call(ipc.endShow())}>End show</button>
+        <button class="end" onclick={endShow}>End show</button>
       </div>
     {/if}
 
