@@ -68,7 +68,8 @@ and the status menu. That menu holds what you may change mid-show: what the
 Cover hides, its backdrop, the fade between things (cut, 0.2, 0.5 or 1
 second), the text size, muting the stage, the stage window, the phone
 remote, Settings and **End the show**. The fade, the text size, the Cover's
-choices, the mute and the overlays last until Lantern closes.
+choices, the mute, and the logo and corner-clock overlays last until Lantern
+closes; an alert banner clears when the show ends.
 
 ### Keys
 
