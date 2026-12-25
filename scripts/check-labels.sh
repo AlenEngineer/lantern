@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Checks that the issue forms load as YAML, and that their dropdowns copy
-# scripts/labels.sh, the one list of labels: GitHub can't read that file, so the
-# forms write the options out.
+# Checks that the issue forms, and the frontmatter of each skill and agent in
+# .claude/, load as YAML, and that the forms' dropdowns copy scripts/labels.sh,
+# the one list of labels: GitHub can't read that file, so the forms write the
+# options out.
 # The finding form's severities ("sev:<level>: <its meaning>"), reaches
 # ("reach:<level>: <its meaning>", all but reach:contrived, as labels.sh says)
 # and areas, and the root form's causes and areas, must be labels.sh's sev:,
@@ -17,49 +18,61 @@ cd "$(dirname "$0")/.."
 forms=.github/ISSUE_TEMPLATE
 fails=0
 
-# Each form loads as YAML. GitHub drops a form it can't parse without a word,
-# and the awk below reads lines, so it can't tell (mayordomo #77). It needs
-# python3 with PyYAML, or uv to fetch it.
+# The YAML is read with PyYAML: python3's own, or uv fetches it.
 if python3 -c 'import yaml' 2>/dev/null; then
     python=(python3)
 elif command -v uv >/dev/null; then
     python=(uv run -q --with pyyaml python)
 else
-    echo "checking the issue forms needs python3 with PyYAML, or uv: install one" >&2
+    echo "checking the YAML needs python3 with PyYAML, or uv: install one" >&2
     exit 1
 fi
+
+# Each form loads as YAML, and so does the frontmatter of each skill and agent.
+# GitHub drops a form it can't parse without a word (mayordomo #77), and an
+# unquoted ": " in a description breaks a skill's frontmatter (#549).
 "${python[@]}" -c '
-import sys, yaml
+import re, sys, yaml
 bad = 0
-for form in sys.argv[1:]:
+for path in sys.argv[1:]:
+    text = open(path, encoding="utf-8").read()
+    what = path
+    if path.endswith(".md"):
+        what = f"the frontmatter of {path}"
+        front = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$", text, re.S | re.M)
+        if not front:
+            print(f"{path} has no frontmatter between two --- lines", file=sys.stderr)
+            bad = 1
+            continue
+        text = "\n" + front[1]  # so an error names the line in the file
     try:
-        yaml.safe_load(open(form))
+        if not isinstance(yaml.safe_load(text), dict):
+            print(f"{what} is not a YAML mapping", file=sys.stderr)
+            bad = 1
     except yaml.YAMLError as e:
-        print(f"{form} is not valid YAML, so GitHub drops the form: {e}", file=sys.stderr)
+        print(f"{what} is not valid YAML: {e}", file=sys.stderr)
         bad = 1
 sys.exit(bad)
-' "$forms"/*.yml || fails=1
+' "$forms"/*.yml .claude/skills/*/SKILL.md .claude/agents/*.md || fails=1
 
 # The label lines of one prefix, as name|description, in labels.sh's order.
 labels() { sed -n "s/^\($1:[^|]*\)|[^|]*|\([^|]*\).*/\1|\2/p" scripts/labels.sh; }
 
-# A dropdown's options, one per line: FORM ID. Either `options: [a, b]` or a
-# list of `- option` lines under `options:`; quotes are dropped.
+# A dropdown's options, one per line: FORM ID. An option that YAML doesn't load
+# as a string (`- sev:dev: ...` unquoted is a mapping) prints as what it is, so
+# it matches no label. A form that isn't valid YAML, reported above, has none.
 options() {
-    awk -v id="$2" '
-        $1 == "id:" { inside = ($2 == id); listing = 0; next }
-        inside && $1 == "options:" {
-            if ($0 ~ /\[/) {
-                line = $0; sub(/^[^[]*\[/, "", line); sub(/\].*/, "", line)
-                n = split(line, parts, /, */)
-                for (i = 1; i <= n; i++) print parts[i]
-                inside = 0
-            } else listing = 1
-            next
-        }
-        listing && /^ *- / { line = $0; sub(/^ *- */, "", line); gsub(/^"|"$/, "", line); print line; next }
-        listing { listing = 0; inside = 0 }
-    ' "$forms/$1"
+    "${python[@]}" -c '
+import sys, yaml
+try:
+    form = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+except yaml.YAMLError:
+    sys.exit(1)
+for field in form["body"]:
+    if field.get("id") == sys.argv[2]:
+        for option in field["attributes"]["options"]:
+            print(option if isinstance(option, str) else repr(option))
+' "$forms/$1" "$2"
 }
 
 same() { # WHAT WANT GOT
@@ -141,5 +154,5 @@ for file in "${files[@]}"; do
     fails=1
 done
 
-((fails == 0)) && echo "the forms copy scripts/labels.sh, and every file is in an area or unmapped"
+((fails == 0)) && echo "the forms and the frontmatter are valid YAML, the forms copy scripts/labels.sh, and every file is in an area or unmapped"
 exit $fails

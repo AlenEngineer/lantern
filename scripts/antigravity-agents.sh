@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Writes .agents/agents/, Antigravity's copy of each subagent in .claude/agents/,
 # which stays the one to edit. Antigravity skips an agent whose frontmatter has
-# Claude Code's `model:` or a one-line `tools:`, without a word, so the copy
-# drops both: it runs on the parent's model, with the parent's tools. With
-# --check it writes nothing, prints each copy that differs and fails; CI runs it.
+# a key it doesn't take (Claude Code's `model:`, a one-line `tools:`), without a
+# word, so the copy keeps only the keys known to load, `name` and `description`:
+# it runs on the parent's model, with the parent's tools. With --check it writes
+# nothing, prints each copy that differs and fails; CI runs it.
 #
 #   scripts/antigravity-agents.sh [--check]
 set -euo pipefail
@@ -16,34 +17,60 @@ src=.claude/agents
 dst=.agents/agents
 fails=0
 
-# The agent at $1 as Antigravity loads it: no model: or tools: lines in its
-# frontmatter, and a note under it naming the source.
+# The frontmatter is read with PyYAML: python3's own, or uv fetches it.
+if python3 -c 'import yaml' 2>/dev/null; then
+    python=(python3)
+elif command -v uv >/dev/null; then
+    python=(uv run -q --with pyyaml python)
+else
+    echo "reading the agents' frontmatter needs python3 with PyYAML, or uv: install one" >&2
+    exit 1
+fi
+
+# The agent at $1 as Antigravity loads it: the allowed keys of its frontmatter,
+# and a note under it naming the source. Python reads CRLF line endings as LF.
 convert() {
-    awk -v src="$1" '
-        NR == 1 && $0 == "---" { front = 1; print; next }
-        front && $0 == "---" {
-            front = 0; print
-            print ""
-            print "<!-- Written by scripts/antigravity-agents.sh from " src "; edit that file instead. -->"
-            next
-        }
-        front && /^(model|tools):/ { skip = 1; next }
-        front && skip && /^[[:space:]]/ { next }
-        { skip = 0; print }
-    ' "$1"
+    "${python[@]}" -c '
+import re, sys, yaml
+src = sys.argv[1]
+text = open(src, encoding="utf-8").read()
+parts = re.match(r"---[ \t]*\n(.*?)^---[ \t]*$\n?(.*)", text, re.S | re.M)
+if not parts:
+    sys.exit(f"{src} has no frontmatter between two --- lines")
+try:
+    front = yaml.safe_load("\n" + parts[1])  # so an error names the line in the file
+except yaml.YAMLError as e:
+    sys.exit(f"the frontmatter of {src} is not valid YAML: {e}")
+if not isinstance(front, dict):
+    sys.exit(f"the frontmatter of {src} is not a YAML mapping")
+kept = {}
+for key in ("name", "description"):
+    if not isinstance(front.get(key), str):
+        sys.exit(f"the frontmatter of {src} has no {key}, or one that is not a string")
+    kept[key] = front[key]
+print("---")
+print(yaml.safe_dump(kept, sort_keys=False, allow_unicode=True, width=float("inf")), end="")
+print("---\n")
+print(f"<!-- Written by scripts/antigravity-agents.sh from {src}; edit that file instead. -->")
+print(parts[2], end="")
+' "$1"
 }
 
 shopt -s nullglob
 for agent in "$src"/*.md; do
     out=$dst/$(basename "$agent")
-    if (( check )); then
-        if ! diff -u "$out" <(convert "$agent") >/dev/null 2>&1; then
+    # Converted before anything is written, so an agent that can't be read
+    # leaves its copy as it was.
+    if ! want=$(convert "$agent"); then
+        fails=1
+    elif (( check )); then
+        if ! diff --strip-trailing-cr "$out" <(printf '%s\n' "$want") >/dev/null 2>&1; then
             echo "$out differs from $agent: run scripts/antigravity-agents.sh" >&2
             fails=1
         fi
     else
         mkdir -p "$dst"
-        convert "$agent" >"$out"
+        printf '%s\n' "$want" >"$out"
     fi
 done
 
