@@ -233,6 +233,6 @@
     border-radius: 9px;
     font-size: 13px;
     background: var(--surface-container-highest);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 12px 30px var(--shadow);
   }
 </style>

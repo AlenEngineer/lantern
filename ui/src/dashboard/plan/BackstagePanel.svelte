@@ -522,7 +522,7 @@
     bottom: 0;
     z-index: 30;
     width: 316px;
-    box-shadow: -24px 0 60px rgba(0, 0, 0, 0.45);
+    box-shadow: -24px 0 60px var(--shadow);
   }
   .hd {
     display: flex;
@@ -935,11 +935,11 @@
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-scrim) 18%, transparent);
   }
   .dot.on {
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.18),
+      inset 0 0 0 1px color-mix(in srgb, var(--on-scrim) 18%, transparent),
       0 0 0 2px var(--surface-dim),
       0 0 0 3.5px var(--primary);
   }

@@ -745,7 +745,7 @@
     padding: 0 16px;
     border-radius: 8px;
     font-weight: 700;
-    color: var(--tally-blackout);
+    color: var(--on-tally-cued);
     background: var(--tally-cued);
   }
   .banner .end.arm {
@@ -815,8 +815,8 @@
     gap: 8px;
     padding: 4px 8px;
     font-size: 11px;
-    color: var(--on-surface);
-    background: linear-gradient(transparent, color-mix(in srgb, var(--tally-blackout) 70%, transparent));
+    color: var(--on-scrim);
+    background: linear-gradient(transparent, var(--scrim));
   }
   .transport button {
     display: grid;
@@ -828,7 +828,7 @@
   .transport input {
     flex: 1;
     height: 3px;
-    accent-color: var(--on-surface);
+    accent-color: var(--on-scrim);
   }
   .strip {
     margin-top: 22px;
@@ -909,11 +909,11 @@
   }
   .b.cov.on {
     background: var(--hatch);
-    color: var(--on-surface);
+    color: var(--on-hatch);
     box-shadow:
       inset 0 0 0 1.5px var(--outline),
       0 0 0 3px color-mix(in srgb, var(--tally-blackout) 55%, transparent);
-    text-shadow: 0 0 4px var(--tally-blackout);
+    text-shadow: var(--hatch-shadow);
   }
   .kb {
     font: 500 11px/1 var(--mono);
@@ -953,12 +953,12 @@
     box-shadow: none;
   }
   .b.back {
-    color: var(--tally-blackout);
+    color: var(--on-tally-warn);
     background: var(--tally-warn);
   }
   .b.tk {
     letter-spacing: 0.06em;
-    color: var(--tally-blackout);
+    color: var(--on-tally-cued);
     background: var(--tally-cued);
     box-shadow: 0 6px 18px color-mix(in srgb, var(--tally-cued) 26%, transparent);
   }

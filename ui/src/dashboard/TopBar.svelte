@@ -330,18 +330,18 @@
     background: currentColor;
   }
   .chipst.live {
-    color: var(--on-surface);
+    color: var(--on-tally-live);
     background: var(--tally-live);
     box-shadow: 0 0 12px color-mix(in srgb, var(--tally-live) 55%, transparent);
   }
   .chipst.warn {
-    color: var(--tally-blackout);
+    color: var(--on-tally-warn);
     background: var(--tally-warn);
   }
   .chipst.blk {
-    color: var(--on-surface);
+    color: var(--on-hatch);
     background: var(--hatch-bright);
-    text-shadow: 0 0 3px var(--tally-blackout);
+    text-shadow: var(--hatch-shadow);
     box-shadow: inset 0 0 0 1px var(--outline);
   }
   .chipst.open {
@@ -397,7 +397,7 @@
   .seg button.arm,
   .mi.arm,
   button.mi.arm:hover {
-    color: var(--on-surface);
+    color: var(--on-tally-live);
     background: color-mix(in srgb, var(--tally-live) 70%, var(--tally-blackout));
   }
   .sep {
@@ -479,7 +479,7 @@
     flex: none;
     padding: 5px;
     border-radius: 4px;
-    background: var(--on-surface);
+    background: var(--qr-ground);
   }
   .code :global(svg) {
     width: 100%;

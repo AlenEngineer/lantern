@@ -171,7 +171,7 @@
     aspect-ratio: 16 / 9;
     border-radius: 6px;
     overflow: hidden;
-    background: #000;
+    background: var(--stage-black);
     container-type: inline-size;
   }
   .stage {
@@ -195,7 +195,7 @@
     filter: brightness(0.82);
   }
   .stage-role .screen {
-    box-shadow: 0 0 0 1px var(--hair), 0 18px 48px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 0 0 1px var(--hair), 0 18px 48px var(--shadow);
   }
   .program .screen {
     outline: 2px solid var(--outline-variant);
@@ -229,7 +229,7 @@
     }
   }
   .black {
-    background: #000;
+    background: var(--stage-black);
   }
   .card {
     position: absolute;
@@ -261,10 +261,10 @@
     border-radius: 4px;
     font: 700 9.5px/1 var(--mono);
     letter-spacing: 0.12em;
-    color: var(--on-surface);
+    color: var(--on-hatch);
     background: var(--hatch-bright);
     box-shadow: inset 0 0 0 1px var(--outline);
-    text-shadow: 0 0 3px var(--tally-blackout);
+    text-shadow: var(--hatch-shadow);
   }
   .badge.mute {
     z-index: 2;
@@ -287,7 +287,7 @@
     border-radius: 12px;
     font-size: 12px;
     font-weight: 600;
-    color: var(--tally-blackout);
+    color: var(--on-tally-warn);
     background: var(--tally-warn);
     white-space: nowrap;
     overflow: hidden;

@@ -107,6 +107,8 @@ single meaning, and only these exist:
 | Pick up | `--tally-cued` | the banner after a crash |
 | Back to the plan | `--tally-warn` | only during a detour |
 | End the show | `--tally-live` | only once its first press armed it |
+| Plan, in the Plan / Show switch | `--tally-live` | during a show, only once its first press armed it |
+| Close Stage | `--tally-live` | only once its first press armed it |
 | Group into section | `--primary` | Plan mode, while several steps are picked |
 | Play, on a video's or sound's preview | `--primary` | Plan mode |
 

@@ -202,8 +202,11 @@ what is on, to click; then Cover, Overlays, undo and **TAKE**.
 Sections report and never stop you: a finished one folds to one line with how
 long it took and, in amber, how far over its budget it ran.
 
-**With no plan open**, Show lists your plans and what was shown this session.
-**Keep as a plan** saves what was shown as a new plan, and the show goes on.
+**With no plan open**, Show lists your saved plans until something is shown.
+From then on, what you show builds up on the left as a plan of its own.
+**Keep as a plan**, under it, asks for a name and saves it with your plans, and
+the show goes on. The button then says **Keep in** and that name: press it
+again to save what was shown since.
 
 Lantern keeps each show as it goes, in `~/.local/share/lantern/shows`. If it
 is closed or crashes in the middle of one, it comes back in that show with

@@ -146,7 +146,7 @@
     width: 100%;
     height: 100%;
     object-fit: contain;
-    background: #000;
+    background: var(--stage-black);
   }
   .hit {
     position: absolute;

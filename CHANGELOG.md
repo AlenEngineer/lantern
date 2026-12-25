@@ -108,6 +108,11 @@ Left out of the Tauri app on purpose, by the owner's decision of 2026-12-25
 - **The ready check** and the look round before a service starts.
 - **Making templates.** A new plan given an old template's name still starts
   from it.
+- **Rehearsing** a plan or a section.
+- **Filling a section to a time.**
+- **Setting a step's fade-in and fade-out.** Those in an older plan still play.
+- **Clearing the stage from the dashboard** (Ctrl+Shift+B). The phone remote
+  still has Clear.
 - **On the phone**: volume and mute, the folder tiles and the picture of the
   stage.
 - **The `no_motion` and `always_download` settings.**
