@@ -630,7 +630,7 @@ impl AppState {
             let queued = op.queued_scene == Some(scene.id);
             snapshot::scene(scene, of_step, queued, &pages)
         };
-        let program = stage.program.as_ref().map(&scene);
+        let program = stage.program.as_ref().map(scene);
         let up = op.up(engine, stage);
         let step = match &up {
             Up::Cued(id) => Some(*id),
@@ -733,7 +733,7 @@ impl AppState {
             .and_then(|_| snapshot::companion_sound(stage));
         let payload = StagePayload {
             program: program.clone(),
-            under: stage.under.as_ref().map(&scene),
+            under: stage.under.as_ref().map(scene),
             covered,
             cover_scope: op.quick.cover_scope,
             backdrop: op.quick.backdrop,
