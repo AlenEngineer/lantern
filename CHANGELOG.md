@@ -8,6 +8,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Rebuilt the desktop app on Tauri v2 and Svelte 5 with a Center-Stage Plan mode
+  (Play, Stage, Backstage), true 1920x1080 scaled Preview/Program monitors, 3-slot
+  Overlays (Logo, Alert/Lower-third, Corner clock), instant bang chips, and native
+  folder/file pickers.
+- `lantern --version` and `lantern --help` answer and exit without reading config
+  or touching the desktop; unknown arguments exit with code 2.
+- Ending a show with unsaved edits now tells the operator where the show's log is
+  kept.
 - A lower third's band over a picture is liquid glass: it bends and blurs
   the picture under it, and is tinted only as strongly as its words need
   to read. Its colour is the theme's `primary_container` unless the look
@@ -1152,6 +1160,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Opening or creating a plan during a no-plan show now ends the old show so the
+  opened plan plays and "Keep as a plan" saves its steps to disk.
+- The phone remote now displays 1-based slide numbers and binds loopback only
+  during isolated runs; remote restarts no longer stall the stage.
 - Space or PgDn soon after a PDF or presentation goes on turns to its page
   2, as it does once its pages show. While Lantern was still making the
   pages, it took the file for a single page: it went on to the plan's next
