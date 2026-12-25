@@ -72,7 +72,7 @@ impl LinkSource {
             .unwrap_or_else(|| host.clone());
         Some(
             Resource::new(
-                ResourceId::new(&self.id, url.as_str()),
+                ResourceId::try_new(&self.id, url.as_str()).ok()?,
                 title,
                 kind,
                 Location::Url(url.to_string()),
@@ -99,7 +99,7 @@ impl LinkSource {
             .unwrap_or_default();
         Some(
             Resource::new(
-                ResourceId::new(&self.id, &path.to_string_lossy()),
+                ResourceId::for_file(&self.id, &path),
                 title,
                 kind,
                 Location::File(path),
@@ -293,6 +293,17 @@ mod tests {
         assert!(links().resolve(&missing.to_string_lossy()).is_none());
         let unknown = dir.join("notes.xyz");
         assert!(links().resolve(&unknown.to_string_lossy()).is_none());
+
+        // A file link can name a file with a line break in its name.
+        #[cfg(unix)]
+        {
+            let odd = dir.join("Mi\ncanto.mp4");
+            std::fs::write(&odd, b"x").unwrap();
+            let link = Url::from_file_path(&odd).unwrap();
+            let found = links().resolve(link.as_str()).unwrap();
+            assert_eq!(found.id.validate(), Ok(()));
+            assert_eq!(found.location, Location::File(odd));
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -341,6 +352,12 @@ mod tests {
         let page = links().resolve("www.example.com/").unwrap();
         assert_eq!(page.kind, Kind::Web);
         assert_eq!(page.title, "www.example.com");
+
+        // What a link has escaped stays escaped in its id.
+        let escaped = links()
+            .resolve("https://example.com/a%0Ab#c\u{1}d")
+            .unwrap();
+        assert_eq!(escaped.id.validate(), Ok(()));
     }
 
     #[test]

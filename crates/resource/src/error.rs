@@ -3,6 +3,19 @@
 #[error("invalid id {0:?}")]
 pub struct IdError(pub String);
 
+/// A [`ResourceId`](crate::ResourceId) breaks the rules for one. Each
+/// variant holds the whole id.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum InvalidResourceId {
+    /// Nothing after the source.
+    #[error("resource id {0:?} has an empty key")]
+    EmptyKey(String),
+    /// A line break, a tab, a NUL or another control character.
+    #[error("resource id {0:?} has a control character")]
+    ControlCharacter(String),
+}
+
 /// A [`Source`](crate::Source) failed to scan or search.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

@@ -46,9 +46,10 @@ impl Capabilities {
 /// them from worker threads, possibly concurrently. Methods are blocking;
 /// the engine takes care of not blocking the UI.
 ///
-/// Every resource a source returns must have an id built with
-/// [`ResourceId::new`](crate::ResourceId::new)`(self.id(), ..)`, so the engine
-/// knows which source owns it.
+/// Every resource a source returns must have an id built from `self.id()`,
+/// so the engine knows which source owns it, and that passes
+/// [`ResourceId::validate`](crate::ResourceId::validate): a key from outside
+/// goes through [`ResourceId::try_new`](crate::ResourceId::try_new).
 pub trait Source: Send + Sync {
     /// Stable id, used to prefix resource ids and to filter queries.
     fn id(&self) -> &SourceId;

@@ -155,7 +155,7 @@ impl LocalSource {
             FolderPath::new(folder.display_label()).join(relative_parents(&folder.path, path));
 
         let mut resource = Resource::new(
-            ResourceId::new(&self.id, &path.to_string_lossy()),
+            ResourceId::for_file(&self.id, path),
             title(names, &folder.path, path)?,
             kind,
             Location::File(path.to_path_buf()),
@@ -317,6 +317,25 @@ mod tests {
         assert_eq!(hymn.meta["extension"], "mp3");
         assert_eq!(hymn.meta["size"], "4");
         assert!(hymn.id.belongs_to(&SourceId::new("local").unwrap()));
+    }
+
+    // Only Unix allows a line break in a file's name.
+    #[cfg(unix)]
+    #[test]
+    fn a_line_break_in_a_file_name_stays_out_of_its_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Santo\nsanto.mp3");
+        fs::write(&path, b"data").unwrap();
+        fs::write(dir.path().join("Santo santo.mp3"), b"data").unwrap();
+        let items = source([Folder::new(dir.path())]).scan().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_ne!(items[0].id, items[1].id);
+        assert!(items.iter().all(|r| r.id.validate().is_ok()));
+        assert!(
+            items
+                .iter()
+                .any(|r| r.location == Location::File(path.clone()))
+        );
     }
 
     #[test]

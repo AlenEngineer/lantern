@@ -87,14 +87,15 @@ impl YoutubeSource {
         self
     }
 
-    /// Turns `yt-dlp --flat-playlist -J` output into resources, in its order.
+    /// Turns `yt-dlp --flat-playlist -J` output into resources, in its
+    /// order. A video whose id makes no valid resource id is skipped.
     pub fn parse(&self, json: &str) -> Result<Vec<Resource>, SourceError> {
         let found: Found =
             serde_json::from_str(json).map_err(|err| SourceError::Other(Box::new(err)))?;
         Ok(found
             .entries
             .into_iter()
-            .map(|entry| self.resource(entry))
+            .filter_map(|entry| self.resource(entry))
             .collect())
     }
 
@@ -126,13 +127,19 @@ impl YoutubeSource {
                     uploader: None,
                     live_status: live.then(|| "is_live".to_string()),
                 };
-                Some(self.resource(entry).with_meta(FETCHED, fetched.to_string()))
+                Some(
+                    self.resource(entry)?
+                        .with_meta(FETCHED, fetched.to_string()),
+                )
             })
             .collect()
     }
 
-    fn resource(&self, entry: Entry) -> Resource {
+    /// `entry` as something to show, or `None` when its id, which comes
+    /// from outside, makes no valid resource id.
+    fn resource(&self, entry: Entry) -> Option<Resource> {
         let mut resource = youtube_video(&self.id, &entry.id);
+        resource.id.validate().ok()?;
         let live = entry.live_status.as_deref() == Some("is_live");
         let length = if live {
             Some("live".to_string())
@@ -154,7 +161,7 @@ impl YoutubeSource {
         if let (Some(seconds), false) = (entry.duration, live) {
             resource = resource.with_meta(Resource::DURATION, (seconds as u64).to_string());
         }
-        resource
+        Some(resource)
     }
 
     /// A search through the Data API.
@@ -463,8 +470,12 @@ mod tests {
     #[test]
     fn a_stream_says_live_and_missing_fields_keep_the_defaults() {
         let found = source()
-            .parse(r#"{"entries": [{"id": "abcdefghijk", "live_status": "is_live"}]}"#)
+            .parse(
+                r#"{"entries": [{"id": "abc\ndefghij"},
+                    {"id": "abcdefghijk", "live_status": "is_live"}]}"#,
+            )
             .unwrap();
+        assert_eq!(found.len(), 1, "an id with a line break is skipped");
         assert_eq!(found[0].title, "YouTube video abcdefghijk");
         assert_eq!(found[0].subtitle.as_deref(), Some("live"));
         assert!(!found[0].meta.contains_key(Resource::DURATION));

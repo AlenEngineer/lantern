@@ -18,7 +18,7 @@ mod query;
 mod record;
 mod source;
 
-pub use error::{IdError, SourceError};
+pub use error::{IdError, InvalidResourceId, SourceError};
 pub use folder::FolderPath;
 pub use id::{ResourceId, SourceId};
 pub use kind::Kind;

@@ -246,7 +246,7 @@ mod tests {
         // Short, on one line, and not its words.
         assert!(written.id.belongs_to(source.id()));
         assert!(written.id.as_str().len() < 40, "{}", written.id);
-        assert!(!written.id.as_str().contains(['\n', '\t', '\r']));
+        assert_eq!(written.id.validate(), Ok(()));
         assert!(!written.id.as_str().contains("grace"));
         // Written again, the same words are another text.
         assert_ne!(source.written(words).unwrap().id, written.id);
@@ -301,7 +301,7 @@ mod tests {
         };
         let typed = ask("Feliz sábado | a todos || Dios les bendiga");
         assert_eq!(typed.id.key().len(), 17);
-        assert!(!typed.id.as_str().contains(['\n', '\t']));
+        assert_eq!(typed.id.validate(), Ok(()));
         assert_eq!(
             ask(" Feliz sábado|a todos  ||Dios les bendiga ").id,
             typed.id
