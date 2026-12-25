@@ -1,13 +1,13 @@
 <script lang="ts">
   import { ipc, on } from './lib/ipc';
-  import type { AppSnapshot, ResourceRef } from './lib/types';
+  import type { AppSnapshot } from './lib/types';
   import PlanPicker from './dashboard/PlanPicker.svelte';
   import PlanView from './dashboard/PlanView.svelte';
   import SearchPalette from './dashboard/SearchPalette.svelte';
   import SettingsModal from './dashboard/SettingsModal.svelte';
   import ShowView from './dashboard/ShowView.svelte';
   import TopBar from './dashboard/TopBar.svelte';
-  import { call, toast, typing } from './dashboard/util.svelte';
+  import { call, endShow, toast, typing } from './dashboard/util.svelte';
 
   let snapshot = $state<AppSnapshot | null>(null);
   let error = $state<string | null>(null);
@@ -22,8 +22,10 @@
       p.media.positionMs = t.positionMs;
       if (t.durationMs !== null) p.media.durationMs = t.durationMs;
     });
+    const unlistenNotice = on('notice', (text) => say(text, 3000));
     return () => {
       void unlisten.then((stop) => stop());
+      void unlistenNotice.then((stop) => stop());
       void unlistenTick.then((stop) => stop());
     };
   });
@@ -45,15 +47,51 @@
     return () => names.forEach((n) => root.removeProperty(n));
   });
 
-  // What went on stage without a plan this session, for "Keep as a plan".
-  let session = $state<ResourceRef[]>([]);
-  let lastProgram = -1;
-  $effect(() => {
-    const p = snapshot?.stage.program;
-    if (!p || p.id === lastProgram) return;
-    lastProgram = p.id;
-    if (p.stepId === null) session.push(p.resource);
-  });
+  // ── What the app says for a moment, beside a failed call's toast ──
+  let notice = $state<string | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  function say(text: string | null, ms = 0) {
+    clearTimeout(noticeTimer);
+    notice = text;
+    if (text) noticeTimer = setTimeout(() => (notice = null), ms);
+  }
+  /** Runs a call that may end a show, and says what it left unkept. */
+  function tell(p: Promise<string | null>) {
+    call(p.then((left) => left && say(left, 12_000)));
+  }
+
+  // ── Two presses: what ends the show or takes the stage off its screen ──
+  type Guarded = 'end' | 'plan' | 'stage';
+  const AGAIN: Record<Guarded, string> = {
+    end: 'Press again to end the show',
+    plan: 'Press again to end the show and plan',
+    stage: 'Press again to close the stage',
+  };
+  let armed = $state<Guarded | null>(null);
+  let armedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Does `act` when pressed again within 3 s; the first press says so. */
+  function twice(what: Guarded, act: () => void) {
+    clearTimeout(armedTimer);
+    if (armed === what) {
+      armed = null;
+      say(null);
+      act();
+      return;
+    }
+    armed = what;
+    armedTimer = setTimeout(() => (armed = null), 3000);
+    say(AGAIN[what], 3000);
+  }
+  const end = () => twice('end', endShow);
+  function toPlan() {
+    const go = () => tell(ipc.setMode('plan'));
+    if (snapshot?.inShow) twice('plan', go);
+    else go();
+  }
+  function toggleStage() {
+    if (snapshot?.stageWindowOpen) twice('stage', () => call(ipc.setStageWindow(false)));
+    else call(ipc.setStageWindow(true));
+  }
 
   let searchText = $state<string | null>(null);
   let settingsOpen = $state(false);
@@ -65,33 +103,11 @@
     searchText = prefill;
   }
 
-  /** Ctrl+O: another plan, but never out from under a show on air. */
+  /** Ctrl+O: another plan, but never out from under a show of one. */
   function openPicker() {
     menuOpen = false;
-    const live = ['on_air', 'detour', 'covered', 'crash_pickup'].includes(snapshot?.showState ?? '');
-    if (live) call(Promise.reject('End the show to open another plan'));
+    if (snapshot?.plannedShow || snapshot?.showState === 'crash_pickup') call(Promise.reject('End the show to open another plan'));
     else pickerOpen = true;
-  }
-
-  /**
-   * PgDn/→ and PgUp/←: the next or previous frame, then the next or previous step.
-   * Covered, they only lift the cover, onto the same slide.
-   */
-  function stepBy(dir: 1 | -1) {
-    if (!snapshot) return;
-    if (snapshot.stage.covered) return call(ipc.setCover(false));
-    const p = snapshot.stage.program;
-    if (p?.media.type === 'frames') {
-      const to = p.media.frame + dir;
-      const count = p.media.count ?? p.frames.length;
-      if (to >= 0 && to < count) return call(ipc.goFrame(to));
-    }
-    if (dir === 1) return call(ipc.take());
-    const steps = snapshot.plan?.steps ?? [];
-    const now = steps.findIndex((s) => s.place === 'current');
-    const prev = now > 0 ? steps[now - 1] : null;
-    // Cueing a step already cued lets go of it, so only cue it if it isn't.
-    if (prev) call((snapshot.stage.preview?.stepId === prev.id ? Promise.resolve() : ipc.cueStep(prev.id)).then(() => ipc.take()));
   }
 
   function keydown(e: KeyboardEvent) {
@@ -112,10 +128,15 @@
         else return false;
         return true;
       }
-      if (k === 'F7') return call(ipc.setStageWindow(!snapshot.stageWindowOpen)), true;
+      // Held down, a key is one press, not the two these ask for.
+      if (e.repeat && (k === 'F7' || (ctrl && k === '1'))) return true;
+      if (k === 'F7') return toggleStage(), true;
       if (ctrl && k === 'k') return openSearch(), true;
-      if (ctrl && k === 'b') return call(ipc.setCover(!snapshot.stage.cover)), true;
-      if (ctrl && k === '1') return call(ipc.setMode('plan')), true;
+      if (ctrl && k === 'b') {
+        if (show) call(ipc.setCover(!snapshot.stage.cover));
+        return true;
+      }
+      if (ctrl && k === '1') return toPlan(), true;
       if (ctrl && k === '2') return call(ipc.setMode('show')), true;
       if (ctrl && k === ',') return (settingsOpen = true), (menuOpen = false), true;
       if (ctrl && k === 'o') return openPicker(), true;
@@ -128,9 +149,8 @@
       if (ctrl || e.altKey) return false;
       if (k === '/') return openSearch(), true;
       if (!show) return false;
-      if (k === ' ') return call(ipc.take()), true;
-      if (k === 'PageDown' || k === 'ArrowRight') return stepBy(1), true;
-      if (k === 'PageUp' || k === 'ArrowLeft') return stepBy(-1), true;
+      if (k === ' ' || k === 'PageDown' || k === 'ArrowRight') return call(ipc.next()), true;
+      if (k === 'PageUp' || k === 'ArrowLeft') return call(ipc.prev()), true;
       if (/^\p{L}$/u.test(e.key) || e.key === '!') return openSearch(e.key), true;
       return false;
     })();
@@ -142,9 +162,18 @@
 
 {#if snapshot}
   <div class="app">
-    <TopBar {snapshot} bind:menuOpen onSearch={() => openSearch()} onSettings={() => (settingsOpen = true)} />
+    <TopBar
+      {snapshot}
+      {armed}
+      bind:menuOpen
+      onSearch={() => openSearch()}
+      onSettings={() => (settingsOpen = true)}
+      onPlan={toPlan}
+      onStage={toggleStage}
+      onEnd={end}
+    />
     {#if snapshot.mode === 'show'}
-      <ShowView {snapshot} {session} />
+      <ShowView {snapshot} {armed} {tell} onEnd={end} />
     {:else}
       <PlanView {snapshot} />
     {/if}
@@ -157,7 +186,7 @@
     <SearchPalette initial={searchText} settings={snapshot.showQuickSettings} onClose={() => (searchText = null)} />
   {/if}
   {#if pickerOpen}
-    <PlanPicker current={snapshot.plan?.id ?? null} onClose={() => (pickerOpen = false)} />
+    <PlanPicker current={snapshot.plan?.id ?? null} {tell} onClose={() => (pickerOpen = false)} />
   {/if}
   {#if settingsOpen}
     <SettingsModal settings={snapshot.showQuickSettings} onClose={() => (settingsOpen = false)} />
@@ -165,7 +194,10 @@
 {:else if error}
   <p class="error">{error}</p>
 {/if}
-{#if toast.text}<div class="toast">{toast.text}</div>{/if}
+<div class="toasts">
+  {#if notice}<div class="toast">{notice}</div>{/if}
+  {#if toast.text}<div class="toast">{toast.text}</div>{/if}
+</div>
 
 <style>
   .app {
@@ -184,17 +216,23 @@
     margin: 24px;
     color: var(--tally-warn);
   }
-  .toast {
+  .toasts {
     position: fixed;
     left: 50%;
     bottom: 92px;
     z-index: 50;
     transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .toast {
     padding: 9px 14px;
     border-radius: 9px;
     font-size: 13px;
     background: var(--surface-container-highest);
     box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
-    pointer-events: none;
   }
 </style>

@@ -1,13 +1,21 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
-  import type { AppSnapshot, PlanListItem, ResourceRef, Step } from '../lib/types';
+  import type { AppSnapshot, PlanListItem, Step } from '../lib/types';
   import Icon from './Icon.svelte';
   import Monitor from './Monitor.svelte';
   import OverlaysPopover from './OverlaysPopover.svelte';
   import Thumb from './Thumb.svelte';
-  import { call, endShow, fmtMs, stepCount } from './util.svelte';
+  import { call, fmtMs, stepCount } from './util.svelte';
 
-  let { snapshot, session }: { snapshot: AppSnapshot; session: ResourceRef[] } = $props();
+  interface Props {
+    snapshot: AppSnapshot;
+    /** What a first press armed, for a second one to do. */
+    armed: string | null;
+    /** Runs a call that may end a show, and says what it left unkept. */
+    tell: (p: Promise<string | null>) => void;
+    onEnd: () => void;
+  }
+  let { snapshot, armed, tell, onEnd }: Props = $props();
 
   const st = $derived(snapshot.showState);
   const stage = $derived(snapshot.stage);
@@ -16,7 +24,7 @@
     st === 'on_air' ? 'live' : st === 'detour' ? 'warn' : st === 'covered' ? 'blk' : 'idle',
   );
 
-  // ── No plan: saved plans and this session ──
+  // ── Nothing shown yet, and no plan: the saved plans ──
   const hasPlan = $derived(!!snapshot.plan);
   let plans = $state<PlanListItem[]>([]);
   $effect(() => {
@@ -26,17 +34,16 @@
   function createPlan() {
     const name = newName?.trim();
     newName = null;
-    if (name) call(ipc.newPlan(name));
+    if (name) tell(ipc.newPlan(name));
   }
-  /** Each thing once: undoing a take puts one back on, which is no new entry. */
-  const shown = $derived(session.filter((r, i) => session.findIndex((s) => s.id === r.id) === i));
+
+  // ── A show without a plan grows one, to keep ──
+  const canKeep = $derived(snapshot.inShow && !snapshot.plannedShow && !!snapshot.plan?.steps.length);
   let keepName = $state<string | null>(null);
-  async function keepSession() {
-    const name = keepName?.trim();
+  function keep(typed: string) {
     keepName = null;
-    if (!name) return;
-    await ipc.newPlan(name);
-    for (const [i, r] of shown.entries()) await ipc.planAddStep(r.id, i);
+    const name = typed.trim();
+    if (name) tell(ipc.keepShowAsPlan(name).then(() => `Kept in “${name}”`));
   }
 
   // ── Plan: sections, folded once done ──
@@ -125,7 +132,7 @@
       <div class="colhead">Plans</div>
       <div class="plans">
         {#each plans as p (p.id)}
-          <button class="plrow list-row" onclick={() => call(ipc.openPlan(p.id))}>
+          <button class="plrow list-row" onclick={() => tell(ipc.openPlan(p.id))}>
             <span><b>{p.name}</b><small class="num">{#if p.startsAt}{p.startsAt} · {/if}{stepCount(p.stepCount)}</small></span>
             <span class="go"><Icon name="right" size={14} /></span>
           </button>
@@ -146,32 +153,7 @@
           />
         {/if}
       </div>
-      <div class="divider"></div>
       {#if snapshot.queue.length}<div class="loose">{@render queued()}</div>{/if}
-      <div class="colhead">This session<span class="meta num">{shown.length || ''}</span></div>
-      <div class="sess">
-        {#each shown as r (r.id)}
-          <div class="srow list-row">
-            <span class="tb"><Thumb resource={r} /></span>
-            <span class="tt"><b>{r.title}</b><small>{r.facts}</small></span>
-          </div>
-        {/each}
-        {#if shown.length}
-          {#if keepName === null}
-            <button class="keep" onclick={() => (keepName = '')}>Keep as a plan</button>
-          {:else}
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="inline"
-              placeholder="Plan name"
-              autofocus
-              bind:value={keepName}
-              onkeydown={(e) => e.key === 'Enter' && call(keepSession())}
-              onblur={() => (keepName = null)}
-            />
-          {/if}
-        {/if}
-      </div>
     {:else}
       <div class="plan">
         {#each groups as g (g.key)}
@@ -218,6 +200,24 @@
         {/each}
         {#if currentId === null}{@render queued()}{/if}
       </div>
+      {#if canKeep}
+        {#if keepName !== null}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="inline"
+            placeholder="Plan name"
+            autofocus
+            bind:value={keepName}
+            onkeydown={(e) => e.key === 'Enter' && keep(keepName ?? '')}
+            onblur={() => (keepName = null)}
+          />
+        {:else if snapshot.plan?.name}
+          {@const name = snapshot.plan.name}
+          <button class="keep" onclick={() => keep(name)}>Keep in “{name}”</button>
+        {:else}
+          <button class="keep" onclick={() => (keepName = '')}>Keep as a plan</button>
+        {/if}
+      {/if}
     {/if}
 
     {#if snapshot.spares.length}
@@ -248,7 +248,7 @@
         <span class="ic"><Icon name="warn" size={15} /></span>
         <b>Closed unexpectedly</b>
         <button class="pick" onclick={() => call(ipc.returnToPlan())}>Pick up</button>
-        <button class="end" onclick={endShow}>End show</button>
+        <button class="end" class:arm={armed === 'end'} onclick={onEnd}>{armed === 'end' ? 'Click again to end' : 'End show'}</button>
       </div>
     {/if}
 
@@ -379,11 +379,6 @@
     text-transform: uppercase;
     color: var(--on-surface-variant);
   }
-  .meta {
-    margin-left: auto;
-    font-weight: 500;
-    color: var(--outline);
-  }
   .plans {
     padding: 2px 12px 0;
   }
@@ -423,21 +418,9 @@
     background: var(--surface-container);
     box-shadow: inset 0 0 0 1px var(--outline-variant);
   }
-  .divider {
-    height: 1px;
-    margin: 16px 20px 0;
-    background: var(--hair);
-  }
   .loose {
     padding: 8px 12px 0;
   }
-  .sess {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 0 12px;
-  }
-  .srow,
   .spq {
     display: grid;
     grid-template-columns: 48px 1fr;
@@ -476,7 +459,8 @@
     color: var(--outline);
   }
   .keep {
-    margin: 10px 10px 14px;
+    flex: none;
+    margin: 10px 20px 14px;
     height: 34px;
     padding: 0 14px;
     border-radius: 8px;
@@ -761,8 +745,12 @@
     padding: 0 16px;
     border-radius: 8px;
     font-weight: 700;
-    color: #04230f;
+    color: var(--tally-blackout);
     background: var(--tally-cued);
+  }
+  .banner .end.arm {
+    font-weight: 700;
+    color: var(--tally-live);
   }
   .banner .end {
     font-size: 12.5px;
@@ -827,8 +815,8 @@
     gap: 8px;
     padding: 4px 8px;
     font-size: 11px;
-    color: #fff;
-    background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
+    color: var(--on-surface);
+    background: linear-gradient(transparent, color-mix(in srgb, var(--tally-blackout) 70%, transparent));
   }
   .transport button {
     display: grid;
@@ -840,7 +828,7 @@
   .transport input {
     flex: 1;
     height: 3px;
-    accent-color: #fff;
+    accent-color: var(--on-surface);
   }
   .strip {
     margin-top: 22px;
@@ -921,11 +909,11 @@
   }
   .b.cov.on {
     background: var(--hatch);
-    color: #fff;
+    color: var(--on-surface);
     box-shadow:
       inset 0 0 0 1.5px var(--outline),
-      0 0 0 3px rgba(0, 0, 0, 0.55);
-    text-shadow: 0 0 4px #000;
+      0 0 0 3px color-mix(in srgb, var(--tally-blackout) 55%, transparent);
+    text-shadow: 0 0 4px var(--tally-blackout);
   }
   .kb {
     font: 500 11px/1 var(--mono);
@@ -965,12 +953,12 @@
     box-shadow: none;
   }
   .b.back {
-    color: #2a1a00;
+    color: var(--tally-blackout);
     background: var(--tally-warn);
   }
   .b.tk {
     letter-spacing: 0.06em;
-    color: #04230f;
+    color: var(--tally-blackout);
     background: var(--tally-cued);
     box-shadow: 0 6px 18px color-mix(in srgb, var(--tally-cued) 26%, transparent);
   }

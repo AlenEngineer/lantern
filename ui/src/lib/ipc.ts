@@ -37,8 +37,13 @@ export interface SectionExtras {
 export const ipc = {
   getSnapshot: () => invoke<AppSnapshot>('get_snapshot'),
   getStage: () => invoke<StagePayload>('get_stage'),
-  setMode: (mode: Mode) => invoke<void>('set_mode', { mode }),
+  /** Plan ends a running show; like `endShow`, it says what isn't kept. */
+  setMode: (mode: Mode) => invoke<string | null>('set_mode', { mode }),
 
+  /** The clicker's next: the cover off, the next slide, or what comes up. */
+  next: () => invoke<void>('next'),
+  /** The clicker's back: the cover off, the slide before, or the step before. */
+  prev: () => invoke<void>('prev'),
   take: () => invoke<void>('take'),
   cueStep: (stepId: number) => invoke<void>('cue_step', { stepId }),
   cueResource: (resourceId: string) => invoke<void>('cue_resource', { resourceId }),
@@ -46,7 +51,10 @@ export const ipc = {
   returnToPlan: () => invoke<void>('return_to_plan'),
   setCover: (on: boolean) => invoke<void>('set_cover', { on }),
   undo: () => invoke<void>('undo'),
+  /** What of the show is in no plan, and where it is; null when all is. */
   endShow: () => invoke<string | null>('end_show'),
+  /** Keeps what a show without a plan has shown as a plan; the show goes on. */
+  keepShowAsPlan: (name: string) => invoke<void>('keep_show_as_plan', { name }),
   goFrame: (frame: number) => invoke<void>('go_frame', { frame }),
   mediaControl: (control: MediaControl) => invoke<void>('media_control', { control }),
   reportMedia: (sceneId: number, report: MediaReport) =>
@@ -59,8 +67,11 @@ export const ipc = {
   spareRemove: (resourceId: string) => invoke<void>('spare_remove', { resourceId }),
 
   listPlans: () => invoke<PlanListItem[]>('list_plans'),
-  openPlan: (id: string) => invoke<void>('open_plan', { id }),
-  newPlan: (name: string) => invoke<void>('new_plan', { name }),
+  /** Refused while a show runs a plan. A show without one ends, and it says
+   * what of it isn't kept, as `endShow` does. */
+  openPlan: (id: string) => invoke<string | null>('open_plan', { id }),
+  /** As `openPlan`. */
+  newPlan: (name: string) => invoke<string | null>('new_plan', { name }),
   planAddStep: (resourceId: string, at: number) =>
     invoke<void>('plan_add_step', { resourceId, at }),
   planRemoveStep: (stepId: number) => invoke<void>('plan_remove_step', { stepId }),

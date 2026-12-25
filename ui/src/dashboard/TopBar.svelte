@@ -2,15 +2,20 @@
   import { ipc } from '../lib/ipc';
   import type { AppSnapshot, CoverScope, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
-  import { call, endShow } from './util.svelte';
+  import { call } from './util.svelte';
 
   interface Props {
     snapshot: AppSnapshot;
+    /** What a first press armed, for a second one to do. */
+    armed: string | null;
     menuOpen: boolean;
     onSearch: () => void;
     onSettings: () => void;
+    onPlan: () => void;
+    onStage: () => void;
+    onEnd: () => void;
   }
-  let { snapshot, menuOpen = $bindable(), onSearch, onSettings }: Props = $props();
+  let { snapshot, armed, menuOpen = $bindable(), onSearch, onSettings, onPlan, onStage, onEnd }: Props = $props();
 
   const status = $derived.by(() => {
     switch (snapshot.showState) {
@@ -38,7 +43,11 @@
     const t = snapshot.timing;
     if (!running || !t?.pace) return null;
     if (t.pace === 'on_track') return { cls: 'ok', text: 'on track' };
-    return { cls: 'warn', text: `${t.paceLabel ?? ''} behind`.trim() };
+    // The label is against the plan's end: `+2:00`, `-2:00` or `on time`.
+    const label = t.paceLabel ?? (t.pace === 'over' ? 'over time' : 'tight');
+    if (label.startsWith('+')) return { cls: 'warn', text: `${label} behind` };
+    if (label.startsWith('-')) return { cls: 'warn', text: `${label.slice(1)} ahead` };
+    return { cls: 'warn', text: label };
   });
 
   const qs = $derived(snapshot.showQuickSettings);
@@ -52,18 +61,9 @@
     await ipc.saveConfig({ ...cfg, remote: !cfg.remote });
   }
 
-  let endArmed = $state(false);
-  let endTimer: ReturnType<typeof setTimeout> | undefined;
   function pressEnd() {
-    if (!endArmed) {
-      endArmed = true;
-      clearTimeout(endTimer);
-      endTimer = setTimeout(() => (endArmed = false), 3000);
-      return;
-    }
-    endArmed = false;
-    menuOpen = false;
-    endShow();
+    if (armed === 'end') menuOpen = false;
+    onEnd();
   }
 
   const scopes: [CoverScope, string][] = [
@@ -78,10 +78,10 @@
 <header class="top" data-t={edge}>
   <div class="tl">
     <div class="seg">
-      <button class:on={snapshot.mode === 'plan'} onclick={() => call(ipc.setMode('plan'))}>Plan</button>
+      <button class:on={snapshot.mode === 'plan'} class:arm={armed === 'plan'} onclick={onPlan}>Plan</button>
       <button class:on={snapshot.mode === 'show'} onclick={() => call(ipc.setMode('show'))}>Show</button>
     </div>
-    {#if snapshot.plan}
+    {#if snapshot.plan?.name}
       <span class="pname">{snapshot.plan.name}</span>
     {:else}
       <span class="pname unsaved">Unsaved show</span>
@@ -145,8 +145,8 @@
             <span class="r"><span class="sw" class:on={qs.muted}></span></span>
           </button>
           <div class="sep"></div>
-          <button class="mi" onclick={() => call(ipc.setStageWindow(!snapshot.stageWindowOpen))}>
-            <Icon name="monitor" size={15} />{snapshot.stageWindowOpen ? 'Close Stage' : 'Open Stage'}
+          <button class="mi" class:arm={armed === 'stage'} onclick={onStage}>
+            <Icon name="monitor" size={15} />{armed === 'stage' ? 'Click again to close' : snapshot.stageWindowOpen ? 'Close Stage' : 'Open Stage'}
             <span class="r"><span class="ok" class:off={!snapshot.stageWindowOpen}></span><span class="kb">F7</span></span>
           </button>
           <button class="mi" onclick={() => call(toggleRemote())}>
@@ -168,9 +168,9 @@
           <button class="mi" onclick={() => ((menuOpen = false), onSettings())}>
             <Icon name="gear" size={15} />Settings<span class="r kb">Ctrl ,</span>
           </button>
-          {#if running || snapshot.showState === 'crash_pickup'}
-            <button class="mi end" class:arm={endArmed} onclick={pressEnd}>
-              <Icon name="x" size={15} />{endArmed ? 'Click again to end' : 'End the show'}
+          {#if snapshot.inShow}
+            <button class="mi end" class:arm={armed === 'end'} onclick={pressEnd}>
+              <Icon name="x" size={15} />{armed === 'end' ? 'Click again to end' : 'End the show'}
             </button>
           {/if}
         </div>
@@ -330,22 +330,22 @@
     background: currentColor;
   }
   .chipst.live {
-    color: #fff;
+    color: var(--on-surface);
     background: var(--tally-live);
     box-shadow: 0 0 12px color-mix(in srgb, var(--tally-live) 55%, transparent);
   }
   .chipst.warn {
-    color: #2a1a00;
+    color: var(--tally-blackout);
     background: var(--tally-warn);
   }
   .chipst.blk {
-    color: #fff;
+    color: var(--on-surface);
     background: var(--hatch-bright);
-    text-shadow: 0 0 3px #000;
+    text-shadow: 0 0 3px var(--tally-blackout);
     box-shadow: inset 0 0 0 1px var(--outline);
   }
   .chipst.open {
-    outline: 1.5px solid color-mix(in srgb, #fff 55%, transparent);
+    outline: 1.5px solid color-mix(in srgb, var(--on-surface) 55%, transparent);
     outline-offset: 2px;
   }
   .car {
@@ -394,9 +394,11 @@
   .mi.end {
     color: var(--on-surface-variant);
   }
-  .mi.end.arm {
-    color: #fff;
-    background: color-mix(in srgb, var(--tally-live) 70%, #000);
+  .seg button.arm,
+  .mi.arm,
+  button.mi.arm:hover {
+    color: var(--on-surface);
+    background: color-mix(in srgb, var(--tally-live) 70%, var(--tally-blackout));
   }
   .sep {
     height: 1px;
@@ -451,7 +453,7 @@
   }
   .sw.on::after {
     transform: translateX(12px);
-    background: #fff;
+    background: var(--on-surface);
   }
   .ok {
     width: 7px;
@@ -477,7 +479,7 @@
     flex: none;
     padding: 5px;
     border-radius: 4px;
-    background: #f4efe8;
+    background: var(--on-surface);
   }
   .code :global(svg) {
     width: 100%;

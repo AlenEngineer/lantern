@@ -34,8 +34,18 @@ pub fn get_stage(state: State<'_, AppState>) -> StagePayload {
 }
 
 #[tauri::command]
-pub fn set_mode(state: State<'_, AppState>, mode: Mode) -> Reply {
+pub fn set_mode(state: State<'_, AppState>, mode: Mode) -> Reply<Option<String>> {
     pushed(&state, state.set_mode(mode))
+}
+
+#[tauri::command]
+pub fn next(state: State<'_, AppState>) -> Reply {
+    pushed(&state, state.next())
+}
+
+#[tauri::command]
+pub fn prev(state: State<'_, AppState>) -> Reply {
+    pushed(&state, state.prev())
 }
 
 #[tauri::command]
@@ -76,6 +86,11 @@ pub fn undo(state: State<'_, AppState>) -> Reply {
 #[tauri::command]
 pub fn end_show(state: State<'_, AppState>) -> Reply<Option<String>> {
     pushed(&state, state.end_show())
+}
+
+#[tauri::command]
+pub fn keep_show_as_plan(state: State<'_, AppState>, name: String) -> Reply {
+    pushed(&state, state.keep_show_as_plan(&name))
 }
 
 #[tauri::command]
@@ -129,12 +144,12 @@ pub fn list_plans(state: State<'_, AppState>) -> Vec<PlanListItem> {
 }
 
 #[tauri::command]
-pub fn open_plan(state: State<'_, AppState>, id: String) -> Reply {
+pub fn open_plan(state: State<'_, AppState>, id: String) -> Reply<Option<String>> {
     pushed(&state, state.open_plan(&id))
 }
 
 #[tauri::command]
-pub fn new_plan(state: State<'_, AppState>, name: String) -> Reply {
+pub fn new_plan(state: State<'_, AppState>, name: String) -> Reply<Option<String>> {
     pushed(&state, state.new_plan(&name))
 }
 

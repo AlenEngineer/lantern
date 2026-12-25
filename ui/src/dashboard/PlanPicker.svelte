@@ -1,5 +1,6 @@
 <!--
-  Ctrl+O: the saved plans, newest first; picking one opens it in Plan mode.
+  Ctrl+O: the saved plans, newest first; picking one opens it in the mode
+  the dashboard is in: to edit in Plan, as the show that runs in Show.
 -->
 <script lang="ts">
   import { ipc } from '../lib/ipc';
@@ -7,7 +8,13 @@
   import Icon from './Icon.svelte';
   import { call, stepCount } from './util.svelte';
 
-  let { current, onClose }: { current: string | null; onClose: () => void } = $props();
+  interface Props {
+    current: string | null;
+    /** Runs a call that may end a show, and says what it left unkept. */
+    tell: (p: Promise<string | null>) => void;
+    onClose: () => void;
+  }
+  let { current, tell, onClose }: Props = $props();
 
   let plans = $state<PlanListItem[] | null>(null);
   $effect(() => {
@@ -24,7 +31,7 @@
 
   function open(p: PlanListItem) {
     onClose();
-    if (p.id !== current) call(ipc.openPlan(p.id).then(() => ipc.setMode('plan')));
+    if (p.id !== current) tell(ipc.openPlan(p.id));
   }
 </script>
 

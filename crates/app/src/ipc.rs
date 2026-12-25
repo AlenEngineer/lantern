@@ -587,6 +587,8 @@ pub struct MatugenColors {
 pub struct AppSnapshot {
     pub mode: Mode,
     pub show_state: ShowState,
+    pub in_show: bool,
+    pub planned_show: bool,
     pub plan: Option<PlanDto>,
     pub queue: Vec<QueueItem>,
     pub spares: Vec<ResourceRef>,

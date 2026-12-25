@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
-    Action, Edit, Engine, Hit, Kind, Look, LookChange, Meets, Origin, Plan, PlanCommand, Resource,
-    Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowStore, SourceId, StageState, Step,
-    StepId, StepSound, TakenFrom, natural,
+    Action, Answer, Edit, Engine, Frames, Hit, Kind, Look, LookChange, Media, Meets, Moved, Origin,
+    Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowStore,
+    SourceId, StageState, Step, StepId, StepSound, TakenFrom, natural, timing,
 };
 use lantern_source_clock::{Clock, ClockSource};
 use lantern_source_text::TextSource;
@@ -40,7 +40,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Things lined up to play ahead of the plan, in order. One removal can
 /// be undone, until the next take.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Queue {
     items: Vec<(u64, Arc<Resource>)>,
     next_key: u64,
@@ -114,7 +114,7 @@ impl Queue {
 
 /// How covering the stage is done, by scope: the picture by the engine's
 /// blackout (which the show's log keeps), the sound here.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Cover {
     sound_covered: bool,
 }
@@ -149,8 +149,16 @@ impl Cover {
     }
 }
 
+/// How soon a second press must follow the first to close the dashboard
+/// while the projector is in use.
+const TWICE: Duration = Duration::from_secs(3);
+
+/// What a step's own time is counted for: the step, what is seen for it,
+/// and which of its slides or pages.
+type Seen = (StepId, Option<SceneId>, usize);
+
 /// What the operator does beside the engine.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Operator {
     mode: Mode,
     queue: Queue,
@@ -165,8 +173,10 @@ struct Operator {
     queued_scene: Option<SceneId>,
     /// The program fading out, and since when.
     fading: Option<(SceneId, Instant)>,
-    /// The step that is on, since when, and whether its time ran out.
-    step_since: Option<(StepId, Instant, bool)>,
+    /// What the step that goes on by itself shows, and since when.
+    seen_since: Option<(Seen, Instant)>,
+    /// When closing the dashboard was last asked for.
+    close_asked: Option<Instant>,
     /// The last second-of-day `tick()` refreshed for, so idle ticks don't
     /// rebuild and serialize snapshots when nothing has changed.
     last_tick_sec: Option<u32>,
@@ -198,25 +208,91 @@ impl Up {
     }
 }
 
-/// Loads `plan` at `path` into `engine` and `op`. A running no-plan show is
-/// ended first so an opened plan takes over (and a new empty plan from
-/// "Keep as a plan" receives its steps and saves to disk).
-fn load_plan_into(engine: &Engine, op: &mut Operator, plan: Plan, path: PathBuf) {
-    let was_no_plan_show = engine.show_id().is_some() && !engine.runs_a_plan();
-    if was_no_plan_show {
-        engine.end_show();
+/// No other plan opens over a running show of one: its place, and what it
+/// has reached, would go.
+fn refuse_over_a_plan(engine: &Engine) -> Reply {
+    match engine.runs_a_plan() {
+        true => Err("end the show to open another plan".to_string()),
+        false => Ok(()),
     }
+}
+
+/// Loads `plan` at `path` into `engine` and `op`. A show without a plan is
+/// ended first, saying what of it isn't kept ([`unkept`]), and in Show a
+/// show of the plan opened takes its place; what is on stage stays on.
+fn load_plan_into(
+    engine: &Engine,
+    op: &mut Operator,
+    plan: Plan,
+    path: PathBuf,
+    home: Option<&Path>,
+) -> Reply<Option<String>> {
+    refuse_over_a_plan(engine)?;
+    let left = unkept(engine, home);
+    engine.end_show();
     engine.load_plan(plan);
-    // Not when empty: any stage action ends a wait to pick up.
-    if engine.stage().preview.is_some() {
-        engine.clear_preview();
-    }
-    op.plan_file = Some(path.clone());
+    engine.clear_preview();
+    op.plan_file = Some(path);
     op.cued_step = None;
     op.queued_scene = None;
-    if was_no_plan_show && op.mode == Mode::Show && !engine.plan_is_empty() {
-        let _ = engine.start_show(Some(path));
+    if op.mode == Mode::Show
+        && let Err(err) = op.begin(engine)
+    {
+        op.mode = Mode::Plan;
+        return Err(err);
     }
+    Ok(left)
+}
+
+/// Keeps what the running show without a plan grew as a plan titled
+/// `name`, in `file` (the plan open: one with no steps yet, or the one it
+/// was kept as before) or else in a new file in `dir`. The show goes on,
+/// and the plan is the one open. Returns its file.
+fn keep_show(engine: &Engine, dir: &Path, file: Option<PathBuf>, name: &str) -> Reply<PathBuf> {
+    let grown = engine.show_copy().filter(|_| !engine.runs_a_plan());
+    let (Some(id), Some(mut plan)) = (engine.show_id(), grown) else {
+        return Err("no show without a plan is running".to_string());
+    };
+    if plan.is_empty() {
+        return Err("nothing was shown yet to keep".to_string());
+    }
+    let title = titled(name);
+    plan.title = title.to_string();
+    let path = match file {
+        Some(file) => file,
+        None => new_plan_file(dir, title)?,
+    };
+    plan.save(&path).map_err(|err| err.to_string())?;
+    let title = plan.title.clone();
+    engine
+        .apply_command(PlanCommand::SetTitle { title })
+        .map_err(|err| err.to_string())?;
+    engine
+        .answer_show(&id, Answer::Kept(path.clone()))
+        .map_err(|err| err.to_string())?;
+    engine.load_plan(plan);
+    Ok(path)
+}
+
+/// `name` as a plan's title.
+fn titled(name: &str) -> &str {
+    match name.trim() {
+        "" => "Untitled",
+        name => name,
+    }
+}
+
+/// A file no plan has yet in `dir`, named after `title`.
+fn new_plan_file(dir: &Path, title: &str) -> Reply<PathBuf> {
+    std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
+    let slug = slug(title);
+    Ok((1..)
+        .map(|n| match n {
+            1 => dir.join(format!("{slug}.json")),
+            n => dir.join(format!("{slug}-{n}.json")),
+        })
+        .find(|path| !path.exists())
+        .unwrap_or_else(|| dir.join("untitled.json")))
 }
 
 /// Whether the stage is off the plan: something shown on the fly, or a
@@ -270,8 +346,81 @@ impl Operator {
         }
     }
 
+    /// Refused while planning: nothing reaches the projector then.
+    fn in_show(&self) -> Reply {
+        match self.mode {
+            Mode::Show => Ok(()),
+            Mode::Plan => Err("nothing goes on the projector while planning".to_string()),
+        }
+    }
+
+    /// Goes to `mode`. Show always runs a show; Plan never does, so what is
+    /// edited there is the plan's file: going there ends the show, and says
+    /// what of it isn't kept ([`unkept`]).
+    fn set_mode(
+        &mut self,
+        engine: &Engine,
+        mode: Mode,
+        home: Option<&Path>,
+    ) -> Reply<Option<String>> {
+        let running = engine.show_id().is_some();
+        match mode {
+            Mode::Plan if running => return Ok(self.end_show(engine, home)),
+            Mode::Show if !running => self.begin(engine)?,
+            Mode::Plan | Mode::Show => {}
+        }
+        self.mode = mode;
+        Ok(None)
+    }
+
+    /// Starts a show of the plan open; one with no steps yet grows them as
+    /// things are shown, as a show without a plan does.
+    fn begin(&self, engine: &Engine) -> Reply {
+        let started = match &self.plan_file {
+            None if engine.plan_is_empty() => engine.start_show_without_plan(),
+            file => engine.start_show(file.clone()),
+        };
+        started.map(drop).map_err(|err| err.to_string())
+    }
+
+    /// The clicker's next, from a key or the phone: lifts the cover off the
+    /// picture, or turns to its next slide or page, or takes what comes up.
+    /// A show a crash cut short is picked up where it was first.
+    fn next(&mut self, engine: &Engine) -> Reply {
+        self.in_show()?;
+        if engine.waits_to_pick_up() {
+            engine.pick_up();
+            return Ok(());
+        }
+        if self.lift(engine) || engine.next_frame() {
+            return Ok(());
+        }
+        self.take(engine)
+    }
+
+    /// The clicker's back: lifts the cover, or turns back a slide or page,
+    /// or goes to the plan's step before.
+    fn prev(&mut self, engine: &Engine) -> Reply {
+        self.in_show()?;
+        if !self.lift(engine) && matches!(engine.prev(), Moved::Step(_)) {
+            self.queue.end_undo();
+            self.uncover(engine);
+        }
+        Ok(())
+    }
+
+    /// Goes straight to the step `id`.
+    fn go_to(&mut self, engine: &Engine, id: StepId) -> Reply {
+        self.in_show()?;
+        engine.go_to(id).map_err(|err| err.to_string())?;
+        self.queue.end_undo();
+        self.uncover(engine);
+        Ok(())
+    }
+
     /// The Take button: what [`Up`] says, then the cover lifted onto it.
     fn take(&mut self, engine: &Engine) -> Reply {
+        self.in_show()?;
         let stage = engine.stage();
         let up = self.up(engine, &stage);
         if matches!(up, Up::Nothing) {
@@ -340,11 +489,39 @@ impl Operator {
         Ok(())
     }
 
-    fn play_now(&mut self, engine: &Engine, resource: Arc<Resource>) {
+    fn play_now(&mut self, engine: &Engine, resource: Arc<Resource>) -> Reply {
+        self.in_show()?;
         self.cued_step = None;
         self.queue.end_undo();
         engine.show_now(resource);
         self.uncover(engine);
+        Ok(())
+    }
+
+    /// Covers or uncovers what the cover's scope says.
+    fn set_cover(&mut self, engine: &Engine, on: bool) -> Reply {
+        self.in_show()?;
+        if let Some(black) = self.cover.set(self.quick.cover_scope, on) {
+            engine.set_blackout(black);
+        }
+        Ok(())
+    }
+
+    fn toggle_cover(&mut self, engine: &Engine) -> Reply {
+        let blackout = engine.stage().blackout;
+        let covered = self.cover.covered(self.quick.cover_scope, blackout);
+        self.set_cover(engine, !covered)
+    }
+
+    /// Takes the cover off a picture it hides, and says whether it did.
+    fn lift(&mut self, engine: &Engine) -> bool {
+        let hidden = self
+            .cover
+            .hides(self.quick.cover_scope, engine.stage().blackout);
+        if hidden {
+            self.uncover(engine);
+        }
+        hidden
     }
 
     /// An explicit take is seen: the cover comes off what it put on.
@@ -368,8 +545,59 @@ impl Operator {
         self.quick = settings;
     }
 
-    /// What a show left on air, lined up, queued or covered goes with it.
-    fn end_show(&mut self, engine: &Engine) {
+    /// Whether the step on goes on by itself at `now`: what is seen for it
+    /// has had its share of the step's length, its slides or pages sharing
+    /// it. Counted anew from each of them, and not under a cover, on a
+    /// detour, or while the stage plays or fades something to its own end.
+    fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
+        let timed = |scene: &Scene| scene.timed().is_some();
+        let waits = stage.blackout
+            || stage.fading_out.is_some()
+            || stage.program.as_ref().is_some_and(timed)
+            || !engine.goes_on()
+            || detour(engine);
+        let step = engine.current_step().filter(|step| {
+            !waits
+                && matches!(step.action, Action::Show { .. } | Action::Blank)
+                && !plays_own_sound(engine, stage, step.id)
+        });
+        let Some(step) = step else {
+            self.seen_since = None;
+            return false;
+        };
+        let on = stage.picture().or(stage.program.as_ref());
+        let frames = on
+            .and_then(Scene::position)
+            .and_then(Frames::count)
+            .and_then(|count| u32::try_from(count.get()).ok())
+            .unwrap_or(1);
+        let each = timing::estimate(&step, None).length / frames;
+        let seen = (
+            step.id,
+            on.map(|scene| scene.id),
+            on.map_or(0, Scene::frame),
+        );
+        let since = self.seen_since.filter(|(was, _)| *was == seen);
+        let up = since.is_some_and(|(_, since)| now.duration_since(since) >= each);
+        if up || since.is_none() {
+            self.seen_since = Some((seen, now));
+        }
+        up
+    }
+
+    /// Whether the dashboard may close at `now`: while a show runs or the
+    /// stage is up, only when asked twice.
+    fn may_close(&mut self, engine: &Engine, now: Instant) -> bool {
+        let in_use = engine.show_id().is_some() || self.stage_window_open;
+        let asked = self.close_asked.replace(now);
+        !in_use || asked.is_some_and(|asked| now.duration_since(asked) <= TWICE)
+    }
+
+    /// Ends the show and goes to Plan: what it left on air, lined up,
+    /// queued or covered goes with it. Says what of it isn't kept in a plan
+    /// ([`unkept`]).
+    fn end_show(&mut self, engine: &Engine, home: Option<&Path>) -> Option<String> {
+        let left = unkept(engine, home);
         engine.end_show();
         engine.clear();
         engine.clear_preview();
@@ -381,7 +609,18 @@ impl Operator {
         self.cued_step = None;
         self.queue = Queue::default();
         self.queued_scene = None;
+        left
     }
+}
+
+/// Whether the step `id`'s own sound plays apart from what is seen: the
+/// step goes on when that ends, which the engine sees to.
+fn plays_own_sound(engine: &Engine, stage: &StageState, id: StepId) -> bool {
+    let failed = stage
+        .bed
+        .as_ref()
+        .is_some_and(|bed| matches!(bed.media, Media::Failed { .. }));
+    !failed && engine.plays_apart().is_some_and(|(_, owner)| owner == id)
 }
 
 /// The config and what comes of it.
@@ -480,7 +719,18 @@ impl AppState {
         let mut operator = Operator::default();
         match engine.unfinished_show() {
             Ok(Some(show)) => match engine.resume_show(show.id()) {
-                Ok(()) => operator.mode = Mode::Show,
+                Ok(()) => {
+                    operator.mode = Mode::Show;
+                    // The plan it runs, or was kept as, is open once it ends.
+                    let file = show
+                        .kept_into()
+                        .or_else(|| show.plan_ref()?.path.as_deref());
+                    if let Some(file) = file
+                        && engine.open_plan(file).is_ok()
+                    {
+                        operator.plan_file = Some(file.to_path_buf());
+                    }
+                }
                 Err(err) => source_problems.push(format!("the last service: {err}")),
             },
             Ok(None) => {
@@ -613,8 +863,22 @@ impl AppState {
         stage: &StageState,
     ) -> (AppSnapshot, StagePayload, lantern_remote::Snapshot) {
         let engine = &self.engine;
-        let op = lock(&self.operator);
-        let setup = lock(&self.setup);
+        // Copied, so that no lock is held while files are looked at below.
+        let op = lock(&self.operator).clone();
+        let (config, config_path, config_error, colors, remote_status, qr_svg) = {
+            let setup = lock(&self.setup);
+            let error = setup.loaded.error.clone().or_else(|| {
+                (!setup.source_problems.is_empty()).then(|| setup.source_problems.join("\n"))
+            });
+            (
+                setup.loaded.config.clone(),
+                setup.loaded.path.display().to_string(),
+                error,
+                setup.colors.clone(),
+                setup.remote_status.clone(),
+                setup.remote.as_ref().and_then(|r| r.qr_svg.clone()),
+            )
+        };
         let pages = |r: &Resource| {
             r.location
                 .as_path()
@@ -673,7 +937,7 @@ impl AppState {
             current.as_ref().map(|s| s.id),
             &timing,
             &listed,
-            &setup.loaded.config.stage,
+            &config.stage,
             self.dirs.home.as_deref(),
         );
 
@@ -697,13 +961,8 @@ impl AppState {
                 1 => Some("A step's file is missing".to_string()),
                 n => Some(format!("{n} steps' files are missing")),
             });
-        let config = &setup.loaded.config;
-        let config_error = setup.loaded.error.clone().or_else(|| {
-            (!setup.source_problems.is_empty()).then(|| setup.source_problems.join("\n"))
-        });
-
         let phone = lantern_remote::Snapshot {
-            colors: snapshot::phone_colors(setup.colors.as_ref()),
+            colors: snapshot::phone_colors(colors.as_ref()),
             mode: match op.mode {
                 Mode::Show => lantern_remote::Mode::Show,
                 Mode::Plan => lantern_remote::Mode::Plan,
@@ -715,7 +974,7 @@ impl AppState {
                 detail: step.estimate.map(snapshot::clock).unwrap_or_default(),
                 title: step.label,
             }),
-            blackout: stage.blackout,
+            blackout: covered,
             off_plan,
             bangs: engine
                 .searcher()
@@ -747,6 +1006,8 @@ impl AppState {
         let snapshot = AppSnapshot {
             mode: op.mode,
             show_state,
+            in_show: engine.show_id().is_some(),
+            planned_show: engine.runs_a_plan(),
             plan: has_plan.then_some(plan_dto),
             queue: op.queue.items(&listed),
             spares: plan.standby.iter().map(|r| self.listed(r)).collect(),
@@ -764,8 +1025,8 @@ impl AppState {
             undo_label,
             show_quick_settings: op.quick.clone(),
             stage_window_open: op.stage_window_open,
-            remote_status: setup.remote_status.clone(),
-            qr_svg: setup.remote.as_ref().and_then(|r| r.qr_svg.clone()),
+            remote_status,
+            qr_svg,
             preflight_warning,
             config_summary: ConfigSummary {
                 folder_count: config.folders.len(),
@@ -773,10 +1034,10 @@ impl AppState {
                 remote: config.remote,
                 youtube: config.youtube,
                 brave_configured: config.brave_api_key.is_some(),
-                path: setup.loaded.path.display().to_string(),
+                path: config_path,
                 error: config_error,
             },
-            matugen_colors: setup.colors.clone(),
+            matugen_colors: colors,
         };
         (snapshot, payload, phone)
     }
@@ -860,29 +1121,7 @@ impl AppState {
                 None
             }
         };
-        let current = self.engine.current_step();
-        let time_up = match (&current, op.step_since) {
-            (Some(step), Some((id, since, done))) if step.id == id => {
-                let up = !done
-                    && self.engine.goes_on()
-                    && stage.program.as_ref().is_none_or(|p| p.timed().is_none())
-                    && step
-                        .estimate
-                        .is_some_and(|length| since.elapsed() >= length);
-                if up {
-                    op.step_since = Some((id, since, true));
-                }
-                up
-            }
-            (Some(step), _) => {
-                op.step_since = Some((step.id, Instant::now(), false));
-                false
-            }
-            (None, _) => {
-                op.step_since = None;
-                false
-            }
-        };
+        let time_up = op.time_up(&self.engine, &stage, Instant::now());
         let in_show = self.engine.show_id().is_some();
         let prev_sec = op.last_tick_sec;
         let clock_moved = match prev_sec {
@@ -933,17 +1172,19 @@ impl AppState {
 
     // ----- Show ---------------------------------------------------------
 
-    pub fn set_mode(&self, mode: Mode) -> Reply {
-        if mode == Mode::Show && self.engine.show_id().is_none() {
-            let file = lock(&self.operator).plan_file.clone();
-            let started = match self.engine.plan_is_empty() {
-                true => self.engine.start_show_without_plan(),
-                false => self.engine.start_show(file),
-            };
-            started.map_err(|err| err.to_string())?;
-        }
-        lock(&self.operator).mode = mode;
-        Ok(())
+    /// Goes to `mode` ([`Operator::set_mode`]).
+    pub fn set_mode(&self, mode: Mode) -> Reply<Option<String>> {
+        lock(&self.operator).set_mode(&self.engine, mode, self.dirs.home.as_deref())
+    }
+
+    /// The clicker's next ([`Operator::next`]).
+    pub fn next(&self) -> Reply {
+        lock(&self.operator).next(&self.engine)
+    }
+
+    /// The clicker's back ([`Operator::prev`]).
+    pub fn prev(&self) -> Reply {
+        lock(&self.operator).prev(&self.engine)
     }
 
     /// The Take button ([`Up`]).
@@ -964,8 +1205,7 @@ impl AppState {
 
     pub fn play_now(&self, id: &str) -> Reply {
         let resource = self.resolve(id)?;
-        lock(&self.operator).play_now(&self.engine, resource);
-        Ok(())
+        lock(&self.operator).play_now(&self.engine, resource)
     }
 
     /// Back to the plan after a detour, or, after a crash, the service put
@@ -980,12 +1220,7 @@ impl AppState {
     }
 
     pub fn set_cover(&self, on: bool) -> Reply {
-        let mut op = lock(&self.operator);
-        let scope = op.quick.cover_scope;
-        if let Some(black) = op.cover.set(scope, on) {
-            self.engine.set_blackout(black);
-        }
-        Ok(())
+        lock(&self.operator).set_cover(&self.engine, on)
     }
 
     /// Planning, the last edit of the plan; in a show, the last queue
@@ -1009,10 +1244,16 @@ impl AppState {
 
     /// Ends the show, and says what of it isn't kept in a plan ([`unkept`]).
     pub fn end_show(&self) -> Reply<Option<String>> {
-        let mut op = lock(&self.operator);
-        let left = unkept(&self.engine, self.dirs.home.as_deref());
-        op.end_show(&self.engine);
-        Ok(left)
+        Ok(lock(&self.operator).end_show(&self.engine, self.dirs.home.as_deref()))
+    }
+
+    /// Keeps what the running show without a plan grew as a plan titled
+    /// `name` ([`keep_show`]); the show goes on.
+    pub fn keep_show_as_plan(&self, name: &str) -> Reply {
+        let file = lock(&self.operator).plan_file.clone();
+        let kept = keep_show(&self.engine, &self.dirs.plans(), file, name)?;
+        lock(&self.operator).plan_file = Some(kept);
+        Ok(())
     }
 
     pub fn go_frame(&self, frame: usize) -> Reply {
@@ -1108,31 +1349,35 @@ impl AppState {
         plans
     }
 
-    pub fn open_plan(&self, id: &str) -> Reply {
+    /// Opens the plan `id`, and says what of a show it ended isn't kept.
+    /// Refused while a show of a plan runs.
+    pub fn open_plan(&self, id: &str) -> Reply<Option<String>> {
         let path = self.plan_path(id)?;
         let plan = Plan::load(&path).map_err(|err| err.to_string())?;
-        self.load_plan(plan, path);
-        Ok(())
+        self.load_plan(plan, path)
     }
 
-    /// Opens `plan`, kept at `path`; its own folders are indexed if they
-    /// aren't already.
-    fn load_plan(&self, plan: Plan, path: PathBuf) {
+    /// Opens `plan`, kept at `path` ([`load_plan_into`]); its own folders
+    /// are indexed if they aren't already.
+    fn load_plan(&self, plan: Plan, path: PathBuf) -> Reply<Option<String>> {
         let before = self.engine.read_prepared(|plan| plan.folders.clone());
         let reindex = before != plan.folders;
         let mut op = lock(&self.operator);
-        load_plan_into(&self.engine, &mut op, plan, path);
+        let home = self.dirs.home.as_deref();
+        let left = load_plan_into(&self.engine, &mut op, plan, path, home)?;
         drop(op);
         if reindex {
             self.apply_sources();
         }
+        Ok(left)
     }
 
     /// A new plan named `name`, from the newest template of that name if
-    /// there is one, else empty, saved under a file name of its own.
-    pub fn new_plan(&self, name: &str) -> Reply {
-        let name = name.trim();
-        let name = if name.is_empty() { "Untitled" } else { name };
+    /// there is one, else empty, saved under a file name of its own, and
+    /// opened as [`open_plan`](Self::open_plan) opens one.
+    pub fn new_plan(&self, name: &str) -> Reply<Option<String>> {
+        refuse_over_a_plan(&self.engine)?;
+        let name = titled(name);
         let template = self
             .list_plans()
             .into_iter()
@@ -1142,19 +1387,9 @@ impl AppState {
             Some(template) => template.from_template(name),
             None => Plan::new(name),
         };
-        let dir = self.dirs.plans();
-        std::fs::create_dir_all(&dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-        let slug = slug(name);
-        let path = (1..)
-            .map(|n| match n {
-                1 => dir.join(format!("{slug}.json")),
-                n => dir.join(format!("{slug}-{n}.json")),
-            })
-            .find(|path| !path.exists())
-            .unwrap_or_else(|| dir.join("untitled.json"));
+        let path = new_plan_file(&self.dirs.plans(), name)?;
         plan.save(&path).map_err(|err| err.to_string())?;
-        self.load_plan(plan, path);
-        Ok(())
+        self.load_plan(plan, path)
     }
 
     fn plan_path(&self, id: &str) -> Reply<PathBuf> {
@@ -1712,6 +1947,17 @@ impl AppState {
         Ok(())
     }
 
+    /// Whether the dashboard may close now ([`Operator::may_close`]); when
+    /// not, it says what a second press does.
+    pub fn may_close(&self) -> bool {
+        let may = lock(&self.operator).may_close(&self.engine, Instant::now());
+        if !may {
+            let text = "Close again to quit: the projector is in use";
+            let _ = self.app.emit_to("dashboard", "notice", text);
+        }
+        may
+    }
+
     /// Called when the stage window is destroyed (including by the window
     /// manager), so the dashboard toggle stays accurate.
     pub fn stage_window_closed(&self) {
@@ -1936,31 +2182,17 @@ impl AppState {
         use lantern_remote::Command as C;
         log(format!("remote: {command:?}"));
         let engine = &self.engine;
+        let in_show = || lock(&self.operator).in_show();
         let done = match command {
-            C::Next => {
-                engine.next();
-                Ok(())
-            }
-            C::Prev => {
-                engine.prev();
-                Ok(())
-            }
-            C::PlayPause => {
+            C::Next => self.next(),
+            C::Prev => self.prev(),
+            C::PlayPause => in_show().map(|()| {
                 engine.toggle_playback();
-                Ok(())
-            }
-            C::Blackout => {
-                engine.toggle_blackout();
-                Ok(())
-            }
-            C::Clear => {
-                engine.clear();
-                Ok(())
-            }
-            C::Resume => self.return_to_plan(),
-            C::Go { step } => engine
-                .go_to(StepId::from_raw(step))
-                .map_err(|err| err.to_string()),
+            }),
+            C::Blackout => lock(&self.operator).toggle_cover(engine),
+            C::Clear => in_show().map(|()| engine.clear()),
+            C::Resume => in_show().and_then(|()| self.return_to_plan()),
+            C::Go { step } => lock(&self.operator).go_to(engine, StepId::from_raw(step)),
             C::Search { text, enter } => {
                 self.phone_search(text, enter);
                 Ok(())
@@ -2170,6 +2402,7 @@ fn unkept(engine: &Engine, home: Option<&Path>) -> Option<String> {
         return None;
     }
     let what = match show.grows() {
+        true if show.kept_into().is_some() => "What was shown since it was kept isn't in the plan",
         true => "What was shown isn't kept as a plan",
         false => "The changes made during the show aren't in the plan",
     };
@@ -2252,7 +2485,7 @@ fn slug(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lantern_engine::{Kind, Location, ResourceId};
+    use lantern_engine::{Kind, Location, MediaReport, ResourceId};
 
     fn item(n: u32) -> Arc<Resource> {
         let source = SourceId::new("test").unwrap();
@@ -2272,9 +2505,21 @@ mod tests {
         let steps = [1, 2, 3].map(|n| plan.show((*item(n)).clone()));
         engine.load_plan(plan);
         engine.start_show(None).unwrap();
-        let mut op = Operator::default();
+        let mut op = showing();
         op.take(&engine).unwrap();
         (engine, op, heading, steps)
+    }
+
+    fn showing() -> Operator {
+        Operator {
+            mode: Mode::Show,
+            ..Operator::default()
+        }
+    }
+
+    fn made(title: &str, kind: Kind, location: Location) -> Resource {
+        let source = SourceId::new("test").unwrap();
+        Resource::new(ResourceId::new(&source, title), title, kind, location)
     }
 
     fn on_air(engine: &Engine) -> Option<String> {
@@ -2343,7 +2588,7 @@ mod tests {
         op.cue_step(&engine, c).unwrap();
         op.queue.add(item(9));
         engine.set_blackout(true);
-        op.end_show(&engine);
+        assert_eq!(op.end_show(&engine, None), None);
         assert_eq!(op.cued_step, None);
         assert!(op.queue.front().is_none() && engine.stage().preview.is_none());
         assert_eq!(on_air(&engine), None, "the projector is emptied");
@@ -2452,48 +2697,176 @@ mod tests {
     }
 
     #[test]
-    fn opening_or_keeping_a_plan_during_a_no_plan_show_ends_the_old_show() {
+    fn plan_mode_ends_the_show_so_an_edit_there_is_the_plans_own() {
+        let (engine, mut op, _, [_, b, c]) = running();
+        let remove = |id| engine.apply_command(PlanCommand::RemoveSteps { ids: vec![id] });
+        remove(b).unwrap();
+        let left = op.set_mode(&engine, Mode::Plan, None).unwrap();
+        assert!(left.is_some_and(|said| said.contains("aren't in the plan")));
+        assert!(op.mode == Mode::Plan && engine.show_id().is_none());
+        assert!(!engine.plan_is_dirty(), "the show's edit was its copy's");
+        remove(c).unwrap();
+        assert!(engine.plan_is_dirty(), "an edit to save");
+    }
+
+    #[test]
+    fn a_plan_opens_over_a_show_without_one_but_never_over_a_running_one() {
         let engine = Engine::new();
+        let mut op = showing();
         engine.start_show_without_plan().unwrap();
-        let mut op = Operator {
-            mode: Mode::Show,
-            ..Operator::default()
+        engine.show_now(item(9));
+        let plan = |title: &str, steps: u32| {
+            let mut plan = Plan::new(title);
+            for n in 0..steps {
+                plan.show((*item(n)).clone());
+            }
+            plan
         };
-
-        let mut opened = Plan::new("Sunday");
-        opened.push(
-            "Opening",
-            Action::Show {
-                resource: (*item(1)).clone(),
-            },
-        );
-        load_plan_into(&engine, &mut op, opened, PathBuf::from("sunday.json"));
+        let mut open = |plan| load_plan_into(&engine, &mut op, plan, "p.json".into(), None);
+        let left = open(plan("New", 0)).unwrap();
+        assert!(left.is_some(), "what was shown is in no plan");
+        assert!(engine.show_id().is_some(), "Show always runs a show");
+        assert_eq!(open(plan("Sunday", 2)), Ok(None));
         assert!(engine.runs_a_plan());
-        assert_eq!(
-            engine.up_next().map(|s| s.label),
-            Some("Opening".to_string())
-        );
+        assert!(open(plan("Other", 1)).is_err());
+        assert_eq!(engine.read_prepared(|p| p.title.clone()), "Sunday");
+    }
 
-        engine.end_show();
+    #[test]
+    fn a_show_kept_as_a_plan_goes_on_and_kept_again_is_the_same_file() {
+        let dir = std::env::temp_dir().join(format!("lantern-keep-{}", std::process::id()));
+        let engine = Engine::new();
+        let keep = |file| keep_show(&engine, &dir, file, "Vigil");
+        assert!(keep(None).is_err(), "no show runs");
         engine.start_show_without_plan().unwrap();
-        load_plan_into(
-            &engine,
-            &mut op,
-            Plan::new("Kept"),
-            PathBuf::from("kept.json"),
+        assert!(keep(None).is_err(), "nothing shown yet");
+        let show = engine.show_id();
+        engine.show_now(item(1));
+        engine.show_now(item(2));
+        let file = keep(None).unwrap();
+        let steps = || Plan::load(&file).unwrap().steps().len();
+        assert_eq!(steps(), 2);
+        assert_eq!(engine.show_id(), show, "the same show");
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 2"));
+        assert_eq!(unkept(&engine, None), None);
+        engine.show_now(item(3));
+        assert!(unkept(&engine, None).is_some_and(|said| said.contains("since it was kept")));
+        assert_eq!(keep(Some(file.clone())).as_ref(), Ok(&file));
+        assert_eq!(steps(), 3);
+        engine.end_show();
+        assert_eq!(
+            engine.read_plan(|p| (p.title.clone(), p.steps().len())),
+            ("Vigil".to_string(), 3)
         );
-        assert!(engine.show_id().is_none());
-        engine
-            .apply_command(PlanCommand::InsertSteps {
-                steps: vec![Step::new(
-                    "Item 1",
-                    Action::Show {
-                        resource: (*item(1)).clone(),
-                    },
-                )],
-                at: 0,
-            })
-            .unwrap();
-        assert_eq!(engine.read_prepared(|p| p.steps().len()), 1);
+        engine.start_show(None).unwrap();
+        assert!(keep(None).is_err(), "it runs a plan");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn next_turns_every_slide_then_takes_the_cued_step_then_the_queue() {
+        let (engine, mut op, _, [_, _, c]) = running();
+        let hymn = made("Hymn", Kind::Text, Location::Inline("one\n\ntwo".into()));
+        op.play_now(&engine, Arc::new(hymn)).unwrap();
+        op.cue_step(&engine, c).unwrap();
+        op.queue.add(item(9));
+        let mut next = || {
+            op.next(&engine).unwrap();
+            let on = engine.stage().program.unwrap();
+            format!("{} {}", on.resource.title, on.frame())
+        };
+        let seen = [next(), next(), next()];
+        assert_eq!(seen, ["Hymn 1", "Song 3 0", "Song 9 0"]);
+
+        let notes = made("Notes", Kind::Document, Location::File("notes.pdf".into()));
+        op.play_now(&engine, Arc::new(notes)).unwrap();
+        op.set_cover(&engine, true).unwrap();
+        for (frame, what) in [(0, "lifts the cover"), (1, "a page not counted yet")] {
+            op.next(&engine).unwrap();
+            let stage = engine.stage();
+            assert!(!stage.blackout);
+            assert_eq!(stage.program.unwrap().frame(), frame, "{what}");
+        }
+    }
+
+    #[test]
+    fn the_cover_is_one_switch_by_its_scope_and_planning_reaches_no_projector() {
+        let (engine, mut op, _, [_, b, _]) = running();
+        for (scope, black) in [(CoverScope::Both, true), (CoverScope::Audio, false)] {
+            op.quick.cover_scope = scope;
+            op.toggle_cover(&engine).unwrap();
+            let blackout = engine.stage().blackout;
+            assert_eq!(blackout, black, "{scope:?}");
+            assert!(op.cover.covered(scope, blackout), "{scope:?}");
+            op.toggle_cover(&engine).unwrap();
+            assert!(!op.cover.covered(scope, engine.stage().blackout));
+        }
+        op.mode = Mode::Plan;
+        let refused = [
+            op.take(&engine),
+            op.next(&engine),
+            op.prev(&engine),
+            op.go_to(&engine, b),
+            op.set_cover(&engine, true),
+            op.play_now(&engine, item(9)),
+        ];
+        assert!(refused.iter().all(Result::is_err), "{refused:?}");
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 1"));
+    }
+
+    #[test]
+    fn a_step_goes_on_by_itself_page_by_page_and_round_a_loop_of_one() {
+        let engine = Engine::new();
+        let mut plan = Plan::new("t");
+        let round = Action::Section {
+            budget: None,
+            auto_advance: true,
+            loop_mode: SectionLoop::Forever,
+            shuffle: false,
+        };
+        plan.push("Before", round);
+        let notes = plan.show(made(
+            "Notes",
+            Kind::Document,
+            Location::File("n.pdf".into()),
+        ));
+        let step = plan.steps().iter().find(|s| s.id == notes).unwrap();
+        // No length of its own: its guess, shared among its pages.
+        let page = timing::estimate(step, None).length / 3;
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let mut op = showing();
+        op.take(&engine).unwrap();
+        let first = engine.stage().program.unwrap().id;
+        let count = std::num::NonZeroUsize::new(3).unwrap();
+        engine.report(first, MediaReport::Frames(count));
+
+        let mut now = Instant::now();
+        op.set_cover(&engine, true).unwrap();
+        for _ in 0..2 {
+            assert!(!op.time_up(&engine, &engine.stage(), now), "covered");
+            now += page;
+        }
+        op.set_cover(&engine, false).unwrap();
+        let turned = [(); 3].map(|()| {
+            assert!(!op.time_up(&engine, &engine.stage(), now));
+            now += page;
+            assert!(op.time_up(&engine, &engine.stage(), now));
+            engine.go_on_by_itself();
+            engine.stage().program.unwrap().frame()
+        });
+        assert_eq!(turned, [1, 2, 0]);
+        assert_ne!(engine.stage().program.unwrap().id, first, "round again");
+    }
+
+    #[test]
+    fn closing_the_dashboard_with_the_projector_in_use_takes_two_presses() {
+        let (engine, mut op, ..) = running();
+        let now = Instant::now();
+        let late = now + TWICE * 2;
+        let asked = [now, late, late + TWICE].map(|at| op.may_close(&engine, at));
+        assert_eq!(asked, [false, false, true]);
+        op.end_show(&engine, None);
+        assert!(op.may_close(&engine, late + TWICE * 9));
     }
 }

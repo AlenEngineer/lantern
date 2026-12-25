@@ -66,7 +66,7 @@ export function slidesOf(text: string): string[] {
 
 /** A show is on: the look of the whole plan stays as it is. */
 export function showRunning(s: AppSnapshot): boolean {
-  return s.showState !== 'no_plan' && s.showState !== 'ready';
+  return s.inShow;
 }
 
 /** `m:ss` for seconds; `h:mm:ss` past an hour. */

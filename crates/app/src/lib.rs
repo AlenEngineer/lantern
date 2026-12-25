@@ -37,25 +37,28 @@ pub fn run() {
             app.state::<AppState>().start();
             Ok(())
         })
-        .on_window_event(|window, event| {
-            // The stage window may still be open: closing the dashboard
-            // ends the app either way. If the stage window itself is closed
-            // externally, keep the dashboard's toggle in sync.
-            if matches!(event, WindowEvent::Destroyed) {
-                match window.label() {
-                    "dashboard" => window.app_handle().exit(0),
-                    "stage" => window
-                        .app_handle()
-                        .state::<AppState>()
-                        .stage_window_closed(),
-                    _ => {}
+        .on_window_event(|window, event| match (window.label(), event) {
+            ("dashboard", WindowEvent::CloseRequested { api, .. }) => {
+                if !window.app_handle().state::<AppState>().may_close() {
+                    api.prevent_close();
                 }
             }
+            // The stage window may still be open: closing the dashboard
+            // ends the app either way.
+            ("dashboard", WindowEvent::Destroyed) => window.app_handle().exit(0),
+            // Closed from outside: the dashboard's toggle follows.
+            ("stage", WindowEvent::Destroyed) => window
+                .app_handle()
+                .state::<AppState>()
+                .stage_window_closed(),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
             commands::get_stage,
             commands::set_mode,
+            commands::next,
+            commands::prev,
             commands::take,
             commands::cue_step,
             commands::cue_resource,
@@ -64,6 +67,7 @@ pub fn run() {
             commands::set_cover,
             commands::undo,
             commands::end_show,
+            commands::keep_show_as_plan,
             commands::go_frame,
             commands::media_control,
             commands::report_media,

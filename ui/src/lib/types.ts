@@ -362,6 +362,11 @@ export interface MatugenColors {
 export interface AppSnapshot {
   mode: Mode;
   showState: ShowState;
+  /** A show runs, begun or not: it always does in Show, never in Plan. */
+  inShow: boolean;
+  /** The show runs a plan made before it, so no other opens over it; one
+   * without grows a step for each thing shown. */
+  plannedShow: boolean;
   plan: PlanDto | null;
   queue: QueueItem[];
   spares: ResourceRef[];
@@ -515,4 +520,6 @@ export interface Events {
   'media-tick': MediaTick;
   stage: StagePayload;
   search: SearchResponse;
+  /** Something the app says by itself, for a moment. */
+  notice: string;
 }
