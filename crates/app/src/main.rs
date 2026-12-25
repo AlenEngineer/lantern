@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::ffi::OsString;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -42,19 +43,35 @@ fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Ask, OsString>
     Ok(ask)
 }
 
+/// Prints `text` and a newline. A reader that closed the pipe early, as in
+/// `lantern --help | head -1`, has what it wanted: only another failure to
+/// write is one.
+fn print(text: &str) -> ExitCode {
+    let mut out = io::stdout().lock();
+    match writeln!(out, "{text}").and_then(|()| out.flush()) {
+        Err(err) if err.kind() != io::ErrorKind::BrokenPipe => {
+            eprintln!("lantern: can't write to the output: {err}");
+            ExitCode::FAILURE
+        }
+        _ => ExitCode::SUCCESS,
+    }
+}
+
 /// Reads the arguments before anything else: only a plain `lantern` may
 /// reach the config, the data folder or the desktop.
 fn main() -> ExitCode {
     match parse_args(std::env::args_os().skip(1)) {
-        Ok(Ask::Run) => lantern_app::run(),
-        Ok(Ask::Help) => println!("{USAGE}"),
-        Ok(Ask::Version) => println!("lantern {}", env!("CARGO_PKG_VERSION")),
+        Ok(Ask::Run) => {
+            lantern_app::run();
+            ExitCode::SUCCESS
+        }
+        Ok(Ask::Help) => print(USAGE),
+        Ok(Ask::Version) => print(concat!("lantern ", env!("CARGO_PKG_VERSION"))),
         Err(arg) => {
             eprintln!("lantern: unknown argument `{}`, try --help", arg.display());
-            return ExitCode::from(2);
+            ExitCode::from(2)
         }
     }
-    ExitCode::SUCCESS
 }
 
 #[cfg(test)]

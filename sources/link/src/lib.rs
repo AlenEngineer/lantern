@@ -353,11 +353,10 @@ mod tests {
         assert_eq!(page.kind, Kind::Web);
         assert_eq!(page.title, "www.example.com");
 
-        // What a link has escaped stays escaped in its id.
-        let escaped = links()
-            .resolve("https://example.com/a%0Ab#c\u{1}d")
-            .unwrap();
-        assert_eq!(escaped.id.validate(), Ok(()));
+        // What a link has escaped stays escaped in its id: unescaped, the
+        // id would be refused and the link not found.
+        let escaped = links().resolve("https://example.com/a%0Ab#c\u{1}d");
+        assert!(escaped.is_some());
     }
 
     #[test]

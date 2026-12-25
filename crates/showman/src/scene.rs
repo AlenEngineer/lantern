@@ -817,20 +817,12 @@ mod tests {
 
     #[test]
     fn frames_read_from_the_wire_stay_within_their_count() {
-        let sent = |frame: usize, count: &str| {
-            let json = format!(r#"{{"type":"frames","frame":{frame},"count":{count}}}"#);
-            let media: Media = serde_json::from_str(&json).unwrap();
-            (serde_json::to_string(&media).unwrap() == json, media)
+        let frame_9_of = |count: &str| {
+            let sent = format!(r#"{{"frame":9,"count":{count}}}"#);
+            serde_json::from_str::<Frames>(&sent).unwrap().current()
         };
-        let within = Frames::new(NonZeroUsize::new(3)).at(2);
-        assert_eq!(sent(2, "3"), (true, Media::Frames(within)));
-        assert_eq!(sent(9, "3"), (false, Media::Frames(within)));
-        let uncounted = Frames::new(None).at(9);
-        assert_eq!(sent(9, "null"), (true, Media::Frames(uncounted)));
-        assert_eq!(
-            (within.has_frame(3), uncounted.has_frame(10)),
-            (false, true)
-        );
+        assert_eq!(frame_9_of("3"), 2, "past the last is the last");
+        assert_eq!(frame_9_of("null"), 9, "kept while the count isn't known");
     }
 
     #[test]

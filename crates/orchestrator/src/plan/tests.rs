@@ -287,31 +287,115 @@ fn a_plan_is_saved_whole_and_reads_back_as_it_was() {
     assert_eq!(Plan::load(&path).unwrap(), plan);
 }
 
+/// Plans as each older version saved them, and how each reads now: a section
+/// as `[name loop]`, with whether it is shuffled and goes on by itself, and
+/// a step that goes on by its own say with a `>`.
 #[test]
-fn an_older_plan_reads_without_what_this_version_no_longer_keeps() {
-    let older = r#"{
-        "title": "Old",
-        "steps": [
-            {"id": 4, "label": "Music", "action": {"type": "section", "depth": 1, "last": 5, "color": 2}},
-            {"id": 5, "label": "Song", "action": {"type": "note"}, "notes": "Slowly",
-             "flow": {"repeat": {"times": 2}}, "filled": true}
-        ],
-        "next_id": 1,
-        "spans": [{"id": 0, "over": {"section": 4}, "flow": {"shuffle": true}}],
-        "notes": [{"id": 0, "text": "Lights", "on": [{"step": 5}]}],
-        "flow": {"joined": true}
-    }"#;
-    let plan = Plan::from_json(older).unwrap();
-    assert_eq!(labels(&plan), ["Music", "Song"]);
-    assert_eq!(plan.steps()[1].notes, "Slowly");
-    assert_eq!(plan.schema_version(), CURRENT_SCHEMA_VERSION);
-    let mut grown = plan.clone();
-    assert_eq!(
-        grown.push("New", Action::Note),
-        StepId(6),
-        "no id is used again"
-    );
+fn a_plan_saved_before_version_3_keeps_its_loops_orders_and_joins() {
+    let cases = [
+        // Version 2: spans. Kids ended before Offering, and Word held Deep,
+        // so no section now holds just what their loops went round.
+        (
+            r#"{"schema_version": 2, "title": "Spans", "steps": [
+                {"id": 0, "label": "Before", "action": {"type": "section"}},
+                {"id": 1, "label": "Notices", "action": {"type": "blank"}},
+                {"id": 2, "label": "Clock", "action": {"type": "blank"}},
+                {"id": 3, "label": "Music", "action": {"type": "section", "budget": 900}},
+                {"id": 4, "label": "Song", "action": {"type": "blank"}},
+                {"id": 5, "label": "Hymn", "action": {"type": "blank"}},
+                {"id": 6, "label": "Psalm", "action": {"type": "blank"}},
+                {"id": 7, "label": "Kids", "action": {"type": "section", "last": 8}},
+                {"id": 8, "label": "Story", "action": {"type": "blank"}},
+                {"id": 9, "label": "Offering", "action": {"type": "blank"}},
+                {"id": 10, "label": "Word", "action": {"type": "section"}},
+                {"id": 11, "label": "Reading", "action": {"type": "blank"}},
+                {"id": 12, "label": "Deep", "action": {"type": "section", "depth": 1}},
+                {"id": 13, "label": "Sermon", "action": {"type": "blank"}}],
+              "spans": [
+                {"id": 0, "over": {"section": 0},
+                 "flow": {"repeat": {"until": "10:30"}, "ends": "sharp", "joined": true}},
+                {"id": 1, "over": {"steps": {"first": 4, "last": 6}},
+                 "flow": {"repeat": {"times": 3}, "shuffle": true}},
+                {"id": 2, "over": {"steps": {"first": 4, "last": 5}}, "flow": {"joined": true}},
+                {"id": 3, "over": {"section": 7}, "flow": {"repeat": "forever"}},
+                {"id": 4, "over": {"section": 10}, "flow": {"repeat": "forever"}}]}"#,
+            "[Before Forever auto] Notices Clock [Music Count(3) shuffled] Song> Hymn Psalm \
+             [Kids Once] Story Offering [Word Once] Reading [Deep Once] Sermon",
+        ),
+        // The plan's own flow, which its one section says now.
+        (
+            r#"{"schema_version": 2, "title": "Loop", "steps": [
+                {"id": 0, "label": "Notices", "action": {"type": "section"}},
+                {"id": 1, "label": "A", "action": {"type": "blank"}},
+                {"id": 2, "label": "B", "action": {"type": "blank"}}],
+              "flow": {"repeat": "forever", "joined": true}}"#,
+            "[Notices Forever auto] A B",
+        ),
+        // Before joins: the step, else its section, else the plan says.
+        (
+            r#"{"title": "Advance", "advance": true, "steps": [
+                {"id": 0, "label": "Music", "action": {"type": "section"}},
+                {"id": 1, "label": "Welcome", "action": {"type": "blank"}},
+                {"id": 2, "label": "Song", "action": {"type": "blank"}, "advance": false},
+                {"id": 3, "label": "Word", "action": {"type": "section"}, "advance": false},
+                {"id": 4, "label": "Video", "action": {"type": "blank"}, "advance": true},
+                {"id": 5, "label": "Sermon", "action": {"type": "blank"}},
+                {"id": 6, "label": "Farewell", "action": {"type": "section"}},
+                {"id": 7, "label": "Thanks", "action": {"type": "blank"}},
+                {"id": 8, "label": "Later", "action": {"type": "section"}}],
+              "spans": [
+                {"id": 0, "over": {"section": 6}, "flow": {"repeat": "forever"}},
+                {"id": 1, "over": {"section": 8}, "flow": {"repeat": {"times": 2}}}]}"#,
+            "[Music Once] Welcome> Song [Word Once] Video> Sermon \
+             [Farewell Forever auto] Thanks [Later Count(2) auto]",
+        ),
+        // Before spans: a section's own flow, and a loop drawn round some
+        // steps as a section with no name, which is no row now.
+        (
+            r#"{"title": "Flows", "steps": [
+                {"id": 0, "label": "Music", "action": {"type": "section"}},
+                {"id": 9, "label": "", "action": {"type": "section", "depth": 1, "through": 2},
+                 "flow": {"repeat": {"times": 2}}},
+                {"id": 1, "label": "A", "action": {"type": "blank"}},
+                {"id": 2, "label": "B", "action": {"type": "blank"}},
+                {"id": 3, "label": "Sermon", "action": {"type": "section"},
+                 "flow": {"shuffle": true}},
+                {"id": 8, "label": "", "action": {"type": "section", "depth": 1, "through": 4},
+                 "flow": {"repeat": "forever"}},
+                {"id": 4, "label": "C", "action": {"type": "blank"}},
+                {"id": 5, "label": "D", "action": {"type": "blank"}}]}"#,
+            "[Music Count(2)] A B [Sermon Once shuffled] C D",
+        ),
+    ];
+    for (saved, want) in cases {
+        let plan = Plan::from_json(saved).unwrap();
+        let rows: Vec<String> = plan
+            .steps()
+            .iter()
+            .map(|step| match step.action {
+                Action::Section {
+                    auto_advance,
+                    loop_mode,
+                    shuffle,
+                    ..
+                } => {
+                    let shuffled = if shuffle { " shuffled" } else { "" };
+                    let auto = if auto_advance { " auto" } else { "" };
+                    format!("[{} {loop_mode:?}{shuffled}{auto}]", step.label)
+                }
+                _ => format!("{}{}", step.label, if step.goes_on { ">" } else { "" }),
+            })
+            .collect();
+        assert_eq!(rows.join(" "), want);
+        assert_eq!(plan.schema_version(), CURRENT_SCHEMA_VERSION);
+        assert_eq!(Plan::from_json(&plan.to_json()).unwrap(), plan);
+        let new = plan.clone().push("New", Action::Note);
+        assert!(plan.get(new).is_none(), "no id is used again");
+    }
+}
 
+#[test]
+fn a_plan_in_a_version_this_one_does_not_read_is_refused() {
     for version in [0, u64::from(CURRENT_SCHEMA_VERSION) + 1] {
         let json = format!(r#"{{"schema_version": {version}, "title": "x", "steps": []}}"#);
         assert!(
