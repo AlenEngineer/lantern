@@ -18,6 +18,13 @@
 #
 # The version is a choice: before 1.0, a minor version for anything added
 # or changed, a patch for fixes alone.
+#
+# Needs bash 4.4 or later: an older one takes the empty root_args of a release
+# without --urgent for an unset variable under `set -u`. macOS comes with 3.2.
+if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 404)); then
+    echo "$0 needs bash 4.4 or later; this is $BASH_VERSION" >&2
+    exit 1
+fi
 set -euo pipefail
 
 usage="usage: $0 X.Y.Z [--urgent REASON]"

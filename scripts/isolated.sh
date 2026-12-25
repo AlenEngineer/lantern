@@ -53,6 +53,8 @@
 # Then the sway and the sink go, and so does the run folder unless --keep is
 # given or something failed: then it stays, and its path is printed. Exits
 # with the command's status, or 3 if the proof failed.
+#
+# Needs GNU coreutils 8.31 or later, for `env --default-signal`.
 set -euo pipefail
 
 usage() {
@@ -81,6 +83,14 @@ while [[ $# -gt 0 && $1 != -- ]]; do
 done
 [[ $# -ge 2 && $display =~ ^(headless|none)$ ]] || usage
 shift
+
+# Asked of env itself, before anything is made: a version number says nothing
+# about an env that isn't GNU's.
+if ! env --default-signal=INT,QUIT true 2>/dev/null; then
+    echo "isolated: needs GNU coreutils 8.31 or later, for \`env --default-signal\`;" \
+        "this env is: $(env --version 2>/dev/null | head -n 1 || true)" >&2
+    exit 1
+fi
 
 runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 cache=${XDG_CACHE_HOME:-$HOME/.cache}

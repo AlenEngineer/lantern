@@ -11,10 +11,19 @@
 # A pattern matches as bash's [[ == ]] does: * matches any characters, / too.
 # It reads the paths as text and never opens them, so it is safe to run on the
 # file list of a PR whose code isn't trusted.
+#
+# Needs bash 4.0 or later, for mapfile. macOS comes with 3.2.
+if ((BASH_VERSINFO[0] < 4)); then
+    echo "$0 needs bash 4.0 or later; this is $BASH_VERSION" >&2
+    exit 1
+fi
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 mapfile -t paths
+# No paths, no areas. Before bash 4.4 the loop below would also take the empty
+# array for an unset variable.
+((${#paths[@]})) || exit 0
 
 while IFS='|' read -r name _ _ _ patterns; do
     [[ $name == area:* ]] || continue

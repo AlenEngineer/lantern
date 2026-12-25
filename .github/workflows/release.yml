@@ -39,7 +39,7 @@ jobs:
     if: needs.plan.outputs.release == 'true'
     uses: ./.github/workflows/ci.yml
 
-  # lantern.exe with GStreamer and poppler beside it, zipped
+  # lantern.exe with poppler's pdftoppm beside it, zipped
   # (scripts/windows/package.ps1).
   windows:
     needs: [plan, ci]
@@ -49,6 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/windows-deps
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -69,14 +71,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/linux-deps
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p lantern-app -p lantern-web
+      - run: cargo build --release -p lantern-app
       - name: Package
         run: |
           name=lantern-$VERSION-x86_64-linux
           mkdir "$name"
-          cp target/release/lantern target/release/lantern-web README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE crates/app/fonts/Inter-LICENSE.txt "$name"/
+          cp target/release/lantern README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE ui/src/lib/fonts/Inter-LICENSE.txt "$name"/
           tar -czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
       - name: Release notes from the CHANGELOG
