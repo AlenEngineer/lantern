@@ -2,9 +2,9 @@
 
 What's planned next, split by where the work lives: the **core** (the
 `lantern-*` crates: resources, plans, the stage model, the engine), which
-any front end can use, and the **app** (the iced dashboard and stage
-window). Each item says what it needs from each side. What is done is in
-the [changelog](../CHANGELOG.md).
+any front end can use, and the **app** (the Tauri and Svelte 5 dashboard
+and stage window). Each item says what it needs from each side. What is
+done is in the [changelog](../CHANGELOG.md).
 
 ## Root causes
 
@@ -76,14 +76,9 @@ optional overlays (a lower third with the reference or song title, a logo).
 
 - **Ready check:** reading every PDF ahead is still to do.
 
-Left over from the Plan mode rebuild, against its mockup
-(`.audit/plan-mode-rebuild/mockup-render.png`, from
-`.audit/plan-mode-rebuild/mockup.html`), checked with
-`scripts/e2e/gaps.script`:
-
-- Still unlike the mockup: a step's second line says only its kind
-  ("text") where the mockup has where it is from and how many slides
-  ("himnario · Himno 2 · 4 slides").
+- **A step's second line** says only its kind ("text"). It should say where
+  the step is from and how many slides it has ("himnario · Himno 2 · 4
+  slides"). Left over from the Plan mode rebuild.
 
 ## Outputs and sources
 

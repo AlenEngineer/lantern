@@ -50,13 +50,13 @@ the talk about them, live in `type:feature` issues.
 ## In this repo
 
 - Skills (`.claude/skills/`): `file-finding` (one issue per finding, or a comment on its
-  duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue) and
-  `root-causes` (five whys over the `needs-5whys` issues, filing `type:root` issues) are the ones
-  to follow here, with the global `whats-next` (where the tracked work stands, and what to do
-  next). Claude Code runs a personal skill before a project skill of the same name, so
-  the global skills of these names read the repo's copy first; an older global copy that
-  doesn't, read the repo's by hand. `run-lantern` (run the app off the desktop, and prove it) is
-  Lantern's alone. The `ship` skill is the global one.
+  duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue),
+  `root-causes` (five whys over the `needs-5whys` issues, filing `type:root` issues), `ship`
+  (CONTRIBUTING's merge steps, from a finished branch to merged) and `whats-next` (where the
+  tracked work stands, and what to do next) are the ones to follow here. Claude Code runs a
+  personal skill before a project skill of the same name, so the global skills of these names
+  read the repo's copy first; an older global copy that doesn't, read the repo's by hand.
+  `run-lantern` (run the app off the desktop, and prove it) is Lantern's alone.
 - Agents (`.claude/agents/`): `design-reviewer`, the design review of CONTRIBUTING's step 6.
 - Antigravity reads the same skills through `.agents/skills.json`, and the agents through
   `.agents/agents/`, a copy that `scripts/antigravity-agents.sh` writes and CI checks: edit
