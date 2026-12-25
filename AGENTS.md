@@ -34,9 +34,14 @@ order, and say what each place said:
 5. [docs/DESIGN.md](docs/DESIGN.md): how the screens look.
 6. [docs/GUIDE.md](docs/GUIDE.md): how the app behaves, as promised to operators.
 7. [CHANGELOG.md](CHANGELOG.md): what shipped when.
-8. `git log -S "<text>"` and `git blame`: when and why the code became what it is.
+8. `git log -S "<text>"`, `git log -L` and `git blame`: when and why the code became what it
+   is. Each merged commit's **Decided** section holds the choices its PR made and why.
 9. `type:root` issues, open and closed: the structural causes already known
    (`gh issue list --state all --label type:root`).
+
+Together these are the **decision record**. Each decision says who made it: the owner (their
+words, or a link to where they said it) or an agent (the run or PR it came from). An agent may
+question an agent's decision; an owner's decision changes only when the owner says so.
 
 A new idea goes through these, in this order, before it is proposed, and is then filed with the
 feature form. The `propose-idea` skill does both. GitHub Discussions are off here: ideas, and
@@ -45,13 +50,13 @@ the talk about them, live in `type:feature` issues.
 ## In this repo
 
 - Skills (`.claude/skills/`): `file-finding` (one issue per finding, or a comment on its
-  duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue) and
-  `root-causes` (five whys over the `needs-5whys` issues, filing `type:root` issues) are the ones
-  to follow here, with the global `whats-next` (where the tracked work stands, and what to do
-  next). Claude Code runs a personal skill before a project skill of the same name, so
-  the global skills of these names read the repo's copy first; an older global copy that
-  doesn't, read the repo's by hand. `run-lantern` (run the app off the desktop, and prove it) is
-  Lantern's alone. The `ship` skill is the global one.
+  duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue),
+  `root-causes` (five whys over the `needs-5whys` issues, filing `type:root` issues), `ship`
+  (CONTRIBUTING's merge steps, from a finished branch to merged) and `whats-next` (where the
+  tracked work stands, and what to do next) are the ones to follow here. Claude Code runs a
+  personal skill before a project skill of the same name, so the global skills of these names
+  read the repo's copy first; an older global copy that doesn't, read the repo's by hand.
+  `run-lantern` (run the app off the desktop, and prove it) is Lantern's alone.
 - Agents (`.claude/agents/`): `design-reviewer`, the design review of CONTRIBUTING's step 6.
 - Antigravity reads the same skills through `.agents/skills.json`, and the agents through
   `.agents/agents/`, a copy that `scripts/antigravity-agents.sh` writes and CI checks: edit

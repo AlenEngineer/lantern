@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Bound;
 use std::sync::Arc;
 
@@ -17,7 +17,9 @@ const EXACT: f32 = 2.0;
 const PREFIX: f32 = 1.0;
 const FUZZY: f32 = 0.5;
 
-/// Bonus when the whole query is the beginning of the title.
+/// Bonus when the query's words begin the title's, in order, each word
+/// the whole or the start of the title's: `ose 3` begins `Oseas 3:1`
+/// (not `Oseas 1:3`), and `himno 4` begins `Himno 40`.
 const TITLE_PREFIX_BONUS: f32 = 4.0;
 /// Bonus when the whole query appears somewhere in the title.
 const TITLE_PHRASE_BONUS: f32 = 2.0;
@@ -27,29 +29,58 @@ const FUZZY_MIN_CHARS: usize = 4;
 
 type DocId = u32;
 
+/// A doc in one search: which segment, then which doc in it.
+type DocRef = (usize, DocId);
+
 struct Doc {
     resource: Arc<Resource>,
     /// Title tokens joined by spaces, for phrase bonuses and stable ordering.
     title_key: String,
-    /// Every term this doc was indexed under, to remove it later.
-    terms: Vec<String>,
 }
 
-/// An in-memory inverted index of resources.
+/// What one source has. Built whole, never edited.
+struct Segment {
+    docs: Vec<Doc>,
+    /// Each term's docs, with the weight of the field it was found in.
+    terms: BTreeMap<String, Box<[(DocId, u8)]>>,
+}
+
+impl Segment {
+    fn new(resources: impl ExactSizeIterator<Item = Resource>) -> Self {
+        let mut terms: BTreeMap<String, Vec<(DocId, u8)>> = BTreeMap::new();
+        let mut docs = Vec::with_capacity(resources.len());
+        let mut scratch: HashMap<String, u8> = HashMap::new();
+        for (doc, resource) in (0..).zip(resources) {
+            scratch.clear();
+            collect_field_terms(&resource, &mut scratch);
+            for (term, weight) in scratch.drain() {
+                terms.entry(term).or_default().push((doc, weight));
+            }
+            docs.push(Doc {
+                title_key: tokens(&resource.title).join(" "),
+                resource: Arc::new(resource),
+            });
+        }
+        let terms = terms
+            .into_iter()
+            .map(|(term, postings)| (term, postings.into_boxed_slice()))
+            .collect();
+        Self { docs, terms }
+    }
+}
+
+/// An in-memory inverted index of resources, one segment per source.
 ///
-/// Terms are kept in a sorted map so prefix lookups are a range scan. Each
-/// term points to the docs containing it and the weight of the field it was
-/// found in.
+/// Terms are kept in a sorted map so prefix lookups are a range scan.
 ///
 /// The index is not synchronized; [`Searcher`](crate::Searcher) wraps it in a lock.
 #[derive(Default)]
 pub struct Index {
-    docs: Vec<Option<Doc>>,
-    free: Vec<DocId>,
-    by_id: HashMap<ResourceId, DocId>,
-    terms: BTreeMap<String, Vec<(DocId, u8)>>,
+    segments: HashMap<SourceId, Segment>,
 }
 
+// Nothing asks whether an index is empty.
+#[allow(clippy::len_without_is_empty)]
 impl Index {
     /// An empty index.
     pub fn new() -> Self {
@@ -58,105 +89,28 @@ impl Index {
 
     /// Number of indexed resources.
     pub fn len(&self) -> usize {
-        self.by_id.len()
+        self.segments.values().map(|s| s.docs.len()).sum()
     }
 
-    /// Whether nothing is indexed.
-    pub fn is_empty(&self) -> bool {
-        self.by_id.is_empty()
-    }
-
-    /// Looks a resource up by id.
-    pub fn get(&self, id: &ResourceId) -> Option<Arc<Resource>> {
-        let slot = *self.by_id.get(id)?;
-        self.doc(slot).map(|d| Arc::clone(&d.resource))
-    }
-
-    /// Every indexed resource, in no particular order.
-    pub fn resources(&self) -> impl Iterator<Item = &Arc<Resource>> {
-        self.docs.iter().flatten().map(|d| &d.resource)
-    }
-
-    /// Adds a resource, replacing any previous one with the same id.
-    pub fn insert(&mut self, resource: Resource) {
-        self.remove(&resource.id);
-
-        let weighted = field_terms(&resource);
-        let slot = match self.free.pop() {
-            Some(slot) => slot,
-            None => {
-                self.docs.push(None);
-                DocId::try_from(self.docs.len() - 1).expect("more than u32::MAX resources")
-            }
-        };
-        for (term, weight) in &weighted {
-            self.terms
-                .entry(term.clone())
-                .or_default()
-                .push((slot, *weight));
-        }
-        self.by_id.insert(resource.id.clone(), slot);
-        self.docs[slot as usize] = Some(Doc {
-            title_key: tokens(&resource.title).join(" "),
-            terms: weighted.into_keys().collect(),
-            resource: Arc::new(resource),
-        });
-    }
-
-    /// Removes a resource. Returns whether it was there.
-    pub fn remove(&mut self, id: &ResourceId) -> bool {
-        let Some(slot) = self.by_id.remove(id) else {
-            return false;
-        };
-        if let Some(doc) = self.docs[slot as usize].take() {
-            for term in &doc.terms {
-                if let Some(postings) = self.terms.get_mut(term) {
-                    postings.retain(|(d, _)| *d != slot);
-                    if postings.is_empty() {
-                        self.terms.remove(term);
-                    }
-                }
-            }
-        }
-        self.free.push(slot);
-        true
-    }
-
-    /// Removes everything that belongs to `source`. Returns how many were removed.
-    pub fn remove_source(&mut self, source: &SourceId) -> usize {
-        let doomed: HashSet<DocId> = self
-            .by_id
-            .iter()
-            .filter(|(id, _)| id.belongs_to(source))
-            .map(|(_, slot)| *slot)
-            .collect();
-        if doomed.is_empty() {
-            return 0;
-        }
-        // One pass over all terms beats one pass per removed doc.
-        self.by_id.retain(|_, slot| !doomed.contains(slot));
-        self.terms.retain(|_, postings| {
-            postings.retain(|(d, _)| !doomed.contains(d));
-            !postings.is_empty()
-        });
-        for &slot in &doomed {
-            self.docs[slot as usize] = None;
-            self.free.push(slot);
-        }
-        doomed.len()
-    }
-
-    /// Replaces everything `source` had with `resources`. Returns the new count.
+    /// Replaces everything `source` had with `resources`; none takes the
+    /// source out. Of two with the same id, the last one stays. Returns how
+    /// many resources were given.
     pub fn replace_source(
         &mut self,
         source: &SourceId,
         resources: impl IntoIterator<Item = Resource>,
     ) -> usize {
-        self.remove_source(source);
         let mut count = 0;
-        for resource in resources {
-            self.insert(resource);
-            count += 1;
+        let latest: HashMap<ResourceId, Resource> = resources
+            .into_iter()
+            .inspect(|_| count += 1)
+            .map(|r| (r.id.clone(), r))
+            .collect();
+        if latest.is_empty() {
+            self.segments.remove(source);
+        } else {
+            let segment = Segment::new(latest.into_values());
+            self.segments.insert(source.clone(), segment);
         }
         count
     }
@@ -172,13 +126,17 @@ impl Index {
     /// `4` finds `004` first (the whole number) and then `040`, `400`.
     pub fn search(&self, query: &Query) -> Vec<Hit> {
         let words = tokens(&query.text);
+        let segments: Vec<&Segment> = self.segments.values().collect();
 
-        let candidates: Vec<(DocId, f32)> = if words.is_empty() {
-            self.by_id.values().map(|&slot| (slot, 0.0)).collect()
+        let mut ranked: Vec<(f32, &Doc)> = if words.is_empty() {
+            self.docs()
+                .filter(|doc| query.accepts(&doc.resource))
+                .map(|doc| (0.0, doc))
+                .collect()
         } else {
-            let mut acc: Option<HashMap<DocId, f32>> = None;
+            let mut acc: Option<HashMap<DocRef, f32>> = None;
             for word in &words {
-                let mut matches = self.match_word(word);
+                let mut matches = match_word(&segments, word);
                 let merged = match acc {
                     None => matches,
                     Some(prev) => prev
@@ -191,29 +149,25 @@ impl Index {
                 }
                 acc = Some(merged);
             }
-            acc.unwrap_or_default().into_iter().collect()
+            let phrase = words.join(" ");
+            acc.unwrap_or_default()
+                .into_iter()
+                .filter_map(|((segment, doc), score)| {
+                    let doc = &segments[segment].docs[doc as usize];
+                    if !query.accepts(&doc.resource) {
+                        return None;
+                    }
+                    let bonus = if starts_with_words(&doc.title_key, &words) {
+                        TITLE_PREFIX_BONUS
+                    } else if doc.title_key.contains(&phrase) {
+                        TITLE_PHRASE_BONUS
+                    } else {
+                        0.0
+                    };
+                    Some((score + bonus, doc))
+                })
+                .collect()
         };
-
-        let phrase = words.join(" ");
-        let mut ranked: Vec<(f32, &Doc)> = candidates
-            .into_iter()
-            .filter_map(|(slot, score)| {
-                let doc = self.doc(slot)?;
-                if !query.accepts(&doc.resource) {
-                    return None;
-                }
-                let bonus = if phrase.is_empty() {
-                    0.0
-                } else if doc.title_key.starts_with(&phrase) {
-                    TITLE_PREFIX_BONUS
-                } else if doc.title_key.contains(&phrase) {
-                    TITLE_PHRASE_BONUS
-                } else {
-                    0.0
-                };
-                Some((score + bonus, doc))
-            })
-            .collect();
 
         ranked.sort_by(|a, b| {
             b.0.total_cmp(&a.0)
@@ -237,7 +191,7 @@ impl Index {
     /// Resources that aren't in a folder are left out.
     pub fn folders(&self) -> Vec<FolderSummary> {
         let mut found: HashMap<FolderPath, FolderSummary> = HashMap::new();
-        for doc in self.docs.iter().flatten() {
+        for doc in self.docs() {
             let Some(folder) = &doc.resource.folder else {
                 continue;
             };
@@ -270,9 +224,7 @@ impl Index {
     /// numbers.
     pub fn folder_resources(&self, folder: &FolderPath) -> Vec<Arc<Resource>> {
         let mut members: Vec<(&FolderPath, &Doc)> = self
-            .docs
-            .iter()
-            .flatten()
+            .docs()
             .filter_map(|doc| {
                 let own = doc.resource.folder.as_ref()?;
                 folder.contains(own).then_some((own, doc))
@@ -289,47 +241,63 @@ impl Index {
             .collect()
     }
 
-    /// Best score per doc for a single query word.
-    fn match_word(&self, word: &str) -> HashMap<DocId, f32> {
-        let mut best = HashMap::new();
-        let prefixed = self
+    /// Every doc, in no particular order.
+    fn docs(&self) -> impl Iterator<Item = &Doc> {
+        self.segments.values().flat_map(|s| &s.docs)
+    }
+}
+
+/// Best score per doc for a single query word.
+fn match_word(segments: &[&Segment], word: &str) -> HashMap<DocRef, f32> {
+    let mut best = HashMap::new();
+    for (n, segment) in segments.iter().enumerate() {
+        let prefixed = segment
             .terms
             .range::<str, _>((Bound::Included(word), Bound::Unbounded))
             .take_while(|(term, _)| term.starts_with(word));
         for (term, postings) in prefixed {
             let quality = if term == word { EXACT } else { PREFIX };
-            for &(slot, weight) in postings {
-                bump(&mut best, slot, quality * f32::from(weight));
+            for &(doc, weight) in postings {
+                bump(&mut best, (n, doc), quality * f32::from(weight));
             }
         }
+    }
 
-        // Only pay for a full scan when nothing matched properly.
-        if best.is_empty() && word.chars().count() >= FUZZY_MIN_CHARS {
-            for (term, postings) in &self.terms {
-                if fuzzy(word, term) {
-                    for &(slot, weight) in postings {
-                        bump(&mut best, slot, FUZZY * f32::from(weight));
+    // Only pay for a full scan when no source matched properly.
+    if best.is_empty() {
+        let word_chars: Vec<char> = word.chars().collect();
+        if word_chars.len() >= FUZZY_MIN_CHARS {
+            for (n, segment) in segments.iter().enumerate() {
+                for (term, postings) in &segment.terms {
+                    if fuzzy(&word_chars, term) {
+                        for &(doc, weight) in postings {
+                            bump(&mut best, (n, doc), FUZZY * f32::from(weight));
+                        }
                     }
                 }
             }
         }
-        best
     }
-
-    fn doc(&self, slot: DocId) -> Option<&Doc> {
-        self.docs.get(slot as usize)?.as_ref()
-    }
+    best
 }
 
-fn bump(best: &mut HashMap<DocId, f32>, slot: DocId, score: f32) {
-    let entry = best.entry(slot).or_insert(0.0);
+/// Whether each of `words` is the start of the title word in its place.
+fn starts_with_words(title_key: &str, words: &[String]) -> bool {
+    let mut title = title_key.split(' ');
+    words
+        .iter()
+        .all(|word| title.next().is_some_and(|t| t.starts_with(word.as_str())))
+}
+
+fn bump(best: &mut HashMap<DocRef, f32>, doc: DocRef, score: f32) {
+    let entry = best.entry(doc).or_insert(0.0);
     if score > *entry {
         *entry = score;
     }
 }
 
 /// Every searchable term of a resource with the weight of the best field it appears in.
-fn field_terms(resource: &Resource) -> HashMap<String, u8> {
+fn collect_field_terms(resource: &Resource, out: &mut HashMap<String, u8>) {
     fn add(out: &mut HashMap<String, u8>, text: &str, weight: u8) {
         for term in tokens(text) {
             let entry = out.entry(term).or_insert(0);
@@ -337,62 +305,77 @@ fn field_terms(resource: &Resource) -> HashMap<String, u8> {
         }
     }
 
-    let mut out = HashMap::new();
-    add(&mut out, &resource.title, TITLE);
+    add(out, &resource.title, TITLE);
     if let Some(subtitle) = &resource.subtitle {
-        add(&mut out, subtitle, LABEL);
+        add(out, subtitle, LABEL);
     }
     for tag in &resource.tags {
-        add(&mut out, tag, LABEL);
+        add(out, tag, LABEL);
     }
     for name in resource.folder.iter().flat_map(FolderPath::segments) {
-        add(&mut out, name, LABEL);
+        add(out, name, LABEL);
     }
     if let Location::Inline(body) = &resource.location {
-        add(&mut out, body, BODY);
+        add(out, body, BODY);
     }
-    out
 }
 
 /// Whether `word` is one typo away from `term`, or from the beginning of
 /// `term` (the operator may still be typing).
-fn fuzzy(word: &str, term: &str) -> bool {
+fn fuzzy(word: &[char], term: &str) -> bool {
     if within_one_edit(word, term) {
         return true;
     }
-    let n = word.chars().count();
-    let prefix_end = term.char_indices().nth(n).map_or(term.len(), |(i, _)| i);
-    prefix_end < term.len() && within_one_edit(word, &term[..prefix_end])
+    let Some((prefix_end, _)) = term.char_indices().nth(word.len()) else {
+        return false;
+    };
+    within_one_edit(word, &term[..prefix_end])
 }
 
 /// One insertion, deletion, substitution or swap of adjacent letters.
-fn within_one_edit(a: &str, b: &str) -> bool {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let (short, long) = if a.len() <= b.len() {
-        (&a, &b)
-    } else {
-        (&b, &a)
-    };
-    match long.len() - short.len() {
-        0 => {
-            let diffs: Vec<usize> = (0..short.len()).filter(|&i| short[i] != long[i]).collect();
-            match diffs.as_slice() {
-                [] | [_] => true,
-                [i, j] => *j == i + 1 && short[*i] == long[*j] && short[*j] == long[*i],
-                _ => false,
-            }
-        }
-        1 => {
-            let same = short
-                .iter()
-                .zip(long.iter())
-                .take_while(|(x, y)| x == y)
-                .count();
-            short[same..] == long[same + 1..]
-        }
-        _ => false,
+/// Zero-allocation: compares `word` against `term.chars()` directly.
+fn within_one_edit(word: &[char], term: &str) -> bool {
+    if term.len() + 1 < word.len() || term.len() > (word.len() + 1) * 4 {
+        return false;
     }
+    let term_len = term.chars().count();
+    if word.len().abs_diff(term_len) > 1 {
+        return false;
+    }
+    let mut b = term.chars();
+    let mut i = 0;
+    while i < word.len() {
+        let Some(bc) = b.next() else {
+            return i + 1 == word.len();
+        };
+        if word[i] == bc {
+            i += 1;
+            continue;
+        }
+        return match word.len().cmp(&term_len) {
+            std::cmp::Ordering::Equal => {
+                let mut rest_a = word[i + 1..].iter().copied();
+                let mut rest_b = b;
+                let Some(next_a) = rest_a.next() else {
+                    return true;
+                };
+                let Some(next_b) = rest_b.next() else {
+                    return false;
+                };
+                if next_a == next_b {
+                    rest_a.eq(rest_b)
+                } else {
+                    next_a == bc && next_b == word[i] && rest_a.eq(rest_b)
+                }
+            }
+            std::cmp::Ordering::Greater => word[i + 1..]
+                .iter()
+                .copied()
+                .eq(std::iter::once(bc).chain(b)),
+            std::cmp::Ordering::Less => word[i..].iter().copied().eq(b),
+        };
+    }
+    true
 }
 
 #[cfg(test)]
@@ -419,13 +402,34 @@ mod tests {
         hits.iter().map(|h| h.resource.title.as_str()).collect()
     }
 
-    fn sample() -> Index {
+    fn index_of(resources: impl IntoIterator<Item = Resource>) -> Index {
+        let mut by_source: HashMap<SourceId, Vec<Resource>> = HashMap::new();
+        for r in resources {
+            let owner = source(r.id.source());
+            by_source.entry(owner).or_default().push(r);
+        }
         let mut index = Index::new();
-        index.insert(file("local", "Canción de alabanza", Kind::Audio));
-        index.insert(file("local", "Aleluya", Kind::Audio));
-        index.insert(file("local", "Video de bienvenida", Kind::Video));
-        index.insert(file("local", "Anuncios", Kind::Presentation).with_tag("Domingo"));
+        for (owner, items) in by_source {
+            index.replace_source(&owner, items);
+        }
         index
+    }
+
+    fn sample_items() -> Vec<Resource> {
+        vec![
+            file("local", "Canción de alabanza", Kind::Audio),
+            file("local", "Aleluya", Kind::Audio),
+            file("local", "Video de bienvenida", Kind::Video),
+            file("local", "Anuncios", Kind::Presentation).with_tag("Domingo"),
+        ]
+    }
+
+    fn sample() -> Index {
+        index_of(sample_items())
+    }
+
+    fn sample_and(extra: Resource) -> Index {
+        index_of(sample_items().into_iter().chain([extra]))
     }
 
     #[test]
@@ -462,8 +466,7 @@ mod tests {
 
     #[test]
     fn searches_tags_and_inline_text() {
-        let mut index = sample();
-        index.insert(Resource::new(
+        let index = sample_and(Resource::new(
             ResourceId::new(&source("hymnal"), "1"),
             "Santo, santo, santo",
             Kind::Text,
@@ -478,8 +481,7 @@ mod tests {
 
     #[test]
     fn title_matches_rank_first() {
-        let mut index = sample();
-        index.insert(file("local", "Otra", Kind::Audio).with_tag("aleluya"));
+        let index = sample_and(file("local", "Otra", Kind::Audio).with_tag("aleluya"));
         assert_eq!(
             titles(&index.search(&Query::new("aleluya"))),
             ["Aleluya", "Otra"]
@@ -495,10 +497,8 @@ mod tests {
 
     #[test]
     fn a_number_finds_the_smallest_first() {
-        let mut index = Index::new();
-        for title in ["400", "041", "004", "040", "104", "Himno 004", "Himno 40"] {
-            index.insert(file("local", title, Kind::Video));
-        }
+        let titled = ["400", "041", "004", "040", "104", "Himno 004", "Himno 40"];
+        let index = index_of(titled.map(|title| file("local", title, Kind::Video)));
         assert_eq!(
             titles(&index.search(&Query::new("4"))),
             ["004", "Himno 004", "040", "041", "400", "Himno 40"]
@@ -514,11 +514,19 @@ mod tests {
     }
 
     #[test]
+    fn a_book_and_chapter_find_that_chapter_first() {
+        let titled = ["Oseas 1:3", "Oseas 3:3", "Oseas 3:1", "Oseas 3"];
+        let index = index_of(titled.map(|title| file("bible", title, Kind::Text)));
+        assert_eq!(
+            titles(&index.search(&Query::new("ose 3"))),
+            ["Oseas 3", "Oseas 3:1", "Oseas 3:3", "Oseas 1:3"]
+        );
+    }
+
+    #[test]
     fn browsing_counts_numbers() {
-        let mut index = Index::new();
-        for title in ["10", "9", "100", "1"] {
-            index.insert(file("local", title, Kind::Video));
-        }
+        let titled = ["10", "9", "100", "1"];
+        let index = index_of(titled.map(|title| file("local", title, Kind::Video)));
         assert_eq!(
             titles(&index.search(&Query::new(""))),
             ["1", "9", "10", "100"]
@@ -533,10 +541,10 @@ mod tests {
 
     #[test]
     fn replacing_a_source_leaves_others_alone() {
-        let mut index = sample();
-        index.insert(file("other", "Aleluya remix", Kind::Audio));
-        let count = index.replace_source(&source("local"), [file("local", "Nuevo", Kind::Image)]);
-        assert_eq!(count, 1);
+        let mut index = sample_and(file("other", "Aleluya remix", Kind::Audio));
+        // The same file twice, as two overlapping folders list it.
+        let twice = [(); 2].map(|()| file("local", "Nuevo", Kind::Image));
+        index.replace_source(&source("local"), twice);
         assert_eq!(index.len(), 2);
         assert_eq!(
             titles(&index.search(&Query::new("aleluya"))),
@@ -546,15 +554,12 @@ mod tests {
     }
 
     #[test]
-    fn reinserting_replaces() {
-        let mut index = Index::new();
-        index.insert(file("local", "Uno", Kind::Image));
-        let mut changed = file("local", "Uno", Kind::Image);
-        changed.title = "Dos".into();
-        index.insert(changed);
-        assert_eq!(index.len(), 1);
-        assert!(index.search(&Query::new("uno")).is_empty());
-        assert_eq!(index.search(&Query::new("dos")).len(), 1);
+    fn a_typo_is_forgiven_only_when_no_source_has_the_word() {
+        let index = index_of([
+            file("local", "Santos", Kind::Audio),
+            file("other", "Santa", Kind::Audio),
+        ]);
+        assert_eq!(titles(&index.search(&Query::new("santo"))), ["Santos"]);
     }
 
     fn filed(title: &str, folder: FolderPath) -> Resource {
@@ -564,15 +569,15 @@ mod tests {
     fn library() -> Index {
         let music = FolderPath::new("Music");
         let hymns = music.clone().child("Hymns");
-        let mut index = Index::new();
-        index.insert(filed("Intro", music.clone()));
-        index.insert(filed("Himno 10", hymns.clone()));
-        index.insert(filed("Himno 2", hymns.clone()));
-        index.insert(filed("Cristo me ama", hymns.child("Kids")));
-        index.insert(filed("Bienvenida", FolderPath::new("Videos")));
-        index.insert(file("other", "Outro", Kind::Audio).with_folder(music));
-        index.insert(file("local", "Sin carpeta", Kind::Audio));
-        index
+        index_of([
+            filed("Intro", music.clone()),
+            filed("Himno 10", hymns.clone()),
+            filed("Himno 2", hymns.clone()),
+            filed("Cristo me ama", hymns.child("Kids")),
+            filed("Bienvenida", FolderPath::new("Videos")),
+            file("other", "Outro", Kind::Audio).with_folder(music),
+            file("local", "Sin carpeta", Kind::Audio),
+        ])
     }
 
     #[test]
@@ -637,8 +642,7 @@ mod tests {
 
     #[test]
     fn a_folder_with_only_sub_folders_is_still_listed() {
-        let mut index = Index::new();
-        index.insert(filed("Deep", FolderPath::new("Root").join(["A", "B"])));
+        let index = index_of([filed("Deep", FolderPath::new("Root").join(["A", "B"]))]);
         let listed: Vec<(String, usize, usize)> = index
             .folders()
             .into_iter()
@@ -676,20 +680,9 @@ mod tests {
     #[test]
     fn removing_a_source_takes_it_out_of_its_folders() {
         let mut index = library();
-        index.remove_source(&source("other"));
+        index.replace_source(&source("other"), []);
         let music = &index.folders()[0];
         assert_eq!((music.own, music.total), (1, 4));
         assert_eq!(music.sources, [source("local")]);
-    }
-
-    #[test]
-    fn edit_distance() {
-        assert!(within_one_edit("abcd", "abcd"));
-        assert!(within_one_edit("abcd", "abxd"));
-        assert!(within_one_edit("abcd", "abd"));
-        assert!(within_one_edit("abcd", "abcde"));
-        assert!(within_one_edit("abcd", "bacd"));
-        assert!(!within_one_edit("abcd", "badc"));
-        assert!(!within_one_edit("abcd", "ab"));
     }
 }

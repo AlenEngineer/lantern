@@ -5,3 +5,9 @@
 /bibles/
 RVR1960*.json
 *.zip
+
+# The web UI: dependencies and the built pages.
+/ui/node_modules/
+/ui/dist/
+# Written by tauri-build on every build.
+/crates/app/gen/

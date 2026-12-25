@@ -7,9 +7,20 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[lib]
+name = "lantern_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "lantern"
 path = "src/main.rs"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build.workspace = true
 
 [dependencies]
 lantern-engine.workspace = true
@@ -20,33 +31,19 @@ lantern-source-text.workspace = true
 lantern-source-local.workspace = true
 lantern-source-bible.workspace = true
 lantern-source-youtube.workspace = true
-lantern-web-protocol.workspace = true
-lantern-ui.workspace = true
 lantern-source-brave.workspace = true
-iced.workspace = true
-iced_video_player.workspace = true
-gstreamer.workspace = true
-gstreamer-app.workspace = true
-# JPEG, to send the phone remote a picture of the stage.
-image = { workspace = true, features = ["jpeg"] }
-notify.workspace = true
-url.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-ureq.workspace = true
-chrono.workspace = true
-zip.workspace = true
+notify.workspace = true
 qrcode.workspace = true
-if-addrs.workspace = true
-roxmltree.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
-iced_runtime.workspace = true
 
 [lints]
 workspace = true

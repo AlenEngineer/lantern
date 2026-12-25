@@ -103,11 +103,6 @@ impl Bible {
         verses[v - 1] = clean(text);
     }
 
-    /// Number of chapters this translation has for `book`.
-    pub fn chapter_count(&self, book: Book) -> usize {
-        self.books[book.index()].len()
-    }
-
     /// How many verses each chapter of `book` has, in order: the
     /// highest verse number this translation has in it.
     pub fn verse_counts(&self, book: Book) -> Vec<u16> {
@@ -186,6 +181,7 @@ impl Bible {
                 .map(|verses| verses.iter().map(|t| clean(t)).collect())
                 .collect();
         }
+        bible.shrink_to_fit();
         Ok(bible)
     }
 
@@ -222,7 +218,17 @@ impl Bible {
                 .map_err(|_| error("bad verse number"))?;
             bible.set_verse(book, chapter, verse, text);
         }
+        bible.shrink_to_fit();
         Ok(bible)
+    }
+
+    fn shrink_to_fit(&mut self) {
+        for chapters in &mut self.books {
+            for verses in chapters.iter_mut() {
+                verses.shrink_to_fit();
+            }
+            chapters.shrink_to_fit();
+        }
     }
 
     /// Loads a `.json` or `.tsv` file.
@@ -276,7 +282,6 @@ mod tests {
                 .starts_with("Porque de tal manera")
         );
         assert_eq!(bible.verse(john, 3, 99), None);
-        assert_eq!(bible.chapter_count(john), 3);
     }
 
     #[test]
@@ -311,7 +316,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            bible.verse(Book::from_index(0).unwrap(), 1, 1),
+            bible.verse(Book::from_osis("Gen").unwrap(), 1, 1),
             Some("In the beginning God created.")
         );
 

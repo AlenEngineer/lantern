@@ -64,14 +64,7 @@ pub struct Scene {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Media {
     /// Stanzas, pages or slides. A still image or a web page is one frame.
-    Frames {
-        /// Current frame, from 0. Below `count` whenever `count` is known.
-        frame: usize,
-        /// `None` until the stage reports it (documents, decks). Until then
-        /// any frame can be turned to, and one past the end is brought back
-        /// to the last when the count comes.
-        count: Option<NonZeroUsize>,
-    },
+    Frames(Frames),
     /// Audio or video on a timeline.
     Timed(Timed),
     /// The stage reported that it can't present the scene. There are no
@@ -81,6 +74,67 @@ pub enum Media {
         /// What the stage said, for the operator.
         reason: String,
     },
+}
+
+/// Which frame a scene is on, and of how many.
+///
+/// The current frame is below the count whenever the count is known. The
+/// fields are private to keep it so, and so that what an unknown count
+/// means is decided here and not by each reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "FramesOnWire")]
+pub struct Frames {
+    frame: usize,
+    count: Option<NonZeroUsize>,
+}
+
+/// [`Frames`] as sent, before its frame is brought within its count.
+#[derive(Deserialize)]
+struct FramesOnWire {
+    frame: usize,
+    count: Option<NonZeroUsize>,
+}
+
+impl From<FramesOnWire> for Frames {
+    fn from(sent: FramesOnWire) -> Self {
+        Frames::new(sent.count).at(sent.frame)
+    }
+}
+
+impl Frames {
+    /// The first of `count` frames; `None` when the stage has yet to count
+    /// them.
+    pub fn new(count: Option<NonZeroUsize>) -> Self {
+        Self { frame: 0, count }
+    }
+
+    /// The same frames, turned to `frame`: past the last is the last, once
+    /// the count is known.
+    pub(crate) fn at(self, frame: usize) -> Self {
+        Self {
+            frame: self.count.map_or(frame, |count| frame.min(count.get() - 1)),
+            ..self
+        }
+    }
+
+    /// The current frame, from 0.
+    pub fn current(self) -> usize {
+        self.frame
+    }
+
+    /// How many there are. `None` until the stage reports it (documents,
+    /// decks).
+    pub fn count(self) -> Option<NonZeroUsize> {
+        self.count
+    }
+
+    /// Whether frame `n`, from 0, can be turned to. While the count isn't
+    /// known any can: a document still being counted is not taken for one
+    /// page, and a frame past its end is brought back to the last when the
+    /// count comes.
+    pub fn has_frame(self, n: usize) -> bool {
+        self.count.is_none_or(|count| n < count.get())
+    }
 }
 
 /// The timeline of a timed scene.
@@ -173,11 +227,8 @@ impl Scene {
     /// soon as the count is known.
     pub(crate) fn new_at(id: SceneId, resource: Arc<Resource>, frame: usize) -> Self {
         let mut scene = Self::new(id, resource);
-        if let Media::Frames { frame: at, count } = &mut scene.media {
-            *at = match count {
-                Some(count) => frame.min(count.get() - 1),
-                None => frame,
-            };
+        if let Media::Frames(frames) = &mut scene.media {
+            *frames = frames.at(frame);
         }
         scene
     }
@@ -187,28 +238,37 @@ impl Scene {
         self.resource.kind == Kind::Audio && self.resource.location.as_text().is_none()
     }
 
-    /// The current frame. 0 for timed and failed scenes.
-    pub fn frame(&self) -> usize {
+    /// Which frame it is on, and of how many. `None` for timed and failed
+    /// scenes.
+    pub fn position(&self) -> Option<Frames> {
         match self.media {
-            Media::Frames { frame, .. } => frame,
-            Media::Timed(_) | Media::Failed { .. } => 0,
+            Media::Frames(frames) => Some(frames),
+            Media::Timed(_) | Media::Failed { .. } => None,
         }
     }
 
-    /// Whether there is a frame after the current one. While the count
-    /// isn't known there may be: a document still being counted is not
-    /// taken for one page.
+    /// The current frame. 0 for timed and failed scenes.
+    pub fn frame(&self) -> usize {
+        self.position().map_or(0, Frames::current)
+    }
+
+    /// Whether frame `n`, from 0, can be turned to, as
+    /// [`Frames::has_frame`] says. Never for timed and failed scenes.
+    pub fn has_frame(&self, n: usize) -> bool {
+        self.position().is_some_and(|frames| frames.has_frame(n))
+    }
+
+    /// Whether there is a frame after the current one, or may be while the
+    /// count isn't known.
     pub fn has_next_frame(&self) -> bool {
-        match self.media {
-            Media::Frames { frame, count } => count.is_none_or(|count| frame + 1 < count.get()),
-            Media::Timed(_) | Media::Failed { .. } => false,
-        }
+        self.has_frame(self.frame() + 1)
     }
 
     /// Whether it is in frames the stage hasn't counted yet: a document
     /// still being read.
     pub fn uncounted(&self) -> bool {
-        matches!(self.media, Media::Frames { count: None, .. })
+        self.position()
+            .is_some_and(|frames| frames.count().is_none())
     }
 
     /// The text of the current frame, for inline text, split only at blank
@@ -222,15 +282,16 @@ impl Scene {
     pub fn text_fitting(&self, fits: impl Fn(&str) -> bool) -> Option<String> {
         let body = self.resource.location.as_text()?;
         let frames = fit_frames(body, fits);
-        let last = frames.len().checked_sub(1)?;
-        frames.into_iter().nth(self.frame().min(last))
+        let count = NonZeroUsize::new(frames.len())?;
+        let shown = Frames::new(Some(count)).at(self.frame());
+        frames.into_iter().nth(shown.current())
     }
 
     /// The timeline, for timed scenes.
     pub fn timed(&self) -> Option<&Timed> {
         match &self.media {
             Media::Timed(timed) => Some(timed),
-            Media::Frames { .. } | Media::Failed { .. } => None,
+            Media::Frames(_) | Media::Failed { .. } => None,
         }
     }
 }
@@ -240,22 +301,14 @@ impl Media {
     /// decides frames versus timeline from a resource.
     fn guess(resource: &Resource) -> Media {
         match (&resource.location, &resource.kind) {
-            (Location::Inline(body), _) => Media::Frames {
-                frame: 0,
-                count: Some(
-                    NonZeroUsize::new(text_frames(body).len()).unwrap_or(NonZeroUsize::MIN),
-                ),
-            },
+            (Location::Inline(body), _) => {
+                let count = NonZeroUsize::new(text_frames(body).len());
+                Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))))
+            }
             (_, Kind::Video | Kind::Audio) => Media::Timed(Timed::start(None)),
-            (_, Kind::Image | Kind::Web) => Media::Frames {
-                frame: 0,
-                count: Some(NonZeroUsize::MIN),
-            },
+            (_, Kind::Image | Kind::Web) => Media::Frames(Frames::new(Some(NonZeroUsize::MIN))),
             (_, Kind::Document | Kind::Presentation | Kind::Text | Kind::Other(_)) => {
-                Media::Frames {
-                    frame: 0,
-                    count: None,
-                }
+                Media::Frames(Frames::new(None))
             }
         }
     }
@@ -266,20 +319,18 @@ impl Media {
     pub(crate) fn after(&self, resource: &Resource, report: &MediaReport) -> Option<Media> {
         use MediaReport as R;
         match (self, report) {
-            (Media::Frames { frame, .. }, R::Frames(count)) => Some(Media::Frames {
-                frame: (*frame).min(count.get() - 1),
-                count: Some(*count),
-            }),
-            (Media::Failed { .. }, R::Frames(count)) => Some(Media::Frames {
-                frame: 0,
-                count: Some(*count),
-            }),
+            (Media::Frames(frames), R::Frames(count)) => Some(Media::Frames(
+                Frames::new(Some(*count)).at(frames.current()),
+            )),
+            (Media::Failed { .. }, R::Frames(count)) => {
+                Some(Media::Frames(Frames::new(Some(*count))))
+            }
             (Media::Timed(_), R::Frames(_)) => None,
 
             (Media::Timed(timed), R::Timeline { duration }) => {
                 Timed::reported(resource, Some(*timed), *duration).map(Media::Timed)
             }
-            (Media::Frames { .. } | Media::Failed { .. }, R::Timeline { duration }) => {
+            (Media::Frames(_) | Media::Failed { .. }, R::Timeline { duration }) => {
                 Timed::reported(resource, None, *duration).map(Media::Timed)
             }
 
@@ -320,7 +371,7 @@ impl Timed {
     pub fn guessed(resource: &Resource) -> Option<Timed> {
         match Media::guess(resource) {
             Media::Timed(timed) => Some(timed),
-            Media::Frames { .. } | Media::Failed { .. } => None,
+            Media::Frames(_) | Media::Failed { .. } => None,
         }
     }
 
@@ -765,6 +816,16 @@ mod tests {
     }
 
     #[test]
+    fn frames_read_from_the_wire_stay_within_their_count() {
+        let frame_9_of = |count: &str| {
+            let sent = format!(r#"{{"frame":9,"count":{count}}}"#);
+            serde_json::from_str::<Frames>(&sent).unwrap().current()
+        };
+        assert_eq!(frame_9_of("3"), 2, "past the last is the last");
+        assert_eq!(frame_9_of("null"), 9, "kept while the count isn't known");
+    }
+
+    #[test]
     fn a_stage_can_say_how_many_slides_a_text_needed() {
         use lantern_resource::{ResourceId, SourceId};
         let source = SourceId::new("test").unwrap();
@@ -778,10 +839,7 @@ mod tests {
         let three = NonZeroUsize::new(3).unwrap();
         assert_eq!(
             media.after(&resource, &MediaReport::Frames(three)),
-            Some(Media::Frames {
-                frame: 0,
-                count: Some(three)
-            })
+            Some(Media::Frames(Frames::new(Some(three))))
         );
         assert_eq!(
             media.after(&resource, &MediaReport::Timeline { duration: None }),

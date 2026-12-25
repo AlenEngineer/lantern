@@ -1,0 +1,211 @@
+/* Design tokens. The neutral roles map 1:1 to Matugen's colors.json (warm
+   graphite dark baseline); the desktop's colours override them at runtime.
+   The --tally-* colours are pinned: a wallpaper theme never overrides them. */
+
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-display: block;
+  src: url('./fonts/Inter-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 500 600;
+  font-display: block;
+  src: url('./fonts/Inter-Medium.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 700 900;
+  font-display: block;
+  src: url('./fonts/Inter-Bold.ttf') format('truetype');
+}
+
+:root {
+  --surface-container-lowest: #0c0b0a;
+  --surface-dim: #141210;
+  --surface: #1f1c1a;
+  --surface-container-low: #1b1917;
+  --surface-container: #262320;
+  --surface-container-high: #302c29;
+  --surface-container-highest: #3b3733;
+  --on-surface: #ece6df;
+  --on-surface-variant: #c3bbb2;
+  --outline: #8f877e;
+  --outline-variant: #433e39;
+  --primary: #aac7ff;
+  --on-primary: #0b305f;
+  --primary-container: #2a4677;
+  --on-primary-container: #d7e3ff;
+
+  --tally-live: #ff3b30;
+  --tally-cued: #2fd36b;
+  --tally-warn: #ffb020;
+  --tally-blackout: #050505;
+  --tally-clear: #6d675f;
+  --hatch: repeating-linear-gradient(-45deg, #050505 0 6px, #3d3a36 6px 9px);
+  --hatch-bright: repeating-linear-gradient(-45deg, #050505 0 5px, #6a655e 5px 8px);
+
+  /* What is drawn on a solid tally colour, on the hatch, over a picture or
+     under a QR code. Pinned like the tally colours they go with. */
+  --on-tally-live: #ffffff;
+  --on-tally-cued: #04230f;
+  --on-tally-warn: #2a1a00;
+  --on-hatch: #ffffff;
+  --hatch-shadow: 0 1px 2px #000000;
+  --stage-black: #000000;
+  --scrim: rgba(0, 0, 0, 0.7);
+  --on-scrim: #ffffff;
+  --shadow: rgba(0, 0, 0, 0.55);
+  --qr-ground: #f4efe8;
+
+  --hair: color-mix(in srgb, var(--outline-variant) 75%, transparent);
+  --popup-bg: color-mix(in srgb, var(--surface-container) 68%, transparent);
+  --popup-blur: blur(22px);
+  --ui: 'Inter', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --serif: 'Source Serif 4', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --fade: 0.5s;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--surface-dim);
+}
+body {
+  font: 14px/1.38 var(--ui);
+  color: var(--on-surface);
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+button:focus-visible {
+  outline: 1px solid var(--outline-variant);
+  outline-offset: 1px;
+}
+input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.num,
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* ── Shared primitives: every popup and every list row takes its look from
+   here, so one edit restyles them all. Components keep only layout. ── */
+
+/* A frosted popup: palette, menus and modals. */
+.popup-surface {
+  border-radius: 14px;
+  background: var(--popup-bg);
+  backdrop-filter: var(--popup-blur);
+  -webkit-backdrop-filter: var(--popup-blur);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, var(--stage-black)),
+    0 28px 72px var(--shadow);
+}
+
+/* A row in a list: bare at rest with a hairline under it; a faint rounded
+   tint while hovered, focused or pressed, and a primary-tinted card when
+   picked (`.sel`). The last row of a run, and the row above a highlighted
+   one, drop the hairline. */
+.list-row {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  background: transparent;
+  border-bottom: 1px solid var(--hair);
+  transition: background-color 0.12s;
+}
+.list-row:not(:has(+ .list-row)) {
+  border-bottom-color: transparent;
+}
+.list-row:is(:hover, :focus-visible, :active, .sel),
+.list-row:has(:focus-visible) {
+  outline: 0;
+  border-radius: 8px;
+  border-bottom-color: transparent;
+  background: color-mix(in srgb, var(--on-surface) 4%, transparent);
+}
+.list-row.sel {
+  background: color-mix(in srgb, var(--primary) 13%, var(--surface-container-low));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.list-row:has(+ .list-row:is(:hover, :focus-visible, :active, .sel)) {
+  border-bottom-color: transparent;
+}
+/* Buttons sharing one row: a lone one stretches the full width. */
+.action-row {
+  display: flex;
+  gap: 8px;
+}
+.action-row > * {
+  flex: 1;
+  justify-content: center;
+}
+
+/* A quiet text button, such as "+ New plan" or "+ Add". */
+.quiet-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--outline);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  transition: background-color 0.12s, box-shadow 0.12s, color 0.12s;
+}
+.quiet-btn:hover {
+  color: var(--on-surface-variant);
+  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
+}
+
+/* ── Show, don't tell: a change that saved washes where it landed, then
+   settles back. Colour and shadow only, so nothing moves. Played by the
+   `replay` action (dashboard/plan/feedback.svelte.ts). ── */
+@keyframes lantern-saved {
+  0% {
+    background-color: color-mix(in srgb, var(--primary) 22%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+}
+.lantern-saved {
+  animation: lantern-saved 480ms cubic-bezier(0.2, 0.6, 0.3, 1);
+}
+@keyframes lantern-stage-flash {
+  0% {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 85%, transparent);
+  }
+  100% {
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+.lantern-stage-flash {
+  animation: lantern-stage-flash 380ms ease-out;
+}

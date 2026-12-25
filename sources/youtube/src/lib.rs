@@ -32,7 +32,7 @@ use lantern_resource::{Capabilities, Query, Resource, Source, SourceError, Sourc
 use lantern_source_link::youtube_video;
 use serde::Deserialize;
 
-/// How many videos a search asks for unless told otherwise.
+/// How many videos a search asks for unless the query wants fewer.
 pub const DEFAULT_RESULTS: usize = 10;
 
 /// Meta: when the title and channel were fetched, in seconds since 1970.
@@ -50,7 +50,6 @@ pub struct YoutubeSource {
     id: SourceId,
     key: Option<String>,
     yt_dlp: Option<YtDlp>,
-    results: usize,
 }
 
 impl std::fmt::Debug for YoutubeSource {
@@ -60,7 +59,6 @@ impl std::fmt::Debug for YoutubeSource {
             .field("id", &self.id)
             .field("key", &self.key.as_ref().map(|_| "…"))
             .field("yt_dlp", &self.yt_dlp.is_some())
-            .field("results", &self.results)
             .finish()
     }
 }
@@ -73,7 +71,6 @@ impl YoutubeSource {
             id,
             key: None,
             yt_dlp: None,
-            results: DEFAULT_RESULTS,
         }
     }
 
@@ -90,20 +87,15 @@ impl YoutubeSource {
         self
     }
 
-    /// How many videos to ask for (default [`DEFAULT_RESULTS`]).
-    pub fn results(mut self, results: usize) -> Self {
-        self.results = results;
-        self
-    }
-
-    /// Turns `yt-dlp --flat-playlist -J` output into resources, in its order.
+    /// Turns `yt-dlp --flat-playlist -J` output into resources, in its
+    /// order. A video whose id makes no valid resource id is skipped.
     pub fn parse(&self, json: &str) -> Result<Vec<Resource>, SourceError> {
         let found: Found =
             serde_json::from_str(json).map_err(|err| SourceError::Other(Box::new(err)))?;
         Ok(found
             .entries
             .into_iter()
-            .map(|entry| self.resource(entry))
+            .filter_map(|entry| self.resource(entry))
             .collect())
     }
 
@@ -135,13 +127,19 @@ impl YoutubeSource {
                     uploader: None,
                     live_status: live.then(|| "is_live".to_string()),
                 };
-                Some(self.resource(entry).with_meta(FETCHED, fetched.to_string()))
+                Some(
+                    self.resource(entry)?
+                        .with_meta(FETCHED, fetched.to_string()),
+                )
             })
             .collect()
     }
 
-    fn resource(&self, entry: Entry) -> Resource {
+    /// `entry` as something to show, or `None` when its id, which comes
+    /// from outside, makes no valid resource id.
+    fn resource(&self, entry: Entry) -> Option<Resource> {
         let mut resource = youtube_video(&self.id, &entry.id);
+        resource.id.validate().ok()?;
         let live = entry.live_status.as_deref() == Some("is_live");
         let length = if live {
             Some("live".to_string())
@@ -163,7 +161,7 @@ impl YoutubeSource {
         if let (Some(seconds), false) = (entry.duration, live) {
             resource = resource.with_meta(Resource::DURATION, (seconds as u64).to_string());
         }
-        resource
+        Some(resource)
     }
 
     /// A search through the Data API.
@@ -209,15 +207,12 @@ impl YoutubeSource {
             .filter_map(|item| item.id.video_id.as_deref())
             .collect();
         // The lengths are a second call. Without them the results still do.
+        // An error's body reads as no videos.
         let videos = (!ids.is_empty())
             .then(|| {
-                ureq::get(VIDEOS)
-                    .query("part", "contentDetails")
-                    .query("id", ids.join(","))
-                    .query("key", key)
-                    .call()
-                    .and_then(|mut r| r.body_mut().read_to_string())
-                    .ok()
+                let ids = ids.join(",");
+                let query = [("part", "contentDetails"), ("id", &ids), ("key", key)];
+                key::get(VIDEOS, &query).ok().map(|(_, body)| body)
             })
             .flatten();
         let now = SystemTime::now()
@@ -422,7 +417,7 @@ impl Source for YoutubeSource {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        let wanted = self.results.min(query.limit);
+        let wanted = DEFAULT_RESULTS.min(query.limit);
         let api = self
             .key
             .as_deref()
@@ -440,6 +435,8 @@ impl Source for YoutubeSource {
 
 #[cfg(test)]
 mod tests {
+    use lantern_resource::Location;
+
     use super::*;
 
     fn source() -> YoutubeSource {
@@ -465,16 +462,20 @@ mod tests {
         assert_eq!(first.meta["youtube_id"], "Hc-8A7NA-Uk");
         assert_eq!(first.meta[Resource::DURATION], "382");
         assert_eq!(
-            first.location.as_url(),
-            Some("https://www.youtube.com/watch?v=Hc-8A7NA-Uk")
+            first.location,
+            Location::Url("https://www.youtube.com/watch?v=Hc-8A7NA-Uk".into())
         );
     }
 
     #[test]
     fn a_stream_says_live_and_missing_fields_keep_the_defaults() {
         let found = source()
-            .parse(r#"{"entries": [{"id": "abcdefghijk", "live_status": "is_live"}]}"#)
+            .parse(
+                r#"{"entries": [{"id": "abc\ndefghij"},
+                    {"id": "abcdefghijk", "live_status": "is_live"}]}"#,
+            )
             .unwrap();
+        assert_eq!(found.len(), 1, "an id with a line break is skipped");
         assert_eq!(found[0].title, "YouTube video abcdefghijk");
         assert_eq!(found[0].subtitle.as_deref(), Some("live"));
         assert!(!found[0].meta.contains_key(Resource::DURATION));

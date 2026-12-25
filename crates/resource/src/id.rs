@@ -1,8 +1,9 @@
 use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::IdError;
+use crate::{IdError, InvalidResourceId};
 
 /// Identifies a [`Source`](crate::Source), e.g. `local`, `youtube`, `bible-rvr1960`.
 ///
@@ -57,14 +58,55 @@ impl fmt::Display for SourceId {
 /// The key is whatever the source uses to tell its items apart (a file path,
 /// a video id, a verse reference...). Ids are stable: the same item scanned
 /// twice must get the same id, which is what lets the index replace it.
+///
+/// A key is never empty and has no control characters, so an id is on one
+/// line: [`validate`](Self::validate) checks it. Reading a saved id refuses
+/// an empty key but keeps one of several lines: a text's id was once its
+/// words, and refusing it would refuse the whole plan it is in.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ResourceId(String);
 
 impl ResourceId {
-    /// Builds the id of `key` within `source`.
+    /// Builds the id of `key` within `source`, unchecked: for a key the
+    /// caller made itself. One from outside goes through
+    /// [`try_new`](Self::try_new).
     pub fn new(source: &SourceId, key: &str) -> Self {
         Self(format!("{source}:{key}"))
+    }
+
+    /// Builds the id of `key` within `source`, if it makes a valid one.
+    pub fn try_new(source: &SourceId, key: &str) -> Result<Self, InvalidResourceId> {
+        let id = Self::new(source, key);
+        id.validate()?;
+        Ok(id)
+    }
+
+    /// Builds the id of the file at `path` within `source`. A file's name
+    /// can hold a line break or another control character: each is written
+    /// as an escape (`\u{a}`), so the file still gets a valid id.
+    pub fn for_file(source: &SourceId, path: &Path) -> Self {
+        let mut key = String::new();
+        for c in path.to_string_lossy().chars() {
+            if c.is_control() {
+                key.extend(c.escape_unicode());
+            } else {
+                key.push(c);
+            }
+        }
+        Self::new(source, &key)
+    }
+
+    /// Whether the id follows the rules for one: a key, and no control
+    /// characters. Its source is always valid.
+    pub fn validate(&self) -> Result<(), InvalidResourceId> {
+        if self.key().is_empty() {
+            Err(InvalidResourceId::EmptyKey(self.0.clone()))
+        } else if self.0.contains(char::is_control) {
+            Err(InvalidResourceId::ControlCharacter(self.0.clone()))
+        } else {
+            Ok(())
+        }
     }
 
     /// The id of a part of this item, such as one page of it: this id
@@ -103,7 +145,9 @@ impl TryFrom<String> for ResourceId {
     type Error = IdError;
     fn try_from(value: String) -> Result<Self, IdError> {
         match value.split_once(':') {
-            Some((source, _)) if SourceId::new(source).is_ok() => Ok(Self(value)),
+            Some((source, key)) if SourceId::new(source).is_ok() && !key.is_empty() => {
+                Ok(Self(value))
+            }
             _ => Err(IdError(value)),
         }
     }
@@ -144,9 +188,33 @@ mod tests {
     }
 
     #[test]
-    fn resource_id_rejects_malformed_strings() {
-        assert!(ResourceId::try_from("no-colon".to_owned()).is_err());
-        assert!(ResourceId::try_from("Bad Source:x".to_owned()).is_err());
-        assert!(ResourceId::try_from("local:/x".to_owned()).is_ok());
+    fn resource_ids_are_checked_when_made_and_when_read() {
+        // The id, whether `validate` passes it, whether a saved one is read.
+        for (id, valid, read) in [
+            ("local:/Música/a b:c.mp3", true, true),
+            ("no-colon", false, false),
+            (":x", false, false),
+            ("Bad Source:x", false, false),
+            ("local:", false, false),
+            // What a text's id was in plans saved before: still read.
+            ("text:Hola\n\nAdiós", false, true),
+            ("text:a\rb", false, true),
+            ("text:a\tb", false, true),
+            ("text:a\0b", false, true),
+            ("text:a\u{7f}b", false, true),
+        ] {
+            let json = serde_json::to_string(id).unwrap();
+            let saved = serde_json::from_str::<ResourceId>(&json);
+            assert_eq!(saved.is_ok(), read, "{id:?} read");
+            if let Ok(saved) = saved {
+                assert_eq!(saved.validate().is_ok(), valid, "{id:?} validated");
+            }
+            if let Some((source, key)) = id.split_once(':')
+                && let Ok(source) = SourceId::new(source)
+            {
+                let made = ResourceId::try_new(&source, key);
+                assert_eq!(made.is_ok(), valid, "{id:?} made");
+            }
+        }
     }
 }

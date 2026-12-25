@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails a PR that changes the code (anything under crates/ or sources/)
+# Fails a PR that changes the code (anything under crates/, sources/ or ui/)
 # without a new entry under the CHANGELOG's ## [Unreleased]. A change
 # nobody would notice, a refactor or tests, carries the no-changelog
 # label instead: CI then sets NO_CHANGELOG=1 and this passes.
@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 base=${1:?usage: $0 BASE_REF}
-paths=(crates sources)
+paths=(crates sources ui)
 
 if [[ ${NO_CHANGELOG:-} == 1 ]]; then
     echo "Labelled no-changelog: no entry needed."

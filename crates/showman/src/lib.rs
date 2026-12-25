@@ -38,7 +38,7 @@ pub use fade::{FadeOut, FadeTime};
 pub use layout::Layout;
 pub use look::{Look, LookChange, Rgb};
 pub use scene::{
-    Media, MediaReport, Playback, Scene, SceneId, Timed, fit_frames, fit_stanzas, slide_labels,
-    text_frames,
+    Frames, Media, MediaReport, Playback, Scene, SceneId, Timed, fit_frames, fit_stanzas,
+    slide_labels, text_frames,
 };
 pub use showman::{Showman, StageEvent, StageFeed, StageState};

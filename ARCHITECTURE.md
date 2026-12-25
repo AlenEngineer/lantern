@@ -16,9 +16,10 @@ making structural changes. Update it when you make one.
   network is optional, and a slow source never delays a fast one.
 - **The audience only sees what the operator chose.** The stage is a
   separate output with its own state.
-- **Native.** The engine is an in-process library, no server. The two
-  things beside it (the YouTube player and the phone remote) are small and
-  optional, and the engine knows neither (ADR 1).
+- **Local.** The engine is an in-process library, and the app needs no
+  account and no service elsewhere. The two small HTTP servers beside the
+  engine (local media for the app's own windows, and the optional phone
+  remote) run inside the app, and the engine knows neither (ADRs 1 and 14).
 
 **Non-goals (for now)**
 
@@ -51,7 +52,7 @@ making structural changes. Update it when you make one.
                                  (with `crates/remote`); the engine knows none of them
 ```
 
-Dependency graph (arrows point to dependencies; all 16 workspace members
+Dependency graph (arrows point to dependencies; all 14 workspace members
 are here):
 
 ```
@@ -60,7 +61,6 @@ app (lantern) ──▶ engine ──┬──▶ searcher ───────
    │                       └──▶ showman ───────┴──┴──▶ resource
    │
    ├──▶ remote       (depends on no lantern crate)
-   ├──▶ web-protocol ◀── web (lantern-web) ──▶ sources/link
    └──▶ all seven sources, to register them
 
 sources/local, sources/bible, sources/brave,
@@ -75,7 +75,8 @@ the same kind of resource wherever it was found. The engine never depends on a
 concrete source (its tests do; its normal dependencies don't). Only the app
 knows which sources exist and decides which to register. `remote` knows no
 other lantern crate: the app tells it what to show and what a command does.
-`web` links neither the engine nor the app, only `web-protocol` and `link`.
+The windows' pages are in `ui/`, a Svelte package and not a workspace member:
+its build is embedded in the app, which it reaches only over IPC.
 
 How to run it is in the [operator guide](docs/GUIDE.md), how to embed the
 engine without the app [below](#using-the-engine-on-its-own), and what is
@@ -217,17 +218,23 @@ step has a label, private notes, and an **`Action`**:
   service's show, as takes for that step.
 - `Blank`: clear the stage.
 - `Note`: a reminder for the operator. The stage is left alone.
+- `Section { budget, auto_advance, loop_mode, shuffle }`: a heading, with an
+  optional time budget, and how its steps run: on by themselves, round again
+  (a number of times or for ever), in a new order each round.
 
-Plans serialize to JSON.
+A plan is one flat list. A section holds the steps after it, up to the next
+section, and sections don't nest. A step's `goes_on` says whether it moves on
+by itself, once its time is up or what it plays has ended, or waits for the
+operator. Plans serialize to JSON.
 
 A **`Session`** walks a plan. Its cursor is a `StepId`, not an index,
 so the plan can be edited mid-event (add a song, reorder) without losing your
-place. It keeps what a walk needs beside the plan: how many times each loop
-has gone round, the seed drawn orders come from, the time of day, and the
-plan's undo history. A rehearsal, or a walk outside a service, keeps its
-place in it. A service keeps its place in its `Show`: the engine stands its
-session at the show's step before each move (`Session::stand_at`) and has
-it follow the show's copy of the plan (`Session::follow_plan`).
+place. It keeps what a walk needs beside the plan: the time of day and the
+plan's undo history, 50 steps deep, with redo and a label for each edit. A
+walk outside a service keeps its place in it. A service keeps its place in
+its `Show`: the engine stands its session at the show's step before each move
+(`Session::stand_at`) and has it follow the show's copy of the plan
+(`Session::follow_plan`).
 
 The two working modes meet here:
 
@@ -257,18 +264,15 @@ plan, which is the snapshot until the first `Edited`, then the plan the last
 `Edited` holds. Each edit keeps its `PlanCommand` to name it, and the plan it
 made, worked out by `Recording::edit`, the only way an
 edit is recorded; reading the log back takes that plan and never runs a command.
-Not in the log: how many times each loop has gone round and the seed drawn
-orders come from, which `Session` keeps, so a crash loses them (a loop picked
-up after one starts its rounds again), and the undo of edits made during the
-service, which a crash loses too. The three are kept apart:
+Not in the log: the undo of edits made during the service, which `Session`
+keeps, so a crash loses it. The three are kept apart:
 
 - **`Plan`**: what was prepared. Its file changes only when the plan is
   edited as a plan, never by running it.
 - **`Show`**: what happened while it ran. Mid-service edits go into the show's
   copy, not the plan's file, and nothing the run did is written into the plan.
 - **`Session`**: the walker. In a service it walks the show's copy from
-  the show's place, and keeps only what the log doesn't: loop rounds, the
-  seed and undo.
+  the show's place, and keeps only what the log doesn't: undo.
 
 A `ShowStore` keeps each show as `<folder>/<id>.jsonl` (the app uses
 `<data>/lantern/shows/`): the header line, then one
@@ -294,15 +298,9 @@ whose copy's changes aren't answered yet (`Show::waits_for_answer`),
 reading every show file in full, and `answer` appends an answer to one no
 recording holds.
 
-Two things the app shows are worked out here, with no screen in them:
-**`fill`** chooses, from lengths alone, the things that come to the time
-or the number asked for a section, and a **`Rehearsal`** walks a plan or
-one section on a clock of its own, with nothing put on stage. A session
-also counts its plan's changes (`Session::revision`, and
-`Engine::plan_revision`), so a caller can tell the plan is as it was
-without copying it. `Plan::commands_to` finds the commands that turn one
-plan into another, where commands can: the engine uses it to log an edit
-made in place during a service as `Edited` events.
+A session counts its plan's changes (`Session::revision`, and
+`Engine::plan_revision`), so a caller can tell the plan is as it was without
+copying it.
 
 ### Showman (`crates/showman`)
 
@@ -319,9 +317,12 @@ Showman is the model of the audience window. It doesn't draw anything.
   (stanzas, pages, slides). `Timed` has a playback state, a position and a
   duration. `Failed` means the stage can't present the scene. The Showman
   guesses the shape from the resource, and the stage window corrects it.
-- **Playback**: timed media starts *paused*, because pressing play should be
-  deliberate. Only the stage can report `Ended`. From there, play replays
-  from the start and a seek returns to paused.
+  Rule: `Media::Frames` state is private behind `Scene`'s queries
+  (`position`, `has_frame`, `uncounted`), and only this crate turns a frame
+  **(check)**: Rust's visibility.
+- **Playback**: timed media waits *paused* in the preview and plays as it
+  goes on program. Only the stage can report `Ended`. From there, play
+  replays from the start and a seek returns to paused.
 - **Reports**: a renderer sends a `MediaReport` about one scene, by id: a
   page count, a timeline, a position, the end, or a failure. A report for a
   scene that has left the stage is ignored. Inline text ignores `Frames` and
@@ -392,20 +393,19 @@ beside the show.
 #### A service
 
 Outside a service the engine runs the plan as prepared, with an idle show
-kept in memory only, so rehearsing and looking at things leave no trace.
+kept in memory only, so looking at things leaves no trace.
 `start_show(file)` starts a service of the plan as prepared:
 
 - Its show is created in the store, with a copy of the plan. Edits during
-  it go to the copy, as `Edited` commands (`Plan::commands_to` finds them
-  for an edit made in place). An edit no command can make (the list is
-  `Plan::commands_to`'s: loops, drawn orders and joins, the look, the
-  shelf, folders, Bibles, a note made) is refused and said once by
-  `refused_edit`. The plan as prepared, and its file, stay as they were
-  before the service; whether to keep the copy's changes is the
-  operator's answer, recorded with `answer_show` (during the service for
-  a grown plan kept, else after its end, in its file), and `shows_waiting`
-  lists the shows still to ask about. `plan_revision` counts the plan that runs; `prepared_revision`
-  and `plan_and_revision` the prepared one, which is what is saved.
+  it are explicit `PlanCommand`s on the copy, recorded as `Edited` events.
+  What no command changes (the look, the standby shelf, folders, Bibles)
+  waits until the service ends. The plan as prepared, and its file, stay as
+  they were before the service; whether to keep the copy's changes is the
+  operator's answer, recorded with `answer_show` (during the service for a
+  grown plan kept, else after its end, in its file), and `shows_waiting`
+  lists the shows still to ask about. `plan_revision` counts the plan that
+  runs; `prepared_revision` and `plan_and_revision` the prepared one, which
+  is what is saved.
 - Where it is, the way back, when each step was reached and the clock
   come from the show. A file that can't be written stops being written,
   and the service goes on in memory (`show_trouble`).
@@ -488,86 +488,50 @@ for the last, which is a reading of the format:
   millisecond short of it, which only makes it not yet ended, as it
   wasn't. Nothing needs finer.
 
-### YouTube's player (`crates/web`, `crates/web-protocol`)
+### The desktop app (`crates/app`, `ui/`)
 
-YouTube's terms allow its own player and nothing else, so a YouTube video
-plays in it by default: `lantern-web`, a program of its own beside
-`lantern`, shows the IFrame Player API in a web view (wry: WebKitGTK on
-Linux, WebView2 on Windows), in a borderless full-screen window over the
-stage. A program, not a widget: iced draws the stage itself, and a web view
-inside its window doesn't work on Wayland, nor could iced's fades or
-blackout be drawn over it.
+`lantern-app` builds the `lantern` binary, a [Tauri v2](https://tauri.app)
+program with two webview windows: the operator's **dashboard** and the
+audience's **stage**. Rust holds the state and the rules; the windows' pages,
+written in Svelte 5 under `ui/`, draw what they are sent and send back what
+the operator did (ADR 12). It is the only crate that knows every source, and
+it holds the policy the engine leaves out.
 
-- The app starts it the first time such a video plays
-  (`app::web_player`), writes `Command`s to its stdin and reads `Event`s
-  from its stdout, one JSON line each (`lantern-web-protocol`, which both
-  depend on, so the app doesn't link WebKitGTK). When its stdin closes it
-  quits.
-- It serves its page from a loopback port, not a file: YouTube's player
-  needs the page's address (the HTTP Referer) and refuses without it.
-- The stage (`app::stage`) drives it from the same places it drives a
-  video player: load and show on install, play and pause, seek, volume
-  and opacity (fades and blackout happen in the page, over black), and it
-  takes position, length, end and errors back as the engine's reports.
-- It shows only while the stage window is open, on the stage's screen (a
-  point on it: on Wayland the window system's screen names aren't the
-  outputs'), and hides at a video's end, so YouTube's end screen isn't
-  shown. Under it the stage draws the video's still, which the dashboard
-  and the phone see.
-- yt-dlp is only used when the operator chose it (`config::YoutubeMode`):
-  `stage::route` decides, per video, between YouTube's player and yt-dlp,
-  with the other as the fallback the mode names.
+| Module | Holds |
+|---|---|
+| `state.rs` | `AppState`: the mode, the queue, the cover, the open plan's file, the sources, the windows, and what the phone's commands do. Every change ends in `refresh` |
+| `ipc.rs`, `commands.rs` | the types that cross to the windows, and the commands they may call (ADR 13) |
+| `snapshot.rs` | what the dashboard, the stage and the phone are shown, made from the engine's state |
+| `media.rs` | the loopback media server, PDF and deck pages, thumbnails (ADR 14) |
+| `sources.rs`, `config.rs` | which sources to register, and the config file |
+| `desktop.rs`, `remote.rs` | screens kept on, notifications held, Hyprland; the phone remote's life |
 
-### The desktop app (`crates/app`)
+- The **dashboard** (`ui/src/App.svelte`, `ui/src/dashboard/`) is the
+  operator's view: Plan mode builds the plan, Show mode runs it.
+- The **stage** (`ui/src/StageApp.svelte`, `ui/src/stage/`) draws what is on
+  program and plays its sound, with the bed and the background track beside
+  it, then says what it learned (a length, a position, the end, a failure)
+  about any of them with the `report_media` command. Drawing is
+  its job and not the engine's, as in the non-goals. A new scene mounts
+  unseen over the old one and fades in once its picture has loaded. The
+  dashboard's monitors draw with the same components, scaled down, silent
+  and reporting nothing.
+- **PDFs and decks** are turned into one picture a page by `pdftoppm`, after
+  LibreOffice for anything that isn't a PDF, on a thread of its own and kept
+  in the cache. The app counts the pages for the engine once they are made.
+- **YouTube** videos play in YouTube's own player inside the stage's page
+  (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
+  chose it (`YoutubeMode`).
+- Lantern opens in **Plan**, on the plan file changed last. Show mode always
+  runs a show, of a plan or of none, kept in `<data>/lantern/shows/`; going
+  back to Plan ends it. Where a show never ended, Lantern opens in Show
+  instead, with the newest one waiting to be picked up. Where a newer
+  version's show that may not have ended comes first, none is taken up.
+- At a show's end the app doesn't ask about changes the plan's file doesn't
+  have: it says so, and names the show's log, which holds them.
 
-`lantern-app` builds the `lantern` binary, an [iced](https://iced.rs)
-program with two windows: the operator's **dashboard** and the audience's
-**stage**. It is the only crate that knows every source, and it holds the
-policy the engine leaves out: which sources to register and how (a source
-per configured folder and Bible), the config file (`config.rs`), watching
-the folders (`watch.rs`), thumbnails (`thumbs.rs`), and the YouTube route
-(`youtube.rs`, `web_player.rs`).
-
-- The **dashboard** (`dashboard.rs` and its panels: library, plan, notes,
-  settings) is the operator's view. It searches, edits the plan, and calls
-  the engine's operator methods.
-- The **stage** (`stage.rs`) subscribes to the engine's `StageFeed` and
-  draws what is on program, then tells the engine what it learned with
-  `report`. Drawing is its job and not the engine's, as in the non-goals.
-  What it cuts to is ready before the cut. The plan's pictures and the
-  next step are loaded ahead. A PDF's or a deck's pages are decoded
-  around the one on stage, and the first page of one coming up next
-  (`output/pages.rs`). The stage window puts those pages and the
-  pictures that may go on next on its graphics card ahead, through
-  iced's upload thread (`output/resident.rs`), so it draws them in the
-  frame they are cut to; a layout's second picture isn't covered yet.
-  Nothing is uploaded on the app's own thread, which would freeze every
-  window. What was on stays on until the page turned to is decoded
-  (`output/pages.rs`). The latest page turned to wins: one page at a time
-  is decoded for the stage, so a held key goes as fast as one decode to
-  where it is let go, and pages passed over meanwhile never go on. What
-  was on stays on too while a still goes onto the card, for at most half
-  a second from the last turn (`output/still.rs`). In a layout, only a
-  still of the same scene stays on. The dashboard's miniature of a layout
-  draws its stills the same way, with nothing put on its card ahead.
-- Controls that float over moving content (the "Back to now" pill,
-  popovers, hints, a preview still's label) sit on glass that reads the
-  frame drawn under them (ADR 12); a lower third's band is glass over
-  the picture it is set on.
-- It starts the phone remote (`phone.rs`) and the YouTube player (`lantern-web`) and carries out
-  what they send as it would a key press.
-- Show mode always runs a show, of a plan or of none, kept in
-  `<data>/lantern/shows/`; Lantern opens in Show. At start, the newest that
-  never ended is taken up again, waiting to be picked up. Where a newer
-  version's show that may not have ended comes first, none is taken up,
-  and the log says why. When none is taken up, a show with no plan
-  begins. What has
-  been used, for the fill, is read from the shows (and from the `usage`
-  file older versions wrote, which is no longer written).
-
-The app's modules are many and small; read `crates/app/src/main.rs` for
-the list. [docs/DESIGN.md](docs/DESIGN.md) says how the screens look, and
-the [operator guide](docs/GUIDE.md) how they are used.
+[docs/DESIGN.md](docs/DESIGN.md) says how the screens look, and the
+[operator guide](docs/GUIDE.md) how they are used.
 
 ### The phone remote (`crates/remote`)
 
@@ -579,14 +543,15 @@ which it carries out as if a key had been pressed.
 
 | Route | Does |
 |---|---|
-| `GET /` | the static phone page (`page.html`, embedded); open to anyone, but only a page |
+| `GET /` | the static phone page (`src/page/`, embedded), with `/page.css` and `/page.js`; open to anyone, but only a page |
 | `GET /events?t=…` | the snapshot as server-sent events, again on every change |
-| `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `volume`...); anything else is a 400 |
-| `GET /stage.jpg?t=…` | a picture of the stage, made only while a phone keeps asking |
-| `GET /thumb.jpg?t=…&id=…` | a result's picture |
+| `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `search`...); anything else is a 400 |
+
+The commands are few: next, previous and go to a step, play or pause, black
+out, clear, back to the plan, search, and show, line up or add a result.
 
 Everything but the page needs the **token**, which the phone gets in the
-address it was given (a QR code in the app's settings). It is not a login:
+address it was given (a QR code in the dashboard's status menu). It is not a login:
 anyone with the address can drive the stage. Control stays with one operator.
 
 ## Threading model
@@ -613,18 +578,17 @@ anyone with the address can drive the stage. Control stays with one operator.
 
 These are short ADRs. Add new ones at the end.
 
-1. **Libraries, not services, except at the edge.** The original sketch had
+1. **Libraries, not services, except at the edge.** *(The YouTube edge is
+   superseded by ADRs 12 and 15: `lantern-web` and its protocol are gone,
+   and YouTube plays inside the stage window.)* The original sketch had
    `orchestrator`, `searcher` and `showman` as separate binaries. They are
    now in-process crates: a desktop app gains nothing from IPC between its
-   own parts, and loses latency and simplicity. The names stayed. Two things
-   do cross a process or network boundary, because something outside the
-   process forces it: `lantern-web` is a program of its own, speaking
-   `lantern-web-protocol` as JSON lines on stdin and stdout, because a web
-   view can't live inside iced's window on Wayland and the app shouldn't
-   link WebKitGTK; and `lantern-remote` speaks HTTP, because a phone is on
-   the other end. Both are edges: the engine, searcher, orchestrator and
-   showman still call each other as plain functions, and neither edge crate
-   depends on the engine.
+   own parts, and loses latency and simplicity. The names stayed. What does
+   cross a boundary does so because something on the other side forces it:
+   the windows' pages run in webviews (ADR 13), a webview loads media over
+   HTTP (ADR 14), and `lantern-remote` speaks HTTP because a phone is on the
+   other end. All are edges: the engine, searcher, orchestrator and showman
+   still call each other as plain functions, and depend on none of them.
 2. **Synchronous sources, threads for concurrency.** Async would force a
    runtime choice on every extension and on the UI. Searches fan out to at
    most a handful of sources, so a thread each is cheap and keeps the trait
@@ -647,70 +611,90 @@ These are short ADRs. Add new ones at the end.
 7. **Accent folding maps `ñ` to `n`.** Search is forgiving by design. A rare
    false positive (`año`/`ano`) is better than missing *Canción* when
    someone types `cancion`.
-8. **Renderers report facts about one scene, by id.** The stage window
-   knows what the engine can't: a PDF's page count, a video's length, that
-   it reached the end, or that it can't play a link. It says so with a
+8. **Renderers report facts about one scene, by id.** A front end knows
+   what the engine can't: a PDF's page count, a video's length, that it
+   reached the end, or that it can't play a link. It says so with a
    `MediaReport` tagged with the scene's `SceneId`, and it is the authority
    on how the scene is presented. A late report finds its scene or nothing.
    The engine never encodes what a renderer can play, which keeps ADR 6.
 9. **Stage state changes only by applying events.** `StageState::apply` is
    the only code that writes the Showman's state, and every window keeps its
    copy with the same function. `subscribe()` hands out the snapshot and the
-   receiver together. So a copy can't drift from the original.
+   receiver together. So a copy can't drift from the original. (The desktop
+   app's webviews keep no copy: Rust sends them what they show, ADR 13.)
 10. **The engine is the only door to its stage, and logging is derived.**
     `with_stage` used to hand out the whole `Showman`, which skipped the log.
     Now each control is an engine method, and `operate` records in the show
     whatever changed on stage. A new method can't forget to record.
 11. **A service is a log, and its plan is a copy.** What happens during a
     service is appended to its `Show` as it happens, and the run is folded
-    from that log, never kept beside it (except loop rounds, the draw
-    seed and the undo of mid-service edits, which `Session` keeps and a
-    crash loses). Edits made during the service change the show's copy of
-    the plan, so the plan's file never changes by being run. Whether to
+    from that log, never kept beside it (except the undo of mid-service
+    edits, which `Session` keeps and a crash loses). Edits made during the
+    service change the show's copy of the plan, so the plan's file never changes by being run. Whether to
     keep the copy's changes is the operator's answer, and it is in the log
     too: `Kept { into }` (the plan file it was written to) or `LetGo`, the
     one kind a show takes after `Ended`. A show waits for an answer while
     it has ended and its copy differs from what the last answer, or the
     start, left (`Show::waits_for_answer`), so `ShowStore::waiting` lists
-    every show still to ask about, through crashes and restarts, and the
-    app keeps no ask of its own. Each `Edited` holds its `PlanCommand` and the
+    every show still to ask about, through crashes and restarts, and a front
+    end keeps no ask of its own (the desktop app asks none since ADR 12). Each `Edited` holds its `PlanCommand` and the
     whole copy the command made, and reading a log takes that copy without
     running the command. So what a log means never depends on what commands
-    do (to spans, joins, drawn orders, sections): that can change without
-    a new format, and an old log keeps the copies it made. A full plan per
-    edit is fine, as plans are small and mid-service edits rare. A change to
-    how a `ShowEvent` or a `PlanCommand` is written raises
-    `SHOW_FORMAT_VERSION`. That includes the steps and resources they hold:
-    those are written as the plan's file and the resource crate write them,
-    with no version of their own. The plans in a log (its header's and each
-    edit's) are read as a plan file is, upgraded by the plan's own
-    `schema_version` and settled, so a change to what settling keeps
-    changes old plan files and old logs alike. Format 1 may still change in
-    place until the first release whose app records shows (#396), and is
-    frozen from then on; the answers were added to it that way. A format 1 log with every kind of event
-    and edit (`show/v1.jsonl`) must go on reading as it did; what commands
-    do is pinned by the plan's own tests (`plan/tests/edit_run.rs`), whose
-    expected plans are written again when a rule changes on purpose. Times
-    are kept as finely as the platform's clock holds: Windows drops digits
-    under 100 ns, which no fold notices.
-12. **Liquid glass reads the frame, through a patched iced renderer.** Glass
-    over the screen (`lantern-ui`'s `widgets/glass.rs`, `Glass::screen`)
-    copies the part of the frame already drawn under it, blurs it and
-    draws over it, in a shader primitive's `render`. iced_wgpu 0.14 makes
-    the window's surface with `RENDER_ATTACHMENT` only, so nothing can be
-    copied from it. `vendor/iced_wgpu` is iced_wgpu 0.14.0 with one marked
-    change in `src/window/compositor.rs`: the surface also asks for
-    `COPY_SRC` where the platform offers it. The root `Cargo.toml` puts it
-    in place of the published crate with `[patch.crates-io]`. Every iced
-    upgrade carries the patch to the new version, or drops it once iced
-    asks for `COPY_SRC` itself or gives primitives the frame to read; a
-    patch that no longer matches the version in use is only a cargo
-    warning, and the glass would then lay itself over its tint, solid,
-    everywhere. Where `COPY_SRC` isn't offered it does the same: what is
-    on the glass reads as on a card. The renderer iced falls back to
-    without a GPU (tiny-skia) draws no shader at all, so there the
-    controls on glass have nothing under them. Glass over a picture it is
-    handed (`Glass::new`, the stage's lower third) needs none of this.
+    do: that can change without a new format, and an old log keeps the copies
+    it made. A full plan per edit is fine, as plans are small and mid-service
+    edits rare. A change to how a `ShowEvent` or a `PlanCommand` is written
+    raises `SHOW_FORMAT_VERSION`. That includes the steps and resources they
+    hold: those are written as the plan's file and the resource crate write
+    them, with no version of their own. The plans in a log (its header's and
+    each edit's) are read as a plan file is, so a change to how a plan file
+    is read changes old plan files and old logs alike. Format 1 may still
+    change in place until the first release whose app records shows (#396),
+    and is frozen from then on; the answers were added to it that way. A
+    format 1 log with every kind of event and edit (`show/v1.jsonl`) must go
+    on reading as it did. Times are kept as finely as the platform's clock
+    holds: Windows drops digits under 100 ns, which no fold notices.
+12. **The desktop shell is Tauri v2 with Svelte 5.** It replaces the iced
+    windows, GStreamer, `lantern-web`, `lantern-web-protocol` and
+    `lantern-ui`. Drawing text, pictures, video, blur and YouTube is what a
+    webview already does; doing it in iced took a renderer, a video pipeline
+    and a second program of our own. The cost: a webview on each system
+    (WebKitGTK on Linux, WebView2 on Windows), whose codecs decide what
+    plays, and a second language. The engine crates didn't change sides:
+    they still know no window. What the old app had and this one doesn't is
+    listed under *Removed* in the [changelog](CHANGELOG.md); the owner chose
+    on 2026-12-25 to keep those features dropped (PR #592), so bringing one
+    back is a new idea, not a bug.
+13. **The windows hold no truth; IPC is the only way across.** A page calls a
+    command (`commands.rs`), Rust decides and changes the state, and
+    `refresh` pushes each window all it shows, only when that differs from
+    what it was last sent. A page keeps what is its own (a menu open, words
+    being typed) and never works out a fact Rust knows. Whole snapshots
+    rather than changes, so a window that missed one, or opened late, is
+    right again at the next; a playing timeline is the exception
+    (`media-tick`). `ipc.rs` and `ui/src/lib/types.ts` are the same contract
+    written twice, by hand, and change together: nothing checks it yet.
+14. **Local media goes over a loopback HTTP server.** WebKitGTK won't play
+    video and sound from Tauri's asset protocol, nor show pictures from it
+    reliably. So `media.rs` serves them on `127.0.0.1`, on a port the system
+    picks, with byte ranges for seeking. A URL holds a token made new each
+    run and a file's id, never its path, and only a file the app itself
+    handed a window is served, so another program or web page can't ask for
+    the rest of the disk. The asset protocol is left as the fallback for
+    when the server can't start. The phone remote is another server, on the
+    network, and serves no media.
+15. **YouTube plays inside the stage webview.** YouTube's terms allow only
+    its own player, and its IFrame Player API needs a web page. The stage is
+    one, so the player sits in it, under the same fades, band, overlays and
+    cover as anything else, with no second window to keep in place. The
+    tradeoff is the security boundary `lantern-web` gave us. The player's
+    frame is YouTube's origin and gets no IPC, but the API's script
+    (`youtube.com/iframe_api`) runs in the stage's own page, which can call
+    every command the dashboard can, `save_config` and its shell hooks
+    included, and there is no content security policy. We trust YouTube not
+    to serve a hostile script; it is loaded only once a YouTube video is
+    shown, over HTTPS, and no other outside script is loaded. Narrowing the
+    stage to the commands it needs (`get_stage`, `report_media`) would close
+    most of this; anything else that loads outside code there needs it first.
 
 ## Using the engine on its own
 
@@ -718,27 +702,14 @@ The engine is the part of Lantern a UI embeds: sources, search, plans and
 the stage model, with no window of its own. The desktop app is one front
 end for it; see the [operator guide](docs/GUIDE.md) for that.
 
-### Try the engine alone
-
-```sh
-cargo test --workspace --exclude lantern-app  # the app's tests: CONTRIBUTING.md, "Running Lantern off your desktop"
-cargo run -p lantern-engine --example demo -- ~/Music ~/Videos ~/Pictures
-cargo run -p lantern-engine --example demo -- --bible es:sources/bible/fixtures/sample.tsv ~/Music
-```
-
-The demo is a small terminal "dashboard". A background thread acts as the
-stage window and prints what the audience would see. Type a word to search,
-paste a YouTube link, or type a reference like `jn 3 16-17`. Then try
-`:pre 0`, `:take`, `:add 0`, `:n`, `:plan`, or `:help` for everything else.
-
-#### Bible translations
+### Bible translations
 
 No translation text is bundled, because most modern translations are
 copyrighted. Use a file you're allowed to use: Reina-Valera 1909 and the King
 James Version are public domain. The source reads a JSON layout (an array of
 66 books, each with `chapters`) and a simple TSV (`book⇥chapter⇥verse⇥text`).
 See the `lantern-source-bible` crate docs. `sources/bible/fixtures/sample.tsv`
-has a handful of verses to play with.
+has a handful of verses to test with.
 
 ### Embedding it
 
@@ -770,9 +741,10 @@ engine.next();                            // next stanza or next step
 2. Implement `Source`. Pick `Capabilities::INDEXED`, `LIVE`, or both, or
    `ON_REQUEST` for a slow or metered live source. Return its `bangs()` if
    the operator should be able to search it alone.
-3. Build ids with `ResourceId::new(self.id(), key)` and a stable key:
-   short, on one line, not the content (hash it if the content is all
-   there is).
+3. Build ids with `ResourceId::try_new(self.id(), key)` (or
+   `ResourceId::for_file(self.id(), path)` for file paths) and a stable
+   key: short, on one line, not the content (hash it if the content is
+   all there is).
 4. Choose the `Kind` by *how it should be presented*. Put source-specific
    data in `meta` and document the keys in the crate docs.
 5. For live sources, return `Ok(vec![])` quickly for queries that aren't
@@ -796,8 +768,10 @@ and the changelog.
   `!yt`) searches one source.
 - **Plan**: an ordered list of steps made ahead; a **template** is a plan new ones start from.
   A **step** shows something, is a **live slot** (filled by a search on the spot), goes black
-  or is a note. A **section** is a heading over steps, with a time budget. **Standby** (the
-  shelf) holds things kept ready outside the plan's order.
+  or is a note. A **section** is a heading over the steps up to the next one, with an optional
+  time budget. **Standby** (the shelf; the dashboard calls it **Spares**) holds things kept
+  ready outside the plan's order. The Tauri app adds no live slots, black steps, notes or
+  standby items: those come from older plans, and still play.
 - **Plan mode** and **Show mode**: Plan makes plans and puts nothing on the projector; Show
   is in front of people. **Run** and **Live** were two modes for that until #423 made them
   one, Show: Run for a plan, Live for looking things up.
@@ -805,17 +779,19 @@ and the changelog.
   (ADR 11). Show mode always runs one, of a plan or of none. **Pick up**: put back what was on
   after a crash cut a show short.
 - **`Run`** (in the engine): the plan as prepared, its show, and the **session** that walks it
-  (its place outside a service, loop rounds, the seed of drawn orders, undo).
-- **The spine**: Show mode's screen since #424, the plan down the middle with what is on, what
-  the next press does and the way back.
-- **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step joined
-  to the next moves on when its time is up or what it plays has ended.
+  (its place outside a service, undo).
+- **The spine**: Show mode's screen from #424 until the Tauri app: the plan down the middle with
+  what is on, what the next press does and the way back.
+- **The play**, **the stage** and **Backstage**: Plan mode's three columns: the plan's steps, the
+  picked step as the room will see it, and the library with the look.
+- **Queue**: what was lined up from a search in a show; it plays ahead of the plan's next step.
+- **TAKE**: the button that puts on program what the preview monitor shows.
+- **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step with
+  `goes_on` moves on when its time is up or what it plays has ended.
 - **Detour**: something shown off the plan. **Back to the plan** returns to where the plan was
   left, frame and point included.
-- **Blackout**: the stage black, without forgetting what is on. **Clear**: what is on taken off.
+- **Blackout**, or in the dashboard **Cover**: the stage hidden, without forgetting what is on. **Clear**: what is on taken off.
 - **Scene**: one thing on stage, with an id of its own. A **frame** is one of its slides, pages,
   verses or stanzas.
 - **Look**: the stage's background and how its text is set. **Layout**: what is seen and where:
   alone, beside a second thing, or over a band across its foot (a **lower third**).
-- **Rehearse**: walk a plan or a section on a clock of its own, with nothing on the projector.
-  **Fill**: let Lantern choose things to fill a section's time or count.

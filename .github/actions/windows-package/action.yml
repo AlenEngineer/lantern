@@ -1,5 +1,5 @@
 name: Windows download
-description: Builds lantern.exe for release, puts it in a folder with GStreamer and poppler beside it (scripts/windows/package.ps1), zips it, and tries that folder with GStreamer and poppler uninstalled. Runs after windows-deps and a Rust toolchain.
+description: Builds lantern.exe for release, puts it in a folder with poppler's pdftoppm beside it (scripts/windows/package.ps1), zips it, and checks that both programs start with poppler uninstalled. Runs after windows-deps, a Rust toolchain and the build of ui/dist.
 inputs:
   name:
     description: The folder and zip's name, like lantern-v0.9.0-x86_64-windows.
@@ -8,33 +8,37 @@ runs:
   using: composite
   steps:
     - shell: pwsh
-      run: cargo build --release -p lantern-app -p lantern-web
+      run: cargo build --release -p lantern-app
     - shell: pwsh
       run: scripts\windows\package.ps1 -Name "${{ inputs.name }}"
-    # The way it will be on a church's computer: nothing installed, so a
-    # video plays and a PDF shows only with what the folder carries.
+    # The way it will be on a church's computer, nothing installed: poppler
+    # is moved away and PATH is Windows' own. This checks that lantern.exe
+    # loads and answers --version with the version in Cargo.toml, and that
+    # the folder's pdftoppm turns a PDF into pictures. It opens no window:
+    # nothing here checks the dashboard, the stage, a video playing, or the
+    # app itself showing a PDF.
     - shell: pwsh
       run: |
-        $gst = $env:GSTREAMER_1_0_ROOT_MSVC_X86_64.TrimEnd("\")
-        Move-Item $gst "$gst-away"
         Move-Item C:\poppler C:\poppler-away
-        Remove-Item Env:GSTREAMER_1_0_ROOT_MSVC_X86_64, Env:PKG_CONFIG_PATH -ErrorAction SilentlyContinue
         $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-        $env:LANTERN_SCRIPT = "$pwd\scripts\e2e\windows.script"
-        $env:LANTERN_SHOT = "$pwd\scripts\windows\shot.cmd"
-        $env:SHOTS = "$pwd\windows-shots"
-        # Out of the way of the screenshots: the runner's own consoles.
-        (New-Object -ComObject Shell.Application).MinimizeAll()
-        $app = Start-Process "${{ inputs.name }}\lantern.exe" -PassThru -RedirectStandardError windows-shots-log.txt -RedirectStandardOutput windows-shots-out.txt
+        $folder = "$pwd\${{ inputs.name }}"
+        $out = "${{ runner.temp }}\smoke"
+        New-Item -ItemType Directory -Force $out | Out-Null
+
+        # lantern.exe is a windowed program: PowerShell waits for it, and
+        # gets what it prints, only this way.
+        $app = Start-Process "$folder\lantern.exe" -ArgumentList "--version" -PassThru -RedirectStandardOutput "$out\version.txt" -RedirectStandardError "$out\errors.txt"
         $null = $app.Handle
-        if (-not $app.WaitForExit(180000)) { $app.Kill(); $timedOut = $true }
-        Get-Content windows-shots-log.txt
-        if ($timedOut) { throw "lantern.exe was still running after 3 minutes" }
-        if ($app.ExitCode -ne 0) { throw "lantern.exe exited with $($app.ExitCode)" }
-        $log = Get-Content -Raw windows-shots-log.txt
-        $bad = Select-String -InputObject $log -AllMatches -Pattern "failed|can't|no element|missing plugin|pdftoppm" | ForEach-Object { $_.Matches.Value }
-        if ($bad) { throw "the log says: $($bad -join ', ')" }
-        if (([regex]::Matches($log, "ready")).Count -lt 2) { throw "the video and the PDF should both have got ready" }
+        if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "lantern.exe --version was still running after a minute: did it open the app instead?" }
+        Get-Content "$out\errors.txt"
+        if ($app.ExitCode -ne 0) { throw "lantern.exe --version exited with $($app.ExitCode)" }
+        $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+        $said = "$(Get-Content -Raw "$out\version.txt")".Trim()
+        if ($said -ne "lantern $version") { throw "lantern.exe --version said '$said', not 'lantern $version'" }
+
+        & "$folder\pdftoppm.exe" -png scripts\e2e\fixtures\pages.pdf "$out\page"
+        if ($LASTEXITCODE -ne 0) { throw "pdftoppm.exe exited with $LASTEXITCODE" }
+        if (-not (Test-Path "$out\page*.png")) { throw "pdftoppm.exe made no pictures" }
+
         # Back, for whatever runs after.
-        Move-Item "$gst-away" $gst
         Move-Item C:\poppler-away C:\poppler

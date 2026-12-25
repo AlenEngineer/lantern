@@ -1,0 +1,131 @@
+---
+name: ship
+description: Take a finished Lantern branch to merged on main - order check, local checks, PR, CI, two independent reviews posted on the PR, fixes, squash merge without asking. Use for /ship, "ship this", "open a PR and merge it", or when a change is ready to land. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
+---
+
+# Ship, for Lantern
+
+`CONTRIBUTING.md` is the one text of the rules (order check, local checks, review sorting,
+findings, rounds, merge). Read it first. This file is complete on its own: it needs no other
+copy of the skill. You are the PR's author, so you never review it yourself: other agents do.
+
+## 1. Order
+
+- Do the order check `CONTRIBUTING.md` names (a roadmap issue, a track to finish first). If
+  the work waits on something unmerged, stop and say so.
+- If `CONTRIBUTING.md` sets a `needs-5whys` threshold (for example, 10 or more open issues),
+  check `gh issue list --label needs-5whys --state open -L 500 --json number --jq 'length'`.
+  If the threshold is reached and this PR is not a root-cause fix, a direct urgent finding
+  fix, or the five-whys roadmap PR, stop and tell the operator so `/root-causes` runs before
+  more findings pile up.
+- Before opening a PR (or declaring a remediation wave done), check open `candidate-root`
+  findings (`gh issue list --label candidate-root --state open -L 500`). If any worst-severity
+  `candidate-root` findings remain open, list them in one line and ask the operator whether
+  to fix now or defer to a follow-up PR instead of treating "0 open roots" as clear.
+
+## 2. Check locally
+
+- Run the local checks `CONTRIBUTING.md` names on what the diff touches. Follow the machine's
+  build limits from your instructions (memory check before a heavy build, one build at a time),
+  and run the app and its tests only as the `run-lantern` skill says.
+- Commit with a short summary line, then what changed and why. Push the branch.
+
+## 3. Open the PR and wait for CI
+
+- Open it from `.github/pull_request_template.md` with each section filled in. The title is
+  one line a user would understand, and the body is written for a human reviewer, not an agent:
+  strip internal finding/root IDs (`F1`, `R1`), wave numbers, and internal struct names unless
+  a reviewer needs them to grep, and speak in user and operator outcomes. A user-visible change
+  updates the README in this PR. Link the PR in the issue the work is for. If the host has PR
+  tools (`pull_request_create`, `watch_pull_request`), use them instead of `gh`.
+- Wait for the required CI checks: the host's PR watch, or wait for
+  `gh run list --branch <branch>` to show the pushed SHA and run `gh run watch <id> --exit-status`.
+  A failure: read its log, fix, push, wait again.
+
+## 4. Two reviews, in parallel
+
+Start them only once the description's Verification holds results, not promises, as
+`CONTRIBUTING.md` says.
+
+Spawn both in one batch, each a new agent, on the model your own instructions name for
+reviews if they name one, and wait for both. Pass both reviewers:
+- The repo's **invariants / non-negotiables** (from `AGENTS.md` and `ARCHITECTURE.md`).
+- The list of **open roots and candidates** (`gh issue list --label type:root --state open -L 500`
+  and `gh issue list --label candidate-root --state open -L 500`) so reviewers skip findings
+  already tracked by an open root (just naming the root's issue) and never trigger an infinite
+  review loop.
+
+- **Behaviour** (`general-purpose`). Its brief: the PR number and its claim (the PR's
+  Problem and Change); how to get the PR's build and the base's, as `CONTRIBUTING.md` says
+  (CI artifacts first, so nothing builds on this machine); the task: compare base and PR on
+  the same inputs (output, errors, exit codes, files written, and time: when the diff touches
+  a read path or a command a person waits on, time base and head on the repo's bench, or the
+  same command several runs each), then attack the new behaviour
+  with hostile input (bad encodings, huge or empty input, files changed meanwhile, slow or
+  out-of-order events; for any async queue, counter, or loop in the diff, check what a joined
+  or replaced request gets when the running one fails). For a refactor, any difference is a
+  must-fix. When proving structured output is unchanged, compare parsed JSON (`jq -S`), not
+  raw bytes, unless a consumer depends on byte order; never keep a format only to pass a byte
+  diff. A head measurably
+  slower than the base is a regression, so a must-fix, never an "other finding". Its rules: build
+  nothing it can download, scratch files under `~/.cache/` and deleted after, read the PR's
+  description and every comment on it, read the decision record (the repo's `AGENTS.md`,
+  "Where to look") for what the diff touches and follow CONTRIBUTING's rule for findings
+  against a decision, and sort its findings as `CONTRIBUTING.md` says, each with the command
+  that shows it and its scenario (the repo's `sev:` and `reach:` labels, where it has them).
+  Paste the review rules from the repo's `CONTRIBUTING.md` into the brief, since the reviewer
+  can't read this file, and say which round this is.
+- **Design** (`design-reviewer`). The brief is the PR number; the agent file has the rest.
+- **Tests** (**only when the diff adds or changes test files**; `general-purpose`, or a
+  `test-reviewer` agent if you have one: the repo doesn't carry it). Same parallel batch; its
+  brief is the PR number, the open roots list and these questions: does each test assert
+  something a user or caller would notice, can it fail, does another test already prove it,
+  would a row in an existing table do instead, and what is the net change in test lines?
+
+Post each report as a PR comment and link both in the Reviews section.
+
+### Handling findings
+
+`CONTRIBUTING.md` owns what counts as about the PR, must-fix, every other finding, and later
+rounds. Follow its text. Mechanics for must-fixes and rounds:
+
+- **A must-fix's fix starts with a written list.** Before any code, post a PR comment headed
+  `Fix for <finding>`: **Rule:** what must hold, in one sentence. **Paths:** every place that
+  reaches it, with file:line (all writers of the state, all callers of the decision, found
+  with `rg`, not only the case the review showed). **Decisions:** any recorded decision the
+  fix touches (an owner's is never reversed by a fix). **Tests:** the test per path, failing first.
+  The fixer's brief is that comment.
+- **The next round checks the list.** Its review brief quotes each `Fix for` comment; a path
+  that reaches the rule and isn't on the list, or a listed path with no test, is a must-fix.
+- **A second must-fix on the same operation** reshapes it through one function that holds the
+  rule (`CONTRIBUTING.md`, must-fix). Before posting a `Fix for`, list the PR's earlier ones
+  (`gh pr view N --comments`, headed `Fix for`); if one names the same operation, this comment
+  is the reshape's spec (the one function, its callers moved to it), not a patch.
+- **Re-running reviews.** When a round has a must-fix, once all are dealt with, follow
+  `CONTRIBUTING.md`'s Rounds rule: push, wait for CI, and run both reviews again on the
+  current head, each as a new agent.
+- **Multi-lane / cross-file seam check:** when two or more parallel lanes merge into one branch
+  or stack, run one boundary-free seam audit (a new agent) over the combined `base..HEAD` diff
+  before landing, checking each new rule against files outside the lane that wrote it
+  (`README.md`, `docs/`, scripts, and cross-module seams).
+
+## 5. Merge
+
+Follow `CONTRIBUTING.md`'s merge step: re-check every finding issue filed or commented on in
+earlier rounds against the final head (closing any that later commits fixed with
+`--reason "not planned"`, removing `needs-5whys`, with the commit and what was checked, and
+updating moved line references), check Verification and Decided, and fill in the Reviews footer.
+
+When `CONTRIBUTING.md`'s merge step is met, merge with a squash and delete the branch, with the
+PR's description as the commit body unchanged:
+`gh pr view PR --json body -q .body > <file>`, then
+`gh pr merge PR --squash --delete-branch --body-file <file>` (the owner's choice on 2026-12-20:
+`gh`, not a merge tool that rewraps the body). Afterwards on
+`main`, diff `git log -1 --format=%B` against `<file>` (stripping the subject line) and report
+any mismatch rather than eyeballing it. Don't ask first, unless the owner said to hold this PR
+or only to open it.
+
+Then switch to `main`, pull, comment on the issue the work was for with what merged and what
+is left, and remove any worktree the work used. If this PR filed findings and open
+`needs-5whys` has now reached the repo's threshold, flag it to the operator so `/root-causes`
+runs next.

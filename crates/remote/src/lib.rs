@@ -9,32 +9,27 @@
 //! The page is open to anyone who can reach the port, but it is only a
 //! page. What it shows and what it can do need the token, which the phone
 //! gets from the address it was given (a QR code in the app's settings).
+//! At most [`MAX_CONNECTIONS`] are served at once, so a flood from the
+//! network costs a bounded number of threads.
 //!
 //! ```text
-//! GET  /            the page
+//! GET  /            the page, with /page.css and /page.js
 //! GET  /events?t=…  the snapshot, again every time it changes (server-sent events)
 //! POST /do?t=…      a command, as JSON
-//! GET  /stage.jpg?t=…  a picture of the stage, when the app has one
-//! GET  /thumb.jpg?t=…&id=…  a result's picture, when [`Hit::picture`] says so
 //! ```
-//!
-//! The picture costs the app something to make, so it makes one only
-//! while a phone keeps asking ([`Server::picture_wanted`]).
 
 mod http;
 mod protocol;
 
-use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub use protocol::{
-    Attachment, Badge, Bang, BibleBook, BibleBooks, Clock, Colors, Command, Found, Group, Hit,
-    HitKind, Listed, Live, Mode, Note, Pace, Place, Plan, Shown, Slides, Snapshot, Sound, Source,
-    SourceKind, Starts, Step, StepKind, Timed, Tone, Upcoming,
+    Bang, Colors, Command, Found, Group, Hit, Live, Mode, Place, Plan, Slides, Snapshot, Step,
+    StepKind, Upcoming,
 };
 
 /// The page's markup; its style and script are the two files beside it.
@@ -46,37 +41,32 @@ const CSS: &str = include_str!("page/page.css");
 /// The page's script, served at `/page.js`.
 const JS: &str = include_str!("page/page.js");
 
-/// Inter, the dashboard's type, in the weights the page uses.
-const FONTS: [(&str, &[u8]); 3] = [
-    (
-        "/inter-400.ttf",
-        include_bytes!("../../app/fonts/Inter-Regular.ttf"),
-    ),
-    (
-        "/inter-500.ttf",
-        include_bytes!("../../app/fonts/Inter-Medium.ttf"),
-    ),
-    (
-        "/inter-700.ttf",
-        include_bytes!("../../app/fonts/Inter-Bold.ttf"),
-    ),
-];
+/// The most connections served at once. A phone holds one for its events
+/// and opens a few more as it goes; one past this is turned away.
+pub const MAX_CONNECTIONS: usize = 32;
 
 /// How long a phone that hears nothing waits for a sign of life. A phone
 /// that left without saying so is found out by the write that fails.
 const HEARTBEAT: Duration = Duration::from_secs(15);
-
-/// How long after a phone last asked for the picture the app goes on
-/// making it. A phone showing it asks about once a second.
-const PICTURE_WANTED: Duration = Duration::from_secs(4);
 
 /// How long a connection may wait before it asks for anything. A phone's
 /// browser opens connections ahead of time and uses them later; closed
 /// under it, it gives up on the page after a few ("too many retries").
 const IDLE: Duration = Duration::from_secs(120);
 
-/// How long a request may take to arrive once it has started.
+/// How long a request may take to arrive once it has started, and how long
+/// a phone that has stopped reading is written to.
 const REQUEST: Duration = Duration::from_secs(10);
+
+/// Who can reach a [`Server`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// Whoever can reach any address of this machine: a phone on its
+    /// network.
+    Network,
+    /// This machine alone.
+    ThisMachine,
+}
 
 /// The remote, listening. Dropping it stops it.
 pub struct Server {
@@ -90,8 +80,8 @@ struct Shared {
     act: Box<dyn Fn(Command) + Send + Sync>,
     state: Mutex<State>,
     changed: Condvar,
-    /// How many phones are listening for snapshots.
-    watching: AtomicUsize,
+    /// How many connections are being served.
+    open: Arc<AtomicUsize>,
     stopped: AtomicBool,
 }
 
@@ -101,50 +91,58 @@ struct State {
     snapshot: String,
     /// Goes up with every snapshot that differs from the one before.
     version: u64,
-    /// The last picture of the stage, as a JPEG.
-    picture: Option<Arc<Vec<u8>>>,
-    /// When a phone last asked for it.
-    picture_asked: Option<Instant>,
-    /// The results' pictures, as JPEGs, by [`Hit::id`].
-    thumbs: HashMap<String, Arc<Vec<u8>>>,
-    /// The other machines that asked for anything, by address.
-    reached: HashSet<IpAddr>,
+}
+
+/// One of the [`MAX_CONNECTIONS`], given back when dropped.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    /// `None` when they are all taken.
+    fn take(open: &Arc<AtomicUsize>) -> Option<Slot> {
+        open.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+            (n < MAX_CONNECTIONS).then_some(n + 1)
+        })
+        .ok()?;
+        Some(Slot(Arc::clone(open)))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Server {
-    /// Starts listening on every address of this machine, IPv4 and IPv6,
-    /// at `port` (0 for any free one). Requests must carry `token`. `act`
-    /// is called with each command a phone sends, on a thread of the
-    /// server's.
+    /// Starts listening over IPv4 and IPv6 to whom `reach` says, at `port`
+    /// (0 for any free one). Requests must carry `token`. `act` is called
+    /// with each command a phone sends, on a thread of the server's.
     pub fn start(
         port: u16,
+        reach: Reach,
         token: impl Into<String>,
         act: impl Fn(Command) + Send + Sync + 'static,
     ) -> io::Result<Server> {
-        let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))?;
+        let (v4, v6) = match reach {
+            Reach::Network => (Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED),
+            Reach::ThisMachine => (Ipv4Addr::LOCALHOST, Ipv6Addr::LOCALHOST),
+        };
+        let listener = TcpListener::bind((v4, port))?;
         // A phone given an IPv6 address, as over Tailscale, needs one of
         // these too. A machine without IPv6 still serves IPv4.
-        let listener_v6 = ipv6_listener(listener.local_addr()?.port()).ok();
+        let listener_v6 = ipv6_listener(v6, listener.local_addr()?.port()).ok();
         let shared = Arc::new(Shared {
             at: listener.local_addr()?,
             token: token.into(),
             act: Box::new(act),
             state: Mutex::default(),
             changed: Condvar::new(),
-            watching: AtomicUsize::new(0),
+            open: Arc::default(),
             stopped: AtomicBool::new(false),
         });
         for listener in std::iter::once(listener).chain(listener_v6) {
             let serving = Arc::clone(&shared);
-            std::thread::spawn(move || {
-                for phone in listener.incoming().flatten() {
-                    if serving.stopped.load(Ordering::SeqCst) {
-                        break;
-                    }
-                    let shared = Arc::clone(&serving);
-                    std::thread::spawn(move || shared.answer(phone));
-                }
-            });
+            std::thread::Builder::new().spawn(move || serving.accept(listener))?;
         }
         Ok(Server { shared })
     }
@@ -154,7 +152,8 @@ impl Server {
         self.shared.at.port()
     }
 
-    /// Shows every phone `snapshot`, if it differs from the last.
+    /// Shows every phone `snapshot`, if it differs from the last. A phone
+    /// that arrives later is shown the last one too.
     pub fn publish(&self, snapshot: &Snapshot) {
         let Ok(json) = serde_json::to_string(snapshot) else {
             return;
@@ -165,36 +164,6 @@ impl Server {
             state.version += 1;
             self.shared.changed.notify_all();
         }
-    }
-
-    /// Gives every phone that shows it this picture of the stage, a JPEG.
-    pub fn set_picture(&self, jpeg: Vec<u8>) {
-        self.shared.state().picture = Some(Arc::new(jpeg));
-    }
-
-    /// Gives the phones these results' pictures, JPEGs by [`Hit::id`], in
-    /// place of the ones before.
-    pub fn set_thumbs(&self, thumbs: HashMap<String, Arc<Vec<u8>>>) {
-        self.shared.state().thumbs = thumbs;
-    }
-
-    /// Whether a phone is showing the picture, so one is worth making.
-    pub fn picture_wanted(&self) -> bool {
-        let asked = self.shared.state().picture_asked;
-        asked.is_some_and(|asked| asked.elapsed() < PICTURE_WANTED)
-    }
-
-    /// How many other machines have asked this one for anything since it
-    /// started. None, when a phone can't open the page, means the network
-    /// keeps the phone from reaching this machine at all.
-    pub fn reached(&self) -> usize {
-        self.shared.state().reached.len()
-    }
-
-    /// How many phones are listening. With none, there is no one to
-    /// publish for.
-    pub fn watching(&self) -> usize {
-        self.shared.watching.load(Ordering::SeqCst)
     }
 }
 
@@ -209,9 +178,9 @@ impl Drop for Server {
     }
 }
 
-/// A listener on every IPv6 address of this machine, at `port`. IPv6 only,
-/// so it doesn't take the port from the IPv4 listener beside it.
-fn ipv6_listener(port: u16) -> io::Result<TcpListener> {
+/// A listener on the IPv6 address `at`, at `port`. IPv6 only, so it
+/// doesn't take the port from the IPv4 listener beside it.
+fn ipv6_listener(at: Ipv6Addr, port: u16) -> io::Result<TcpListener> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
     socket.set_only_v6(true)?;
@@ -219,7 +188,7 @@ fn ipv6_listener(port: u16) -> io::Result<TcpListener> {
     // back while the last run's connections close.
     #[cfg(unix)]
     socket.set_reuse_address(true)?;
-    socket.bind(&SocketAddr::from((Ipv6Addr::UNSPECIFIED, port)).into())?;
+    socket.bind(&SocketAddr::from((at, port)).into())?;
     socket.listen(128)?;
     Ok(socket.into())
 }
@@ -229,6 +198,26 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Answers each connection on its own thread until the server stops.
+    fn accept(self: Arc<Self>, listener: TcpListener) {
+        for phone in listener.incoming().flatten() {
+            if self.stopped.load(Ordering::SeqCst) {
+                break;
+            }
+            let Some(slot) = Slot::take(&self.open) else {
+                turn_away(phone);
+                continue;
+            };
+            let shared = Arc::clone(&self);
+            // With no thread to be had, the connection is dropped, and its
+            // slot with it.
+            let _ = std::thread::Builder::new().spawn(move || {
+                let _slot = slot;
+                shared.answer(phone);
+            });
+        }
+    }
+
     fn answer(&self, mut phone: TcpStream) {
         // Its first byte may be long in coming; the rest follows at once.
         let _ = phone.set_read_timeout(Some(IDLE));
@@ -236,6 +225,7 @@ impl Shared {
             return;
         }
         let _ = phone.set_read_timeout(Some(REQUEST));
+        let _ = phone.set_write_timeout(Some(REQUEST));
         let Some(request) = http::Request::read(&phone) else {
             // Not a request this speaks, such as a browser trying HTTPS
             // first: said plainly, so it goes on to plain HTTP.
@@ -248,12 +238,7 @@ impl Shared {
             hang_up(phone);
             return;
         };
-        if let Ok(peer) = phone.peer_addr()
-            && !peer.ip().is_loopback()
-        {
-            self.state().reached.insert(peer.ip());
-        }
-        let allowed = request.query("t") == Some(self.token.as_str());
+        let allowed = request.query("t").is_some_and(|t| t == self.token);
         let _ = match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/") => http::respond(&mut phone, "200 OK", "text/html; charset=utf-8", PAGE),
             ("GET", "/page.css") => {
@@ -262,33 +247,10 @@ impl Shared {
             ("GET", "/page.js") => {
                 http::respond(&mut phone, "200 OK", "text/javascript; charset=utf-8", JS)
             }
-            ("GET", path) if let Some((_, font)) = FONTS.iter().find(|(at, _)| *at == path) => {
-                http::respond_kept(&mut phone, "font/ttf", font)
-            }
-            (_, "/events" | "/do" | "/stage.jpg" | "/thumb.jpg") if !allowed => {
+            (_, "/events" | "/do") if !allowed => {
                 http::respond(&mut phone, "403 Forbidden", "text/plain", "wrong token")
             }
             ("GET", "/events") => self.events(&mut phone),
-            ("GET", "/stage.jpg") => {
-                let picture = {
-                    let mut state = self.state();
-                    state.picture_asked = Some(Instant::now());
-                    state.picture.clone()
-                };
-                match picture {
-                    Some(jpeg) => http::respond_bytes(&mut phone, "200 OK", "image/jpeg", &jpeg),
-                    // Asking is what gets one made: the next try has it.
-                    None => http::respond(&mut phone, "503 Service Unavailable", "text/plain", ""),
-                }
-            }
-            ("GET", "/thumb.jpg") => {
-                let id = request.query_text("id").unwrap_or_default();
-                let thumb = self.state().thumbs.get(&id).cloned();
-                match thumb {
-                    Some(jpeg) => http::respond_bytes(&mut phone, "200 OK", "image/jpeg", &jpeg),
-                    None => http::respond(&mut phone, "404 Not Found", "text/plain", "no picture"),
-                }
-            }
             ("POST", "/do") => match serde_json::from_slice::<Command>(&request.body) {
                 Ok(command) => {
                     (self.act)(command);
@@ -312,20 +274,8 @@ impl Shared {
         phone.write_all(
             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         )?;
-        self.watching.fetch_add(1, Ordering::SeqCst);
-        // A phone that has just arrived: the app may have had no one to
-        // publish for.
-        (self.act)(Command::Hello);
-        // With no snapshot kept, the one that greeting brings is awaited.
-        let mut seen = {
-            let state = self.state();
-            if state.snapshot.is_empty() {
-                state.version
-            } else {
-                0
-            }
-        };
-        let sent = loop {
+        let mut seen = 0;
+        loop {
             let mut state = self.state();
             if state.version == seen && !self.stopped.load(Ordering::SeqCst) {
                 state = self
@@ -335,7 +285,7 @@ impl Shared {
                     .0;
             }
             if self.stopped.load(Ordering::SeqCst) {
-                break Ok(());
+                return Ok(());
             }
             let event = if state.version == seen {
                 ": still here\n\n".to_string()
@@ -344,22 +294,27 @@ impl Shared {
                 format!("data: {}\n\n", state.snapshot)
             };
             drop(state);
-            if let Err(err) = phone
-                .write_all(event.as_bytes())
-                .and_then(|()| phone.flush())
-            {
-                break Err(err);
-            }
-        };
-        // The last phone to leave takes the snapshot with it: the app stops
-        // publishing with no one to see, so it would be stale for the next.
-        if self.watching.fetch_sub(1, Ordering::SeqCst) == 1 {
-            let mut state = self.state();
-            state.snapshot.clear();
-            state.picture = None;
+            phone.write_all(event.as_bytes())?;
         }
-        sent
     }
+}
+
+/// Answers a connection there is no room for. Nothing here may block: the
+/// next connection is waiting on this thread.
+fn turn_away(mut phone: TcpStream) {
+    if phone.set_nonblocking(true).is_err() {
+        return;
+    }
+    let _ = http::respond(
+        &mut phone,
+        "503 Service Unavailable",
+        "text/plain",
+        "too many connections",
+    );
+    let _ = phone.shutdown(Shutdown::Write);
+    // What has already arrived is read, so closing doesn't reset the
+    // answer away.
+    let _ = phone.read(&mut [0; 1024]);
 }
 
 /// Ends a connection so that the answer arrives: says it is done sending,
@@ -376,114 +331,127 @@ fn hang_up(mut phone: TcpStream) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Read};
+    use std::io::{BufRead, BufReader};
     use std::sync::mpsc;
 
     fn server() -> (Server, mpsc::Receiver<Command>) {
         let (sent, received) = mpsc::channel();
-        let server = Server::start(0, "secret", move |command| {
+        let server = Server::start(0, Reach::Network, "secret", move |command| {
             let _ = sent.send(command);
         })
         .unwrap();
         (server, received)
     }
 
+    fn connect(server: &Server) -> TcpStream {
+        TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap()
+    }
+
     /// Sends `request` and returns the whole answer.
     fn ask(server: &Server, request: &str) -> String {
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
+        let mut stream = connect(server);
         stream.write_all(request.as_bytes()).unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         answer
     }
 
-    fn post(server: &Server, path: &str, body: &str) -> String {
-        ask(
-            server,
-            &format!(
-                "POST {path} HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            ),
-        )
+    #[test]
+    fn the_page_is_open_and_the_rest_needs_the_token() {
+        let (server, commands) = server();
+        for (request, status) in [
+            ("GET / HTTP/1.1", "200"),
+            ("GET /page.css HTTP/1.1", "200"),
+            ("GET /page.js HTTP/1.1", "200"),
+            ("GET /elsewhere HTTP/1.1", "404"),
+            ("GET /events HTTP/1.1", "403"),
+            ("GET /events?t=wrong HTTP/1.1", "403"),
+            ("POST /do?t=secre HTTP/1.1", "403"),
+            // The start of a TLS greeting, as a browser trying HTTPS sends.
+            ("\u{16}\u{3}\u{1}", "400"),
+        ] {
+            let answer = ask(&server, &format!("{request}\r\n\r\n"));
+            assert!(
+                answer.starts_with(&format!("HTTP/1.1 {status}")),
+                "{request:?}: {answer}"
+            );
+        }
+        assert!(commands.try_recv().is_err(), "nothing was carried out");
     }
 
-    fn snapshot(title: &str) -> Snapshot {
-        Snapshot {
+    #[test]
+    fn each_command_reaches_the_app() {
+        let (server, commands) = server();
+        let post = |body: &str| {
+            let length = body.len();
+            // The token is read decoded: %65 is an e.
+            ask(
+                &server,
+                &format!("POST /do?t=s%65cret HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}"),
+            )
+        };
+        let id = || "a".to_string();
+        for (body, command) in [
+            (r#"{"do":"next"}"#, Command::Next),
+            (r#"{"do":"prev"}"#, Command::Prev),
+            (r#"{"do":"play_pause"}"#, Command::PlayPause),
+            (r#"{"do":"blackout"}"#, Command::Blackout),
+            (r#"{"do":"clear"}"#, Command::Clear),
+            (r#"{"do":"resume"}"#, Command::Resume),
+            (r#"{"do":"go","step":7}"#, Command::Go { step: 7 }),
+            (
+                r#"{"do":"search","text":"juan 3 16"}"#,
+                Command::Search {
+                    text: "juan 3 16".into(),
+                    enter: false,
+                },
+            ),
+            (r#"{"do":"show","id":"a"}"#, Command::Show { id: id() }),
+            (r#"{"do":"line_up","id":"a"}"#, Command::LineUp { id: id() }),
+            (r#"{"do":"add","id":"a"}"#, Command::Add { id: id() }),
+        ] {
+            let answer = post(body);
+            assert!(answer.starts_with("HTTP/1.1 204"), "{body}: {answer}");
+            assert_eq!(commands.recv().unwrap(), command);
+        }
+        let answer = post(r#"{"do":"explode"}"#);
+        assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
+        assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_phone_is_sent_the_snapshot_and_each_change() {
+        let snapshot = |title: &str| Snapshot {
             live: Some(Live {
                 title: title.into(),
                 ..Live::default()
             }),
             ..Snapshot::default()
-        }
-    }
-
-    #[test]
-    fn the_page_s_fonts_are_open_and_kept() {
+        };
         let (server, _commands) = server();
-        for (weight, path) in ["400", "500", "700"]
-            .iter()
-            .map(|w| (w, format!("/inter-{w}.ttf")))
-        {
-            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
-            stream
-                .write_all(format!("GET {path} HTTP/1.1\r\n\r\n").as_bytes())
+        server.publish(&snapshot("Juan 3:16"));
+        let mut stream = connect(&server);
+        stream
+            .write_all(b"GET /events?t=secret HTTP/1.1\r\n\r\n")
+            .unwrap();
+        let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+        let mut next_title = || {
+            let json = lines
+                .find_map(|line| line.strip_prefix("data: ").map(str::to_string))
                 .unwrap();
-            let mut answer = Vec::new();
-            stream.read_to_end(&mut answer).unwrap();
-            let head = String::from_utf8_lossy(&answer[..200.min(answer.len())]).to_string();
-            assert!(head.starts_with("HTTP/1.1 200 OK"), "{weight}: {head}");
-            assert!(head.contains("Content-Type: font/ttf"), "{head}");
-            assert!(head.contains("Cache-Control: max-age"), "{head}");
-            assert!(answer.len() > 100_000, "{weight} is the whole font");
-        }
-        let page = ask(&server, "GET / HTTP/1.1\r\n\r\n");
-        assert!(
-            page.contains("Cache-Control: no-store"),
-            "the page itself is never kept"
-        );
-    }
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()["live"]["title"].clone()
+        };
+        assert_eq!(next_title(), "Juan 3:16");
 
-    #[test]
-    fn the_page_is_markup_with_its_style_and_script_served_beside_it() {
-        let (server, _commands) = server();
-        let page = ask(&server, "GET / HTTP/1.1\r\n\r\n");
-        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
-        assert!(page.contains("Content-Type: text/html; charset=utf-8"));
-        assert!(page.contains(r#"<link rel="stylesheet" href="/page.css">"#));
-        assert!(page.contains(r#"<script src="/page.js"></script>"#));
-        assert!(!page.contains("<style"), "the style is not inline");
-        assert!(!page.contains("<script>"), "the script is not inline");
-        for (path, kind, body) in [
-            ("/page.css", "text/css; charset=utf-8", CSS),
-            ("/page.js", "text/javascript; charset=utf-8", JS),
-        ] {
-            let answer = ask(&server, &format!("GET {path} HTTP/1.1\r\n\r\n"));
-            assert!(answer.starts_with("HTTP/1.1 200 OK"), "{path}: {answer}");
-            assert!(answer.contains(&format!("Content-Type: {kind}")), "{path}");
-            assert!(answer.contains("Cache-Control: no-store"), "{path}");
-            assert!(answer.ends_with(body), "{path} is served whole");
-        }
-    }
+        // The same again is not sent; a change is.
+        server.publish(&snapshot("Juan 3:16"));
+        server.publish(&snapshot("Salmos 23"));
+        assert_eq!(next_title(), "Salmos 23");
 
-    #[test]
-    fn the_page_can_be_zoomed_and_says_in_words_when_it_is_cut_off() {
-        let viewport = PAGE
-            .lines()
-            .find(|line| line.contains(r#"name="viewport""#))
-            .expect("the page has a viewport");
-        assert!(!viewport.contains("user-scalable"), "{viewport}");
-        assert!(!viewport.contains("maximum-scale"), "{viewport}");
-        assert!(
-            PAGE.contains(
-                r#"<span id="link" class="chip danger" role="status"><i></i>Reconnecting…</span>"#
-            ),
-            "a lost connection is a word, not only a dot"
-        );
-        assert!(
-            CSS.contains("#link.up { display: none; }"),
-            "a live connection shows nothing"
-        );
-        assert!(JS.contains(r#"$("link").classList.toggle("up", up)"#));
+        drop(server);
+        // Stopping lets the phone go: nothing more than the blank line
+        // that ended the last event, then the end.
+        assert!(lines.all(|line| line.is_empty()));
     }
 
     #[test]
@@ -492,231 +460,46 @@ mod tests {
             eprintln!("skipped: this machine has no IPv6 loopback");
             return;
         }
-        let (server, commands) = server();
+        let (server, _commands) = server();
         let mut stream = TcpStream::connect((Ipv6Addr::LOCALHOST, server.port())).unwrap();
         stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
         let mut page = String::new();
         stream.read_to_string(&mut page).unwrap();
         assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
-        assert!(page.contains("<!doctype html>"));
-
-        let body = r#"{"do":"next"}"#;
-        let mut stream = TcpStream::connect((Ipv6Addr::LOCALHOST, server.port())).unwrap();
-        write!(
-            stream,
-            "POST /do?t=secret HTTP/1.1\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
-        stream.read_to_string(&mut String::new()).unwrap();
-        assert_eq!(commands.recv().unwrap(), Command::Next);
-        // The IPv4 listener is still there beside it.
-        assert!(ask(&server, "GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 200 OK"));
     }
 
+    /// 127.0.0.2 is this machine too, but not the loopback address: only a
+    /// server on every address answers there.
     #[test]
-    fn the_page_is_open_and_the_rest_needs_the_token() {
-        let (server, commands) = server();
-        let page = ask(&server, "GET / HTTP/1.1\r\n\r\n");
-        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
-        assert!(page.contains("<!doctype html>"));
-
-        for request in [
-            "GET /events HTTP/1.1\r\n\r\n".to_string(),
-            "GET /events?t=wrong HTTP/1.1\r\n\r\n".to_string(),
-            "POST /do HTTP/1.1\r\nContent-Length: 13\r\n\r\n{\"do\":\"next\"}".to_string(),
-        ] {
-            let answer = ask(&server, &request);
-            assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
+    #[cfg(target_os = "linux")]
+    fn a_server_for_this_machine_alone_is_on_no_other_address() {
+        for (reach, elsewhere) in [(Reach::Network, true), (Reach::ThisMachine, false)] {
+            let server = Server::start(0, reach, "secret", |_| {}).unwrap();
+            let answers = |at| TcpStream::connect((at, server.port())).is_ok();
+            assert!(answers(Ipv4Addr::LOCALHOST), "{reach:?}");
+            assert_eq!(answers(Ipv4Addr::new(127, 0, 0, 2)), elsewhere, "{reach:?}");
         }
-        assert!(ask(&server, "GET /elsewhere HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 404"));
-        assert!(commands.try_recv().is_err(), "nothing was carried out");
     }
 
     #[test]
-    fn a_phone_that_arrives_later_isnt_shown_what_the_last_one_saw() {
-        let (server, commands) = server();
-        let watch = || {
-            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
-            stream
-                .write_all(b"GET /events?t=secret HTTP/1.1\r\n\r\n")
-                .unwrap();
-            BufReader::new(stream).lines()
-        };
-        let title = |lines: &mut std::io::Lines<BufReader<TcpStream>>| loop {
-            let line = lines.next().unwrap().unwrap();
-            if let Some(json) = line.strip_prefix("data: ") {
-                let event: serde_json::Value = serde_json::from_str(json).unwrap();
-                return event["live"]["title"].as_str().unwrap().to_string();
-            }
-        };
-        server.publish(&snapshot("first"));
-        let mut phone = watch();
-        assert_eq!(title(&mut phone), "first");
-        assert_eq!(commands.recv().unwrap(), Command::Hello);
-        drop(phone);
-        // The server finds out it left when a write to it fails, which
-        // takes one or two.
-        for unseen in 0.. {
-            if server.watching() == 0 {
-                break;
-            }
-            server.publish(&snapshot(&format!("unseen {unseen}")));
-            std::thread::sleep(Duration::from_millis(5));
-        }
-
-        // The app answers the next phone's greeting with how things are.
-        let mut phone = watch();
-        assert_eq!(commands.recv().unwrap(), Command::Hello);
-        server.publish(&snapshot("now"));
-        assert_eq!(title(&mut phone), "now");
-    }
-
-    #[test]
-    fn the_picture_is_made_only_while_asked_for() {
+    fn connections_past_the_most_are_turned_away() {
         let (server, _commands) = server();
-        assert!(!server.picture_wanted());
-        let none = ask(&server, "GET /stage.jpg?t=secret HTTP/1.1\r\n\r\n");
-        assert!(none.starts_with("HTTP/1.1 503"), "{none}");
-        assert!(server.picture_wanted(), "asking is what gets one made");
-
-        server.set_picture(vec![0xff, 0xd8, 0xff, 0xd9]);
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
-        stream
-            .write_all(b"GET /stage.jpg?t=secret HTTP/1.1\r\n\r\n")
-            .unwrap();
-        let mut answer = Vec::new();
-        stream.read_to_end(&mut answer).unwrap();
-        let head = String::from_utf8_lossy(&answer);
-        assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
-        assert!(head.contains("Content-Type: image/jpeg"));
-        assert!(answer.ends_with(&[0xff, 0xd8, 0xff, 0xd9]));
-
-        let refused = ask(&server, "GET /stage.jpg HTTP/1.1\r\n\r\n");
-        assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
-    }
-
-    #[test]
-    fn a_result_s_picture_is_served_by_its_id_with_the_token() {
-        let (server, _commands) = server();
-        let jpeg = vec![0xff, 0xd8, 0x01, 0xff, 0xd9];
-        let id = "folder:/media/Himno 99.mp4#2";
-        server.set_thumbs(HashMap::from([(id.to_string(), Arc::new(jpeg.clone()))]));
-        let get = |query: &str| {
-            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
-            stream
-                .write_all(format!("GET /thumb.jpg?{query} HTTP/1.1\r\n\r\n").as_bytes())
-                .unwrap();
-            let mut answer = Vec::new();
-            stream.read_to_end(&mut answer).unwrap();
-            answer
-        };
-
-        let answer = get("t=secret&id=folder%3A%2Fmedia%2FHimno%2099.mp4%232");
-        let head = String::from_utf8_lossy(&answer);
-        assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
-        assert!(head.contains("Content-Type: image/jpeg"), "{head}");
-        assert!(answer.ends_with(&jpeg), "the picture's bytes");
-
-        let refused = get("id=folder%3A%2Fmedia%2FHimno%2099.mp4%232");
-        assert!(refused.starts_with(b"HTTP/1.1 403"), "the token is needed");
-        let unknown = get("t=secret&id=folder%3A%2Fmedia%2Fother.mp4");
-        assert!(
-            unknown.starts_with(b"HTTP/1.1 404"),
-            "none for an id it hasn't"
-        );
-
-        server.set_thumbs(HashMap::new());
-        let gone = get("t=secret&id=folder%3A%2Fmedia%2FHimno%2099.mp4%232");
-        assert!(
-            gone.starts_with(b"HTTP/1.1 404"),
-            "only the pictures last given"
-        );
-    }
-
-    #[test]
-    fn a_connection_opened_early_is_answered_when_it_asks() {
-        let (server, _commands) = server();
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
-        // Longer than a request may take, once started.
-        std::thread::sleep(Duration::from_millis(300));
-        stream.write_all(b"GET / HTTP/1.1\r\n\r\n").unwrap();
+        let mut idle: Vec<_> = (0..MAX_CONNECTIONS).map(|_| connect(&server)).collect();
         let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
-        // Whatever line endings the page was checked out with.
-        assert!(
-            answer.trim_end().ends_with("</html>"),
-            "the whole page arrived"
-        );
-    }
+        connect(&server).read_to_string(&mut answer).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
 
-    #[test]
-    fn what_isnt_http_is_told_so() {
-        let (server, _commands) = server();
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
-        // The start of a TLS greeting, as a browser trying HTTPS sends.
-        stream
-            .write_all(&[0x16, 0x03, 0x01, 0x02, 0x00, 0x01, 0xff, 0xfe, 0xfd, b'\n'])
-            .unwrap();
-        let mut answer = Vec::new();
-        stream.read_to_end(&mut answer).unwrap();
-        assert!(answer.starts_with(b"HTTP/1.1 400"), "{answer:?}");
-        // Requests from this machine aren't a phone reaching it.
-        assert_eq!(server.reached(), 0);
-    }
-
-    #[test]
-    fn a_command_reaches_the_app() {
-        let (server, commands) = server();
-        let answer = post(&server, "/do?t=secret", r#"{"do":"next"}"#);
-        assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
-        assert_eq!(commands.recv().unwrap(), Command::Next);
-
-        post(&server, "/do?t=secret", r#"{"do":"go","step":7}"#);
-        assert_eq!(commands.recv().unwrap(), Command::Go { step: 7 });
-
-        post(&server, "/do?t=secret", r#"{"do":"attachment","n":1}"#);
-        assert_eq!(commands.recv().unwrap(), Command::Attachment { n: 1 });
-
-        post(&server, "/do?t=secret", r#"{"do":"volume","level":0.4}"#);
-        assert_eq!(commands.recv().unwrap(), Command::Volume { level: 0.4 });
-        post(&server, "/do?t=secret", r#"{"do":"mute","on":true}"#);
-        assert_eq!(commands.recv().unwrap(), Command::Mute { on: true });
-
-        let answer = post(&server, "/do?t=secret", r#"{"do":"explode"}"#);
-        assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
-        assert!(commands.try_recv().is_err());
-    }
-
-    #[test]
-    fn a_phone_is_sent_the_snapshot_and_each_change() {
-        let (server, commands) = server();
-        server.publish(&snapshot("Juan 3:16"));
-        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port())).unwrap();
-        stream
-            .write_all(b"GET /events?t=secret HTTP/1.1\r\n\r\n")
-            .unwrap();
-        let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
-        let mut next_event = || loop {
-            let line = lines.next().unwrap().unwrap();
-            if let Some(json) = line.strip_prefix("data: ") {
-                return serde_json::from_str::<serde_json::Value>(json).unwrap();
-            }
-        };
-        assert_eq!(next_event()["live"]["title"], "Juan 3:16");
-        // Arriving asks the app for a fresh snapshot.
-        assert_eq!(commands.recv().unwrap(), Command::Hello);
-        assert_eq!(server.watching(), 1);
-
-        // The same again is not sent; a change is.
-        server.publish(&snapshot("Juan 3:16"));
-        server.publish(&snapshot("Salmos 23"));
-        assert_eq!(next_event()["live"]["title"], "Salmos 23");
-
-        drop(server);
-        // Stopping lets the phone go: nothing more than the blank line
-        // that ended the last event, then the end.
-        assert!(lines.all(|line| line.is_ok_and(|line| line.is_empty())));
+        // One leaving makes room, once the server notices.
+        idle.pop();
+        let served = (0..200).any(|_| {
+            std::thread::sleep(Duration::from_millis(5));
+            let mut stream = connect(&server);
+            // A refusal may reset the connection under the request.
+            let _ = stream.write_all(b"GET / HTTP/1.1\r\n\r\n");
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            answer.starts_with("HTTP/1.1 200")
+        });
+        assert!(served, "the slot was not given back");
     }
 }

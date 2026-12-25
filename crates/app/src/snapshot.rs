@@ -1,0 +1,736 @@
+//! The engine's state as the webviews and the phone read it: pure
+//! conversions into the DTOs of [`crate::ipc`] and [`lantern_remote`].
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use chrono::{DateTime, Local, Timelike};
+use lantern_engine::{
+    Action, FadeTime, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets,
+    Phase, Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId,
+    Timed, Timing, fit_stanzas, slide_labels, timing,
+};
+use lantern_source_clock::Clock;
+
+use crate::ipc::{
+    self, ClockDto, ClockMode, CompanionSoundDto, FadeOutDto, LayoutDto, LookDto, LookOverrideDto,
+    MediaState, MediaTick, PlanDto, ResourceRef, StepSoundDto, TextLayout,
+};
+use crate::{config, media};
+
+/// The meta key a clock resource keeps the line above it under.
+pub const HEADING: &str = "heading";
+
+/// A scene's id as the webviews carry it.
+pub fn scene_raw(id: SceneId) -> u64 {
+    serde_json::to_value(id)
+        .ok()
+        .and_then(|v| v.as_u64())
+        .unwrap_or_default()
+}
+
+/// The scene a webview named.
+pub fn scene_id(raw: u64) -> Option<SceneId> {
+    serde_json::from_value(raw.into()).ok()
+}
+
+fn ms(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// `event` as a [`MediaTick`], when all it does to `stage` (the state before
+/// it) is move the program's timeline: same playback, same duration.
+pub fn position_tick(stage: &StageState, event: &StageEvent) -> Option<MediaTick> {
+    let StageEvent::Media {
+        scene,
+        media: Media::Timed(now),
+    } = event
+    else {
+        return None;
+    };
+    let program = stage.program.as_ref().filter(|p| p.id == *scene)?;
+    let Media::Timed(was) = &program.media else {
+        return None;
+    };
+    (was.playback == now.playback && was.duration == now.duration).then(|| MediaTick {
+        scene_id: scene_raw(*scene),
+        position_ms: ms(now.position),
+        duration_ms: now.duration.map(ms),
+    })
+}
+
+pub fn resource_ref(r: &Resource) -> ResourceRef {
+    let from = r
+        .subtitle
+        .clone()
+        .or_else(|| r.folder.as_ref().map(|f| f.name().to_string()));
+    ResourceRef {
+        id: r.id.as_str().to_string(),
+        title: r.title.clone(),
+        kind: r.kind.name().to_string(),
+        facts: match from {
+            Some(from) => format!("{from} · {}", r.kind.name()),
+            None => r.kind.name().to_string(),
+        },
+        thumb: None,
+        src: match r.kind {
+            Kind::Image | Kind::Video | Kind::Audio | Kind::Web => media::src(r),
+            _ => None,
+        },
+    }
+}
+
+/// How loud the background track is under another sound.
+const LOWERED: f32 = 0.25;
+
+/// Whether `scene` has ended or failed: nothing of it is heard any more.
+pub fn over(scene: &Scene) -> bool {
+    match &scene.media {
+        Media::Timed(timed) => timed.playback == Playback::Ended,
+        Media::Failed { .. } => true,
+        Media::Frames(_) => false,
+    }
+}
+
+/// The bed and the background track ([`StageState::bed`],
+/// [`StageState::track`]) as the stage plays them. One that is over is left
+/// out, so a stage window opened again doesn't start it from the top.
+pub fn companions(stage: &StageState) -> [Option<CompanionSoundDto>; 2] {
+    let sound = |scene: &Option<Scene>, volume| {
+        let scene = scene.as_ref().filter(|scene| !over(scene))?;
+        Some(CompanionSoundDto {
+            scene_id: scene_raw(scene.id),
+            src: media::src(&scene.resource)?,
+            volume,
+            fade_in_ms: scene.fade_in.map_or(0, fade_ms),
+        })
+    };
+    let track = if stage.lowered { LOWERED } else { 1.0 };
+    [sound(&stage.bed, 1.0), sound(&stage.track, track)]
+}
+
+/// `fade` in milliseconds.
+pub fn fade_ms(fade: FadeTime) -> u32 {
+    u32::try_from(ms(fade.duration())).unwrap_or(u32::MAX)
+}
+
+/// What is on fading out, if it is. `ends_apart`: the bed ends with the
+/// step. Under a picture that fades it always goes, as the stage is cleared
+/// then.
+pub fn fade_out(stage: &StageState, ends_apart: bool) -> Option<FadeOutDto> {
+    stage.fading_out.map(|fade| FadeOutDto {
+        duration_ms: fade_ms(fade.over),
+        picture: fade.picture,
+        bed: fade.picture || ends_apart,
+    })
+}
+
+/// Why `r` can't be shown, if it can't: its file is gone.
+pub fn problem(r: &Resource) -> Option<String> {
+    let path = r.location.as_path()?;
+    (!path.exists()).then(|| format!("{} is missing", path.display()))
+}
+
+/// A scene as the webviews draw it. `pages` gives a document's rendered
+/// pages, once they are.
+pub fn scene(
+    scene: &Scene,
+    step_id: Option<StepId>,
+    queued: bool,
+    pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
+) -> ipc::Scene {
+    let resource = &scene.resource;
+    let (src, frames) = match &resource.location {
+        Location::Inline(body) => (None, text_frames(body, resource)),
+        _ if media::is_paged(resource) => match pages(resource) {
+            Some(pages) => (
+                pages.get(scene.frame()).map(|page| media::file_url(page)),
+                (1..=pages.len())
+                    .map(|n| ipc::Frame {
+                        label: n.to_string(),
+                        text: None,
+                    })
+                    .collect(),
+            ),
+            None => (None, Vec::new()),
+        },
+        _ => (media::src(resource), Vec::new()),
+    };
+    ipc::Scene {
+        id: scene_raw(scene.id),
+        resource: resource_ref(resource),
+        src,
+        media: media_state(&scene.media),
+        frames,
+        layout: match &scene.layout {
+            Layout::One => LayoutDto::One,
+            Layout::Beside(second) => LayoutDto::Beside {
+                second: second_ref(second, pages),
+            },
+            Layout::LowerThird(second) => LayoutDto::LowerThird {
+                second: second_ref(second, pages),
+            },
+        },
+        fade_in_ms: scene.fade_in.map(|fade| ms(fade.duration())),
+        step_id: step_id.map(StepId::get),
+        queued,
+        text_layout: text_layout(resource),
+        clock_heading: resource.meta.get(HEADING).cloned(),
+    }
+}
+
+/// A layout's second thing, with what the stage draws it from in `src`: a
+/// text's own words as a `data:` URL, a document's first page once it is
+/// rendered, and a picture's URL as ever.
+fn second_ref(second: &Resource, pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>) -> ResourceRef {
+    let listed = resource_ref(second);
+    let src = match &second.location {
+        Location::Inline(words) => Some(text_url(words)),
+        _ if media::is_paged(second) => {
+            pages(second).and_then(|pages| pages.first().map(|page| media::file_url(page)))
+        }
+        _ => listed.src,
+    };
+    ResourceRef { src, ..listed }
+}
+
+/// `words` as a URL that holds them.
+fn text_url(words: &str) -> String {
+    let mut url = String::from("data:text/plain;charset=utf-8,");
+    for byte in words.bytes() {
+        match byte.is_ascii_alphanumeric() {
+            true => url.push(char::from(byte)),
+            false => url.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    url
+}
+
+/// How a text resource is laid out on stage.
+pub fn text_layout(resource: &Resource) -> TextLayout {
+    TextLayout::named(resource.meta.get(TextLayout::META).map(String::as_str))
+}
+
+/// What a clock resource counts, and its heading; `None` for any other.
+pub fn clock_dto(resource: &Resource) -> Option<ClockDto> {
+    let clock = Clock::of(resource)?;
+    let (mode, seconds, minutes_of_day) = match clock {
+        Clock::Now => (ClockMode::Now, None, None),
+        Clock::Up => (ClockMode::Up, None, None),
+        Clock::Down(length) => (ClockMode::Down, Some(length.as_secs()), None),
+        Clock::Until(time) => (ClockMode::Until, None, Some(time.as_secs() / 60)),
+    };
+    Some(ClockDto {
+        mode,
+        seconds,
+        minutes_of_day,
+        heading: resource.meta.get(HEADING).cloned(),
+    })
+}
+
+/// The words of a text the operator can edit: inline text that isn't a
+/// clock.
+pub fn text_body(resource: &Resource) -> Option<String> {
+    let editable = resource.kind == Kind::Text && Clock::of(resource).is_none();
+    editable
+        .then(|| resource.location.as_text().map(str::to_string))
+        .flatten()
+}
+
+/// `path` as the dashboard shows it, home as `~`.
+fn shown_path(path: &Path, home: Option<&Path>) -> String {
+    home.map_or_else(|| path.to_path_buf(), |home| config::tilde(path, home))
+        .display()
+        .to_string()
+}
+
+/// What a section or a step changes of the look. `None` when nothing.
+pub fn look_change(change: Option<&LookChange>, home: Option<&Path>) -> Option<LookOverrideDto> {
+    let change = change.filter(|change| !change.is_empty())?;
+    Some(LookOverrideDto {
+        background: change.background.map(|c| c.to_string()),
+        image: change.image.as_deref().map(|path| shown_path(path, home)),
+        image_url: change.image.as_deref().map(media::file_url),
+        no_image: change.no_image,
+        dim: change.dim,
+        text: change.text.map(|c| c.to_string()),
+        font: change.font.clone(),
+        max_size: change.max_size,
+    })
+}
+
+/// What the plan's own look changes of `usual`, the look for all plans.
+/// `None` when it has none, or one the same as `usual`.
+pub fn plan_look(own: Option<&Look>, usual: &Look, home: Option<&Path>) -> Option<LookOverrideDto> {
+    let own = own.filter(|own| *own != usual)?;
+    let image = own.image.as_deref().filter(|_| own.image != usual.image);
+    Some(LookOverrideDto {
+        background: (own.background != usual.background).then(|| own.background.to_string()),
+        image: image.map(|path| shown_path(path, home)),
+        image_url: image.map(media::file_url),
+        no_image: own.image.is_none() && usual.image.is_some(),
+        dim: (own.dim != usual.dim).then_some(own.dim),
+        text: (own.text != usual.text).then(|| own.text.to_string()),
+        font: own.font.clone().filter(|_| own.font != usual.font),
+        max_size: (own.max_size != usual.max_size).then_some(own.max_size),
+    })
+}
+
+/// Something coming up that isn't in the engine's preview: the queue's
+/// front or the plan's next step, as it would come on, from its start. Its
+/// id is made from what it is, past any id the stage gives a scene.
+pub fn upcoming(
+    resource: &Resource,
+    step_id: Option<StepId>,
+    queued: bool,
+    pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
+) -> Option<ipc::Scene> {
+    let mut hasher = DefaultHasher::new();
+    (resource.id.as_str(), step_id.map(StepId::get), queued).hash(&mut hasher);
+    let scene = Scene {
+        id: scene_id(hasher.finish() | 1 << 63)?,
+        resource: Arc::new(resource.clone()),
+        media: Timed::guessed(resource).map_or(Media::Frames(Frames::new(None)), Media::Timed),
+        fade_in: None,
+        layout: Layout::One,
+    };
+    Some(self::scene(&scene, step_id, queued, pages))
+}
+
+/// Inline text's slides, split only at blank lines: the stage fits each.
+/// A Bible passage's slides are named after its verses.
+fn text_frames(body: &str, resource: &Resource) -> Vec<ipc::Frame> {
+    let stanzas = fit_stanzas(body, |_| true);
+    let pieces: Vec<usize> = stanzas.iter().map(Vec::len).collect();
+    let verses: Vec<String> = resource
+        .meta
+        .get("verses")
+        .map(|verses| verses.split(',').map(|v| v.trim().to_string()).collect())
+        .unwrap_or_default();
+    let labels = slide_labels(&pieces, &verses);
+    stanzas
+        .into_iter()
+        .flatten()
+        .zip(labels)
+        .map(|(text, label)| ipc::Frame {
+            label,
+            text: Some(text),
+        })
+        .collect()
+}
+
+fn media_state(m: &Media) -> MediaState {
+    match m {
+        Media::Frames(frames) => MediaState::Frames {
+            frame: frames.current(),
+            count: frames.count().map(NonZeroUsize::get),
+        },
+        Media::Timed(timed) => MediaState::Timed {
+            playback: match timed.playback {
+                Playback::Paused => ipc::Playback::Paused,
+                Playback::Playing => ipc::Playback::Playing,
+                Playback::Ended => ipc::Playback::Ended,
+            },
+            position_ms: ms(timed.position),
+            duration_ms: timed.duration.map(ms),
+        },
+        Media::Failed { reason } => MediaState::Failed {
+            reason: reason.clone(),
+        },
+    }
+}
+
+/// What a stage webview reported, as the engine takes it. `None` for a
+/// count of no frames, which no stage can mean.
+pub fn media_report(report: ipc::MediaReport) -> Option<MediaReport> {
+    Some(match report {
+        ipc::MediaReport::Frames { count } => MediaReport::Frames(NonZeroUsize::new(count)?),
+        ipc::MediaReport::Timeline { duration_ms } => MediaReport::Timeline {
+            duration: duration_ms.map(Duration::from_millis),
+        },
+        ipc::MediaReport::Position { position_ms } => {
+            MediaReport::Position(Duration::from_millis(position_ms))
+        }
+        ipc::MediaReport::Ended => MediaReport::Ended,
+        ipc::MediaReport::Failed { reason } => MediaReport::Failed { reason },
+    })
+}
+
+pub fn look(l: &Look) -> LookDto {
+    LookDto {
+        background: l.background.to_string(),
+        image: l.image.as_deref().map(media::file_url),
+        text: l.text.to_string(),
+        font: l.font.clone(),
+        max_size: l.max_size,
+        min_size: l.min_size,
+        dim: l.dim,
+        no_reference: l.no_reference,
+        band: l.band.map(|band| band.to_string()),
+    }
+}
+
+/// The plan as rows under their sections, each placed against `current`,
+/// its resources as `listed` gives them.
+pub fn plan(
+    plan: &Plan,
+    id: String,
+    current: Option<StepId>,
+    timing: &Timing,
+    listed: &dyn Fn(&Resource) -> ResourceRef,
+    usual: &Look,
+    home: Option<&Path>,
+) -> PlanDto {
+    let at = current.and_then(|current| plan.position(current));
+    let mut sections: Vec<ipc::Section> = Vec::new();
+    let mut steps: Vec<ipc::Step> = Vec::new();
+    for (row, step) in plan.steps().iter().enumerate() {
+        if let Action::Section {
+            budget,
+            auto_advance,
+            loop_mode,
+            shuffle,
+        } = &step.action
+        {
+            let timed = timing.sections.iter().find(|s| s.id == step.id);
+            sections.push(ipc::Section {
+                id: step.id.get(),
+                title: step.label.clone(),
+                first_step: steps.len(),
+                step_count: 0,
+                auto: *auto_advance,
+                r#loop: *loop_mode != SectionLoop::Once,
+                shuffle: *shuffle,
+                planned_ms: budget.map(ms),
+                elapsed_ms: timed.and_then(|s| match s.phase {
+                    Phase::Running { elapsed, .. } => Some(ms(elapsed)),
+                    Phase::Done { took } => took.map(ms),
+                    Phase::Coming { .. } => None,
+                }),
+                loop_mode: match loop_mode {
+                    SectionLoop::Once => ipc::LoopMode::Once,
+                    SectionLoop::Forever => ipc::LoopMode::Forever,
+                    SectionLoop::Count(_) => ipc::LoopMode::Count,
+                },
+                loop_count: match loop_mode {
+                    SectionLoop::Count(n) => Some(*n),
+                    _ => None,
+                },
+                look: look_change(step.look.as_ref(), home),
+                effective_look: look(&plan.look_at(row, usual)),
+            });
+            continue;
+        }
+        let estimate = timing::estimate(step, None);
+        let (kind, resource, detail) = match &step.action {
+            Action::Show { resource } => (
+                ipc::StepKind::Show,
+                Some(resource),
+                match estimate.basis {
+                    timing::Basis::Guess => resource.kind.name().to_string(),
+                    _ => clock(estimate.length),
+                },
+            ),
+            Action::Live { .. } => (ipc::StepKind::Live, None, "live".to_string()),
+            Action::Blank => (ipc::StepKind::Blank, None, "black".to_string()),
+            Action::Note | Action::Section { .. } => {
+                (ipc::StepKind::Blank, None, "note".to_string())
+            }
+        };
+        if let Some(section) = sections.last_mut() {
+            section.step_count += 1;
+        }
+        steps.push(ipc::Step {
+            id: step.id.get(),
+            section: sections.len().checked_sub(1),
+            kind,
+            title: step.label.clone(),
+            resource: resource.map(listed),
+            place: match at.map(|at| row.cmp(&at)) {
+                Some(std::cmp::Ordering::Less) => ipc::Place::Done,
+                Some(std::cmp::Ordering::Equal) => ipc::Place::Current,
+                _ => ipc::Place::Ahead,
+            },
+            detail,
+            duration_ms: (estimate.basis != timing::Basis::Guess).then(|| ms(estimate.length)),
+            auto: plan.goes_on(step.id),
+            own_auto: step.goes_on,
+            problem: resource.and_then(problem),
+            text_body: resource.and_then(text_body),
+            text_layout: resource.map(text_layout).unwrap_or_default(),
+            clock: resource.and_then(clock_dto),
+            sound: step.sound.as_ref().map(|sound| StepSoundDto {
+                resource: listed(&sound.resource),
+                keep_playing: sound.until.is_some(),
+                duck: sound.meets == Meets::Under,
+            }),
+            look: look_change(step.look.as_ref(), home),
+            effective_look: look(&plan.look_at(row, usual)),
+        });
+    }
+    PlanDto {
+        id,
+        name: plan.title.clone(),
+        sections,
+        steps,
+        look: plan_look(plan.look.as_ref(), usual, home),
+        effective_look: look(plan.look.as_ref().unwrap_or(usual)),
+    }
+}
+
+/// `3:07`, `1:02:07`.
+pub fn clock(d: Duration) -> String {
+    let s = d.as_secs();
+    match s / 3600 {
+        0 => format!("{}:{:02}", s / 60, s % 60),
+        h => format!("{h}:{:02}:{:02}", s / 60 % 60, s % 60),
+    }
+}
+
+fn time_of_day(at: SystemTime) -> (String, Duration) {
+    let local = DateTime::<Local>::from(at);
+    let since = Duration::from_secs(u64::from(local.num_seconds_from_midnight()));
+    (format!("{:02}:{:02}", local.hour(), local.minute()), since)
+}
+
+/// The clock's side of the plan: when it starts and ends, and how the
+/// service keeps to it. `None` with nothing to say.
+pub fn timing_dto(
+    plan: &Plan,
+    timing: &Timing,
+    live_since: Option<SystemTime>,
+) -> Option<ipc::Timing> {
+    let starts = plan.starts;
+    let total = plan
+        .target
+        .unwrap_or_else(|| timing::schedule(plan, &|_| None).total);
+    let planned_end = starts.map(|starts| starts.plus(total));
+    let expected = timing.end.map(time_of_day);
+    let behind = match (starts, expected.as_ref()) {
+        (Some(starts), Some((_, since))) => {
+            let day = 24 * 3600;
+            let planned = (starts.since_midnight() + total).as_secs() as i64;
+            Some((since.as_secs() as i64 - planned + day / 2).rem_euclid(day) - day / 2)
+        }
+        _ => None,
+    };
+    let pace = timing
+        .running()
+        .and_then(|s| s.pace())
+        .map(|pace| match pace {
+            lantern_engine::Pace::OnTrack => ipc::Pace::OnTrack,
+            lantern_engine::Pace::Tight => ipc::Pace::Tight,
+            lantern_engine::Pace::Over => ipc::Pace::Over,
+        });
+    let dto = ipc::Timing {
+        starts_at: starts.map(String::from),
+        ends_at: planned_end.map(String::from),
+        expected_end_at: expected.map(|(text, _)| text),
+        live_since_ms: live_since
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map(ms),
+        pace,
+        pace_label: behind.map(|secs| match secs {
+            -59..=59 => "on time".to_string(),
+            s if s > 0 => format!("+{}", clock(Duration::from_secs(s as u64))),
+            s => format!("-{}", clock(Duration::from_secs(s.unsigned_abs()))),
+        }),
+    };
+    (dto != ipc::Timing::default()).then_some(dto)
+}
+
+/// The phone's copy of the plan, its sections as rows of their own, those
+/// with no steps too.
+pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
+    use lantern_remote::{Place, Step, StepKind};
+    let headings = |n: usize| {
+        let here = plan.sections.iter().filter(move |s| s.first_step == n);
+        here.map(|section| Step {
+            id: section.id,
+            label: section.title.clone(),
+            kind: StepKind::Section,
+            place: Place::Ahead,
+            detail: section
+                .planned_ms
+                .map_or_else(String::new, |planned| clock(Duration::from_millis(planned))),
+            problem: None,
+        })
+    };
+    let mut steps = Vec::new();
+    for (n, step) in plan.steps.iter().enumerate() {
+        steps.extend(headings(n));
+        steps.push(Step {
+            id: step.id,
+            label: step.title.clone(),
+            kind: match step.kind {
+                ipc::StepKind::Show => StepKind::Show,
+                ipc::StepKind::Live => StepKind::Live,
+                ipc::StepKind::Blank => StepKind::Blank,
+            },
+            place: match step.place {
+                ipc::Place::Done => Place::Done,
+                ipc::Place::Current => Place::Current,
+                ipc::Place::Ahead => Place::Ahead,
+            },
+            detail: step.detail.clone(),
+            problem: step.problem.clone(),
+        });
+    }
+    steps.extend(headings(plan.steps.len()));
+    lantern_remote::Plan {
+        name: plan.name.clone(),
+        steps,
+    }
+}
+
+/// What is on stage, for the phone.
+pub fn phone_live(scene: &ipc::Scene) -> lantern_remote::Live {
+    let (playing, slides, failed) = match &scene.media {
+        MediaState::Frames { frame, count } => (
+            None,
+            count
+                .is_none_or(|n| n > 1)
+                .then_some(lantern_remote::Slides {
+                    at: frame + 1,
+                    of: *count,
+                }),
+            None,
+        ),
+        MediaState::Timed { playback, .. } => {
+            (Some(*playback == ipc::Playback::Playing), None, None)
+        }
+        MediaState::Failed { reason } => (None, None, Some(reason.clone())),
+    };
+    lantern_remote::Live {
+        id: scene.resource.id.clone(),
+        title: scene.resource.title.clone(),
+        facts: scene.resource.facts.clone(),
+        playing,
+        slides,
+        failed,
+    }
+}
+
+/// The dashboard's colours, for the phone's page.
+pub fn phone_colors(colors: Option<&ipc::MatugenColors>) -> lantern_remote::Colors {
+    let c = colors.cloned().unwrap_or_else(|| ipc::MatugenColors {
+        surface: "#141218".into(),
+        surface_container: "#211f26".into(),
+        surface_container_high: "#2b2930".into(),
+        on_surface: "#e6e0e9".into(),
+        on_surface_variant: "#cac4d0".into(),
+        primary: "#d0bcff".into(),
+        on_primary: "#381e72".into(),
+        ..ipc::MatugenColors::default()
+    });
+    lantern_remote::Colors {
+        ground: c.surface,
+        card: c.surface_container,
+        raised: c.surface_container_high,
+        text: c.on_surface,
+        dim: c.on_surface_variant,
+        accent: c.primary,
+        on_accent: c.on_primary,
+        live: "#4caf50".into(),
+        danger: "#ffb4ab".into(),
+    }
+}
+
+/// A search as the phone lists it, by source.
+pub fn phone_found(response: &ipc::SearchResponse, waiting: bool) -> lantern_remote::Found {
+    lantern_remote::Found {
+        text: response.text.clone(),
+        busy: response.busy,
+        waiting,
+        groups: response
+            .groups
+            .iter()
+            .map(|group| lantern_remote::Group {
+                name: group.name.clone(),
+                error: group.error.clone(),
+                hits: response
+                    .results
+                    .iter()
+                    .filter(|hit| hit.source_id == group.source_id)
+                    .map(|hit| lantern_remote::Hit {
+                        id: hit.resource.id.clone(),
+                        title: hit.resource.title.clone(),
+                        facts: hit.resource.facts.clone(),
+                        warning: hit.warning.clone(),
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lantern_engine::{ResourceId, SourceId};
+
+    fn resource(kind: Kind, location: Location) -> Resource {
+        let source = SourceId::new("t").unwrap();
+        Resource::new(ResourceId::new(&source, "r"), "Title", kind, location)
+    }
+
+    #[test]
+    fn the_phone_counts_slides_from_one_and_only_where_there_are_several() {
+        let deck = resource(Kind::Document, Location::File("a.pdf".into()));
+        let mut scene = upcoming(&deck, None, false, &|_| None).unwrap();
+        let mut slides = |frame, count| {
+            scene.media = MediaState::Frames { frame, count };
+            phone_live(&scene).slides.map(|s| (s.at, s.of))
+        };
+        assert_eq!(slides(1, Some(3)), Some((2, Some(3))));
+        assert_eq!(slides(0, None), Some((1, None)), "not counted yet");
+        assert_eq!(slides(0, Some(1)), None, "a single picture");
+    }
+
+    #[test]
+    fn the_phone_lists_every_heading_those_with_no_steps_too() {
+        let section = |title: &str, first_step| ipc::Section {
+            title: title.into(),
+            first_step,
+            ..ipc::Section::default()
+        };
+        let plan = PlanDto {
+            sections: vec![
+                section("Empty", 0),
+                section("Music", 0),
+                section("Later", 1),
+                section("Last", 1),
+            ],
+            steps: vec![ipc::Step {
+                title: "Song".into(),
+                ..ipc::Step::default()
+            }],
+            ..PlanDto::default()
+        };
+        let rows = phone_plan(&plan).steps;
+        let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
+        assert_eq!(labels, ["Empty", "Music", "Song", "Later", "Last"]);
+    }
+
+    #[test]
+    fn a_layouts_second_carries_what_the_stage_draws_it_from() {
+        let src = |kind, location| second_ref(&resource(kind, location), &|_| None).src;
+        assert_eq!(
+            src(Kind::Text, Location::Inline("Fe, 100%\nsí".into())).as_deref(),
+            Some("data:text/plain;charset=utf-8,Fe%2C%20100%25%0As%C3%AD")
+        );
+        let picture = "https://example.org/a.jpg";
+        assert_eq!(
+            src(Kind::Image, Location::Url(picture.into())).as_deref(),
+            Some(picture)
+        );
+        assert_eq!(
+            src(Kind::Document, Location::File("a.pdf".into())),
+            None,
+            "its pages aren't rendered yet"
+        );
+    }
+}

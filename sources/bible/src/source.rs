@@ -22,29 +22,15 @@ use crate::{Bible, Reference};
 pub struct BibleSource {
     id: SourceId,
     bible: Arc<Bible>,
-    index_verses: bool,
 }
 
 impl BibleSource {
-    /// A source for `bible`, indexing every verse.
+    /// A source for `bible`.
     pub fn new(id: SourceId, bible: Bible) -> Self {
         Self {
             id,
             bible: Arc::new(bible),
-            index_verses: true,
         }
-    }
-
-    /// Whether to index individual verses for text search (default: yes).
-    /// Turn it off to answer only reference queries.
-    pub fn index_verses(mut self, index: bool) -> Self {
-        self.index_verses = index;
-        self
-    }
-
-    /// The translation being served.
-    pub fn bible(&self) -> &Bible {
-        &self.bible
     }
 
     /// The passage for a reference, or `None` if this translation has none of it.
@@ -86,7 +72,7 @@ impl Source for BibleSource {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            scan: self.index_verses,
+            scan: true,
             search: true,
             on_request: false,
         }
@@ -134,6 +120,7 @@ mod tests {
     fn scan_yields_one_resource_per_verse() {
         let items = source().scan().unwrap();
         assert_eq!(items.len(), 8);
+        assert!(items.iter().all(|r| r.id.validate().is_ok()));
         let verse = items.iter().find(|r| r.title == "Juan 3:16").unwrap();
         assert_eq!(verse.id.as_str(), "bible-rv1909:John.3.16");
         assert_eq!(verse.kind, Kind::Text);
@@ -152,6 +139,7 @@ mod tests {
     fn reference_queries_return_passages_with_a_slide_per_verse() {
         let found = source().search(&Query::new("sal 23:1-2; jn 3 16")).unwrap();
         assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|r| r.id.validate().is_ok()));
 
         let psalm = &found[0];
         assert_eq!(psalm.title, "Salmos 23:1-2");
@@ -178,11 +166,5 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn verse_indexing_can_be_disabled() {
-        let source = source().index_verses(false);
-        assert_eq!(source.capabilities(), Capabilities::LIVE);
     }
 }

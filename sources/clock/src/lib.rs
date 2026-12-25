@@ -314,6 +314,7 @@ mod tests {
             let resource = source.resource(clock);
             assert_eq!(Clock::of(&resource), Some(clock), "{}", resource.title);
             assert!(resource.id.belongs_to(source.id()));
+            assert_eq!(resource.id.validate(), Ok(()));
             assert_eq!(resource.kind, Kind::Text);
         }
         let titles: Vec<String> = source

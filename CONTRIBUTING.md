@@ -68,13 +68,16 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    message are named.
 3. **Check locally what you touched**: `cargo fmt --all`, then
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
-   crate you changed (`--workspace` when you changed something many crates use). A change to
-   the app's screens runs `scripts/e2e.sh` on the matching script in `scripts/e2e/`. The app,
-   its tests and `scripts/e2e.sh` run [off your desktop](#running-lantern-off-your-desktop). CI
-   runs the full suite: the whole workspace on Linux, the app on Windows, and the engine crates
-   (everything but `lantern-app`, which needs GStreamer) on Windows and macOS.
+   crate you changed (`--workspace` when you changed something many crates use), and
+   `bun run --cwd ui check && bun run --cwd ui build` for `ui/` changes. A change to the app's
+   screens is checked by hand in the real app, and Verification says what was looked at: the
+   scripted run, `scripts/e2e.sh`, is temporarily unavailable on Tauri, so list it as not
+   checked. The app and its tests run
+   [off your desktop](#running-lantern-off-your-desktop). CI runs the
+   full suite: `ui/` type-check and build, the whole Rust workspace on Linux, the app on
+   Windows, and the engine crates (everything but `lantern-app`) on Windows and macOS.
 4. **Update `CHANGELOG.md`** under *Unreleased*: CI requires a new line there for any change
-   under `crates/` or `sources/`. If users or extension authors wouldn't notice it (a
+   under `crates/`, `sources/` or `ui/`. If users or extension authors wouldn't notice it (a
    refactor, tests), add the `no-changelog` label to the pull request instead; that re-runs
    only the changelog check.
 5. **Open the PR** from the template (`.github/pull_request_template.md`), describing *why*,
@@ -88,21 +91,23 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    owns counts only once its result is there. A later commit that touches what a result
    covers runs it again or lists it as not checked.
 6. **Two reviews by two different agents, neither the PR's author**, posted on the PR:
-   behaviour (CI's release build, the `lantern-linux` or `lantern-windows` artifact, against
-   main's, trying to break what the PR claims) and design (the repo's `design-reviewer`
-   agent, `.claude/agents/design-reviewer.md`, against [ARCHITECTURE.md](ARCHITECTURE.md),
-   and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Each reviewer reads the PR's
+   behaviour (CI's release build, the `lantern-linux` artifact, against main's, trying to break
+   what the PR claims) and design (the repo's `design-reviewer` agent,
+   `.claude/agents/design-reviewer.md`, against [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Each reviewer reads the PR's
    description and every comment on it. It writes each finding's scenario: who is hurt, as a
    severity, and how it is reached in use, as a reach (both in `scripts/labels.sh`), with what
    someone is doing when it happens. And it sorts its findings so:
    - **About the PR**: a line it adds or changes, its title or description, or a behaviour it
      claims or changes, even when an older bug is what breaks it.
    - **Must-fix**: a finding about the PR where the PR breaks or doesn't deliver what it
-     claims, makes anything worse than on `main` (a regression it introduces, however small),
-     or can lose a user's data or work. It is fixed on the PR as new commits, at its cause:
-     the rule it breaks, on every path that reaches it, not only the case the review saw. Or
-     it is shown wrong in a PR comment. One that needs the owner's call goes to the owner,
-     and their answer is posted on the PR.
+     claims, makes anything worse than on `main` (a regression it introduces, however small,
+     time included), goes against a recorded decision (AGENTS.md, "Where to look") without
+     saying so, or can lose a user's data or work. It is fixed on the PR as new commits, at
+     its cause: the rule it breaks, on every path that reaches it, not only the case the
+     review saw. A second must-fix on the same operation isn't patched a third time: the
+     operation is reshaped to go through one function that holds the rule. Or it is shown
+     wrong in a PR comment. One that needs the owner's call goes to the owner, and their
+     answer is posted on the PR.
    - **Every other finding**, about the PR or not: a small, localized non-must-fix on lines the
      PR itself adds or changes (a doc typo, a missing re-export, a one-line nit, splitting a
      helper the PR just added) may be fixed alongside a must-fix round instead of being filed,
@@ -128,8 +133,10 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    `needs-5whys`, commenting `Doesn't hold on main at <sha>: <what was checked>.`), and update
    stale file/line references to the final head. Then whoever merges (for agents, the `ship`
    flow) fills in the end of the description's Reviews section: how many rounds the reviews
-   took, the time from opened to merged, and the finding issues filed. It becomes the merged
-   commit's message, so a later five-whys pass can measure whether rounds converge.
+   took, the time from opened to merged, and the finding issues filed. It also checks that
+   Decided holds every must-fix's rule and every answer from the owner. The description
+   becomes the merged commit's message unchanged, so a later five-whys pass can measure
+   whether rounds converge and `git blame` on a line reaches its reason.
 
 ## Findings and root causes
 
@@ -140,8 +147,10 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    Otherwise file it with the finding form: `type:finding`, `needs-5whys`, an area, a severity
    and a reach, and a body that names the PR it came from, where it was seen, how to see it
    and its scenario. A `reach:contrived` finding, one only constructed inputs reach, is not
-   filed: the PR's Findings line lists it as "contrived, not filed". Agents use the
-   `file-finding` skill.
+   filed: the PR's Findings line lists it as "contrived, not filed". A finding that a
+   recorded decision settles is not filed either: one against the owner's decision is put to
+   the owner with the decision quoted ("reopen it?"), and one against an agent's decision is
+   filed naming it. Agents use the `file-finding` skill.
 2. **Five whys** run when ten or more `needs-5whys` issues are open, and before each release
    (agents: the `root-causes` skill). A pass reads every open `needs-5whys` and `candidate-root`
    issue together (the ten-issue trigger counts only `needs-5whys`). First a triage gives each
@@ -150,13 +159,14 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    is for ideas decided against), and goes no further.
    - A finding explained by an **existing open `type:root`** is always added to its checklist.
    - A **new `type:root`** built from finding issues (counting both `needs-5whys` and earlier
-     `candidate-root` findings) is filed when the cause repeats: **3 or more findings**, or
-     **2+ findings that include `sev:room` or `sev:operator`**. The bar applies only to new
-     roots built from finding issues; a `cause:process` root found from how the work went is
-     filed as before.
+     `candidate-root` findings) is filed when the cause repeats: **3 or more findings**,
+     **2+ findings that include `sev:room` or `sev:operator`**, or **1 finding with
+     `sev:room` and `reach:normal`**. The bar applies only to new roots built from finding
+     issues; a `cause:process` root found from how the work went is filed as before.
    - **Any other cause** below that bar moves from `needs-5whys` to `candidate-root` with a
      comment naming the candidate cause, so it does not re-trigger the ten-issue gate and is
-     re-checked in the next pass.
+     re-checked in the next pass. Any change to the findings pipeline's state labels moves
+     every open finding to the new labels in the same PR.
    Each new `type:root` gets an area and one `cause:` label (`scripts/labels.sh` says what each
    means); its body holds the chain, the fix at the root, a small first step, and a checklist
    of the findings it explains. Each rooted finding is then closed as a duplicate of its root,
@@ -166,14 +176,20 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    labelled `scheduled` once there; the first is next. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
    least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
-   `reach:unusual` and 0 for `reach:contrived`. A root's score is the sum over its findings,
-   and the higher score ranks first. A tie goes to the root with the most severe finding, then
-   to the one with more findings, then to the older issue. Roots with no scored finding
+   `reach:unusual` and 0 for `reach:contrived`. A root's score is the sum over its open
+   (unticked) findings (a box is ticked only once its fix is on `main`), and the higher score
+   ranks first. A tie goes to the root with the most severe open finding, then to the one
+   with more open findings, then to the older issue. Roots with no scored finding
    (usually `cause:process`, found from how the work went) rank after every scored root, the
    one seen in more PRs first, then the older issue. Each release fixes at least one
    ([Releasing](#releasing)).
-4. **A root's fix** is an ordinary PR. Before its issue is closed, the fixer checks each
-   finding on its checklist against `main`.
+4. **A root's fix** is an ordinary PR. It writes the rule that keeps the class away as one
+   line in the design document the design review reads ([ARCHITECTURE.md](ARCHITECTURE.md),
+   or [docs/DESIGN.md](docs/DESIGN.md) for the app's look), and where a check can express the
+   rule (a compiler or linter rule, a type, a test or a CI grep that fails the next time the
+   cause appears) it adds that check to CI in the same PR and marks the line **(check)**.
+   Until a line's root is fixed, the line covers only what a PR adds. Before its issue is
+   closed, the fixer checks each finding on its checklist against `main`.
 5. **Working a finding on its own.** Nobody fixes a finding issue directly unless it has the
    worst severity, `sev:room`, and `reach:normal`. Every other finding waits for its root.
 
@@ -182,8 +198,8 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
 Lantern reaches the desktop through whatever environment it starts in: the Wayland display
 (its windows, the stage fullscreen), Hyprland (it reads and moves real outputs), the session
 bus (with a stage up it asks the desktop to stay awake and hold notifications), the sound
-output, and your own config, shows and cache. So the app, its tests and `scripts/e2e.sh` never
-run in the environment you, or an agent, were given. They run through `scripts/isolated.sh`:
+output, and your own config, shows and cache. So the app and its tests never run
+in the environment you, or an agent, were given. They run through `scripts/isolated.sh`:
 
     scripts/isolated.sh [--display headless|none] [--keep] -- <command...>
 
@@ -196,55 +212,33 @@ keeps the run folder. Its header says what each setting is for, and is the one p
 written.
 
 Still yours inside it: `XDG_RUNTIME_DIR`, `TMPDIR`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP`,
-`LANTERN_CONFIG` if you set one, and, with the remote turned on, the network and port 7373.
+and `LANTERN_CONFIG` if you set one. The phone remote binds loopback only when `ISOLATED_RUN`
+is set.
 
-`lantern` takes no arguments: `lantern --version`, or any argument, starts the full app.
+`lantern --version` and `lantern --help` answer and exit without reading config or data; any
+unknown argument exits 2 before touching the host.
 
-**Tests.** `scripts/isolated.sh -- cargo test -p lantern-app` (or `--workspace`): the app's test
-build never asks the bus, but its tests read Hyprland's outputs, and the stage's cache and the
-phone's data folder come from the environment.
+**Tests.** `scripts/isolated.sh -- cargo test -p lantern-app` (or `--workspace`): the app's
+unit tests skip the bus, service hooks and Hyprland, while the stage's cache and the phone's
+data folder still come from the environment.
 
-**Scripted.** `scripts/e2e.sh <script> <outdir>` builds the app, runs it on two headless
-outputs, follows a script from `scripts/e2e/` and screenshots both windows at every `shot`;
-its header says the rest, and the options. It gives the app a home and a display of its own,
-but passes the bus and the sound output through, and without sway it quietly uses your
-Hyprland. So it runs through `isolated.sh`, with sway forced:
+**Scripted: temporarily unavailable.** `scripts/e2e.sh` and its scripts in `scripts/e2e/` need
+a driver inside the app, and the Tauri app has none yet: the old one went with the Iced app.
+Don't run it, and don't count it as a check. A follow-up PR brings a driver for Tauri
+([roadmap](docs/ROADMAP.md#development)); until then a change to the screens is checked by
+hand, as below.
 
-    scripts/isolated.sh --keep -- sh -c \
-        'E2E_COMPOSITOR=sway scripts/e2e.sh scripts/e2e/dashboard.script "$ISOLATED_RUN"/e2e/dashboard'
+**By hand.** Screens, keys, focus and timing are checked in the real app, with real keys. The
+app carries the pages built in `ui/dist`, so build them first, or it shows old ones:
 
-A prebuilt binary, such as CI's `lantern-linux` artifact, runs with
-`E2E_NO_BUILD=1 E2E_RELEASE=1`, its binaries in `<dir>/release/` (made executable again:
-artifacts lose the bit), and `CARGO_TARGET_DIR=<dir>`. Then read `<outdir>/app.log` and the
-screenshots; `isolated.sh` checks the log's bus line itself.
-
-`basic`, `media`, `library`, `dashboard`, `launcher`, `plans`, `timer`, `settings` (run it with
-`LANTERN_CONFIG` pointing at a copy: it saves), `youtube-official`, `youtube` and `online`
-(these need the network) cover hymns, images, video, PDFs, Bible passages, the dashboard,
-bangs, plan files, YouTube's player, YouTube downloads and search, and image links. `youtube`
-and `youtube-thumbs` go through yt-dlp, so run them with
-`LANTERN_CONFIG=scripts/e2e/yt-dlp.toml`. `youtube-key` shows the key setup, and
-`youtube-pick` picking on YouTube's site; its header says which configs show which answer. A
-shot while planning has no stage picture: the stage window is closed then, and `windows.log`
-says so.
-
-The script commands are `Command::parse` in `crates/app/src/script.rs`. Their known gaps, so a
-script that passes still proves what you meant:
-- `press` calls the action directly, past the keyboard and the search box. A change to what a
-  key does is checked with real keys, never with `press`.
-- A script that plays the plan from its start needs `mode start`; `mode start` after `mode end`
-  starts a show with no plan.
-- A script can't give a step its own sound or picture.
-- Nothing fails on its own: a script logs and screenshots, and you read them.
-- The stage window stays on the dashboard's output until the first `shot` moves it, so timings
-  before the first shot (a first picture, a sound start) are the harness's, not the app's.
-
-**By hand.** Keys, focus and timing are checked with real keys:
+    bun install --cwd ui --frozen-lockfile && bun run --cwd ui build && cargo build -p lantern-app
 
     scripts/isolated.sh --display headless --keep -- sh -c 'echo $$ >"$ISOLATED_RUN/app.pid"
         LANTERN_CONFIG=scripts/e2e/config.toml exec target/debug/lantern 2>"$ISOLATED_RUN/app.log"'
 
-`LANTERN_CONFIG` gives it the scripts' library. Other shells drive it after sourcing
+`LANTERN_CONFIG` gives it a small library of its own, in `scripts/e2e/fixtures`. A prebuilt
+binary, such as CI's `lantern-linux` artifact, runs the same way from its own path (made
+executable again: artifacts lose the bit). Other shells drive it after sourcing
 `$ISOLATED_RUN/env.sh`, and stop it with `kill $(cat "$ISOLATED_RUN/app.pid")`; agents do so
 with the `run-lantern` skill.
 

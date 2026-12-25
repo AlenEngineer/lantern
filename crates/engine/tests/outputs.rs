@@ -197,11 +197,11 @@ fn a_still_goes_on_when_the_sound_it_plays_apart_ends() {
         let song = plan.show(file("song.mp3", Kind::Audio));
         let after = plan.show(file("welcome.png", Kind::Image));
         let hymn = plan.show(file("hymn.mp4", Kind::Video));
-        let last = plan.show(file("end.png", Kind::Image));
+        plan.show(file("end.png", Kind::Image));
         plan.get_mut(song).unwrap().picture = Picture::File(picture.clone());
         plan.get_mut(hymn).unwrap().sound = Some(StepSound::new(file("track.mp3", Kind::Audio)));
-        plan.join_over(song, after).unwrap();
-        plan.join_over(hymn, last).unwrap();
+        plan.get_mut(song).unwrap().goes_on = true;
+        plan.get_mut(hymn).unwrap().goes_on = true;
         let engine = Engine::new();
         engine.load_plan(plan);
 

@@ -91,7 +91,10 @@ impl StageState {
             // slide calls a fade out off: that slide is wanted on.
             StageEvent::Frame { frame } => {
                 let turned = match self.picture_media() {
-                    Some(Media::Frames { frame: current, .. }) => set_if_different(current, frame),
+                    Some(Media::Frames(frames)) => {
+                        let turned = frames.at(*frame);
+                        set_if_different(frames, &turned)
+                    }
                     _ => false,
                 };
                 if turned {
@@ -599,13 +602,14 @@ impl Showman {
     /// may while the count isn't known: [`MediaReport::Frames`] brings one
     /// past the end back to the last.
     pub fn goto_frame(&mut self, frame: usize) -> bool {
-        match self.state.picture().map(|scene| &scene.media) {
-            Some(Media::Frames { count, .. }) if count.is_none_or(|n| frame < n.get()) => {
-                self.emit(StageEvent::Frame { frame });
-                true
-            }
-            _ => false,
+        let exists = self
+            .state
+            .picture()
+            .is_some_and(|scene| scene.has_frame(frame));
+        if exists {
+            self.emit(StageEvent::Frame { frame });
         }
+        exists
     }
 
     /// Plays the program. From `Ended`, replays from the start. Returns
@@ -704,6 +708,7 @@ mod tests {
     use lantern_resource::{Kind, Location, ResourceId, SourceId};
 
     use super::*;
+    use crate::scene::Frames;
 
     fn resource(kind: Kind, location: Location) -> Arc<Resource> {
         let source = SourceId::new("test").unwrap();
@@ -842,10 +847,7 @@ mod tests {
             events,
             [StageEvent::Media {
                 scene: id,
-                media: Media::Frames {
-                    frame: 1,
-                    count: NonZeroUsize::new(2),
-                },
+                media: Media::Frames(Frames::new(NonZeroUsize::new(2)).at(1)),
             }]
         );
     }

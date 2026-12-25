@@ -1,0 +1,296 @@
+<!--
+  A dashboard monitor: the stage window in miniature. The same backdrop and
+  scene views draw on a 1920×1080 stage scaled to the monitor's width, so text
+  breaks, looks and bands match the audience's screen; the label, tally,
+  badges and transport sit over it at the dashboard's own size. The `stage`
+  role is Plan Mode's editing view: no tally, nothing dimmed, never on air,
+  and no label (the Stage panel names the step above it).
+-->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { Backdrop as BackdropKind, LookDto, OverlaysDto, Scene } from '../lib/types';
+  import Backdrop from '../stage/Backdrop.svelte';
+  import OverlaysLayer from '../stage/OverlaysLayer.svelte';
+  import { drawn } from '../stage/scene';
+  import SceneView from '../stage/SceneView.svelte';
+  import Icon from './Icon.svelte';
+  import { fmtMs, resourceIcon } from './util.svelte';
+
+  interface Props {
+    scene: Scene | null;
+    role: 'preview' | 'program' | 'stage';
+    /** The program ring: live red, detour amber, covered hatched, idle quiet. */
+    tally?: 'live' | 'warn' | 'blk' | 'idle';
+    look: LookDto;
+    /** The show's text scale, as the stage applies it. */
+    textScale?: number;
+    fadeMs?: number;
+    covered?: boolean;
+    /** The stage plays no sound: a badge, the picture stays as it is. */
+    muted?: boolean;
+    /** What the cover shows: black, or the look's backdrop. */
+    backdrop?: BackdropKind;
+    warning?: string | null;
+    /** Drawn over the scene and under the cover, as the stage draws them. */
+    overlays?: OverlaysDto | null;
+    children?: Snippet;
+  }
+  let {
+    scene,
+    role,
+    tally = 'idle',
+    look,
+    textScale = 1,
+    fadeMs = 0,
+    covered = false,
+    muted = false,
+    backdrop = 'black',
+    warning = null,
+    overlays = null,
+    children,
+  }: Props = $props();
+
+  /** The stage's size in lines: look sizes are points on it. */
+  const STAGE_W = 1920;
+  let width = $state(0);
+  const scale = $derived(width / STAGE_W);
+
+  const frame = $derived(scene?.media.type === 'frames' ? scene.media.frame : 0);
+  const count = $derived(
+    scene?.media.type === 'frames' ? (scene.media.count ?? scene.frames.length) : 0,
+  );
+  const right = $derived.by(() => {
+    const m = scene?.media;
+    if (!m) return '';
+    if (m.type === 'frames') return count > 1 ? `${frame + 1}/${count}` : '';
+    if (m.type === 'timed') return m.durationMs != null ? fmtMs(m.durationMs) : '';
+    return '';
+  });
+  /** Drawn as nothing on stage (a sound, a failure): named here so the monitor is not blank. */
+  const unseen = $derived(scene && !covered && drawn(scene) === 'none' ? scene : null);
+</script>
+
+<div class="mon {role === 'stage' ? 'stage-role' : role}" class:none={!scene} data-t={role === 'program' ? tally : undefined}>
+  {#if role !== 'stage'}
+    <div class="lab">
+      <span class="k">{role.toUpperCase()}</span>
+      {#if scene}
+        <span class="tt"><Icon name={resourceIcon(scene.resource)} size={13} />{scene.resource.title}</span>
+        <span class="r num">{right}</span>
+      {/if}
+    </div>
+  {/if}
+  <div class="screen" bind:clientWidth={width}>
+    {#if (scene || role === 'program') && width > 0}
+      <div class="stage" style:transform="scale({scale})">
+        <Backdrop {look} />
+        {#if scene && !covered}
+          {#key scene.id}
+            <div class="layer">
+              <SceneView
+                {scene}
+                {look}
+                unit={textScale}
+                {fadeMs}
+                monitor={role === 'program' ? 'program' : 'preview'}
+              />
+            </div>
+          {/key}
+        {/if}
+        {#if overlays}
+          <OverlaysLayer {overlays} />
+        {/if}
+        {#if covered && backdrop === 'image'}
+          <div class="layer"><Backdrop {look} /></div>
+        {:else if covered}
+          <div class="layer black"></div>
+        {/if}
+      </div>
+    {/if}
+    {#if unseen?.media.type === 'failed'}
+      <div class="card fail"><Icon name="warn" size={22} /><span>{unseen.media.reason}</span></div>
+    {:else if unseen}
+      <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.resource.title}</b></div>
+    {/if}
+    {#if covered}
+      <div class="cov"><span class="badge">COVERED</span></div>
+    {:else if muted && scene}
+      <span class="badge mute"><Icon name="mute" size={11} />MUTED</span>
+    {/if}
+    {#if warning}
+      <div class="pre" title={warning}><Icon name="warn" size={12} />{warning}</div>
+    {/if}
+    {@render children?.()}
+  </div>
+</div>
+
+<style>
+  .mon {
+    min-width: 0;
+  }
+  .lab {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    height: 24px;
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: var(--on-surface-variant);
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .k {
+    font: 800 11.5px/1 var(--ui);
+    letter-spacing: 0.12em;
+  }
+  .preview .k {
+    color: var(--tally-cued);
+  }
+  .none .k {
+    color: var(--outline);
+  }
+  .program[data-t='live'] .k {
+    color: var(--tally-live);
+  }
+  .tt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .r {
+    margin-left: auto;
+    font-size: 12.5px;
+    color: var(--outline);
+    padding-left: 8px;
+  }
+  .screen {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--stage-black);
+    container-type: inline-size;
+  }
+  .stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    transform-origin: top left;
+    pointer-events: none;
+  }
+  .preview .screen {
+    outline: 2px solid var(--tally-cued);
+    outline-offset: 3px;
+  }
+  .preview.none .screen {
+    outline: 1.5px dashed var(--outline-variant);
+  }
+  .preview .stage {
+    filter: brightness(0.82);
+  }
+  .stage-role .screen {
+    box-shadow: 0 0 0 1px var(--hair), 0 18px 48px var(--shadow);
+  }
+  .program .screen {
+    outline: 2px solid var(--outline-variant);
+    outline-offset: 3px;
+    transition:
+      outline-color 0.3s,
+      box-shadow 0.3s;
+  }
+  .program[data-t='live'] .screen {
+    outline: 3px solid var(--tally-live);
+    box-shadow:
+      0 0 0 8px color-mix(in srgb, var(--tally-live) 14%, transparent),
+      0 0 40px color-mix(in srgb, var(--tally-live) 26%, transparent);
+  }
+  .program[data-t='warn'] .screen {
+    outline: 3px solid var(--tally-warn);
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--tally-warn) 13%, transparent);
+  }
+  .program[data-t='blk'] .screen {
+    outline: 3px solid var(--tally-blackout);
+    box-shadow: 0 0 0 6px var(--tally-blackout);
+  }
+  .layer {
+    position: absolute;
+    inset: 0;
+    animation: fadein var(--fade) ease both;
+  }
+  @keyframes fadein {
+    from {
+      opacity: 0;
+    }
+  }
+  .black {
+    background: var(--stage-black);
+  }
+  .card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6em;
+    padding: 0 8%;
+    text-align: center;
+    color: var(--on-surface-variant);
+    font-size: 3.4cqw;
+  }
+  .fail {
+    color: var(--tally-warn);
+  }
+  .cov {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    background: var(--hatch);
+  }
+  .badge {
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font: 700 9.5px/1 var(--mono);
+    letter-spacing: 0.12em;
+    color: var(--on-hatch);
+    background: var(--hatch-bright);
+    box-shadow: inset 0 0 0 1px var(--outline);
+    text-shadow: var(--hatch-shadow);
+  }
+  .badge.mute {
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .pre {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    max-width: calc(100% - 16px);
+    padding: 4px 9px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--on-tally-warn);
+    background: var(--tally-warn);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

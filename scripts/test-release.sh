@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests scripts/release-check.sh, scripts/release.sh's one root fix per
 # release (scripts/release-root-check.sh) and scripts/check-changelog.sh on
-# small made-up changelogs and changes, without the network. CI runs it.
+# small made-up changelogs and changes, and that ci.yml's check job waits for
+# every other job. Without the network, unless uv has to fetch PyYAML. CI runs it.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
@@ -102,6 +103,25 @@ git -C "$dir" mv sources/bible/a.rs a.rs
 expect "a file moved out of the code counts" fail "$(check)"
 changelog $'### Added\n\n- Drag to reorder.'
 expect "code with an entry passes" pass "$(check)"
+
+# A CI job blocks a merge only when ci.yml's check job needs it (#539).
+if python3 -c 'import yaml' 2>/dev/null; then
+    python=(python3)
+elif command -v uv >/dev/null; then
+    python=(uv run -q --with pyyaml python)
+else
+    echo "checking ci.yml's jobs needs python3 with PyYAML, or uv: install one" >&2
+    exit 1
+fi
+"${python[@]}" -c '
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+needs, others = set(jobs["check"]["needs"]), jobs.keys() - {"check"}
+name = "the check job of ci.yml needs every other job"
+if needs != others:
+    sys.exit(f"FAIL {name}: missing {sorted(others - needs)}, unknown {sorted(needs - others)}")
+print(f"ok   {name}")
+' "$repo/.github/workflows/ci.yml" || fails=1
 
 # The workflows that run all this, when actionlint is installed (it also
 # runs shellcheck on their scripts when that is).

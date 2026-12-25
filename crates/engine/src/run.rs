@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use lantern_orchestrator::{
-    Action, EventKind, Origin, Place, Plan, PlanCommand, PlanRef, Position, Recording, Session,
-    Show, ShowError, ShowId, ShowStore, Spot, Step, StepId,
+    Action, EventKind, Origin, Plan, PlanCommand, PlanCommandError, PlanDelta, PlanRef, Position,
+    Recording, Session, Show, ShowError, ShowId, ShowStore, Spot, Step, StepId,
 };
 use lantern_resource::{Kind, Resource};
 use lantern_showman::{Playback, Scene, SceneId, Showman, Timed};
@@ -28,7 +28,7 @@ pub(crate) struct Run {
     /// The show being performed.
     show: Recording,
     /// While a service runs: its copy of the plan as a session, for the
-    /// undo of its edits and the rounds of what comes again. Its plan is
+    /// undo of its edits. Its plan is
     /// the show's copy, set from it after every edit recorded.
     copy: Option<Session>,
     /// Where services are kept; `None` keeps them in memory.
@@ -50,6 +50,18 @@ pub(crate) struct Run {
     /// When the latest event was recorded, by the clock that only goes
     /// on: a playing timeline's point is written after [`BEAT`] quiet.
     recorded: Instant,
+    /// The time of day, as time since midnight, as the app last told it.
+    pub(crate) of_day: Option<Duration>,
+}
+
+/// What a change to the plan that runs goes in a service's log as.
+pub(crate) enum Logged {
+    /// The command that made it.
+    Command(PlanCommand),
+    /// The plan it put back: an undo or a redo.
+    PutBack,
+    /// Nothing: a change made some other way, refused during a service.
+    Not,
 }
 
 /// An idle show: in memory, running no plan of its own.
@@ -163,6 +175,7 @@ impl Run {
             refused: None,
             moved: HashMap::new(),
             recorded: Instant::now(),
+            of_day: None,
         }
     }
 
@@ -344,12 +357,8 @@ impl Run {
             .plan()
             .cloned()
             .unwrap_or_else(|| Plan::new(""));
-        let mut session = Session::new(copy);
-        if let Some(now) = self.prepared.time_of_day() {
-            session.tell_time(now);
-        }
         self.show = recording;
-        self.copy = Some(session);
+        self.copy = Some(Session::new(copy));
         self.trouble = None;
         self.held = false;
         self.moved.clear();
@@ -408,10 +417,27 @@ impl Run {
         }
     }
 
+    /// Makes `command` on the plan that runs, kept for undo by the name it
+    /// gives ([`PlanCommand::edit`]); while a service runs, it goes in the
+    /// log as itself. One refused changes nothing.
+    pub(crate) fn apply(&mut self, command: PlanCommand) -> Result<PlanDelta, PlanCommandError> {
+        let edit = command.edit();
+        let logged = Logged::Command(command.clone());
+        self.edit(logged, |session| {
+            session.edit_as(&edit, |plan| plan.apply_command(command))
+        })
+    }
+
     /// Records an edit of the service's copy, and has its session follow.
     /// One the copy refuses is not kept.
     fn record_edit(&mut self, command: PlanCommand) {
         self.write(|show, at| show.edit(at, command.clone()).map(drop));
+        self.follow_the_copy();
+    }
+
+    /// Has the service's session follow its copy of the plan, as the log
+    /// has it.
+    fn follow_the_copy(&mut self) {
         let copy = self.show.show().plan().cloned();
         if let (Some(session), Some(copy)) = (self.copy.as_mut(), copy) {
             session.follow_plan(&copy);
@@ -419,51 +445,42 @@ impl Run {
     }
 
     /// Changes the plan that runs with `f`. While a service runs, the
-    /// change goes to its copy only, as the commands that make it: one no
-    /// command makes is refused, with the copy left as it was. A place
-    /// whose step is taken away goes to the step before it.
-    pub(crate) fn edit<R>(&mut self, f: impl FnOnce(&mut Session) -> R) -> R {
+    /// change goes to its copy only, and into its log as `logged` says: a
+    /// change logged as nothing is refused then, with the copy left as it
+    /// was. A place whose step is taken away goes to the step before it.
+    pub(crate) fn edit<R>(&mut self, logged: Logged, f: impl FnOnce(&mut Session) -> R) -> R {
         let at = self.at();
-        if !self.in_service() {
-            let session = &mut self.prepared;
-            session.stand_at(at);
-            let before = session.plan().clone();
-            let result = f(session);
-            if *self.prepared.plan() != before {
-                // No log to replay out of a service: the edit is one step.
-                for step in self.named() {
-                    move_on(&mut self.moved, step, &before, self.prepared.plan());
-                }
-                self.stand_at_stand_in();
+        let service = self.in_service();
+        let session = self.copy.as_mut().unwrap_or(&mut self.prepared);
+        session.stand_at(at);
+        let before = session.plan().clone();
+        if service && matches!(logged, Logged::Not) {
+            let mut scratch = session.clone();
+            let result = f(&mut scratch);
+            if *scratch.plan() != before {
+                self.refused = Some("that can't change while the service runs");
             }
             return result;
         }
-        let Some(copy) = &self.copy else {
-            unreachable!("in service");
-        };
-        let mut scratch = copy.clone();
-        scratch.stand_at(at);
-        let before = scratch.plan().clone();
-        let result = f(&mut scratch);
-        if *scratch.plan() == before {
-            self.copy = Some(scratch);
+        let result = f(session);
+        if *session.plan() == before {
             return result;
         }
-        let Some(commands) = before.commands_to(scratch.plan()) else {
-            self.refused = Some("that can't change while the service runs");
-            return result;
-        };
-        self.copy = Some(scratch);
-        let named = self.named();
-        for command in commands {
-            // A command at a time, as a restart replays the log.
-            let was = self.show.show().plan().cloned();
-            self.record_edit(command);
-            if let (Some(was), Some(now)) = (was, self.show.show().plan()) {
-                for &step in &named {
-                    move_on(&mut self.moved, step, &was, now);
+        let after = session.plan().clone();
+        if service {
+            match logged {
+                Logged::Command(command) => {
+                    self.write(|show, at| show.edit(at, command.clone()).map(drop));
+                }
+                Logged::PutBack | Logged::Not => {
+                    self.write(|show, at| show.restore(at, after.clone()).map(drop));
                 }
             }
+            self.follow_the_copy();
+        }
+        // One change, one event in the log: as a restart replays it.
+        for step in self.named() {
+            move_on(&mut self.moved, step, &before, &after);
         }
         self.stand_at_stand_in();
         result
@@ -493,14 +510,6 @@ impl Run {
             }
         }
         self.moved = moved;
-    }
-
-    /// Tells both plans' walks the time of day.
-    pub(crate) fn tell_time(&mut self, since_midnight: Duration) {
-        self.prepared.tell_time(since_midnight);
-        if let Some(copy) = &mut self.copy {
-            copy.tell_time(since_midnight);
-        }
     }
 
     // ----- What the stage did --------------------------------------------
@@ -634,10 +643,7 @@ impl Run {
         );
         self.record_edit(PlanCommand::InsertSteps {
             steps: vec![step],
-            at: Place {
-                index,
-                section: None,
-            },
+            at: index,
         });
         self.plan().steps().get(index).map(|step| step.id)
     }
