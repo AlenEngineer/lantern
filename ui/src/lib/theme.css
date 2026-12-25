@@ -46,6 +46,19 @@
   --hatch: repeating-linear-gradient(-45deg, #050505 0 6px, #3d3a36 6px 9px);
   --hatch-bright: repeating-linear-gradient(-45deg, #050505 0 5px, #6a655e 5px 8px);
 
+  /* What is drawn on a solid tally colour, on the hatch, over a picture or
+     under a QR code. Pinned like the tally colours they go with. */
+  --on-tally-live: #ffffff;
+  --on-tally-cued: #04230f;
+  --on-tally-warn: #2a1a00;
+  --on-hatch: #ffffff;
+  --hatch-shadow: 0 1px 2px #000000;
+  --stage-black: #000000;
+  --scrim: rgba(0, 0, 0, 0.7);
+  --on-scrim: #ffffff;
+  --shadow: rgba(0, 0, 0, 0.55);
+  --qr-ground: #f4efe8;
+
   --hair: color-mix(in srgb, var(--outline-variant) 75%, transparent);
   --popup-bg: color-mix(in srgb, var(--surface-container) 68%, transparent);
   --popup-blur: blur(22px);
@@ -111,8 +124,8 @@ input {
   backdrop-filter: var(--popup-blur);
   -webkit-backdrop-filter: var(--popup-blur);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, #000),
-    0 28px 72px rgba(0, 0, 0, 0.55);
+    0 0 0 1px color-mix(in srgb, var(--on-surface) 12%, var(--stage-black)),
+    0 28px 72px var(--shadow);
 }
 
 /* A row in a list: bare at rest with a hairline under it; a faint rounded

@@ -70,8 +70,10 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
    crate you changed (`--workspace` when you changed something many crates use), and
    `bun run --cwd ui check && bun run --cwd ui build` for `ui/` changes. A change to the app's
-   screens runs `scripts/e2e.sh` on the matching script in `scripts/e2e/`. The app, its tests
-   and `scripts/e2e.sh` run [off your desktop](#running-lantern-off-your-desktop). CI runs the
+   screens is checked by hand in the real app, and Verification says what was looked at: the
+   scripted run, `scripts/e2e.sh`, is temporarily unavailable on Tauri, so list it as not
+   checked. The app and its tests run
+   [off your desktop](#running-lantern-off-your-desktop). CI runs the
    full suite: `ui/` type-check and build, the whole Rust workspace on Linux, the app on
    Windows, and the engine crates (everything but `lantern-app`) on Windows and macOS.
 4. **Update `CHANGELOG.md`** under *Unreleased*: CI requires a new line there for any change
@@ -89,10 +91,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    owns counts only once its result is there. A later commit that touches what a result
    covers runs it again or lists it as not checked.
 6. **Two reviews by two different agents, neither the PR's author**, posted on the PR:
-   behaviour (CI's release build, the `lantern-linux` or `lantern-windows` artifact, against
-   main's, trying to break what the PR claims) and design (the repo's `design-reviewer`
-   agent, `.claude/agents/design-reviewer.md`, against [ARCHITECTURE.md](ARCHITECTURE.md),
-   and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Each reviewer reads the PR's
+   behaviour (CI's release build, the `lantern-linux` artifact, against main's, trying to break
+   what the PR claims) and design (the repo's `design-reviewer` agent,
+   `.claude/agents/design-reviewer.md`, against [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for the app's look). Each reviewer reads the PR's
    description and every comment on it. It writes each finding's scenario: who is hurt, as a
    severity, and how it is reached in use, as a reach (both in `scripts/labels.sh`), with what
    someone is doing when it happens. And it sorts its findings so:
@@ -197,8 +198,8 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
 Lantern reaches the desktop through whatever environment it starts in: the Wayland display
 (its windows, the stage fullscreen), Hyprland (it reads and moves real outputs), the session
 bus (with a stage up it asks the desktop to stay awake and hold notifications), the sound
-output, and your own config, shows and cache. So the app, its tests and `scripts/e2e.sh` never
-run in the environment you, or an agent, were given. They run through `scripts/isolated.sh`:
+output, and your own config, shows and cache. So the app and its tests never run
+in the environment you, or an agent, were given. They run through `scripts/isolated.sh`:
 
     scripts/isolated.sh [--display headless|none] [--keep] -- <command...>
 
@@ -221,47 +222,23 @@ unknown argument exits 2 before touching the host.
 unit tests skip the bus, service hooks and Hyprland, while the stage's cache and the phone's
 data folder still come from the environment.
 
-**Scripted.** `scripts/e2e.sh <script> <outdir>` builds the app, runs it on two headless
-outputs, follows a script from `scripts/e2e/` and screenshots both windows at every `shot`;
-its header says the rest, and the options. It gives the app a home and a display of its own,
-but passes the bus and the sound output through, and without sway it quietly uses your
-Hyprland. So it runs through `isolated.sh`, with sway forced:
+**Scripted: temporarily unavailable.** `scripts/e2e.sh` and its scripts in `scripts/e2e/` need
+a driver inside the app, and the Tauri app has none yet: the old one went with the Iced app.
+Don't run it, and don't count it as a check. A follow-up PR brings a driver for Tauri
+([roadmap](docs/ROADMAP.md#development)); until then a change to the screens is checked by
+hand, as below.
 
-    scripts/isolated.sh --keep -- sh -c \
-        'E2E_COMPOSITOR=sway scripts/e2e.sh scripts/e2e/dashboard.script "$ISOLATED_RUN"/e2e/dashboard'
+**By hand.** Screens, keys, focus and timing are checked in the real app, with real keys. The
+app carries the pages built in `ui/dist`, so build them first, or it shows old ones:
 
-A prebuilt binary, such as CI's `lantern-linux` artifact, runs with
-`E2E_NO_BUILD=1 E2E_RELEASE=1`, its binaries in `<dir>/release/` (made executable again:
-artifacts lose the bit), and `CARGO_TARGET_DIR=<dir>`. Then read `<outdir>/app.log` and the
-screenshots; `isolated.sh` checks the log's bus line itself.
-
-`basic`, `media`, `library`, `dashboard`, `launcher`, `plans`, `timer`, `settings` (run it with
-`LANTERN_CONFIG` pointing at a copy: it saves), `youtube-official`, `youtube` and `online`
-(these need the network) cover hymns, images, video, PDFs, Bible passages, the dashboard,
-bangs, plan files, YouTube's player, YouTube downloads and search, and image links. `youtube`
-and `youtube-thumbs` go through yt-dlp, so run them with
-`LANTERN_CONFIG=scripts/e2e/yt-dlp.toml`. `youtube-key` shows the key setup, and
-`youtube-pick` picking on YouTube's site; its header says which configs show which answer. A
-shot while planning has no stage picture: the stage window is closed then, and `windows.log`
-says so.
-
-The script commands are `Command::parse` in `crates/app/src/script.rs`. Their known gaps, so a
-script that passes still proves what you meant:
-- `press` calls the action directly, past the keyboard and the search box. A change to what a
-  key does is checked with real keys, never with `press`.
-- A script that plays the plan from its start needs `mode start`; `mode start` after `mode end`
-  starts a show with no plan.
-- A script can't give a step its own sound or picture.
-- Nothing fails on its own: a script logs and screenshots, and you read them.
-- The stage window stays on the dashboard's output until the first `shot` moves it, so timings
-  before the first shot (a first picture, a sound start) are the harness's, not the app's.
-
-**By hand.** Keys, focus and timing are checked with real keys:
+    bun install --cwd ui --frozen-lockfile && bun run --cwd ui build && cargo build -p lantern-app
 
     scripts/isolated.sh --display headless --keep -- sh -c 'echo $$ >"$ISOLATED_RUN/app.pid"
         LANTERN_CONFIG=scripts/e2e/config.toml exec target/debug/lantern 2>"$ISOLATED_RUN/app.log"'
 
-`LANTERN_CONFIG` gives it the scripts' library. Other shells drive it after sourcing
+`LANTERN_CONFIG` gives it a small library of its own, in `scripts/e2e/fixtures`. A prebuilt
+binary, such as CI's `lantern-linux` artifact, runs the same way from its own path (made
+executable again: artifacts lose the bit). Other shells drive it after sourcing
 `$ISOLATED_RUN/env.sh`, and stop it with `kill $(cat "$ISOLATED_RUN/app.pid")`; agents do so
 with the `run-lantern` skill.
 

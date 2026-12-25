@@ -8,16 +8,31 @@ own desktop, is in [CONTRIBUTING.md](../CONTRIBUTING.md#running-lantern-off-your
 
 ## Run the app
 
-Linux builds are attached to each
-[release](https://github.com/AlenEngineer/lantern/releases). Building from
-source needs Rust 1.100 or newer. Either way, the app needs GStreamer with
-its base and good plugins (and `gst-libav` for H.264), and `pdftoppm`
-(poppler) for PDFs. YouTube videos play in YouTube's own player, which
-`lantern-web` (built and shipped beside `lantern`) shows in a window of its
-own over the stage: on Linux it needs WebKitGTK 4.1 (`webkit2gtk-4.1`), and
-on Windows the WebView2 that Windows 10 and 11 come with. `yt-dlp` is only
-needed if you choose it in Settings → YouTube. Showing PowerPoint files
-needs LibreOffice as well.
+Linux and Windows builds are attached to each
+[release](https://github.com/AlenEngineer/lantern/releases). Lantern shows
+its windows in the system's own webview, so it needs:
+
+- **On Linux**, WebKitGTK 4.1 (`webkit2gtk-4.1`). Which videos and sounds
+  play depends on the codecs WebKitGTK finds on the system.
+- **On Windows**, the WebView2 that Windows 10 and 11 come with.
+- **For PDFs**, `pdftoppm` (poppler). The Windows download carries it.
+- **For PowerPoint files**, LibreOffice.
+- **For the thumbnails** of videos and big pictures, `ffmpeg`. Without it
+  they show an icon.
+- `yt-dlp` only if you choose it for searching YouTube (see *Bangs*).
+
+Building from source needs Rust 1.100 or newer and [Bun](https://bun.sh),
+which builds the windows' pages into the app; on Linux also WebKitGTK's and
+GTK 3's development files:
+
+```sh
+bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
+cargo build --release -p lantern-app
+target/release/lantern
+```
+
+`lantern --version` and `lantern --help` answer and exit without opening
+anything.
 
 A PowerPoint file (`.pptx`, `.ppt`, `.ppsx`, `.pps`, or LibreOffice's
 `.odp`) is shown as slides you step through, like a PDF. LibreOffice turns
@@ -27,360 +42,202 @@ of how it ends: animations and transitions don't play. Fonts the computer
 doesn't have are replaced, so a deck made elsewhere can shift a little; a
 PDF exported from PowerPoint itself is always exact.
 
-A `.pptx` also says what each slide plays or links to. When the slide on
-stage has a video or a sound kept in the deck, a YouTube video or a link to
-a picture, a button for it appears under the slides (**On this slide**). It
-shows on stage in the deck's place (a sound plays over the slide); from
-there Next goes on to the following slide and Prev goes back to the one it
-was on. Links to web pages have no button: the stage can't show them.
-
 A sound file (`.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`…) is shown like
-anything else: lined up, taken, a step in a plan, played and paused and
-jumped in from its timeline, and the plan moves on when it ends. It has no
-picture, so what was on stage stays there while it plays: slides, a
-passage, a picture or pages. A video doesn't stay under a sound, since it
-would go on playing. Whatever goes on stage next takes the sound's place,
-and clearing the stage stops it.
+anything else: queued, taken, a step in a plan, played, paused and jumped in
+from its timeline. It has no picture, so a picture, slides, a passage or
+pages that were on stage stay there while it plays. Whatever goes on stage
+next takes the sound's place.
 
-Slides go on turning under a sound: Next and Prev step the deck, PDF or
-passage it plays over, and the plan moves on only after the last slide.
+### The two windows
 
-**A step can bring its own sound.** In a plan, select a step that shows
-slides, a passage, a picture or pages; find the sound in search and pick
-it; then click the note on the step's row. A number beside it is the slide
-the sound starts at: `1` plays it with the whole step, `8` brings it in at
-the eighth slide. From there it plays over the step's slides as they turn.
-It stops when you go back before that slide, and when the plan moves on.
-Click the note again to take the sound off. A sound you put on yourself
-over the step is left alone.
+The **dashboard** is the operator's; the fullscreen **stage** is the
+audience's. Lantern starts with the dashboard alone. Open the stage with F7,
+or **Open Stage** in the status menu (the word at the top right: IDLE,
+ON AIR…), and put it on the projector (see *Putting the stage on the
+projector*). It stays open, showing its background, when a show ends or you
+go back to Plan, until you close it the same way or quit. The mouse pointer
+is never drawn on it. Closing the stage never closes Lantern; closing the
+dashboard quits.
 
-```sh
-cargo build --release -p lantern-app -p lantern-web
-cargo run --release -p lantern-app
-```
+What drops the projector takes two presses while it is in use, and the first
+one says so.
 
-There are two windows: the **dashboard** for the operator and the
-fullscreen **stage** for the audience. Lantern starts with the dashboard
-alone. The stage opens when it has a screen and something can reach it (see
-*Putting the stage on the projector*); the screen button in the strip (F7)
-opens or closes it by hand, which holds until the mode or the screens
-change. Once open, the stage stays open when a show ends or you go to
-Plan: the projector shows the empty stage, never your desktop, until you
-close it (F7 or the button) or quit Lantern. The mouse pointer is never
-drawn on the stage. Closing the stage never closes Lantern: in Show its
-button turns red and the live picture says the stage is closed.
-Closing the dashboard quits; while the projector is in use (a show of a
-plan, anything on it, or the stage up in front of the room, see *While it
-shows*) it has to be closed twice within a few seconds. In Show the
-dashboard is one card.
-Across the top, a **strip**: the plan's name (with no plan, **Unsaved show
-· Ctrl+O**, which lists your plans to play one), the mode switch and
-**End the show**, the running section's time and how the service stands
-against its schedule, the time of day, then what isn't ready, the stage's
-window, Blackout and Settings. Each says how something stands and opens
-what changes it. Under it, the **spine**: the plan as a road, or with no
-plan what has been shown so far. What is on the projector is the amber
-card on it, with its pages or slides to click (the one on stage marked ●
-live, the one the next press shows ○ next). Under that card come what is
-lined up, the search, the way back to the plan after a detour, and
-**○ Next press**, which says in words what PgDn or Space will do. What is
-on stays at the same height on the spine as the show goes on; scroll
-away and **Back to now** (Home) brings it back. A plan's standby things
-are a bar at the spine's foot. On the right, the **side**: the show's
-clock, **On the projector** (what the audience sees, ringed in amber, and
-**Clear the stage**), and **Preview**, what the next press or Enter puts
-on. Drag the gap between the spine and the side to make the side narrower
-or wider; a double
-click lets them size themselves again. The widths are kept.
+Across the top of the dashboard: the **Plan | Show** switch and the plan's
+name, the time of day and whether the running section is on track, Search,
+and the status menu. That menu holds what you may change mid-show: what the
+Cover hides, its backdrop, the fade between things (cut, 0.2, 0.5 or 1
+second), the text size, muting the stage, the stage window, the phone
+remote, Settings and **End the show**. The fade, the text size, the Cover's
+choices, the mute and the overlays last until Lantern closes.
 
-While planning, the plan is in the middle instead, the one brighter
-surface on the window's background: the **library** to its left (Lantern's
-own sources, then your folders) and the **preview** to its right (what is
-picked, its slides, where it is from and how it plays, and Look & timing).
-The strip floats over all three with the plan's name and its settings, and
-**Play the plan**.
-
-There is one screen, the same before and during the service. The plan is
-edited where it is: the selected step's row carries small buttons to rename
-it, move it and remove it, F2 turns its name into
-a field, and a click on its length, or a section's time, turns that into
-one; Enter or Esc is done. Ctrl+Enter adds the result you're looking at right
-after it, where the pink line shows while you search.
-**Add step** at the end of the plan adds a **Section**, **Live slot**,
-**Black** or **Note**. The **‹** beside the plan's name (Ctrl+O) goes to
-your plans: the one that's open, your templates, **New plan** and the
-saved ones. A new plan starts on its name, and with no plan to reopen
-Lantern starts on that list. The plan saves itself as you edit it.
-
-Results show a thumbnail: a picture, a PDF's or a deck's first page or a
-video's still
-(YouTube too). The library's are made in the background once it is
-indexed and kept in the data folder, so the next start shows them at once.
-
-While planning, a sound file, or a video, looked at in the preview has
-**Listen**: you hear it on this computer, apart from the projector, and
-pressed again it stops. It stops by itself when Show is entered, or the
-stage plays a sound. A passage has a book instead, and its result says how it
-starts. While planning, a plan step's row has the time of day it comes
-(once the plan has a start time), its dot on the rail, a small picture
-with its length or page count in the corner and how far its download has
-come while it has one, its name over a line of where it's from and what
-it is (or what's wrong with it, amber when it may sort itself out and red
-when it won't), and its length beside a mark for whether it goes on by
-itself or waits. In a service a plan step is one line: its dot on the
-rail, its name, and at its end the one thing worth saying of it: what's
-wrong with it, how far the stage is into it, what kind it is, or how long
-it takes. Selecting it opens a second line with what can be done to it.
-
-The rail down the left of the steps shows how the plan moves. A filled dot
-with a line on to the next step goes on by itself; a hollow dot waits for
-you. Click a step's dot, or the line under it, to switch between the two. In
-a service, grey is past, the stage's colour is on the projector now (its
-line fills as it plays), and a ring in that colour is next.
-
-A section is a heading over the steps that follow it, up to the next
-heading. Sections don't nest. A section has a dot of its own, on the rail by
-its name: a click folds it away or opens it, as does the arrow beside its
-name. A double click on its heading, or F2, renames it right there, as a
-step is renamed in its row; a new section starts that way, so what you type
-next is its name.
-
-In a service the row over the plan shows how long it has run, the time
-it is held against, how far it runs late (↑) or early (↓), and when it is
-now expected to end; its bar is grey where a section is over and the
-stage's colour where the service is. A section that is over folds to one
-grey line with a tick and how long it took. The section the service is in
-has the stage's colour. A section still to come says when it is due,
-with a start time, and how long it has. **Up next** wears the rail's ring
-and counts down when the step on now goes on by itself.
-
-Over the plan, large, is how long it takes: sections count for their
-time, and steps outside one for their length. ◎ beside it sets a target for
-the whole service, and then ↑ or ↓ says how far over or under the plan is.
-▪ is what the steps themselves add up to, when the sections' times make the
-plan longer. With a start time the row says when the service ends. The bar
-under it has a part for each section, as wide as its time and as full as
-its steps.
-
-Ctrl+K opens the search (in Show it is a row on the spine, and typing
-opens it), and while it's open typing goes to its box, so every shortcut
-is a key that doesn't type. Esc empties the box, and closes the search
-once it's empty. Find files and Bible verses, type a reference like
-`jn 3 16-17`, or paste a YouTube link. The preview under the live picture
-shows what you're looking at (a result, or a step you clicked), and
-otherwise what the next press puts on: Enter does the first, PgDn the
-second. A single click
-on a result or step only lines it up; a double click shows it at once.
+### Keys
 
 | Key | Does |
 | --- | --- |
-| Enter | look at the top result, in Show press again to show it (with no plan, or in a plan's live slot, it shows at once); with the box empty, show the selected step |
-| Tab | complete a half-typed bang |
-| ↑ ↓ | pick a result (previews it) |
-| ↑ ↓ with no search | move through the plan's steps, or your plans in the list; Enter shows the step or opens the plan |
-| PgDn, PgUp | next / back: slide, page, or plan step (what clickers send) |
-| Space | next, while the search is closed (open, it types) |
-| click a page or slide on the spine's amber card | jump to that verse, stanza, page or slide; while black, lift the black onto it |
-| → ← | the same, while the search box is empty, or once something's on stage until you type again |
-| → ← while planning | a tree's keys: → opens a section or folder, then steps into it; ← closes it, and from inside goes up to its heading |
-| Home, End | with no search, the first / last step, plan or library row; in a show of a plan, Home brings the spine back to what is on |
-| F6 | while planning, give the arrows to the library beside the plan, or back |
-| Ctrl+Enter | add the result you're looking at after the selected step |
-| Alt+Enter | keep it on standby instead: ready under the plan, not in its order |
-| Ctrl+Space, play key | play / pause |
-| Ctrl+B | blackout; PgDn or PgUp lifts it again, onto the same picture |
-| Ctrl+Shift+B | clear the stage: take what's on it off the projector |
-| Ctrl+K | open the search |
-| Esc | clear the search box, keeping its bang chip for the next search; again closes the search |
-| Del | with no search, remove the selected step |
-| F2 | rename the selected step, in its row, or the selected section, on its heading; with nothing selected, the plan, in its settings |
-| Backspace | in an empty box, take the bang chip away |
-| Alt+↑ ↓ | move the selected step (or drag it: the list opens a gap where it'll land; a section brings its steps; Esc lets go) |
-| Ctrl+Z | take back the last edit of the plan (a removed step comes back); in Show, unless the plan is unlocked, put back what was on before the last thing shown (the button says what). It does nothing while you type a search: in the search box until you empty it, show something with Enter, **Show now** or a double click (the next letter then starts a new search), or play the plan, and in the library's find box until you leave the box or empty it. The search a live slot opens with isn't your typing: Ctrl+Z works there until you type in the box |
-| Ctrl+Shift+Z | do again what Ctrl+Z took back, until the plan is edited anew; like Ctrl+Z, not while you type a search |
-| Ctrl+S, Ctrl+O | save the plan, list your plans (Esc goes back); in a show with no plan, Ctrl+S keeps it as a plan |
-| Ctrl+N | in the list of plans, a new plan; in a plan, **Add step**: ↑ ↓ choose the kind, Enter adds it |
-| Ctrl+E | in a show of a plan, unlock the plan for a change; again locks it |
-| Ctrl+1, Ctrl+2 | Plan mode (in a show of a plan, pressed twice, ends it), Show mode |
-| F7 | open or close the stage window (up in front of the room, pressed twice to close) |
-| Ctrl+, | settings: folders, Bibles, image search key, colours |
+| Ctrl+1, Ctrl+2 | Plan mode, Show mode |
+| PgDn, → | in Show, next: the next slide or page, then the plan's next step (what clickers send) |
+| PgUp, ← | in Show, back: the slide or page before, then the step before |
+| Space | in Show, next, as PgDn |
+| Ctrl+B | Cover on and off; while covered, next and back only lift it, onto the same picture |
+| Ctrl+K, `/` | open the search; in Show, typing a letter or `!` opens it too |
+| Ctrl+O | your saved plans |
+| Ctrl+Z | in Plan, take back the last edit; in Show, put back what the button beside Overlays names |
+| F7 | open or close the stage window |
+| Ctrl+, | settings |
+| Esc | close what is open on top; with nothing open, during a detour, back to the plan |
 
-### Changing keys
+In the search:
 
-Every key in the table can be another: under **Keys** in Settings, click a
-key and press the new one (Esc gives up, ↺ puts the usual key back). A
-letter needs Ctrl or Alt, or it would type. In the config a key is written
-like `ctrl+t`, `alt+up`, `f9` or `pagedown`. Buttons and hints show
-the keys you chose. While you type a search, the keys a text box edits
-with (Ctrl+Z, Ctrl+Shift+Z, Ctrl+A, C, X and V) are the box's whatever
-you put on them: what you move onto one waits as Ctrl+Z does, and undo or
-redo moved to another key don't wait. Each key that waits says so in
-Settings. In `config.toml` it's the `[keys]` table, holding only
-what differs from the usual:
+| Key | Does |
+| --- | --- |
+| ↑ ↓ | pick a result |
+| Enter | queue it, or play it now: the switch beside the box says which |
+| Shift+Enter | the other of the two |
+| Tab | complete a typed bang |
+| Backspace | at the start of the box, take the bang chip away |
 
-```toml
-[keys]
-new = "ctrl+t"
-blackout = "f9"
-```
+In the plan's steps, while planning: ↑ ↓ pick a step, Alt+↑ ↓ move it, Del
+removes it, Shift or Ctrl and a click pick several.
+
+The keys are fixed: they can't be changed in Settings or in the config.
 
 ### Plan and Show
 
-Lantern is always in one of two modes, switched at the top or by key:
-Ctrl+1 is Plan, Ctrl+2 is Show. Lantern opens in **Show**.
+Lantern is always in one of two modes. It opens in **Plan**, on the plan you
+changed last; only after a crash or a quit in the middle of a show does it
+open in Show, ready to pick that show up.
 
-- **Plan**: making and managing plans. Nothing reaches the projector: a
-  step or a search result is looked at on this screen only, and Enter adds
-  a result to the plan. **Play the plan**, pressed twice so a stray press
-  never starts it, shows the plan open in Show.
-- **Show**: in front of people. A show always runs, of a plan or of none.
-  - **With no plan** (as Lantern opens), what is looked up is shown at once
-    on Enter; PgDn and PgUp turn its slides, and the pane lists what was
-    shown this show. Each thing shown is a step of an unnamed plan the
-    show grows; **Keep it as a plan** (Ctrl+S) keeps it among your plans,
-    and the show goes on (kept again, the same plan is written over).
-  - **With a plan**, it starts waiting at its first step: it is lined up as
-    Up next, and nothing is on the projector, and nothing plays, until you
-    press **Begin** (Next). The plan is locked: its steps can't be renamed,
-    moved, removed or added to, and no other plan can be opened. Search
-    still shows things on the fly. **Unlock to edit** (Ctrl+E) lets what is
-    still ahead be changed, for the hymn that is swapped at the last minute;
-    what the show has reached or passed stays as it was, the projector is
-    untouched meanwhile, and the plan locks again when the show moves to its
-    next step. Plan is reached by ending the show: Ctrl+1 pressed twice.
+- **Plan** is for making plans. Nothing there reaches the projector.
+- **Show** is in front of people. A show always runs, of the open plan or of
+  none.
 
-  The search box says what Enter does there: **Enter shows it** where it
-  goes straight on (no plan, or the plan's step is a live slot for
-  searching), **Enter lines it up** in a plan, where it goes in the preview
-  and a second Enter (**Enter again shows it**) puts it on. A result lined
-  up waits: PgDn and Space still follow the plan.
+**Start Show**, over the plan's steps, goes to Show and puts the first step
+on. Ctrl+2 goes to Show and waits: the first step is in the preview, and
+nothing is on the projector until you press **BEGIN**.
 
-  **End the show**, pressed twice, empties the projector and starts a show
-  with no plan; the stage window stays open and empty until you close it.
-  If the show's plan was changed during it, it asks whether to keep the
-  changes in the plan's file (**Keep the changes** or **Let them go**); a
-  show with no plan asks whether to keep what it grew as a plan (quitting
-  Lantern lets go whatever it grew since you last pressed **Keep it as a
-  plan**). The
-  answer is kept with the show, so a show not answered yet goes on being
-  asked about, through a restart too: in Plan, each one is listed at the
-  top of the pane ("Changes to “Sunday” from the show of Sun 7 Dec at
-  10:30") with **Keep** and **Let go**. If you plan on in that plan before
-  answering, or its file is moved or deleted, **Keep** never writes over
-  it: it says so, and the show waits for you to let its changes go. A new
-  name given to the plan in the meantime stays.
+**End the show**, in the status menu and pressed twice, empties the
+projector, drops the queue and goes to Plan. Going to Plan by the switch or
+Ctrl+1 ends the show too. The stage window stays open and empty.
 
-While planning, the plan pane is an outline: the plan's sections and their
-steps (‹ in the strip goes back to the list of plans). A section is one
-line: its name, a bar for how full its time is, and the same in numbers
-(`9/15`). Under the pointer or selected it shows an arrow to fold it away. A
-selected row stays one line; what can be done to it comes up at its end
-while the pointer is on it. A step is in whatever section it is dropped
-under, and that one lights up. A step shows what is inside it: the videos,
-sounds and pictures on a deck's slides, by slide, and the sound that plays
-with the step.
+What happens in a show never changes the plan's file. If the show has
+something no plan has (what was shown with no plan, for one), Lantern says
+so as it ends and names the show's log, where all of it is kept. It doesn't
+ask whether to keep it.
 
-Beside the preview is a panel with three lenses, picked at its top. **+**
-is the library. The sliders are the **look** of what is selected in the
-plan (the plan itself, with nothing selected): background, text colour,
-font, sizes, how far a picture is dimmed, the reference line, a lower
-third's band colour (empty follows the theme). Each value
-says where it comes from (all plans, the plan, a section around it) and
-typing one sets it here; **set here ✕** gives it back to the level above.
-A section's look holds for everything in it. The tick is the **check**:
-what isn't ready (a click goes to the step), each section against its
-time, and where sound and the stage go.
+While a show of a plan runs, that plan can't be edited and no other plan can
+be opened: end the show first.
 
-The **library** is the media folders as a tree: a click looks at a file on this
-screen, a double click or Enter adds it to the plan after the selected
-step, and it can be dragged to where it should go. F6 gives it the arrows
-(its heading lights up): ↑ ↓ walk its rows, → ← open and close folders,
-Enter adds the file. Folders nest as on disk,
-and the filter at the top narrows the tree to what you type. Three small
-icons on the folders' heading lay out the open folder as a list, as a
-grid of even tiles, or as tiles at each picture's own shape; each folder
-keeps its layout, also after a restart. With a step
-selected and something else picked, **Replace** puts the pick in the step's
-place. The lines inside a step go to their slide: on the projector in a
-run, in the preview while planning.
+### Planning
 
-Lantern keeps each service as it goes, in `~/.local/share/lantern/shows`.
-If it is closed or crashes mid-show, it comes back in that show
-with the plan waiting where it was, and nothing on the projector until
-**Pick up there** (PgDn) puts back what was on: the same slide or page, a
-video or song paused where it was (within a few seconds, for one left
-playing). The service's clock goes on from when
-it started. Ending the service, even one picked up this way, ends it for
-good.
+Plan mode has three columns.
 
-The limits hold for keys, scripts and the phone remote alike. The phone
-works in Show; it does nothing while planning.
+**The play**, on the left, is the plan's sections and steps in order, or your
+saved plans when none is open. Click a step to work on it, drag it (or
+Alt+↑ ↓) to move it, Del to remove it. **+ Slide** adds a text slide after
+the picked step. Pick several with Shift or Ctrl and **Group into section**
+puts a heading before the first. A section holds the steps after it, up to
+the next heading; sections don't nest. ↷ marks a step that goes on by
+itself, ♪ a step with a sound of its own, and a line down the side the
+steps that sound goes on under.
 
-### Running a plan
+**The stage**, in the middle, is the picked step as the audience will see it,
+drawn as you type, and under it what can be changed:
 
-The plan moves when you move it: PgDn (or a clicker) goes to the next
-slide, then the next step. Sections are headings; their times only report.
-A video starts playing as it goes on stage, and Ctrl+Space pauses it.
+- **Text**: its words; a blank line starts a new slide. **Insert verse**
+  finds a Bible passage and adds it as a step of its own right after.
+- **A clock**: a countdown, a countdown until a time of day, the time, or a
+  timer counting up, with a heading ("We start in").
+- **Advance**: **Wait** for you, or **Auto**: a video or a sound goes on when
+  it ends, anything else after its length.
+- **Music**: a sound from the library that plays under the step. It can keep
+  playing through the rest of its section, and go down under a step that has
+  a sound of its own.
 
-While the projector is black (Ctrl+B), PgDn or PgUp only lifts the black,
-onto the same slide: nothing moves on behind it, and a video that ends
-behind the black doesn't take the plan on. Clicking a verse or page chip
-lifts it onto that one.
+With a section picked, the middle has the section instead: its title; its
+**time budget** (`15` is fifteen minutes, `4:30` four and a half);
+**Straight on**, so every step goes on by itself; **Loop**, for ever or a
+number of rounds; and **Mix**, a new order each round.
 
-Something shown on the fly in the middle of the plan is a detour. **Back
-to the plan** returns to exactly where the plan was left: the same step,
-the same slide or page, and a video or song paused at the point it had
-reached, for you to play on. A detour from a detour still goes back to the
-plan. The next press (PgDn, Space, a clicker) says **Back to the plan** and
-does it, once the detour has no slide left to turn. If the projector had been cleared before the detour, it comes back
-clear.
+**Backstage**, on the right (a drawer in a narrow window), has two tabs.
+**Library** searches as the search does, or lists a media folder's files;
+**+ Plan** or a double click on a result adds it after the picked step, and
+anything can be dragged into the play. An image dropped on the middle column
+becomes the step's backdrop, a sound its music. **Style** is the look of the
+picked slide, its section or the whole plan: a text slide's layout
+(centered, title and subtitle, lower third, split), the backdrop and how far
+it is dimmed, the font, the size and the colour. What isn't set comes from
+the level above, and **Reset** gives it back.
 
-Edits while the service runs (**Unlock to edit**) change this service's
-copy of the plan only: the plan's file stays as it was prepared. Steps can
-be added, removed, moved, renamed and changed; the look, standby, folders
-and Bibles wait until the service ends ("that can't change while the service runs"). With the
-plan locked, Ctrl+Z (or **Undo take**, which names what it puts back) puts
-back what was on before the last thing shown,
-held as it was (page 1 of Sermon Notes, say); pressed again, it puts the other
-back. Once the projector is emptied, by Ctrl+Z or anything else, there is
-nothing to put back until something is shown again.
+A step whose file is missing says so in amber.
 
-A step can go on by itself: click its dot on the rail, or the line under it. A
-video then moves the plan when it ends; an image, PDF, passage or black
-screen after its length (shared among its pages or slides), and its row
-counts down. Sections, live slots and notes always wait for you.
+### Running a show
+
+On the left is the plan: click a step to line it up. What you queued sits
+where it will play, ahead of the plan's next step. On the right, the
+**preview** (ringed green) is what comes next, and the **program** (red
+while on air) is what the audience sees. Under them, the slides or pages of
+what is on, to click; then Cover, Overlays, undo and **TAKE**.
+
+- **TAKE** puts on what the preview shows: a step you clicked, else the front
+  of the queue, else the plan's next step.
+- **Next** (PgDn, →, Space or a clicker) turns what is on to its next slide
+  first, and takes once there is none left.
+- A video or a sound starts as it goes on. Pause it or jump in it on the
+  program monitor.
+- **Something off the plan.** Search and press Enter: the result is queued,
+  or played now with **Play now** or Shift+Enter. The plan keeps its place.
+  What is played now is a detour: the top says **DETOUR**, and **Back to the
+  plan** (Esc) returns to exactly where the plan was left: the same step, the
+  same slide or page, and a video or song paused at the point it had reached.
+- **Cover** (Ctrl+B) hides the picture, the sound or both, as the status menu
+  says, over black or the look's backdrop. What was on is kept beneath.
+  Nothing moves on behind it, and taking something lifts it.
+- **Undo** puts back what was on before the last take, or a queued thing you
+  just removed; the button names it.
+- **Overlays** sit over whatever is on, under the Cover: a logo in a corner, an
+  alert bar or lower third you type on the spot, and a clock in a corner.
+- **Spares** are things an older plan kept on its standby shelf: click one to
+  queue it, ▶ to play it now.
+
+Sections report and never stop you: a finished one folds to one line with how
+long it took and, in amber, how far over its budget it ran.
+
+**With no plan open**, Show lists your plans and what was shown this session.
+**Keep as a plan** saves what was shown as a new plan, and the show goes on.
+
+Lantern keeps each show as it goes, in `~/.local/share/lantern/shows`. If it
+is closed or crashes in the middle of one, it comes back in that show with
+nothing on the projector until **Pick up**, which puts back what was on: the
+same slide or page, a video or song paused where it was (within a few
+seconds). The show's clock goes on from when it started. **End show** instead
+ends it for good.
 
 ### Bangs
 
-Start the search with a bang to ask only one kind of source, like Brave's
-search bangs. An empty box lists them; Tab or Enter completes one. Once
-typed with a space after it, the bang turns into a chip beside the box,
-which keeps only what you're looking for; Backspace in the empty box takes
-the chip away again.
+Start the search with a bang to ask only one kind of source. The bangs are a
+row of chips under the box: click one or type it. Once typed, the bang turns
+into a chip in the box, which keeps only what you're looking for.
 
 | Bang | Searches |
 | --- | --- |
 | `!b` | the Bibles: verse text, or a reference like `!b jn 3 16` |
 | `!f` | the media folders |
 | `!h`, … | one folder, by the bang you gave it in Settings |
-| `!yt` | YouTube, with a YouTube Data API key or yt-dlp (Settings → YouTube); with neither, "Pick on YouTube" opens YouTube's own search in a lantern window, where a click adds a video |
+| `!yt` | YouTube, with a YouTube Data API key or yt-dlp (Settings → Online) |
 | `!gi` | images on the web, through the [Brave Search API](https://brave.com/search/api/) (needs a key) |
 | `!t` | a clock, a timer or a countdown (see *Time on stage*) |
 | `!x` | nothing: it shows what you type (see *Your own text*) |
 
 `!yt` and `!gi` go over the network and take a few seconds, so they search
 when you press Enter instead of as you type, and a plain search never asks
-them. A YouTube result previews and downloads like a pasted link. An image
-is downloaded into `~/.cache/lantern/images`, so pasted image links work
-too. Image search uses SafeSearch strict.
+them. With neither a key nor yt-dlp, `!yt` says how to set one up; a pasted
+YouTube link needs neither. Image search uses SafeSearch strict.
 
 A file that is in none of your media folders, like something you just
 downloaded, doesn't have to be moved into one. Paste or type its path in
 the search (`~/Downloads/video.mp4`), or copy the file in your file
 manager and paste that, and it is a result like any other. A plan that
-shows such a file depends on it staying where it is, so the step offers
-**keep a copy**: the file is copied to where Lantern keeps plans' media,
-and the step shows the copy from then on.
+shows such a file depends on it staying where it is.
 
 Give a folder its own bang in Settings (the field after its path) or with
 `bang = "h"` in `config.toml`, and `!h himno` searches only that folder;
@@ -396,8 +253,7 @@ its title.
 005.mp4<tab>Himno 5 · A ti, glorioso Dios
 ```
 
-Point the folder at it in Settings (**Names file**, under its path) or with
-`names = "~/himnos.tsv"`, and each file is shown and found by its title. A
+Point the folder at it in `config.toml` with `names = "~/himnos.tsv"`, and each file is shown and found by its title. A
 file's extension can be left out, a file in a sub-folder is named by its
 path from the folder (`coros/005.mp4`), lines starting with `#` are
 skipped, and a file the list leaves out keeps its own name. The list is
@@ -410,136 +266,75 @@ A number finds the file numbered so whatever zeros it is written with:
 Every source declares its own bangs (`Source::bangs`), so a new source
 brings its own.
 
-The strip has a button for each bang, so nobody has to remember them: a
-book for the Bible, a play mark for YouTube, a folder, a picture, a clock,
-a pencil for your own text. A folder's own bang shows as it's typed
-(`!h`). A button only opens the search on its bang, exactly as typing it
-would, and its tooltip says which bang that is. They show in a window
-1100 wide or more.
+**YouTube** videos play in YouTube's own player, in the stage window, as
+YouTube's terms allow; it shows YouTube's own controls for a moment after a
+jump or while paused, and any ads YouTube plays. They always come from the
+network: Lantern doesn't download them, so a service that must not depend on
+the connection needs the video as a file.
 
-**YouTube** videos play in YouTube's own player, as YouTube's terms
-allow; it shows YouTube's own controls for a moment after a jump or
-while paused, and any ads YouTube plays. `!yt` searches with your own
-YouTube Data API key, under YouTube's API terms: Settings → YouTube
-walks you through making one (free, about 100 searches a day) and
-checks it. Lantern ships no key of its own and never signs you in. In Settings → YouTube
-you can choose [yt-dlp](https://github.com/yt-dlp/yt-dlp) instead,
-which downloads videos ahead and plays them without YouTube's player:
-YouTube's [Terms of Service](https://www.youtube.com/t/terms) don't
-allow that, so it is off unless you choose it, and then it's your
-choice and your agreement with YouTube.
-
-The plan's YouTube videos (its steps and its standby shelf) download ahead
-of time (720p H.264) into `~/.cache/lantern/youtube` as soon as they enter
-the plan, and the dashboard shows each one's download state. They usually
-finish long before they're needed, so the service doesn't depend on the
-network.
-
-A video shown outside the plan, searched and thrown on screen, plays
-straight from YouTube and leaves nothing on disk. It starts a few seconds
-after you look at it, can be paused, scrubbed and replayed like any other,
-and needs the network for as long as it plays. If it can't be streamed it's
-downloaded instead, and adding it to the plan downloads it. Lantern plays
-one fixed video stream and one audio stream side by side; the adaptive
-stream it tried before changed quality as it went, which froze the picture
-and dropped the sound. Settings → Library → **YouTube** switches this off
-(`always_download = true`), and then every video is downloaded first.
-
-The open plan's pictures and PDF pages are loaded when it opens and kept
-while it's open, the standby shelf first, so any of them shows at once in
-any order; an image at a link is downloaded then too. They're let go when
-they leave the plan or another plan opens. Decoded pictures are kept up to
-512 MB (about sixty at full HD); past that, the rest load when they're
-next, as videos always do: a video's player is only made for the one
-lined up and the next step's. Within those 512 MB, a PDF or presentation
-on the projector has the pages either side of the one shown made ready,
-and one coming up next its first page, so a page turn never shows black:
-until the page turned to is ready, the one before stays up.
-
-The cache is plain `.mp4` files, safe to delete. A video unused for 30 days
-(not played, previewed or in the open plan) is deleted when Lantern starts.
+`!yt` searches with your own YouTube Data API key, under YouTube's API terms
+(free, about 100 searches a day; you make it in Google's console and paste it
+in Settings → Online). Lantern ships no key of its own and never signs you
+in. In the same place you can choose
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) for the searches: both
+`official-first` and `yt-dlp-first` search with it when there is no key, or
+when the key's search fails. YouTube's
+[Terms of Service](https://www.youtube.com/t/terms) don't allow that, so it is off unless you choose it, and then it's your choice and your
+agreement with YouTube.
 
 ### Plans
 
-The plan pane holds the rundown you build with Ctrl+Enter. Click its name to
-rename it. The plan saves itself a moment after each change, before
-another plan takes its place, and when Lantern closes, to
-`~/.local/share/lantern/plans/<name>.json` (or under `$XDG_DATA_HOME`). A
-new plan gets its file once it has a name or a step, one started from a
-template once you change it, and never replaces another one with the
-same name (`sunday-service-2.json`). One saved before you named it is
-`untitled.json` until you do, and then takes the name; a file named any
-other way keeps its name. A name you're still typing is kept
-when Lantern closes. Undo (Ctrl+Z)
-takes back an edit whether or not it was saved. Ctrl+S saves at once and
-says so. **Open** (Ctrl+O) lists the saved plans, newest first. **New**
-(Ctrl+N) starts an empty one. If a change can't be written (a full disk,
-a folder you can't write to), the reason shows under the plan's name and
-**Save** shows in the strip to try again; leaving that plan asks whether to
-**Try again**, **Discard** the changes, or **Keep editing**. The same
-happens when the plan's file was changed, moved or deleted by something
-else since Lantern opened or saved it (edited by hand, or by Lantern on
-another computer sharing the folder): Lantern never writes over it by
-itself, and Save or Try again replaces it with your plan. The app
-reopens the last plan you opened or saved, and says why if it can't.
+Every edit is saved as you make it, to
+`~/.local/share/lantern/plans/<name>.json` (or under `$XDG_DATA_HOME`);
+there is no Save to press. If the file can't be written (a full disk, a
+folder you can't write to), Lantern says so only in its log, on standard
+error: start it from a terminal to read it.
 
-**Undo.** Every edit of the plan can be taken back: its name, start and
-target times, whether it's a template, a step's name, sound or length, a
-removal, a move. The ↶ and ↷ beside the plan's name undo and redo (Ctrl+Z,
-Ctrl+Shift+Z), and their hints say what they would take back ("Undo: Remove
-step"). A step taken off with its ✕ leaves "Removed “Prayer”" with an
-**Undo** button until the next edit. Typing in one field undoes as one edit;
-the last 50 edits are kept, and opening another plan starts afresh.
+**New plan** asks for a name, and never replaces another plan of the same
+name (`sunday-service-2.json`). Given the name of a template an older Lantern
+saved, it starts from that template. Ctrl+O lists the saved plans, the one
+changed last first. A plan is one file: copy it to another computer to open
+it there, where the media it shows has to be at the same paths. To delete
+one, delete its file.
 
-**Templates.** The ☆ beside a saved plan makes it a template, such as
-"Domingo" with its sections, times, live slots and notes. Templates sit at
-the top of the list; clicking one starts a new plan from it, titled
-with today's date ("Domingo 2026-11-15"), with everything but what its live
-slots showed last time. **Edit** opens the template itself.
+Ctrl+Z takes back the last edit, up to 50 of them; opening another plan
+starts afresh. There is no redo.
 
-Before the service starts, Ctrl+Enter adds to the end of the plan; once it has
-started, right after the current step.
-
-**Standby.** Some things you want ready without knowing when, or whether,
-they'll be needed: a spare song, a notice to move a car. Alt+Enter puts
-the result you're looking at (or, with no search, what's lined up, such as
-the selected step's) on the plan's standby shelf, under its steps. A click
-there lines it up and a second click or Enter shows it; ↓ past the last
-step reaches the shelf too. Showing from standby doesn't move the plan:
-PgDn goes on from where it was. ✕, or Del while it's lined up, takes it
-off. The shelf is saved with the plan and comes along with a template.
+A plan made with an older Lantern opens here, with its loops, drawn orders and
+joined steps as its sections' settings where a section can say them. Once
+saved, the older Lantern can't open it. What this one can't make, such as
+live slots, notes, black screens, spares, the time the service starts, or
+folders and Bibles of the plan's own, it keeps and plays by.
 
 **Your own text.** `!x Bienvenidos` shows what you typed. ` | ` starts a
 new line and ` || ` a new slide, since the search box has one line:
 `!x Feliz sábado | a todos || Dios les bendiga` is two slides. Like
-anything else it can be shown, added to the plan or kept on standby.
+anything else it can be shown, queued or added to the plan.
 
 **The verse in the corner.** While a Bible passage is on stage, its lower
 right corner says where it is and in which Bible ("Juan 3:17 · RVG"),
 following the verse as you step through. It sits in the margin the text
-leaves free. Settings → Default look → **Verse** hides it (`no_reference = true`
-under `[stage]`), for all plans or for one with a look of its own.
+leaves free. `no_reference = true` under `[stage]` hides it.
 
 **Time on stage.** `!t` finds what shows time: **Clock** (the time of
 day), **Timer** (counts up from when it's shown) and countdowns. `!t 7` is a
 seven-minute countdown, `!t 2:30` one of two and a half minutes, and also
 one to half past two. A plain search for "clock", "timer" or "countdown 7"
-finds them too. They're shown, added to the plan or kept on standby like
+finds them too. They're shown, queued or added to the plan like
 anything else; a countdown counts from the moment it goes on stage, stops at
 0:00, and in a plan has its length, so a step set to go on by itself moves
 on when it runs out. Their figures are set several times larger than a
 passage's text, in the stage's font and colours.
 
-**Stage look.** Settings → Default look sets what the audience sees: a background
-colour and image (covering the screen, also shown when the stage is clear;
-blackout stays black), the text colour, the font (type to find an installed
-one), and a size range. Text is set as large as fits between the two sizes,
-so a short line is big and a long passage shrinks to fill the screen. Text
-that doesn't fit even at the smallest size is split into more slides, at
-its lines, then sentences, then words, about even in length; PgDn and the
-arrows step through them like verses. A
-sample shows the look as you type, and the dashboard's monitors are true
-miniatures of the stage. In `config.toml` it's the `[stage]` table:
+**Stage look.** The look of every plan is the `[stage]` table of
+`config.toml`; a plan, a section or a slide can set its own over it (Plan
+mode, Backstage → Style). It has a background colour and image (covering the
+screen, also shown when the stage is empty), the text colour, the font, and a
+size range. Text is set as large as fits between the two sizes, so a short
+line is big and a long passage shrinks to fill the screen. Text that doesn't
+fit even at the smallest size is split into more slides, at its lines, then
+sentences, then words, about even in length; PgDn and the arrows step through
+them like verses. The dashboard's monitors are true miniatures of the stage.
 
 ```toml
 [stage]
@@ -556,120 +351,40 @@ band = "#16306b" # a lower third's band; empty follows the theme
 Where text is set over the image, the image is dimmed toward the background
 colour so the words read; an empty stage shows it as it is.
 
-**This plan.** What belongs to one plan is set in the plan, not in
-Settings: click the plan's name in the header and its panel opens where the
-side panel is. It has the plan's name, when it starts, its target time,
-whether it is a template, its own media, its own look, **Make a copy**
-(saves the plan as it is now to a file of its own, named “<name> copy”, and opens it; the plan's own file keeps it as it was copied, with a name you were typing), **Export** and **Delete** (press twice;
-Ctrl+Z right after brings the plan back). Settings keeps what holds for
-this computer and for every plan.
-
-A plan can have a look of its own, for a Santa Cena or a youth night:
-under **Its look** each value says **default** while it comes from the look
-for all plans; type another and it is **set here**, and the ✕ beside that
-goes back to the default. The look is saved in the plan, so opening the
-plan anywhere brings it. Opening another plan while something is on stage
-leaves that as it looks: the new plan's look starts with the next thing
-shown.
-
-**Its media** lists folders of media only that plan needs, such as a
-campaign's: **+** adds one, Enter keeps what you typed. They're searched
-like your media folders while the plan is open, and no longer once another
-plan is. They're saved in the plan, written as you typed them
-(`~/Church/Campaña`); one that isn't on this computer is marked in red.
-
-**Starts** is when the service begins, on a 24-hour clock (`10:30`).
-With it, each section still to come says when it's due ("10:45 · 12 of 15
-min planned"), counting each section before it for its time, or without
-one for its steps. The header counts down to the start ("starts 10:30 · in
-12 min") and, once the service is under way, says how far it runs from that
-schedule ("4 min behind", "2 min ahead", "on time") in place of "ends in".
-A section counts for its whole time even when its steps are shorter, so a
-late start reads as behind until time is made up.
-
-**Export**, at the foot of the panel, puts the plan and everything it shows into one
-file, `Sábado.lantern` in your Documents, to take or send to another
-computer: the files its steps and standby shelf show, its own folders
-whole, its look's image, and its YouTube videos as downloaded. What can't
-be found is left out and named. Exporting again replaces the file. It's a
-zip with nothing compressed, so any archive tool opens it. On the other
-computer, **Import a plan** at the end of the list of plans shows the
-exported plans in Documents, Downloads, the desktop and on anything plugged
-in, with a field for one somewhere else. Importing copies the media into
-Lantern's own folder (`bundles/` beside `plans/`), so the USB stick can
-come out, and opens the plan; if a plan of that name is already saved, the
-new one is named apart ("Sábado (imported)"). Deleting an imported plan
-removes its media the next time Lantern starts, once no copy of it uses
-them.
-
-Under the folders, the Bibles you have: click one and the plan searches
-only the ones lit; with none lit it searches them all. A plan that names a Bible this computer doesn't have
-searches them all.
-
-**Ready check.** While something in the plan isn't ready, a line under its
-name says so ("2 not ready yet", "1 problem"), and each step that isn't says
-why: a file that's missing, something the stage can't show, a YouTube
-download still going (amber) or failed (red), an image link not downloaded
-yet.
-
-**Live slots** are the parts of a service you'll fill on the spot ("the
-director's song choice"). Give one a search in its strip (`!yt`, `!b`, or a
-whole query like `!b juan 3:16-18`); when the service reaches it, the
-search box opens with it, ready for Enter. Its row says how much was shown
-in it.
-
-Clicking a step selects it and lines it up to look at; Enter (or **Show
-now**, or a double click) puts it on stage and moves the plan there, so
-nothing reaches the projector from a stray single click. In a show it
-stays lined up while the plan goes on, until the plan reaches it or goes
-past it. Esc with the search box empty, a second click on its row, or
-something else lined up in its place lets go of it, and the preview shows
-what the next press puts on again.
-
-**Sections and time.** Split the plan into parts, each with a time budget
-if you want one, such as "Alabanza, 15 min" and "Palabra, 30 min": select a
-section and click its
-numbers (◎ when it has no time yet) and type its time (`15` is fifteen
-minutes, `4:30` four and a half). Each section header shows how it's
-doing as a bar and numbers: `12/15` minutes planned, turning the stage's
-colour when over, and `6:40 / 15:00` while it runs. Once a section starts, its header shows the time
-against its budget, and the strip shows how much is left, or how
-far over it is, plus when the service should end. It warns, it never stops
-you: "on track", "tight" when it should end in the last minute or tenth of
-its budget, "over" past it. Each step's length is the one you typed, else
-the one its source gives (a YouTube video's), else its real length once
-loaded, else a guess shown as `~4 min`. A playing video counts what's left
-of it exactly.
+**Time.** While a show runs, the top of the dashboard says how the running
+section keeps to its budget: "on track", or how far behind. It warns, it
+never stops you. A step's length is the one set for it, else the one its
+source gives, else its real length once loaded, else a guess shown as
+`~4:00`.
 
 ### Configuration
 
-**Settings** (Ctrl+, or the gear in the strip) edits the config from the
-app, and takes the whole window while open. Its list has two groups.
-**This computer**: Screens, Library (media folders, Bibles, the Brave
-key), Appearance (the colours file, motion), Keys, Phone and
-Service. **Every plan**: the Default look. What belongs to one plan is in
-that plan's own panel, not here. **Save**
-(Ctrl+S) writes the file and applies it at once: the folders and Bibles are
-reindexed and the colours reload, no restart. It rewrites the file, so
-comments in it are not kept. Path fields suggest what's on disk as you
-type, like a shell: an empty field lists your home folder, `musica` finds
-*Música*, and clicking a suggestion or Tab takes it and goes inside.
+**Settings** (Ctrl+,, or the status menu) edits the config from the app: the
+media folders, the Bibles, YouTube and the web search keys, the phone
+remote's port, the service hooks, the colours file, and what Enter does in
+the search. **Save** writes the file and applies it at once: the folders and
+Bibles are reindexed and the colours reload, no restart. It rewrites the
+file, so comments in it are not kept. The rest is set in the file itself.
 
 The media folders are watched: a file added, removed or renamed shows up in
-search (and in a search already on screen) about a second later, without
-a reindex. A folder that isn't there when Lantern starts, such as an
-unplugged drive, isn't watched until the next save or start.
+search about a second later, without a reindex. A folder that isn't there
+when Lantern starts, such as an unplugged drive, isn't watched until the next
+save or start.
 
 The app reads `~/.config/lantern/config.toml`, or the file named by
 `LANTERN_CONFIG`. Relative paths are relative to the config file, and `~`
-works. Unknown keys are errors, so typos show up on the dashboard.
+works. Unknown keys are errors, so a typo is caught instead of ignored. An
+older file's `[keys]`, `no_motion`, `always_download`, `see_through` and
+`no_blur` still load, and do nothing.
 
 ```toml
 # Settings go before the first [[folders]] or [[bibles]], or TOML reads
 # them as part of that table.
 brave_api_key = "…"       # optional, for !gi image search
 colors = "~/.config/amane/colors.json"  # optional, see below
-stage_output = "Epson EB-X41"  # optional: the screen the stage prefers, see below
+stage_output = "HDMI-A-1"  # optional: the stage's screen on Hyprland, see below
+youtube = "official"      # or "official-first", "yt-dlp-first", see Bangs
+youtube_api_key = "…"     # optional, for !yt
 on_service_start = "dunstctl set-paused true"   # optional, see While it shows: as showing starts
 on_service_end = "dunstctl set-paused false"      # and as it ends
 
@@ -677,7 +392,7 @@ on_service_end = "dunstctl set-paused false"      # and as it ends
 path = "~/Videos"
 label = "Videos"          # optional
 bang = "v"                # optional: !v searches only this folder
-names = "~/videos.tsv"    # optional: titles for its files, see Search
+names = "~/videos.tsv"    # optional: titles for its files, see Bangs
 
 [[folders]]
 path = "/media/church/Music"
@@ -693,107 +408,48 @@ name = "RV1909"           # optional
 monthly credit, and paste the key into the config. Keep the config file
 private, since the key is billed to you.
 
-Folders and Bibles are indexed in the background at startup. The dashboard
-says so while it indexes, and names any source that failed to load.
+Folders and Bibles are indexed in the background at startup.
 
 The dashboard's colours are Material colour roles (`primary`, `surface`,
 `on_surface_variant`…). `colors` names a JSON file of them in the format
 [Matugen](https://github.com/InioX/matugen) templates write, so a desktop
 themed from its wallpaper can theme Lantern too; the file is read again
-whenever it changes. Without it, Lantern uses Material's baseline dark
-palette. [docs/DESIGN.md](DESIGN.md) says which role goes where.
-
-The dashboard moves a little to say that something happened: the step
-that goes on the projector rings once, and when the phone put it there
-the stage says so for two seconds. A refusal shakes the mode's note, a
-new step flashes where it landed, the mode switch's pill slides, and a
-section's steps close under its heading. Nothing loops. **Motion** in Settings
-turns the moving off (`no_motion = true`); what the phone did is still
-said.
+whenever it changes. Without it, Lantern uses a warm dark palette of its own. [docs/DESIGN.md](DESIGN.md) says which role goes where.
 
 ### Putting the stage on the projector
 
-Where the stage goes depends on the screens connected:
+The stage opens when you ask for it (F7, or **Open Stage** in the status
+menu), fullscreen.
 
-1. **The preferred screen, whenever it is connected.** Settings →
-   **Screens** shows each screen with what is on it (the stage, the
-   dashboard) and, under them, **The stage prefers**; picking a screen
-   there and saving keeps it as `stage_output`, by its make and model, so it
-   is the same screen on any plug. While it is connected the stage is open
-   on it, from the moment it is plugged in and in every mode, showing its
-   background until something is shown.
-2. **Otherwise, where you last moved it.** In Show the
-   stage opens on a screen the dashboard isn't on. Move it to another, and
-   Lantern remembers that for the same set of screens (in `screens`, beside
-   the saved plans).
-3. **With one screen, nowhere.** There is no stage window: the dashboard's
-   live picture is the stage, and a video plays in it.
+- **On Hyprland**, `stage_output` in `config.toml` names the screen it goes
+  to, as `hyprctl monitors` does (`HDMI-A-1`). Without it, or with that
+  screen unplugged, it opens where Hyprland puts it.
+- **Elsewhere**, move the window to the projector yourself, by your desktop's
+  own keys. Its title is "Lantern stage"; the dashboard's is "Lantern".
 
-If the stage's screen is unplugged mid-service the stage closes and the
-live picture says the projector is gone; plugged back, the stage returns.
-F7 still opens or closes the window by hand, until the mode or the screens
-change. A stage that is open stays open, empty, as a show ends or
-Plan is entered; with other screens plugged in by then, it goes where they
-say.
-
-This needs Hyprland for now: iced can't list monitors or fullscreen on a
-chosen one, and on Wayland only the compositor places windows, so Lantern
-asks Hyprland (`hyprctl`). Elsewhere, move the window yourself: the stage's
-app id is `lantern-stage`, the dashboard's `lantern-dashboard`.
-
-### Before it starts
-
-**Play the plan** looks round first, and says what it finds over the
-plan, with **Start anyway** and **Not yet**: a step that won't show or
-isn't downloaded, the sound muted or at 0, and sound going to a different
-output than as the last service started with the same screens connected
-(the speakers at home and the projector's sound at church are both
-remembered; which screens are connected is known on Hyprland, and
-elsewhere one output is remembered for all). It never refuses, and with
-nothing to say the service just starts. Sound is asked of PipeWire
-(`wpctl`), and only for a plan that plays any; without `wpctl` nothing is
-said about it.
+Closing it while something is on air is asked twice: the first press only
+arms the button, so one stray press can't drop the projector to the desktop.
 
 ### While it shows
 
-The stage is **up in front of the room** while its window is open in
-Show, and after a show that played a plan in it or put something on it,
-until you close it (F7 or the button) or quit, even if its screen drops
-out and comes back: the empty stage after a service counts, in Show or
-in Plan. A stage open while you plan that no show has used, as the
-preferred screen opens it, doesn't: nobody is watching it. Closing a
-stage that is up is asked twice: the first press of F7 or the button
-only arms it (the button says **Again to close**), so one stray press
-can't drop the projector to the desktop.
+While a show of a plan runs, or the stage window is open, Lantern asks the
+desktop not to turn the screens off: a still slide through a sermon, or the
+empty stage after it, is not idleness, and a screen locker would draw over
+the stage. It asks `org.freedesktop.ScreenSaver` on the session bus, which
+hypridle, KDE and GNOME answer. `no_keep_awake = true` switches this off.
 
-With a show of a plan running, anything on the projector, or the stage
-up in front of the room, Lantern asks the desktop not to turn the screens
-off: a still slide through a sermon, or the empty stage after it, is not
-idleness, and a screen locker would draw over the stage. It asks
-`org.freedesktop.ScreenSaver` on the session bus, which hypridle, KDE and
-GNOME answer. While you plan nothing is asked, unless the stage is still
-up from a show, and it ends when Lantern does. Settings → Screens →
-**Keep the screens on** switches this off (`no_keep_awake = true`).
-
-For the length of a show of a plan, and while the stage is up in front of
-the room, it also asks the notification service to hold its popups, with
-the `Inhibit` that KDE added to `org.freedesktop.Notifications`: a popup
-over a fullscreen window is in front of everyone. Most other notification
-daemons have no such call. For those, name a command to run as showing
-starts and one as it ends (once no show of a plan runs and the stage is
-no longer up in front of the room, or as Lantern closes before then),
-under Settings → **Service** or in the config:
+For as long, it also asks the notification service to hold its popups, with
+the `Inhibit` that KDE added to `org.freedesktop.Notifications`: a popup over
+a fullscreen window is in front of everyone. Most other notification daemons
+have no such call. For those, name a command to run as showing starts and one
+as it ends, under Settings → **Service hooks** or in the config:
 
 ```toml
 on_service_start = "dunstctl set-paused true"
 on_service_end = "dunstctl set-paused false"
 ```
 
-They run in `sh`, one at a time in the order they were asked for: each
-waits for the one before it to end, for up to 5 seconds, so closing and
-opening the stage quickly can't leave them out of order. Lantern never
-waits for them: as you quit, its windows go at once, and the end command
-still runs in its turn, after a start command that hasn't ended yet. If
+They run in `sh` (`cmd` on Windows), and Lantern doesn't wait for them. If
 Lantern is killed mid-service, the end command never runs.
 
 Lantern can't keep a popup off one screen by itself: on Wayland a
@@ -805,16 +461,16 @@ screen, as `hyprctl monitors` names it); in dunst, `follow = none` with
 
 ## Phone remote
 
-Lantern serves a small web page that runs the show from a phone: step
-forward and back or go to a step of the plan, play or pause, black out or
-clear the stage, go back to the plan, and search, then show a result, line
-it up or add it to the plan. Turn it on and find its address in
-**Settings → Phone**, which shows a QR code. The phone needs no app, only a
-browser.
+Lantern serves a small web page that runs the show from a phone: next and
+previous, go to a step of the plan, play or pause, black out or clear the
+stage, go back to the plan, and search, then show a result, line it up or add it to the plan.
+Turn it on with **Phone remote** in the status menu, which shows its address
+and a QR code. The phone needs no app, only a browser. It has no volume and
+no picture of the stage.
 
 - **Same network (LAN).** The server listens on every IPv4 address of the
   computer, on a fixed port so the address on a phone's home screen keeps
-  working. Scan the QR code, or type the address shown in Settings. The
+  working. Scan the QR code, or type the address shown under it. The
   phone and the computer must be on the same Wi-Fi or wired network.
 - **Over Tailscale.** Install [Tailscale](https://tailscale.com/) on the
   computer and the phone, sign both into the same tailnet, and open the
@@ -826,6 +482,6 @@ browser.
   but what it shows and what it can do need the token, which is part of the
   address in the QR code. Share that address only with people you trust.
 
-The phone does what a key does in Show. While planning it refuses stage
-actions (it says the phone waits until the show); it can still say hello and search. The design is in the `lantern-remote` crate
-docs (`crates/remote/src/lib.rs`).
+The phone does what a key does in Show. While the computer is in Plan, the
+phone only says that it is planning. The design is in the `lantern-remote`
+crate docs (`crates/remote/src/lib.rs`).

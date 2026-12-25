@@ -10,8 +10,9 @@ says the rules they follow. The tokens live in `ui/src/lib/theme.css`.
 Every dashboard colour is a CSS custom property named for a Matugen role.
 `theme.css` holds a warm graphite dark baseline; when the desktop has a
 Matugen palette, the backend sends it as `matugenColors` and the dashboard
-sets the same properties over the baseline. Components never name a hex
-value.
+sets the same properties over the baseline. A dashboard component never names
+a colour of its own: it uses a role, a tally colour or one of the pinned
+tokens below.
 
 | Role | Used for |
 | --- | --- |
@@ -21,7 +22,7 @@ value.
 | `--on-surface-variant` | secondary text: facts, counts, hints |
 | `--outline` | edges that must show: a field's, a plain button's, a track |
 | `--outline-variant`, `--hair` | dividers |
-| `--primary` | the focus ring, what is selected, the one call to action |
+| `--primary` | what is selected or saved, and Plan's solid buttons (*Solid buttons*) |
 | `--primary-container` | a lower third's band on the stage, unless the look sets `band` |
 
 Anything that has to be seen to be used (a button's edge, a field's edge,
@@ -40,13 +41,20 @@ two of them alike or turn one into `--primary`.
 | DETOUR / WARNING / OVER | amber, `--tally-warn` | off the plan, a missing file, a section over its time |
 | COVERED | hatched black, `--hatch` | the program monitor and the top bar while the cover is on |
 
+What is written on a solid tally colour uses its pair, `--on-tally-live`,
+`--on-tally-cued` or `--on-tally-warn`; on the hatch, `--on-hatch` with
+`--hatch-shadow`. They are pinned too, with `--stage-black` (a monitor's
+empty screen), `--scrim` and `--on-scrim` (controls over a picture),
+`--shadow` (what floats) and `--qr-ground` (a QR code needs a light ground to
+scan).
+
 Red means only that the audience sees it now. A warning never borrows
 red or green. A state is never colour alone: each says its word
 (`ON AIR`, `NEXT`, `DETOUR`, `COVERED`) or carries a mark.
 
 Other states are tints of a role over the surface, never a new solid
-block: hover is `--on-surface` at about 10%, selected is `--primary` at
-about 20%, disabled is half strength.
+block (*Solid buttons* lists the few there are): hover is `--on-surface` at
+about 10%, selected is `--primary` at about 20%, disabled is half strength.
 
 ## Show mode: two calm columns
 
@@ -60,26 +68,49 @@ operator moved it.
   when something is cued; the program monitor, bright, ringed red while on
   air. Under program, one row of live frames (the slides, pages or verses
   of what is on), the frame on stage marked. Then one `Cover` control and
-  one `TAKE`.
-- `TAKE` is the one solid call to action on the screen.
+  one `TAKE`, with Overlays and undo beside them.
+- `TAKE` (`BEGIN` before the show's first) is solid green, and in a calm show
+  the only solid button on the screen.
 - `Cover` takes the stage to its backdrop and, by its scope, the sound
   too. The scene stays as it was beneath, so lifting the cover goes back
   to it.
-- Search is a floating palette on `Ctrl+K`, centred over a dimmed window,
-  gone when not in use. It says what Enter does: show it now or queue it,
-  by the search default.
+- Search is a floating palette on `Ctrl+K`, gone when not in use. The window
+  behind it isn't dimmed, so the monitors stay readable; a click outside
+  closes it. It says what Enter does: play it now or queue it, by the search
+  default.
 
 ## Plan mode: three columns
 
 Plan mode is for building the plan. It has no stage red anywhere: nothing
 in it is on air.
 
-- Library on the left, the plan in the middle and widest, the preview on
-  the right.
-- Sections are flat headers over their steps: a name, its time against
-  its budget, and its `Auto`, `Loop` and `Shuffle` switches. Sections do
-  not nest.
-- A step is one row: its picture, title, where it is from, and its length.
+- **Left: the play**, the plan's sections and steps in order.
+- **Middle, and widest: the stage**, the picked step as the audience will see
+  it, with what can be changed about it underneath: its words, its clock,
+  whether it waits, its music. A picked section shows its own settings there.
+- **Right: Backstage**, two tabs: the Library, to add from, and the Style of
+  the slide, its section or the plan. In a window narrower than 1180px it is
+  a drawer.
+- Sections are flat headers over their steps, with their time budget. They do
+  not nest. ↷ marks a step that goes on by itself, ♪ one with a sound of its
+  own.
+
+## Solid buttons
+
+A solid block of colour is the loudest thing on the screen, so each one has a
+single meaning, and only these exist:
+
+| Button | Colour | When |
+| --- | --- | --- |
+| Start Show | `--primary` | Plan mode |
+| TAKE / BEGIN | `--tally-cued` | Show mode |
+| Pick up | `--tally-cued` | the banner after a crash |
+| Back to the plan | `--tally-warn` | only during a detour |
+| End the show | `--tally-live` | only once its first press armed it |
+| Group into section | `--primary` | Plan mode, while several steps are picked |
+| Play, on a video's or sound's preview | `--primary` | Plan mode |
+
+The top bar's status word is filled with its state's colour in the same way.
 
 ## The stage
 
@@ -97,13 +128,20 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
   picture. A Bible passage shows its reference small in the lower right
   ("Juan 3:16 · RVG") unless the look turns it off.
 - **Clocks, timers and countdowns** are large tabular figures.
-- **Layouts.** Alone; beside, the scene on the left half and its second
-  on the right; or lower third, the scene full and its second on a
-  translucent band across the foot, tinted `band` or `--primary-container`
-  and blurring what is under it.
-- **Video and sound** play in the stage window, local files through the
-  asset protocol and YouTube through its embedded player. Both sit under
-  the fades, the band and the cover.
+- **A text slide's layouts:** centered; title and subtitle; lower third, its
+  words on a band at the foot; or split, the words on one half and the
+  picture on the other.
+- **Two things at once.** A step may carry a second item: beside, the scene on
+  the left half and the second on the right; or lower third, the scene full
+  and the second on a translucent band across the foot, tinted `band` or
+  `--primary-container` and blurring what is under it.
+- **Overlays** sit over whatever is on and under the cover: a logo in a
+  corner, an alert bar or lower third, a clock in a corner.
+- **Video and sound** play in the stage window: local files through the app's
+  own loopback media server (ADR 14 in
+  [ARCHITECTURE.md](../ARCHITECTURE.md)), with Tauri's asset protocol only
+  when that server couldn't start, and YouTube through its embedded player.
+  Both sit under the fades, the band and the cover.
 - **Cover** fades the backdrop (black, or the look's image) over
   everything, and ramps the sound to silence when its scope takes audio.
 
@@ -113,12 +151,13 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
   brightness, not by lines. A shadow is only for what floats over the rest:
   the search palette, a menu, a dialog.
 - Rows of the same kind share columns and a height with no lines between.
-- Buttons and chips are pills. A setting that is on or off is a switch; a
+- Buttons are rounded rectangles (8–10px corners); chips and the status word
+  are pills. A setting that is on or off is a switch; a
   choice of three or more is one segmented control.
 - Spacing steps by 4px: 4 between buttons, 8–12 inside rows, 16 around a
   pane's content.
 - Text is Inter. Numbers that change (clocks, lengths, counts) use
-  tabular figures (`.num`).
+  tabular figures in the mono face (`.num`).
 - A length is a clock, `m:ss` (`h:mm:ss` past an hour), with `~` before a
   guess: `0:06`, `~4:00`. Words such as "4 min behind" are for sentences
   about the schedule.
@@ -131,5 +170,5 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
 - `Escape` closes the topmost open surface.
 - Acts that end or break the show (ending it, closing the stage window
   while on air) take two presses, and show that the first one landed.
-- Ending a show whose changes are in no plan file says so, and where they
-  are.
+- Ending a show whose changes are in no plan file says so, and names the log
+  that has them. It never asks whether to keep them.

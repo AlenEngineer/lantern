@@ -1,6 +1,6 @@
 # lantern
 
-A native, offline-first presentation engine for live events: worship services,
+An offline-first presentation engine for live events: worship services,
 conferences, classes, anything with a projector and someone running it.
 
 > **Status:** early. The engine and a first desktop app (operator dashboard and
@@ -22,22 +22,23 @@ puts all of that in one place:
   prefixes and forgives typos. Pasted links (YouTube, images, web pages) work
   right away. Online sources (YouTube search, the web, Bible APIs) plug in as
   extensions.
-- **Plans with live slots.** Build an ordered list of steps ahead of time,
-  under section headings that can carry a time budget, and leave *live slots*
-  for the parts you can't plan. A step waits for you or goes on by itself.
-  Showing something off-plan never loses your place.
-- **Two modes: Plan and Show.** It opens in Show, ready to look something
-  up and put it on: with no plan Enter shows it at once, and what you show
-  can be kept as a plan afterwards. Plan builds the plan you then play.
-  In Show the plan runs down the middle as a spine: what is on, what the
-  next press does, and the way back after a detour are always in sight.
+- **Plans.** Build an ordered list of steps ahead of time, under section
+  headings that can carry a time budget. A step waits for you or goes on by
+  itself, and a section can loop. Showing something off-plan never loses your
+  place.
+- **Two modes: Plan and Show.** It opens in Plan, on the plan you changed
+  last. Show runs it: the plan and what you queued on one side, the preview
+  and what the audience sees on the other, and the way back after a detour
+  always in sight. With no plan, look something up and put it on; what you
+  show can be kept as a plan.
 - **Two windows.** The operator's dashboard and the audience's stage are
   separate. The stage shows only what you *take* to it. A preview lets you
   check a search result before anyone sees it.
 - **Words that read on any picture.** A lower third's words sit on a band,
-  in your theme's colour unless the look picks one, and every word on the
+  and every word on the
   stage has a faint halo.
-- **Native and fast.** No server, no browser required, no account.
+- **Yours and offline.** One program on your computer, no account. Only what
+  comes from the internet needs the internet.
 
 ## Repository layout
 
@@ -45,14 +46,11 @@ puts all of that in one place:
 crates/
   resource/      shared vocabulary: Resource, Kind, Location, Query, the Source trait
   searcher/      in-memory index + federated search across sources
-  orchestrator/  plans (steps, live slots) and the running session
+  orchestrator/  plans (sections, steps) and the running session
   showman/       stage state: program/preview, frames, playback, blackout
   engine/        facade that wires everything together; what a UI embeds
   remote/        the phone remote: a small web server and page, over LAN or Tailscale
-  web-protocol/  what the app and its YouTube window say to each other
-  app/           the desktop app: operator dashboard + stage window (binary `lantern`)
-  web/           YouTube's own player in a window of its own (binary `lantern-web`)
-  ui/            the app's widgets and design tokens
+  app/           the desktop app, on Tauri v2 (binary `lantern`)
 sources/
   local/         local folders (music, videos, images, presentations, documents)
   link/          pasted links: YouTube, direct files, web pages
@@ -61,20 +59,22 @@ sources/
   bible/         offline translations: verse text search + reference parsing
   youtube/       YouTube search: Data API key, or yt-dlp when chosen (!yt, on request)
   brave/         image search through the Brave Search API (!gi, on request)
+ui/              the pages of both windows, dashboard and stage (Svelte 5, built with Bun)
 ```
 
 The full design is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Run the app
 
-Linux builds are attached to each
+Linux and Windows builds are attached to each
 [release](https://github.com/AlenEngineer/lantern/releases). To build from
 source, install what the [operator guide](docs/GUIDE.md#run-the-app) lists,
 then:
 
 ```sh
-cargo build --release -p lantern-app -p lantern-web
-cargo run --release -p lantern-app
+bun install --cwd ui --frozen-lockfile && bun run --cwd ui build
+cargo build --release -p lantern-app
+target/release/lantern
 ```
 
 Every requirement, the keys, plans, configuration and the phone remote are
@@ -100,16 +100,16 @@ to whoever runs it. In particular:
   licence like CCLI for worship songs, or the owner's permission.
 - **YouTube** videos play in YouTube's own player, as YouTube's terms
   allow; `!yt` searches with your own YouTube Data API key, under YouTube's
-  API terms. Choosing [yt-dlp](https://github.com/yt-dlp/yt-dlp) instead
-  isn't allowed by YouTube's [Terms of Service](https://www.youtube.com/t/terms),
+  API terms. Choosing [yt-dlp](https://github.com/yt-dlp/yt-dlp) for the
+  searches isn't allowed by YouTube's [Terms of Service](https://www.youtube.com/t/terms),
   so it is off unless you choose it, and then it's your agreement with YouTube.
   Details are in the [guide](docs/GUIDE.md).
 - **Image search** (`!gi`) uses your own key for the
   [Brave Search API](https://brave.com/search/api/) and is bound by
   Brave's terms for it. The images it finds belong to their owners.
-- **The Windows download** carries GStreamer and poppler, under the GNU LGPL
-  and GPL. `THIRD-PARTY-NOTICES.txt` in it says what each is, its licence,
-  and where its source is.
+- **The Windows download** carries poppler, under the GNU GPL, and the
+  libraries it needs. `THIRD-PARTY-NOTICES.txt` in it says what each is, its
+  licence, and where its source is.
 
 This isn't legal advice; the rules differ by country.
 
