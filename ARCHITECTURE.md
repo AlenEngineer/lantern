@@ -509,8 +509,9 @@ it holds the policy the engine leaves out.
 - The **dashboard** (`ui/src/App.svelte`, `ui/src/dashboard/`) is the
   operator's view: Plan mode builds the plan, Show mode runs it.
 - The **stage** (`ui/src/StageApp.svelte`, `ui/src/stage/`) draws what is on
-  program and plays its sound, then says what it learned (a length, a
-  position, the end, a failure) with the `report_media` command. Drawing is
+  program and plays its sound, with the bed and the background track beside
+  it, then says what it learned (a length, a position, the end, a failure)
+  about any of them with the `report_media` command. Drawing is
   its job and not the engine's, as in the non-goals. A new scene mounts
   unseen over the old one and fades in once its picture has loaded. The
   dashboard's monitors draw with the same components, scaled down, silent

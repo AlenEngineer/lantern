@@ -408,8 +408,6 @@ pub struct StageSnapshot {
     pub cover: bool,
     pub muted: bool,
     pub look: LookDto,
-    /// The sound the plan plays apart from the program, while a service runs.
-    pub companion_sound: Option<CompanionSoundDto>,
     pub overlays: OverlaysDto,
 }
 
@@ -495,16 +493,18 @@ pub struct OverlaysDto {
     pub clock: ClockOverlay,
 }
 
-/// A sound playing apart from the program ([`StageSnapshot::companion_sound`]).
+/// A sound playing apart from the program ([`StagePayload::bed`] and
+/// [`StagePayload::track`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompanionSoundDto {
-    /// Its scene's id: another when it is put on again.
-    pub id: String,
-    pub title: String,
+    /// Another when it is put on again. The stage reports its end by it.
+    pub scene_id: u64,
     pub src: String,
-    /// It is lowered under another sound.
-    pub ducked: bool,
+    /// From 0 to 1: less while it is lowered under another sound.
+    pub volume: f32,
+    /// How long it takes to come up; 0 is at once.
+    pub fade_in_ms: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -723,15 +723,27 @@ pub struct StagePayload {
     pub covered: bool,
     pub cover_scope: CoverScope,
     pub backdrop: Backdrop,
+    /// The stage plays no sound at all: the operator's mute, or a cover
+    /// that takes the sound.
     pub muted: bool,
+    /// The program alone isn't heard: its step is silent, or plays another
+    /// sound in its place.
+    pub program_muted: bool,
     pub fade_ms: u32,
     pub text_scale: f64,
     pub look: LookDto,
     /// What is on is fading out, for the plan to go on once it has.
     pub fading_out: Option<FadeOutDto>,
-    pub companion_sound: Option<CompanionSoundDto>,
-    /// How long the companion sound that went last takes to go; 0 is at once.
-    pub companion_fade_ms: u32,
+    /// A step's own sound in place of what it shows, or one an earlier step
+    /// left going.
+    pub bed: Option<CompanionSoundDto>,
+    /// The background track: it plays on, lowered, under another sound.
+    pub track: Option<CompanionSoundDto>,
+    /// How long the last `bed` to go takes; 0 is at once. Beside it, as it
+    /// is only known once that one is gone.
+    pub bed_fade_ms: u32,
+    /// The same, for `track`.
+    pub track_fade_ms: u32,
     /// None while planning, whatever is set up for the show.
     pub overlays: OverlaysDto,
 }
@@ -742,10 +754,10 @@ pub struct StagePayload {
 pub struct FadeOutDto {
     /// From when the stage was told.
     pub duration_ms: u32,
-    /// What is seen fades too.
+    /// What is seen fades too, and the background track with it.
     pub picture: bool,
-    /// The companion sound fades with it.
-    pub companion: bool,
+    /// The bed fades with it.
+    pub bed: bool,
 }
 
 /// The program's timeline moved on and nothing else about it changed:

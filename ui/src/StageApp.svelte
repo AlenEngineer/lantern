@@ -3,9 +3,10 @@
   picture left under a sound, crossfades in over the look's backdrop; a
   sound plays unseen; the cover fades over everything and takes the sound
   with it, leaving the scene as it was beneath. The overlays (logo, alert,
-  clock) sit between the scene and the cover. The plan's companion sound
-  plays unseen beside it, lowered while another sound is on. What the plan
-  fades out as it goes on fades over the length the plan gives it.
+  clock) sit between the scene and the cover. The plan's sounds apart from
+  the program, a step's own and the background track, play unseen beside
+  it, each at its own level. What the plan fades out as it goes on fades
+  over the length the plan gives it.
 -->
 <script lang="ts">
   import { ipc, on } from './lib/ipc';
@@ -40,15 +41,17 @@
   const silenced = $derived(!!stage?.muted || coverHears);
   const fadingOut = $derived(stage?.fadingOut ?? null);
 
-  const audible = (scene: Scene) => scene.id === program?.id && !silenced && !fadingOut;
+  const audible = (scene: Scene) =>
+    scene.id === program?.id && !silenced && !stage?.programMuted && !fadingOut;
   /** A mute or a cover takes the sound at once, whatever the plan is fading. */
   const soundMs = $derived(fadingOut && !silenced ? fadingOut.durationMs : (stage?.fadeMs ?? 0));
 
-  const companion = $derived(stage?.companionSound ?? null);
+  const bed = $derived(stage?.bed ?? null);
+  const track = $derived(stage?.track ?? null);
 
-  /** Only the scene on program speaks for its media; one fading out has been replaced. */
+  /** Only what is on speaks for its media; one fading out has been replaced. */
   const report = (sceneId: number) => (r: MediaReport) => {
-    if (sceneId !== program?.id) return;
+    if (![program?.id, bed?.sceneId, track?.sceneId].includes(sceneId)) return;
     ipc.reportMedia(sceneId, r).catch((e: unknown) => console.warn('report_media', e));
   };
 </script>
@@ -84,13 +87,25 @@
         <MediaStage scene={sound} video={false} audible={audible(sound)} fadeMs={soundMs} report={report(sound.id)} />
       {/key}
     {/if}
-    {#if companion}
-      {#key companion.id}
+    {#if bed}
+      {#key bed.sceneId}
         <CompanionSound
-          sound={companion}
+          sound={bed}
           muted={silenced}
-          leavingMs={fadingOut?.companion ? fadingOut.durationMs : null}
-          fadeMs={s.companionFadeMs}
+          leavingMs={fadingOut?.bed ? fadingOut.durationMs : null}
+          fadeMs={s.bedFadeMs}
+          report={report(bed.sceneId)}
+        />
+      {/key}
+    {/if}
+    {#if track}
+      {#key track.sceneId}
+        <CompanionSound
+          sound={track}
+          muted={silenced}
+          leavingMs={fadingOut?.picture ? fadingOut.durationMs : null}
+          fadeMs={s.trackFadeMs}
+          report={report(track.sceneId)}
         />
       {/key}
     {/if}

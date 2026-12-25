@@ -83,21 +83,33 @@ pub fn resource_ref(r: &Resource) -> ResourceRef {
     }
 }
 
-/// The sound the plan plays apart from the program: a step's own in place
-/// of what it shows, or one an earlier step left going; else the
-/// background track, lowered while another sound is heard.
-pub fn companion_sound(stage: &StageState) -> Option<CompanionSoundDto> {
-    let (scene, ducked) = match (&stage.bed, &stage.track) {
-        (Some(bed), _) => (bed, false),
-        (None, Some(track)) => (track, stage.lowered),
-        (None, None) => return None,
+/// How loud the background track is under another sound.
+const LOWERED: f32 = 0.25;
+
+/// Whether `scene` has ended or failed: nothing of it is heard any more.
+pub fn over(scene: &Scene) -> bool {
+    match &scene.media {
+        Media::Timed(timed) => timed.playback == Playback::Ended,
+        Media::Failed { .. } => true,
+        Media::Frames(_) => false,
+    }
+}
+
+/// The bed and the background track ([`StageState::bed`],
+/// [`StageState::track`]) as the stage plays them. One that is over is left
+/// out, so a stage window opened again doesn't start it from the top.
+pub fn companions(stage: &StageState) -> [Option<CompanionSoundDto>; 2] {
+    let sound = |scene: &Option<Scene>, volume| {
+        let scene = scene.as_ref().filter(|scene| !over(scene))?;
+        Some(CompanionSoundDto {
+            scene_id: scene_raw(scene.id),
+            src: media::src(&scene.resource)?,
+            volume,
+            fade_in_ms: scene.fade_in.map_or(0, fade_ms),
+        })
     };
-    Some(CompanionSoundDto {
-        id: scene_raw(scene.id).to_string(),
-        title: scene.resource.title.clone(),
-        src: media::src(&scene.resource)?,
-        ducked,
-    })
+    let track = if stage.lowered { LOWERED } else { 1.0 };
+    [sound(&stage.bed, 1.0), sound(&stage.track, track)]
 }
 
 /// `fade` in milliseconds.
@@ -105,14 +117,14 @@ pub fn fade_ms(fade: FadeTime) -> u32 {
     u32::try_from(ms(fade.duration())).unwrap_or(u32::MAX)
 }
 
-/// What is on fading out, if it is. `ends_apart`: the sound apart from the
-/// program ends with the step. Under a picture that fades it always goes,
-/// as the stage is cleared then.
+/// What is on fading out, if it is. `ends_apart`: the bed ends with the
+/// step. Under a picture that fades it always goes, as the stage is cleared
+/// then.
 pub fn fade_out(stage: &StageState, ends_apart: bool) -> Option<FadeOutDto> {
     stage.fading_out.map(|fade| FadeOutDto {
         duration_ms: fade_ms(fade.over),
         picture: fade.picture,
-        companion: fade.picture || ends_apart,
+        bed: fade.picture || ends_apart,
     })
 }
 

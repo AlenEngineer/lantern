@@ -27,38 +27,64 @@ export function follow(player: Player, media: MediaState): void {
   else if (!play && player.playing()) player.pause();
 }
 
+/** Plays `m`, and says why where it can't. */
+export function play(m: HTMLMediaElement, failed: (reason: string) => void): void {
+  m.play().catch((e: unknown) => {
+    if (e instanceof DOMException && e.name === 'AbortError') return;
+    failed(e instanceof Error ? e.message : String(e));
+  });
+}
+
 export interface Fader {
   to(level: number, ms: number): void;
+  /** It is playing: a fade in starts now, not while it was still loading. */
+  start(): void;
   /** An `out:` transition that keeps a player until what is left of its sound has faded, over `ms` from full. */
   leave(ms: number): TransitionConfig;
   stop(): void;
 }
 
-/** Ramps a 0–1 level. Timers, not animation frames, so it runs in a hidden window too. */
-export function fader(apply: (level: number) => void, level: number): Fader {
+/** Ramps a 0–1 level, from silence over `inMs` when that is set, once started.
+ * Timers, not animation frames, so it runs in a hidden window too. */
+export function fader(apply: (level: number) => void, level: number, inMs = 0): Fader {
   let timer = 0;
   let aim = level;
-  let over = 0;
+  let over = inMs;
+  /** Held silent until it plays, to come up from there. */
+  let held = inMs > 0;
+  if (held) level = 0;
   apply(level);
+  function ramp() {
+    clearTimeout(timer);
+    if (aim === level) return;
+    const from = level;
+    const [target, ms] = [aim, over];
+    const start = performance.now();
+    const step = () => {
+      const t = Math.min(1, (performance.now() - start) / Math.max(ms, AUDIO_MIN_MS));
+      level = from + (target - from) * t;
+      apply(level);
+      if (t < 1) timer = window.setTimeout(step, 16);
+    };
+    step();
+  }
   return {
     to(target, ms) {
-      // Asked again for the ramp it is on, it goes on: starting over would draw it out.
-      if (target === aim && ms === over) return;
+      // Asked again for the level it is on its way to, it goes on: starting over would draw
+      // it out, or cut its fade in short. Only silence may be wanted sooner than it was.
+      if (target === aim && (target > 0 || ms === over)) return;
       aim = target;
+      if (held) return;
       over = ms;
-      clearTimeout(timer);
-      if (target === level) return;
-      const from = level;
-      const start = performance.now();
-      const step = () => {
-        const t = Math.min(1, (performance.now() - start) / Math.max(ms, AUDIO_MIN_MS));
-        level = from + (target - from) * t;
-        apply(level);
-        if (t < 1) timer = window.setTimeout(step, 16);
-      };
-      step();
+      ramp();
+    },
+    start() {
+      if (!held) return;
+      held = false;
+      ramp();
     },
     leave(ms) {
+      held = false;
       aim = 0;
       clearTimeout(timer);
       const from = level;

@@ -85,7 +85,7 @@
               if (scene.media.type !== 'timed' || scene.media.playback !== 'playing') onready();
             },
             onStateChange: (e) => {
-              if (e.data === State.playing) (timeline(e.target), onready());
+              if (e.data === State.playing) (timeline(e.target), volume?.start(), onready());
               if (e.data === State.ended) report({ type: 'ended' });
               if (e.data === State.paused)
                 report({ type: 'position', positionMs: Math.round(e.target.getCurrentTime() * 1000) });
@@ -120,7 +120,7 @@
     const target = audible ? 1 : 0;
     const p = yt;
     if (!p) return;
-    volume ??= fader((v) => p.setVolume(Math.round(v * 100)), target);
+    volume ??= fader((v) => p.setVolume(Math.round(v * 100)), target, scene.fadeInMs ?? 0);
     volume.to(target, fadeMs);
   });
   $effect(() => () => volume?.stop());

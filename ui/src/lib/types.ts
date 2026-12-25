@@ -243,10 +243,6 @@ export interface StageSnapshot {
   cover: boolean;
   muted: boolean;
   look: LookDto;
-  /** The sound the plan plays apart from the program while a service runs:
-   * a step's own in place of what it shows, one an earlier step left
-   * going, or the background track. */
-  companionSound: CompanionSoundDto | null;
   overlays: OverlaysDto;
 }
 
@@ -288,13 +284,15 @@ export interface OverlaysDto {
   clock: ClockOverlay;
 }
 
+/** A sound the plan plays apart from the program. */
 export interface CompanionSoundDto {
-  /** Its scene's id: another when it is put on again. */
-  id: string;
-  title: string;
+  /** Another when it is put on again. Its end is reported by it. */
+  sceneId: number;
   src: string;
-  /** Lowered under another sound. */
-  ducked: boolean;
+  /** 0 to 1: less while it is lowered under another sound. */
+  volume: number;
+  /** 0 is at once. */
+  fadeInMs: number;
 }
 
 export interface Timing {
@@ -485,16 +483,23 @@ export interface StagePayload {
   covered: boolean;
   coverScope: CoverScope;
   backdrop: Backdrop;
+  /** No sound at all: the operator's mute, or a cover that takes the sound. */
   muted: boolean;
+  /** The program alone isn't heard: its step is silent, or plays another sound in its place. */
+  programMuted: boolean;
   fadeMs: number;
   textScale: number;
   look: LookDto;
   /** What is on is fading out, for the plan to go on once it has. */
   fadingOut: FadeOutDto | null;
-  /** The sound the plan plays apart from the program, as `StageSnapshot.companionSound`. */
-  companionSound: CompanionSoundDto | null;
-  /** How long the companion sound that went last takes to go; 0 is at once. */
-  companionFadeMs: number;
+  /** A step's own sound in place of what it shows, or one an earlier step left going. */
+  bed: CompanionSoundDto | null;
+  /** The background track: it plays on, lowered, under another sound. */
+  track: CompanionSoundDto | null;
+  /** How long the last `bed` to go takes; 0 is at once. */
+  bedFadeMs: number;
+  /** The same, for `track`. */
+  trackFadeMs: number;
   /** None while planning, unlike `StageSnapshot.overlays`. */
   overlays: OverlaysDto;
 }
@@ -502,10 +507,10 @@ export interface StagePayload {
 /** How what is on fades out: the program's sound always does. */
 export interface FadeOutDto {
   durationMs: number;
-  /** What is seen fades too. */
+  /** What is seen fades too, and the background track with it. */
   picture: boolean;
-  /** The companion sound fades with it. */
-  companion: boolean;
+  /** The bed fades with it. */
+  bed: boolean;
 }
 
 /** What the stage window learned about a scene's media. */

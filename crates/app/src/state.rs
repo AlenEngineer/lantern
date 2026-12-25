@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
-    Action, Answer, Edit, Engine, Frames, Hit, Kind, Look, LookChange, Media, Meets, Moved, Origin,
-    Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowStore,
+    Action, Answer, Edit, Engine, Frames, Hit, Kind, Look, LookChange, Meets, Moved, Origin, Plan,
+    PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowStore,
     SourceId, StageEvent, StageFeed, StageState, Step, StepId, StepSound, TakenFrom, natural,
     timing,
 };
@@ -172,7 +172,7 @@ struct Operator {
     cued_step: Option<StepId>,
     /// The scene on program that came from the queue.
     queued_scene: Option<SceneId>,
-    /// The program fading out, and since when.
+    /// The program fading out, and since when ([`Operator::faded`]).
     fading: Option<(SceneId, Instant)>,
     /// What the step that goes on by itself shows, and since when.
     seen_since: Option<(Seen, Instant)>,
@@ -219,8 +219,9 @@ fn refuse_over_a_plan(engine: &Engine) -> Reply {
 }
 
 /// Loads `plan` at `path` into `engine` and `op`. A show without a plan is
-/// ended first, saying what of it isn't kept ([`unkept`]), and in Show a
-/// show of the plan opened takes its place; what is on stage stays on.
+/// ended first, and its alert with it, saying what of it isn't kept
+/// ([`unkept`]), and in Show a show of the plan opened takes its place; what
+/// is on stage stays on.
 fn load_plan_into(
     engine: &Engine,
     op: &mut Operator,
@@ -230,7 +231,10 @@ fn load_plan_into(
 ) -> Reply<Option<String>> {
     refuse_over_a_plan(engine)?;
     let left = unkept(engine, home);
-    engine.end_show();
+    if engine.show_id().is_some() {
+        engine.end_show();
+        op.overlays.banner = BannerOverlay::default();
+    }
     engine.load_plan(plan);
     engine.clear_preview();
     op.plan_file = Some(path);
@@ -550,7 +554,8 @@ impl Operator {
     /// has had its share of the step's length, its slides or pages sharing
     /// it. Counted anew from each of them, and not under a cover, on a
     /// detour, or while the stage plays or fades something to its own end,
-    /// or a show a crash cut short waits to be picked up.
+    /// or a show a crash cut short waits to be picked up. The last of them
+    /// gives the step's fade out its time, so a fade never adds any (#254).
     fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
         let timed = |scene: &Scene| scene.timed().is_some();
         let waits = engine.waits_to_pick_up()
@@ -574,18 +579,71 @@ impl Operator {
             .and_then(Frames::count)
             .and_then(|count| u32::try_from(count.get()).ok())
             .unwrap_or(1);
-        let each = timing::estimate(&step, None).length / frames;
-        let seen = (
-            step.id,
-            on.map(|scene| scene.id),
-            on.map_or(0, Scene::frame),
-        );
+        let frame = on.map_or(0, Scene::frame);
+        let last = u32::try_from(frame + 1).is_ok_and(|shown| shown >= frames);
+        let fade = step
+            .fade
+            .fade_out
+            .filter(|_| last && stage.program.is_some())
+            .map_or(Duration::ZERO, |fade| fade.duration());
+        let each = (timing::estimate(&step, None).length / frames).saturating_sub(fade);
+        let seen = (step.id, on.map(|scene| scene.id), frame);
         let since = self.seen_since.filter(|(was, _)| *was == seen);
         let up = since.is_some_and(|(_, since)| now.duration_since(since) >= each);
         if up || since.is_none() {
             self.seen_since = Some((seen, now));
         }
         up
+    }
+
+    /// The scene on program, once the stage has had the time to fade it out
+    /// at `now`. Asked as soon as a fade starts too, so that it is timed
+    /// from there and not from the next tick.
+    fn faded(&mut self, stage: &StageState, now: Instant) -> Option<SceneId> {
+        let on = stage.program.as_ref().map(|program| program.id);
+        let Some((fade, id)) = stage.fading_out.zip(on) else {
+            self.fading = None;
+            return None;
+        };
+        let started = self.fading.filter(|(was, _)| *was == id);
+        let (_, since) = started.unwrap_or((id, now));
+        self.fading = Some((id, since));
+        (now.duration_since(since) >= fade.over.duration()).then_some(id)
+    }
+
+    /// What the stage window draws and plays: `program` and `under` as it
+    /// draws them, and `fades` of the bed and the track that went last.
+    fn payload(
+        &self,
+        engine: &Engine,
+        stage: &StageState,
+        program: Option<crate::ipc::Scene>,
+        under: Option<crate::ipc::Scene>,
+        fades: [u32; 2],
+    ) -> StagePayload {
+        let [bed, track] = match engine.show_id() {
+            Some(_) => snapshot::companions(stage),
+            None => [None, None],
+        };
+        let [bed_fade_ms, track_fade_ms] = fades;
+        StagePayload {
+            program,
+            under,
+            covered: self.cover.covered(self.quick.cover_scope, stage.blackout),
+            cover_scope: self.quick.cover_scope,
+            backdrop: self.quick.backdrop,
+            muted: self.cover.muted(&self.quick, stage.blackout),
+            program_muted: stage.muted,
+            fade_ms: self.quick.fade_ms,
+            text_scale: self.quick.text_scale,
+            look: snapshot::look(&stage.look),
+            fading_out: snapshot::fade_out(stage, ends_apart(engine)),
+            bed,
+            track,
+            bed_fade_ms,
+            track_fade_ms,
+            overlays: self.overlays_on_stage(),
+        }
     }
 
     /// Whether the dashboard may close at `now`: while a show runs or the
@@ -653,13 +711,11 @@ impl Operator {
 }
 
 /// Whether the step `id`'s own sound plays apart from what is seen: the
-/// step goes on when that ends, which the engine sees to.
+/// step goes on when that ends, which the engine sees to. Where the step is
+/// still on after it (it failed, or slides are left), its time counts.
 fn plays_own_sound(engine: &Engine, stage: &StageState, id: StepId) -> bool {
-    let failed = stage
-        .bed
-        .as_ref()
-        .is_some_and(|bed| matches!(bed.media, Media::Failed { .. }));
-    !failed && engine.plays_apart().is_some_and(|(_, owner)| owner == id)
+    let over = stage.bed.as_ref().is_some_and(snapshot::over);
+    !over && engine.plays_apart().is_some_and(|(_, owner)| owner == id)
 }
 
 /// Whether the sound apart from the program is the current step's own and
@@ -672,46 +728,37 @@ fn ends_apart(engine: &Engine) -> bool {
     step.id == owner && until.is_none_or(|until| until == owner)
 }
 
-/// How long the background track takes to go where another sound takes its
-/// place on the stage: the engine only lowers it there, so gives no length.
-const REPLACED_MS: u32 = 2_000;
-
-/// How long the companion sound that went last takes to go
-/// ([`StagePayload::companion_fade_ms`]). The stage's state doesn't keep it,
-/// only the event that took the sound off says.
-struct CompanionFade {
+/// How long the bed and the track that went last take to go
+/// ([`StagePayload::bed_fade_ms`], [`StagePayload::track_fade_ms`]). The
+/// stage's state doesn't keep it, only the event that took each off says.
+struct CompanionFades {
     feed: StageFeed,
-    ms: u32,
+    ms: [u32; 2],
 }
 
-impl CompanionFade {
-    fn new(feed: StageFeed) -> CompanionFade {
-        CompanionFade { feed, ms: 0 }
+impl CompanionFades {
+    fn new(feed: StageFeed) -> CompanionFades {
+        CompanionFades { feed, ms: [0; 2] }
     }
 
-    /// Catches up with the stage first. Of several changes since the last
-    /// time, the first is the one that took off what was heard.
-    fn ms(&mut self) -> u32 {
-        fn heard(stage: &StageState) -> Option<SceneId> {
-            let scene = stage.bed.as_ref().or(stage.track.as_ref());
-            scene.map(|scene| scene.id)
-        }
+    /// The bed's, then the track's. Catches up with the stage first. Of
+    /// several changes to one since the last time, the first is the one that
+    /// took off what was heard.
+    fn ms(&mut self) -> [u32; 2] {
         let StageFeed { state, events } = &mut self.feed;
-        let mut on = heard(state);
+        let mut told = [false; 2];
         for event in events.try_iter() {
-            let had_bed = state.bed.is_some();
-            state.apply(&event);
-            if on.is_none() || heard(state) == on {
-                continue;
-            }
-            on = None;
-            self.ms = match event {
-                StageEvent::Bed { fade_out, .. } if had_bed => {
-                    fade_out.map_or(0, snapshot::fade_ms)
-                }
-                StageEvent::Track { fade_out, .. } => fade_out.map_or(0, snapshot::fade_ms),
-                _ => REPLACED_MS,
+            let gone = match &event {
+                StageEvent::Bed { fade_out, .. } if state.bed.is_some() => Some((0, fade_out)),
+                StageEvent::Track { fade_out, .. } if state.track.is_some() => Some((1, fade_out)),
+                _ => None,
             };
+            if let Some((slot, fade)) = gone
+                && !std::mem::replace(&mut told[slot], true)
+            {
+                self.ms[slot] = fade.map_or(0, snapshot::fade_ms);
+            }
+            state.apply(&event);
         }
         self.ms
     }
@@ -778,7 +825,7 @@ pub struct AppState {
     app: AppHandle,
     dirs: Dirs,
     operator: Mutex<Operator>,
-    companion_fade: Mutex<CompanionFade>,
+    companion_fades: Mutex<CompanionFades>,
     setup: Mutex<Setup>,
     /// Recently seen resources the webviews or the phone were given, by id,
     /// to find them again when they name them.
@@ -839,7 +886,7 @@ impl AppState {
         }
         let colors = read_colors(&loaded.config);
         AppState {
-            companion_fade: Mutex::new(CompanionFade::new(engine.subscribe())),
+            companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
             engine,
             app,
             dirs,
@@ -915,7 +962,12 @@ impl AppState {
         // One at a time, so an older push never lands after a newer one.
         let mut sent = lock(&self.sent);
         let stage = self.engine.stage();
-        let up = lock(&self.operator).up(&self.engine, &stage);
+        let up = {
+            let mut op = lock(&self.operator);
+            // A fade out is timed from here, where the stage is told of it.
+            op.faded(&stage, Instant::now());
+            op.up(&self.engine, &stage)
+        };
         self.render_pages(&stage, up.upcoming());
         let (snapshot, payload, phone) = self.snapshot(&stage);
         let snapshot_json = serde_json::to_string(&snapshot).unwrap_or_default();
@@ -1013,10 +1065,14 @@ impl AppState {
                 up.upcoming(),
             ),
         };
-        let covered = op.cover.covered(op.quick.cover_scope, stage.blackout);
         let hidden = op.cover.hides(op.quick.cover_scope, stage.blackout);
-        let muted = op.cover.muted(&op.quick, stage.blackout);
-        let look = snapshot::look(&stage.look);
+        let payload = op.payload(
+            engine,
+            stage,
+            program.clone(),
+            stage.under.as_ref().map(scene),
+            lock(&self.companion_fades).ms(),
+        );
 
         let plan = engine.plan();
         let timing = engine.timing(&|_| None);
@@ -1070,7 +1126,7 @@ impl AppState {
                 detail: step.estimate.map(snapshot::clock).unwrap_or_default(),
                 title: step.label,
             }),
-            blackout: covered,
+            blackout: payload.covered,
             off_plan,
             bangs: engine
                 .searcher()
@@ -1082,24 +1138,6 @@ impl AppState {
                 })
                 .collect(),
             search: lock(&self.phone_search).clone(),
-        };
-        let companion_sound = engine
-            .show_id()
-            .and_then(|_| snapshot::companion_sound(stage));
-        let payload = StagePayload {
-            program: program.clone(),
-            under: stage.under.as_ref().map(scene),
-            covered,
-            cover_scope: op.quick.cover_scope,
-            backdrop: op.quick.backdrop,
-            muted,
-            fade_ms: op.quick.fade_ms,
-            text_scale: op.quick.text_scale,
-            look: look.clone(),
-            fading_out: snapshot::fade_out(stage, ends_apart(engine)),
-            companion_sound: companion_sound.clone(),
-            companion_fade_ms: lock(&self.companion_fade).ms(),
-            overlays: op.overlays_on_stage(),
         };
         let snapshot = AppSnapshot {
             mode: op.mode,
@@ -1113,10 +1151,9 @@ impl AppState {
                 program,
                 preview,
                 covered: hidden,
-                cover: covered,
-                muted,
-                look,
-                companion_sound,
+                cover: payload.covered,
+                muted: payload.muted,
+                look: payload.look.clone(),
                 overlays: op.overlays.clone(),
             },
             timing: snapshot::timing_dto(&plan, &timing, engine.started()),
@@ -1203,22 +1240,7 @@ impl AppState {
         self.engine.tell_time(Duration::from_secs(u64::from(since)));
         let stage = self.engine.stage();
         let mut op = lock(&self.operator);
-        let fading = stage
-            .fading_out
-            .zip(stage.program.as_ref().map(|program| program.id));
-        let faded = match (fading, op.fading) {
-            (Some((fade, id)), Some((was, since))) if id == was => {
-                (since.elapsed() >= fade.over.duration()).then_some(id)
-            }
-            (Some((_, id)), _) => {
-                op.fading = Some((id, Instant::now()));
-                None
-            }
-            (None, _) => {
-                op.fading = None;
-                None
-            }
-        };
+        let faded = op.faded(&stage, Instant::now());
         let time_up = op.time_up(&self.engine, &stage, Instant::now());
         let in_show = self.engine.show_id().is_some();
         let prev_sec = op.last_tick_sec;
@@ -1376,8 +1398,9 @@ impl AppState {
     pub fn report_media(&self, scene: u64, report: crate::ipc::MediaReport) -> Reply {
         let id = snapshot::scene_id(scene).ok_or("no such scene")?;
         let report = snapshot::media_report(report).ok_or("a count of no frames")?;
-        // A report about a scene gone from the stage is ignored, as the
-        // stage may send one in flight as the scene changes.
+        // About the program, the bed or the track: the engine finds which.
+        // One about a scene gone from the stage is ignored, as the stage may
+        // send one in flight as the scene changes.
         self.engine.report(id, report);
         Ok(())
     }
@@ -2598,6 +2621,24 @@ mod tests {
         Resource::new(ResourceId::new(&source, title), title, kind, location)
     }
 
+    fn sound(title: &str) -> StepSound {
+        StepSound::new(made(title, Kind::Audio, Location::File(title.into())))
+    }
+
+    /// A section whose steps go on by themselves.
+    fn auto(loop_mode: SectionLoop) -> Action {
+        Action::Section {
+            budget: None,
+            auto_advance: true,
+            loop_mode,
+            shuffle: false,
+        }
+    }
+
+    fn payload(op: &Operator, engine: &Engine) -> StagePayload {
+        op.payload(engine, &engine.stage(), None, None, [0; 2])
+    }
+
     fn on_air(engine: &Engine) -> Option<String> {
         engine.stage().program.map(|p| p.resource.title.clone())
     }
@@ -2789,6 +2830,7 @@ mod tests {
     fn a_plan_opens_over_a_show_without_one_but_never_over_a_running_one() {
         let engine = Engine::new();
         let mut op = showing();
+        op.overlays.banner.enabled = true;
         engine.start_show_without_plan().unwrap();
         engine.show_now(item(9));
         let plan = |title: &str, steps: u32| {
@@ -2806,6 +2848,7 @@ mod tests {
         assert!(engine.runs_a_plan());
         assert!(open(plan("Other", 1)).is_err());
         assert_eq!(engine.read_prepared(|p| p.title.clone()), "Sunday");
+        assert_eq!(op.overlays.banner, BannerOverlay::default(), "its alert");
     }
 
     #[test]
@@ -2894,13 +2937,7 @@ mod tests {
     fn a_step_goes_on_by_itself_page_by_page_and_round_a_loop_of_one() {
         let engine = Engine::new();
         let mut plan = Plan::new("t");
-        let round = Action::Section {
-            budget: None,
-            auto_advance: true,
-            loop_mode: SectionLoop::Forever,
-            shuffle: false,
-        };
-        plan.push("Before", round);
+        plan.push("Before", auto(SectionLoop::Forever));
         let notes = plan.show(made(
             "Notes",
             Kind::Document,
@@ -2944,13 +2981,7 @@ mod tests {
             engine
         };
         let mut plan = Plan::new("t");
-        let auto = Action::Section {
-            budget: None,
-            auto_advance: true,
-            loop_mode: SectionLoop::Once,
-            shuffle: false,
-        };
-        plan.push("Before", auto);
+        plan.push("Before", auto(SectionLoop::Once));
         for n in [1, 2] {
             plan.show((*item(n)).clone());
         }
@@ -2978,7 +3009,6 @@ mod tests {
 
     #[test]
     fn the_stage_is_told_how_long_what_goes_takes_to_fade() {
-        let sound = |title| StepSound::new(made(title, Kind::Audio, Location::File(title.into())));
         let mut plan = Plan::new("t");
         let welcome = plan.show((*item(1)).clone());
         let hymn = plan.show(made("Hymn", Kind::Video, Location::File("h.mp4".into())));
@@ -2996,18 +3026,126 @@ mod tests {
         };
         let engine = Engine::new();
         engine.load_plan(plan);
-        let mut companion = CompanionFade::new(engine.subscribe());
+        let mut companions = CompanionFades::new(engine.subscribe());
         let mut next = || {
             engine.next();
             let fading = snapshot::fade_out(&engine.stage(), ends_apart(&engine));
-            let fading = fading.map(|f| (f.duration_ms, f.picture, f.companion));
-            (fading, companion.ms())
+            let fading = fading.map(|f| (f.duration_ms, f.picture, f.bed));
+            (fading, companions.ms())
         };
-        assert_eq!(next(), (None, 0), "the piano starts");
-        assert_eq!(next(), (None, 2_000), "it gives way to the hymn");
+        assert_eq!(next(), (None, [0, 0]), "the piano starts");
+        assert_eq!(next(), (None, [2_000, 0]), "it gives way to the hymn");
         next();
         assert_eq!(next().0, Some((3_000, true, true)), "the reading fades");
-        assert_eq!(next(), (None, 0), "gone on from before it had faded");
+        assert_eq!(next(), (None, [0, 0]), "gone on from before it had faded");
+    }
+
+    #[test]
+    fn a_track_plays_on_lowered_beside_a_videos_music_and_only_the_video_is_silent() {
+        let mut plan = Plan::new("t");
+        let welcome = plan.show((*item(1)).clone());
+        let clip = plan.show(made("Clip", Kind::Video, Location::File("c.mp4".into())));
+        plan.get_mut(welcome).unwrap().sound = Some(StepSound {
+            until: Some(clip),
+            meets: Meets::Under,
+            ..sound("piano.mp3")
+        });
+        let step = plan.get_mut(clip).unwrap();
+        step.sound = Some(sound("song.mp3"));
+        step.sound_fade = Some(Fade {
+            fade_in: FadeTime::from_secs(2),
+            fade_out: None,
+        });
+        let engine = Engine::new();
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let mut op = showing();
+
+        op.take(&engine).unwrap();
+        let before = payload(&op, &engine);
+        assert!(before.bed.is_none());
+        op.take(&engine).unwrap();
+        let on = payload(&op, &engine);
+        assert_eq!((on.muted, on.program_muted), (false, true));
+        assert_eq!(on.bed.map(|b| (b.volume, b.fade_in_ms)), Some((1.0, 2_000)));
+        let [was, now] = [before.track, on.track].map(Option::unwrap);
+        assert_eq!(now.scene_id, was.scene_id, "it isn't started again");
+        assert!(now.volume < was.volume);
+    }
+
+    #[test]
+    fn an_auto_step_goes_on_as_its_music_ends_and_slides_left_have_their_time() {
+        let mut plan = Plan::new("t");
+        plan.push("Before", auto(SectionLoop::Once));
+        let still = plan.show((*item(1)).clone());
+        let words = Location::Inline("one\n\ntwo".into());
+        let hymn = plan.show(made("Hymn", Kind::Text, words));
+        for step in [still, hymn] {
+            plan.get_mut(step).unwrap().sound = Some(sound("song.mp3"));
+        }
+        plan.get_mut(hymn).unwrap().estimate = Some(Duration::from_secs(20));
+        let engine = Engine::new();
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let mut op = showing();
+        op.take(&engine).unwrap();
+
+        let now = Instant::now();
+        let hour = Duration::from_secs(3600);
+        let up_after = |op: &mut Operator, time: Duration| {
+            [now, now + time].map(|at| op.time_up(&engine, &engine.stage(), at))
+        };
+        let end_music = |op: &Operator| {
+            let bed = payload(op, &engine).bed.unwrap();
+            let id = snapshot::scene_id(bed.scene_id).unwrap();
+            assert!(engine.report(id, MediaReport::Ended));
+        };
+        assert_eq!(up_after(&mut op, hour), [false, false], "its music plays");
+        end_music(&op);
+        assert_eq!(on_air(&engine).as_deref(), Some("Hymn"));
+        end_music(&op);
+        assert_eq!(engine.stage().program.unwrap().frame(), 1);
+        assert!(payload(&op, &engine).bed.is_none(), "over");
+        let slide = Duration::from_secs(10);
+        assert_eq!(up_after(&mut op, slide), [false, true]);
+    }
+
+    #[test]
+    fn a_fade_out_is_part_of_a_steps_own_time_and_counts_from_its_start() {
+        let mut plan = Plan::new("t");
+        plan.push("Before", auto(SectionLoop::Once));
+        let words = Location::Inline("one\n\ntwo".into());
+        let hymn = plan.show(made("Hymn", Kind::Text, words));
+        plan.show((*item(1)).clone());
+        let step = plan.get_mut(hymn).unwrap();
+        step.estimate = Some(Duration::from_secs(20));
+        step.fade.fade_out = FadeTime::from_secs(3);
+        let engine = Engine::new();
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let mut op = showing();
+        op.take(&engine).unwrap();
+
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let mut went = Vec::new();
+        for secs in 0..=20 {
+            let stage = engine.stage();
+            if let Some(id) = op.faded(&stage, at(secs)) {
+                engine.faded(id);
+                went.push((secs, "faded"));
+            } else if op.time_up(&engine, &stage, at(secs)) {
+                engine.go_on_by_itself();
+                // As the refresh it brings does, before the next tick.
+                op.faded(&engine.stage(), at(secs));
+                went.push((secs, "time up"));
+            } else {
+                continue;
+            }
+            op.time_up(&engine, &engine.stage(), at(secs));
+        }
+        assert_eq!(went, [(10, "time up"), (17, "time up"), (20, "faded")]);
+        assert_eq!(on_air(&engine).as_deref(), Some("Song 1"));
     }
 
     #[test]
