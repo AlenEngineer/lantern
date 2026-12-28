@@ -103,7 +103,6 @@
 <div class="modal popup-surface" role="dialog" aria-label="Settings">
   <header><b>Settings</b><button class="x" aria-label="Close" onclick={onClose}><Icon name="x" /></button></header>
   <div class="body">
-    {#if error}<p class="err"><Icon name="warn" size={13} />{error}</p>{/if}
     {#if draft}
       <section>
         <h3>Folders</h3>
@@ -176,6 +175,7 @@
     {/if}
   </div>
   <footer>
+    {#if error}<p class="err"><Icon name="warn" size={13} />{error}</p>{/if}
     <button class="btn" onclick={onClose}>Cancel</button>
     <button class="btn primary" disabled={!draft || saving} onclick={save}>Save</button>
   </footer>
@@ -309,6 +309,7 @@
   }
   .err {
     display: flex;
+    margin: 0 auto 0 0;
     align-items: center;
     gap: 6px;
     color: var(--tally-warn);
