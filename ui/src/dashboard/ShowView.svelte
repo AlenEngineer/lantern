@@ -332,7 +332,7 @@
     {/if}
 
     <div class="ctl">
-      <button class="b cov" class:on={stage.cover} onclick={() => call(ipc.setCover(!stage.cover))}>
+      <button class="b cov" class:on={stage.cover} title="Ctrl B" onclick={() => call(ipc.setCover(!stage.cover))}>
         <Icon name="cover" size={15} />Cover<span class="kb">Ctrl B</span>
       </button>
       <OverlaysPopover {overlays} />
@@ -968,5 +968,46 @@
     opacity: 0.8;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* Narrow, as in Plan mode: the row wraps instead of running off the side,
+     and stays at the foot of the deck while what is above it scrolls. Undo
+     and Take start small, so a line breaks only when they don't fit even cut
+     short; then they grow back to their words, Take first. */
+  @media (max-width: 1180px) {
+    .ctl {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      position: sticky;
+      bottom: 0;
+      z-index: 4;
+      background: var(--surface);
+      /* The monitors' rings reach past the column. */
+      box-shadow:
+        -6px 0 var(--surface),
+        6px 0 var(--surface);
+    }
+    .undo {
+      flex: 1 1 35px;
+      min-width: 0;
+      max-width: fit-content;
+    }
+    .undo q {
+      max-width: 258px;
+    }
+    .b.tk {
+      flex: 1000 1 96px;
+      min-width: 0;
+      max-width: fit-content;
+    }
+    .b.tk span {
+      max-width: 237px;
+    }
+  }
+  /* Cover, Overlays and Undo share a line; Cover's key is in its tooltip. */
+  @media (max-width: 700px) {
+    .cov .kb {
+      display: none;
+    }
   }
 </style>

@@ -69,6 +69,11 @@ operator moved it.
   air. Under program, one row of live frames (the slides, pages or verses
   of what is on), the frame on stage marked. Then one `Cover` control and
   one `TAKE`, with Overlays and undo beside them.
+- In a window 1180px wide or narrower, that row wraps and stays at the foot of
+  the deck while the rest scrolls: `Cover`, Overlays, undo, `Back to the plan`
+  and `TAKE` are never cut off or scrolled away, down to 640×360. Titles are
+  cut short first, and the layout decides where a line breaks, never a width
+  added up by hand.
 - `TAKE` (`BEGIN` before the show's first) is solid green, and in a calm show
   the only solid button on the screen.
 - `Cover` takes the stage to its backdrop and, by its scope, the sound
