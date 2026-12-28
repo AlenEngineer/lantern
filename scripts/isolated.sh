@@ -103,9 +103,11 @@ done
 [[ $# -ge 2 && $display =~ ^(headless|none)$ ]] || usage
 shift
 
-# systemd's user manager, whatever bus the caller's environment names.
+# systemd's user manager, whatever bus the caller's environment names. The
+# command runs as written: systemd-run would make each $$ in it a $.
 manager=(env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR="/run/user/$UID")
-scope=("${manager[@]}" systemd-run --user --scope --quiet --collect)
+scope=("${manager[@]}" systemd-run --user --scope --quiet --collect
+    --expand-environment=no)
 
 if [[ -n $join ]]; then
     if [[ ! -f $join/env.sh ]]; then

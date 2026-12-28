@@ -37,6 +37,7 @@ env HYPRLAND_INSTANCE_SIGNATURE=planted-host DBUS_SESSION_BUS_ADDRESS=unix:path=
     for dir in "$XDG_RUNTIME_DIR" "$TMPDIR"; do
         [[ -d $dir && $dir == "$ISOLATED_RUN"/* && -z $(ls -A "$dir") ]] || exit 11
     done
+    [[ $$ == "$BASHPID" ]] || exit 13
     if LANTERN_UNHEARD_OF=planted-host "$BASH" -c ". \"\$ISOLATED_RUN/env.sh\" && env" |
         grep planted-host; then exit 12; fi
     setsid sleep 600 & echo "plain $!"
@@ -44,7 +45,7 @@ env HYPRLAND_INSTANCE_SIGNATURE=planted-host DBUS_SESSION_BUS_ADDRESS=unix:path=
     scripts/isolated.sh --join "$ISOLATED_RUN" -- setsid sleep 600 & echo "joined $!"
     sleep 1' >"$home/out" 2>"$home/err" || status=$?
 cat "$home/out" "$home/err"
-[[ $status == 0 ]] || fail "the planted run exited with $status (10: a planted value got in, 11: a dir isn't its own, 12: env.sh lets one in)"
+[[ $status == 0 ]] || fail "the planted run exited with $status (10: a planted value got in, 11: a dir isn't its own, 12: env.sh lets one in, 13: the command was rewritten)"
 [[ $(wc -l <"$home/out") == 3 ]] || fail "the three processes weren't started"
 while read -r what pid; do
     kill -0 "$pid" 2>/dev/null || continue
