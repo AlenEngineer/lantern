@@ -29,6 +29,7 @@ use crate::ipc::{
     QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
     ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout,
 };
+use crate::plans::PlanFile;
 use crate::remote::Remote;
 use crate::snapshot::{self, resource_ref};
 use crate::{log, media, sources};
@@ -166,7 +167,7 @@ struct Operator {
     cover: Cover,
     quick: ShowQuickSettings,
     stage_window_open: bool,
-    plan_file: Option<PathBuf>,
+    plan_file: Option<PlanFile>,
     /// The step whose resource waits in preview: taking it goes to the
     /// step, as the plan has it.
     cued_step: Option<StepId>,
@@ -218,15 +219,15 @@ fn refuse_over_a_plan(engine: &Engine) -> Reply {
     }
 }
 
-/// Loads `plan` at `path` into `engine` and `op`. A show without a plan is
-/// ended first, and its alert with it, saying what of it isn't kept
+/// Loads `plan`, kept in `file`, into `engine` and `op`. A show without a
+/// plan is ended first, and its alert with it, saying what of it isn't kept
 /// ([`unkept`]), and in Show a show of the plan opened takes its place; what
 /// is on stage stays on.
 fn load_plan_into(
     engine: &Engine,
     op: &mut Operator,
     plan: Plan,
-    path: PathBuf,
+    file: PlanFile,
     home: Option<&Path>,
 ) -> Reply<Option<String>> {
     refuse_over_a_plan(engine)?;
@@ -237,7 +238,7 @@ fn load_plan_into(
     }
     engine.load_plan(plan);
     engine.clear_preview();
-    op.plan_file = Some(path);
+    op.plan_file = Some(file);
     op.cued_step = None;
     op.queued_scene = None;
     if op.mode == Mode::Show
@@ -269,13 +270,14 @@ fn grown(engine: &Engine, title: &str) -> Reply<(ShowId, Plan)> {
 /// plan is the one open.
 ///
 /// `save` writes the plan to the file given, or picks one, and says which
-/// ([`save_in`]). The operator isn't locked meanwhile, so the phone never
-/// waits for the disk; what it shows then is saved too, in the same file.
+/// ([`PlanFile::keep`]). The operator isn't locked meanwhile, so the phone
+/// never waits for the disk; what it shows then is saved too, in the same
+/// file.
 fn keep_show(
     engine: &Engine,
     operator: &Mutex<Operator>,
     name: &str,
-    mut save: impl FnMut(Option<PathBuf>, &Plan) -> Reply<PathBuf>,
+    mut save: impl FnMut(Option<PlanFile>, &Plan) -> Reply<PlanFile>,
 ) -> Reply {
     let title = titled(name);
     let (open, (id, mut plan)) = {
@@ -284,7 +286,8 @@ fn keep_show(
     };
     let mut file = open.clone();
     loop {
-        let path = save(file, &plan)?;
+        let saved = save(file, &plan)?;
+        let path = saved.path().to_path_buf();
         let mut op = lock(operator);
         let now = grown(engine, title)
             .ok()
@@ -296,14 +299,14 @@ fn keep_show(
             ));
         };
         if now != plan {
-            (file, plan) = (Some(path), now);
+            (file, plan) = (Some(saved), now);
             continue;
         }
         // Both before the log, which can fail: kept again, it is this file,
         // and the plan open is the one in it, so no other is ever saved over
         // it.
         engine.load_plan(plan);
-        op.plan_file = Some(path.clone());
+        op.plan_file = Some(saved);
         let title = title.to_string();
         engine
             .apply_command(PlanCommand::SetTitle { title })
@@ -315,35 +318,12 @@ fn keep_show(
     }
 }
 
-/// Saves `plan` in `file`, or else in a new file in `dir`, and says which.
-fn save_in(dir: &Path, file: Option<PathBuf>, plan: &Plan) -> Reply<PathBuf> {
-    let path = match file {
-        Some(file) => file,
-        None => new_plan_file(dir, &plan.title)?,
-    };
-    plan.save(&path).map_err(|err| err.to_string())?;
-    Ok(path)
-}
-
 /// `name` as a plan's title.
 fn titled(name: &str) -> &str {
     match name.trim() {
         "" => "Untitled",
         name => name,
     }
-}
-
-/// A file no plan has yet in `dir`, named after `title`.
-fn new_plan_file(dir: &Path, title: &str) -> Reply<PathBuf> {
-    std::fs::create_dir_all(dir).map_err(|err| format!("{}: {err}", dir.display()))?;
-    let slug = slug(title);
-    Ok((1..)
-        .map(|n| match n {
-            1 => dir.join(format!("{slug}.json")),
-            n => dir.join(format!("{slug}-{n}.json")),
-        })
-        .find(|path| !path.exists())
-        .unwrap_or_else(|| dir.join("untitled.json")))
 }
 
 /// Whether the stage is off the plan: something shown on the fly, or a
@@ -429,7 +409,7 @@ impl Operator {
     fn begin(&self, engine: &Engine) -> Reply {
         let started = match &self.plan_file {
             None if engine.plan_is_empty() => engine.start_show_without_plan(),
-            file => engine.start_show(file.clone()),
+            file => engine.start_show(file.as_ref().map(|file| file.path().to_path_buf())),
         };
         started.map(drop).map_err(|err| err.to_string())
     }
@@ -879,6 +859,9 @@ pub struct AppState {
     configured: Mutex<Vec<SourceId>>,
     applying: Mutex<()>,
     restarting: Mutex<()>,
+    /// Held while a file of the user's is written, so that each write finds
+    /// the file as the last one left it. Taken before any other lock.
+    saving: Mutex<()>,
     rendering: Mutex<HashSet<PathBuf>>,
     reindexing: Mutex<HashSet<SourceId>>,
     search_seq: AtomicU64,
@@ -913,20 +896,13 @@ impl AppState {
                     let file = show
                         .kept_into()
                         .or_else(|| show.plan_ref()?.path.as_deref());
-                    if let Some(file) = file
-                        && engine.open_plan(file).is_ok()
-                    {
-                        operator.plan_file = Some(file.to_path_buf());
-                    }
+                    operator.plan_file = file.and_then(|file| open_into(&engine, file));
                 }
                 Err(err) => source_problems.push(format!("the last service: {err}")),
             },
             Ok(None) => {
-                if let Some(path) = newest_plan(&dirs.plans())
-                    && engine.open_plan(&path).is_ok()
-                {
-                    operator.plan_file = Some(path);
-                }
+                operator.plan_file =
+                    newest_plan(&dirs.plans()).and_then(|file| open_into(&engine, &file));
             }
             Err(err) => source_problems.push(format!("the last service: {err}")),
         }
@@ -951,6 +927,7 @@ impl AppState {
             configured: Mutex::default(),
             applying: Mutex::default(),
             restarting: Mutex::default(),
+            saving: Mutex::default(),
             rendering: Mutex::default(),
             reindexing: Mutex::default(),
             search_seq: AtomicU64::new(0),
@@ -1124,8 +1101,8 @@ impl AppState {
         let timing = engine.timing(&|_| None);
         let plan_id = op
             .plan_file
-            .as_deref()
-            .and_then(Path::file_stem)
+            .as_ref()
+            .and_then(|file| file.path().file_stem())
             .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
         let has_plan = !plan.is_empty() || op.plan_file.is_some();
         let listed = |r: &Resource| self.listed(r);
@@ -1414,12 +1391,18 @@ impl AppState {
     }
 
     /// Keeps what the running show without a plan grew as a plan titled
-    /// `name` ([`keep_show`]); the show goes on.
-    pub fn keep_show_as_plan(&self, name: &str) -> Reply {
+    /// `name` ([`keep_show`]); the show goes on. Says where, when that isn't
+    /// the file it was to be ([`PlanFile::save`]).
+    pub fn keep_show_as_plan(&self, name: &str) -> Reply<Option<String>> {
+        let _one_at_a_time = lock(&self.saving);
         let plans = self.dirs.plans();
+        let mut elsewhere = None;
         keep_show(&self.engine, &self.operator, name, |file, plan| {
-            save_in(&plans, file, plan)
-        })
+            let (file, notice) = PlanFile::keep(&plans, file, plan)?;
+            elsewhere = notice.or(elsewhere.take());
+            Ok(file)
+        })?;
+        Ok(elsewhere)
     }
 
     pub fn go_frame(&self, frame: usize) -> Reply {
@@ -1516,19 +1499,18 @@ impl AppState {
     /// Opens the plan `id`, and says what of a show it ended isn't kept.
     /// Refused while a show of a plan runs.
     pub fn open_plan(&self, id: &str) -> Reply<Option<String>> {
-        let path = self.plan_path(id)?;
-        let plan = Plan::load(&path).map_err(|err| err.to_string())?;
-        self.load_plan(plan, path)
+        let (file, plan) = PlanFile::open(&self.plan_path(id)?)?;
+        self.load_plan(plan, file)
     }
 
-    /// Opens `plan`, kept at `path` ([`load_plan_into`]); its own folders
+    /// Opens `plan`, kept in `file` ([`load_plan_into`]); its own folders
     /// are indexed if they aren't already.
-    fn load_plan(&self, plan: Plan, path: PathBuf) -> Reply<Option<String>> {
+    fn load_plan(&self, plan: Plan, file: PlanFile) -> Reply<Option<String>> {
         let before = self.engine.read_prepared(|plan| plan.folders.clone());
         let reindex = before != plan.folders;
         let mut op = lock(&self.operator);
         let home = self.dirs.home.as_deref();
-        let left = load_plan_into(&self.engine, &mut op, plan, path, home)?;
+        let left = load_plan_into(&self.engine, &mut op, plan, file, home)?;
         drop(op);
         if reindex {
             self.apply_sources();
@@ -1551,9 +1533,8 @@ impl AppState {
             Some(template) => template.from_template(name),
             None => Plan::new(name),
         };
-        let path = new_plan_file(&self.dirs.plans(), name)?;
-        plan.save(&path).map_err(|err| err.to_string())?;
-        self.load_plan(plan, path)
+        let file = PlanFile::create(&self.dirs.plans(), &plan)?;
+        self.load_plan(plan, file)
     }
 
     fn plan_path(&self, id: &str) -> Reply<PathBuf> {
@@ -1860,17 +1841,42 @@ impl AppState {
         Ok(())
     }
 
-    /// Saves the plan as prepared to its file. A service's copy is its
-    /// log's, never the file's.
+    /// Saves the plan as prepared to its file, or, where that changed
+    /// outside Lantern, to a copy that is then the one open
+    /// ([`PlanFile::save`]). A service's copy is its log's, never the
+    /// file's.
     fn save_plan(&self) {
-        let Some(path) = lock(&self.operator).plan_file.clone() else {
-            return;
+        let _one_at_a_time = lock(&self.saving);
+        // The file and its plan are taken together, so that a plan opened
+        // meanwhile is never written to this one's file.
+        let (file, (plan, revision)) = {
+            let op = lock(&self.operator);
+            match &op.plan_file {
+                Some(file) if self.engine.show_id().is_none() && self.engine.plan_is_dirty() => {
+                    (file.clone(), self.engine.plan_and_revision())
+                }
+                _ => return,
+            }
         };
-        if self.engine.show_id().is_none()
-            && self.engine.plan_is_dirty()
-            && let Err(err) = self.engine.save_plan(&path)
-        {
-            log(format!("plan: {}: {err}", path.display()));
+        match file.save(&plan) {
+            Ok((saved, notice)) => {
+                let mut op = lock(&self.operator);
+                if op.plan_file.as_ref() == Some(&file) {
+                    op.plan_file = Some(saved);
+                    self.engine.mark_plan_saved_at(revision);
+                }
+                drop(op);
+                self.notify(notice.as_deref());
+            }
+            Err(err) => log(format!("plan: {}: {err}", file.path().display())),
+        }
+    }
+
+    /// Tells the operator `notice`, if there is one.
+    fn notify(&self, notice: Option<&str>) {
+        if let Some(text) = notice {
+            log(format!("notice: {text}"));
+            let _ = self.app.emit_to("dashboard", "notice", text);
         }
     }
 
@@ -2093,8 +2099,7 @@ impl AppState {
     pub fn may_close(&self) -> bool {
         let may = lock(&self.operator).may_close(&self.engine, Instant::now());
         if !may {
-            let text = "Close again to quit: the projector is in use";
-            let _ = self.app.emit_to("dashboard", "notice", text);
+            self.notify(Some("Close again to quit: the projector is in use"));
         }
         may
     }
@@ -2124,18 +2129,16 @@ impl AppState {
     pub fn save_config(&self, dto: crate::ipc::ConfigDto) -> Reply {
         let home = self.dirs.home.as_deref();
         {
+            let _one_at_a_time = lock(&self.saving);
+            // A copy, so that the stage never waits for the disk.
+            let mut loaded = lock(&self.setup).loaded.clone();
+            let dir = loaded.path.parent().unwrap_or(Path::new("."));
+            let config = loaded.config.with_dto(dto, dir, home)?;
+            loaded.save(config, home)?;
+            let colors = read_colors(&loaded.config);
             let mut setup = lock(&self.setup);
-            let dir = setup
-                .loaded
-                .path
-                .parent()
-                .unwrap_or(Path::new("."))
-                .to_path_buf();
-            let config = setup.loaded.config.with_dto(dto, &dir, home)?;
-            config.save(&setup.loaded.path, home)?;
-            setup.colors = read_colors(&config);
-            setup.loaded.config = config;
-            setup.loaded.error = None;
+            setup.colors = colors;
+            setup.loaded = loaded;
         }
         self.apply_sources();
         self.restart_remote();
@@ -2156,8 +2159,8 @@ impl AppState {
             let config = lock(&state.setup).loaded.config.clone();
             let plan_dir = lock(&state.operator)
                 .plan_file
-                .as_deref()
-                .and_then(Path::parent)
+                .as_ref()
+                .and_then(|file| file.path().parent())
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| state.dirs.plans());
             let plan_folders: Vec<PathBuf> = state.engine.read_prepared(|plan| {
@@ -2588,6 +2591,13 @@ fn read_colors(config: &Config) -> Option<MatugenColors> {
     parse_matugen(&json)
 }
 
+/// Opens the plan at `path` in `engine`, if it can be read.
+fn open_into(engine: &Engine, path: &Path) -> Option<PlanFile> {
+    let (file, plan) = PlanFile::open(path).ok()?;
+    engine.load_plan(plan);
+    Some(file)
+}
+
 /// The plan file changed last, but not a template.
 fn newest_plan(dir: &Path) -> Option<PathBuf> {
     std::fs::read_dir(dir)
@@ -2606,23 +2616,6 @@ fn newest_plan(dir: &Path) -> Option<PathBuf> {
 fn epoch_ms(at: SystemTime) -> u64 {
     at.duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
-
-fn slug(name: &str) -> String {
-    let slug: String = name
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .split('-')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("-");
-    if slug.is_empty() {
-        "untitled".into()
-    } else {
-        slug
-    }
 }
 
 #[cfg(test)]
@@ -2895,6 +2888,11 @@ mod tests {
         assert_eq!(op.overlays.banner, BannerOverlay::default(), "its alert");
     }
 
+    fn open_at(op: &Mutex<Operator>) -> Option<PathBuf> {
+        let op = lock(op);
+        op.plan_file.as_ref().map(|file| file.path().to_path_buf())
+    }
+
     #[test]
     fn a_show_kept_as_a_plan_goes_on_and_kept_again_is_the_same_file() {
         let dir = std::env::temp_dir().join(format!("lantern-keep-{}", std::process::id()));
@@ -2902,7 +2900,7 @@ mod tests {
         let op = Mutex::new(showing());
         let keep = || {
             keep_show(&engine, &op, "Vigil", |file, plan| {
-                save_in(&dir, file, plan)
+                PlanFile::keep(&dir, file, plan).map(|(file, _)| file)
             })
         };
         assert!(keep().is_err(), "no show runs");
@@ -2912,7 +2910,7 @@ mod tests {
         engine.show_now(item(1));
         engine.show_now(item(2));
         keep().unwrap();
-        let file = lock(&op).plan_file.clone().unwrap();
+        let file = open_at(&op).unwrap();
         let steps = || Plan::load(&file).unwrap().steps().len();
         assert_eq!(steps(), 2);
         assert_eq!(engine.show_id(), show, "the same show");
@@ -2921,7 +2919,7 @@ mod tests {
         engine.show_now(item(3));
         assert!(unkept(&engine, None).is_some_and(|said| said.contains("since it was kept")));
         keep().unwrap();
-        assert_eq!(lock(&op).plan_file.as_ref(), Some(&file));
+        assert_eq!(open_at(&op).as_ref(), Some(&file));
         assert_eq!(steps(), 3);
         engine.end_show();
         assert_eq!(
@@ -2948,12 +2946,12 @@ mod tests {
                 if std::mem::take(&mut first) {
                     meanwhile();
                 }
-                save_in(&dir, file, plan)
+                PlanFile::keep(&dir, file, plan).map(|(file, _)| file)
             })
         };
         keep(&|| engine.show_now(item(2))).unwrap();
         let file = dir.join("vigil.json");
-        assert_eq!(lock(&op).plan_file.as_ref(), Some(&file));
+        assert_eq!(open_at(&op).as_ref(), Some(&file));
         assert_eq!(Plan::load(&file).unwrap().steps().len(), 2);
         assert_eq!(unkept(&engine, None), None);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "one file");
@@ -2983,10 +2981,10 @@ mod tests {
         let op = Mutex::new(showing());
         for _ in 0..2 {
             let kept = keep_show(&engine, &op, "Vigil", |file, plan| {
-                save_in(&dir, file, plan)
+                PlanFile::keep(&dir, file, plan).map(|(file, _)| file)
             });
             assert!(kept.is_err());
-            assert_eq!(lock(&op).plan_file, Some(dir.join("vigil.json")));
+            assert_eq!(open_at(&op), Some(dir.join("vigil.json")));
         }
         let open = engine.read_prepared(Plan::clone);
         assert_eq!(open, Plan::load(dir.join("vigil.json")).unwrap());

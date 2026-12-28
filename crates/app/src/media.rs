@@ -257,6 +257,7 @@ fn make_thumbnail(path: &Path, made: &Path, thumb: Thumb) -> Result<(), String> 
         (Thumb::Pages, "pptx") => deck_thumbnail(path, &part),
         (Thumb::Pages, _) => Err("its pages aren't rendered yet".into()),
     };
+    #[allow(clippy::disallowed_methods, reason = "the cache's, not the user's")]
     let made = wrote.and_then(|()| std::fs::rename(&part, made).map_err(|err| err.to_string()));
     if made.is_err() {
         let _ = std::fs::remove_file(&part);
@@ -790,6 +791,7 @@ fn to_pdf(path: &Path, dir: &Path, cache: &Path) -> Result<PathBuf, String> {
         }
         return Err(format!("LibreOffice couldn't read it {}", said.trim()));
     };
+    #[allow(clippy::disallowed_methods, reason = "the cache's, not the user's")]
     std::fs::rename(&made, &pdf).map_err(|err| err.to_string())?;
     Ok(pdf)
 }

@@ -1,0 +1,3 @@
+disallowed-methods = [
+    { path = "std::fs::rename", reason = "a user's file is written with lantern_orchestrator::write_whole, which keeps its symlink and permissions" },
+]

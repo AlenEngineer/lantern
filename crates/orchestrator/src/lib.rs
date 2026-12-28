@@ -24,13 +24,17 @@
 mod history;
 mod plan;
 mod session;
+#[cfg_attr(
+    test,
+    allow(clippy::disallowed_methods, reason = "a test moves a show's log")
+)]
 mod show;
 pub mod timing;
 
 pub use history::{Edit, History, Merge, UNDO_DEPTH};
 pub use plan::{
-    Action, CURRENT_SCHEMA_VERSION, Fade, Layout, Meets, Picture, Plan, PlanCommand,
-    PlanCommandError, PlanDelta, PlanError, SectionLoop, Step, StepId, StepSound,
+    Action, CURRENT_SCHEMA_VERSION, Fade, FileStamp, Layout, Meets, Picture, Plan, PlanCommand,
+    PlanCommandError, PlanDelta, PlanError, SectionLoop, Step, StepId, StepSound, write_whole,
 };
 pub use session::Session;
 pub use show::{

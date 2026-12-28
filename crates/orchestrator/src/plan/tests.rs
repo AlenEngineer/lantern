@@ -287,6 +287,36 @@ fn a_plan_is_saved_whole_and_reads_back_as_it_was() {
     assert_eq!(Plan::load(&path).unwrap(), plan);
 }
 
+/// A file is written through the links that lead to it, and on Unix stays as
+/// closed to others as it was, whatever it held.
+#[cfg(unix)]
+#[test]
+fn writing_a_file_whole_keeps_its_symlink_and_its_permissions() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    std::fs::create_dir(at("dotfiles")).unwrap();
+    symlink("dotfiles/config.toml", at("inner")).unwrap();
+    symlink(at("inner"), at("config.toml")).unwrap();
+    let real = at("dotfiles/config.toml");
+    // Led to before it is there, then over what is.
+    for (mode, words) in [
+        (None, "new"),
+        (Some(0o600), "secret"),
+        (Some(0o666), "open"),
+    ] {
+        if let Some(mode) = mode {
+            std::fs::set_permissions(&real, PermissionsExt::from_mode(mode)).unwrap();
+        }
+        write_whole(at("config.toml"), words.as_bytes()).unwrap();
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), words);
+        assert!(at("config.toml").is_symlink() && at("inner").is_symlink());
+        let now = std::fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+        assert_eq!(now, mode.unwrap_or(now), "{words}");
+        assert_eq!(std::fs::read_dir(at("dotfiles")).unwrap().count(), 1);
+    }
+}
+
 /// Plans as each older version saved them, and how each reads now: a section
 /// as `[name loop]`, with whether it is shuffled and goes on by itself, and
 /// a step that goes on by its own say with a `>`.

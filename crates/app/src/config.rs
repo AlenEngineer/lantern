@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lantern_engine::Look;
+use lantern_engine::{FileStamp, Look, write_whole};
 use serde::{Deserialize, Serialize};
 
 use crate::ipc::{self, BibleLang, ConfigDto, MatugenColors, YoutubeMode};
@@ -120,6 +120,37 @@ pub struct Loaded {
     pub path: PathBuf,
     /// Why the file couldn't be read; the app then runs with defaults.
     pub error: Option<String>,
+    /// The file as it was last read or written.
+    stamp: FileStamp,
+}
+
+impl Loaded {
+    /// Writes `config` to the file, and has it as the one loaded. Refused
+    /// over a file that couldn't be read or that changed outside Lantern
+    /// since: what it holds would be lost.
+    pub fn save(&mut self, config: Config, home: Option<&Path>) -> Result<(), String> {
+        let path = self.path.display();
+        let fail = |err: std::io::Error| format!("{path}: {err}");
+        if let Some(error) = &self.error {
+            return Err(format!(
+                "not saved, because {path} couldn't be read: fix it, then restart Lantern: {error}"
+            ));
+        }
+        let now = FileStamp::read(&self.path).map_err(fail)?;
+        if now != self.stamp && now != FileStamp::MISSING {
+            return Err(format!(
+                "not saved, because {path} was changed outside Lantern: restart Lantern to read it"
+            ));
+        }
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir).map_err(fail)?;
+        }
+        let text = config.to_toml(home)?;
+        write_whole(&self.path, text.as_bytes()).map_err(fail)?;
+        self.stamp = FileStamp::of(text.as_bytes());
+        self.config = config;
+        Ok(())
+    }
 }
 
 /// The folders Lantern keeps things in, from the environment.
@@ -177,25 +208,25 @@ impl Config {
     /// config, and a broken one the default with its error.
     pub fn load(dirs: &Dirs) -> Loaded {
         let path = dirs.config_file.clone();
+        let mut stamp = FileStamp::MISSING;
         let read = match std::fs::read_to_string(&path) {
             Ok(source) => {
+                stamp = FileStamp::of(source.as_bytes());
                 let dir = path.parent().unwrap_or(Path::new("."));
                 Config::parse(&source, dir, dirs.home.as_deref())
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
             Err(err) => Err(err.to_string()),
         };
-        match read {
-            Ok(config) => Loaded {
-                config,
-                path,
-                error: None,
-            },
-            Err(error) => Loaded {
-                config: Config::default(),
-                path,
-                error: Some(error),
-            },
+        let (config, error) = match read {
+            Ok(config) => (config, None),
+            Err(error) => (Config::default(), Some(error)),
+        };
+        Loaded {
+            config,
+            path,
+            error,
+            stamp,
         }
     }
 
@@ -220,18 +251,6 @@ impl Config {
         Ok(format!(
             "# Lantern's config, written by its settings.\n\n{body}"
         ))
-    }
-
-    /// Writes the file through a temporary one, so a crash never leaves
-    /// half a config.
-    pub fn save(&self, path: &Path, home: Option<&Path>) -> Result<(), String> {
-        let fail = |err: std::io::Error| format!("{}: {err}", path.display());
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(fail)?;
-        }
-        let partial = path.with_extension("toml.part");
-        std::fs::write(&partial, self.to_toml(home)?).map_err(fail)?;
-        std::fs::rename(&partial, path).map_err(fail)
     }
 
     /// The editable part, as the settings show it: paths as `~/…`.
@@ -449,6 +468,46 @@ mod tests {
         let mut back = parse(&text).unwrap();
         back.see_through = config.see_through;
         assert_eq!(back, config);
+    }
+
+    #[test]
+    fn a_config_is_saved_only_over_the_file_that_was_read() {
+        let dir = std::env::temp_dir().join(format!("lantern-config-{}", std::process::id()));
+        let file = dir.join("config.toml");
+        // What the file held at the start, what it holds at the save, and
+        // whether the save goes through.
+        let cases = [
+            (None, None, true),
+            (Some("remote = false"), Some("remote = false"), true),
+            (Some("remote = false"), None, true),
+            (Some("remote = maybe"), Some("remote = maybe"), false),
+            (Some("remote = maybe"), Some("remote = false"), false),
+            (Some("remote = false"), Some("no_motion = true"), false),
+            (None, Some("no_motion = true"), false),
+        ];
+        let put = |text: Option<&str>| match text {
+            Some(text) => std::fs::write(&file, text).unwrap(),
+            None => drop(std::fs::remove_file(&file)),
+        };
+        for case @ (start, now, saves) in cases {
+            std::fs::create_dir_all(&dir).unwrap();
+            put(start);
+            let mut loaded = Config::load(&Dirs::from_env(|var| {
+                (var == "LANTERN_CONFIG").then(|| file.display().to_string())
+            }));
+            put(now);
+            let mut on = loaded.config.clone();
+            on.remote = true;
+            assert_eq!(loaded.save(on.clone(), None).is_ok(), saves, "{case:?}");
+            let held = std::fs::read_to_string(&file).unwrap();
+            if saves {
+                assert!(held.contains("remote = true"), "{case:?}");
+                assert_eq!(loaded.save(on, None), Ok(()), "its own save, {case:?}");
+            } else {
+                assert_eq!(Some(&*held), now, "{case:?}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

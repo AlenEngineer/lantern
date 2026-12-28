@@ -8,6 +8,7 @@ mod config;
 mod desktop;
 mod ipc;
 mod media;
+mod plans;
 mod remote;
 mod snapshot;
 mod sources;

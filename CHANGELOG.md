@@ -134,6 +134,9 @@ Gone with the old app:
 
 ### Fixed
 
+- Autosave no longer overwrites a plan file changed outside Lantern (your plan
+  goes on in a copy beside it), and saving the settings no longer overwrites a
+  `config.toml` that can't be read or was edited outside Lantern.
 - A plan edit a running show can't take now says why, instead of being dropped
   silently or leaving an undo that does nothing; keeping a show again after its
   log failed writes the same file, not a second one.
