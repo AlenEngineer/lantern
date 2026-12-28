@@ -417,8 +417,15 @@ kept in memory only, so looking at things leaves no trace.
   and the service goes on in memory (`show_trouble`). What the stage already
   did and the log can't hold has nobody to be returned to: `show_trouble` says it.
 - Folding a show's log gives what is on program, from its first line and after
-  every press or report **(check)**: `crates/engine/tests/show.rs` compares
-  `place()` with `stage()`. An idle show, kept nowhere, starts empty.
+  every press or report, but for three cases: a `Failed` report, which the log
+  leaves out so a pick-up returns to the page it was on; between `resume_show`
+  and `pick_up`, while the stage is still empty; and a resource the log can't
+  hold (`show_trouble`). **(check)**, in part: `crates/engine/tests/show.rs`
+  compares `place()` with `stage()` after the calls it wraps in `logged`:
+  `start_show`, `next`, `show_now`, `goto_frame`, `play`, `pause`, `seek`,
+  `set_blackout`, `clear`, `back_to_plan`, `undo_take`, `pick_up` and a page
+  count's report. Any other press or report is for review. An idle show, kept
+  nowhere, starts empty.
 - `end_show` records `Ended`.
 - `unfinished_show` and `resume_show` take up a service a crash cut short;
   `unfinished_show` refuses with `ShowError::Newer` where a newer version's
@@ -459,8 +466,9 @@ for the last, which is a reading of the format:
   took off. Before the first take that is what the show started over.
   Going back to the plan is undone too, to the detour it left. Taking what
   is on already, the same thing at the same frame with no timeline, leaves
-  what undo puts back as it was: the room saw no change. An emptied stage (`Cleared`), put back by an undo or not,
-  has nothing before it to put back: after it there is nothing to undo.
+  what undo puts back as it was: the room saw no change. An emptied stage
+  (`Cleared`), put back by an undo or not, has nothing before it to put
+  back: after it there is nothing to undo.
   Put back for a step an edit removed since, it is off the plan. There is
   no second history: the show's takes are it. The plan's own undo is
   apart.
@@ -579,7 +587,8 @@ anyone with the address can drive the stage. Control stays with one operator.
   line under the `run` lock, so the log is never behind what was done.
   That is one flush to disk per press, and while something plays one per
   `BEAT` (5 s) from `report`, on the thread that calls it, with `stage`
-  held too. How long that flush takes is measured in #402.
+  held too. How long that flush takes is measured in #402. Starting a show
+  creates its file under `run` alone: what is on stage is read first.
   The lock order is `run` before `stage`; `Engine::operate` and
   `Engine::report` take both, in that order.
 - `save_plan` copies the plan under the lock and writes it after letting

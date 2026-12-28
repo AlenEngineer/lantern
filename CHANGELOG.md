@@ -136,8 +136,8 @@ Gone with the old app:
 
 - Undoing the first step of a plan opened over something already on stage puts
   that back instead of clearing the projector. Undo take also skips the same
-  thing taken twice, brings the detour back after **Back to the plan**, and
-  never names a PDF page that doesn't exist.
+  picture or page taken twice, and brings the detour back after **Back to the
+  plan**. A page count that arrives while the document is on corrects the log.
 - A plan edit a running show can't take now says why, instead of being dropped
   silently or leaving an undo that does nothing; keeping a show again after its
   log failed writes the same file, not a second one.

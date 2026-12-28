@@ -222,17 +222,10 @@ fn back_to_the_plan_holds_a_video_paused_where_it_was_left() {
 
     engine.show_now(Arc::new(image("A verse")));
     thread::sleep(Duration::from_millis(300));
-    assert_eq!(engine.back_to_plan(), Some(clip));
+    assert_eq!(logged(&engine, Engine::back_to_plan), Some(clip));
     let (playback, at) = timed(&engine).unwrap();
     assert_eq!(playback, Playback::Paused, "the operator plays it on");
     assert!(near(at, Duration::from_secs(20)), "{at:?}");
-    // The show agrees with the stage.
-    let place = engine.show().place().clone();
-    assert_eq!(place.playback(), Some(Playback::Paused));
-    assert!(near(
-        place.media_at(std::time::SystemTime::now()).unwrap(),
-        at
-    ));
 }
 
 #[test]
@@ -243,11 +236,12 @@ fn back_to_the_plan_from_a_cleared_stage_comes_back_cleared() {
     engine.load_plan(plan);
     engine.start_show(None).unwrap();
     engine.next();
-    engine.clear();
+    logged(&engine, Engine::clear);
     engine.show_now(Arc::new(image("Oops")));
 
-    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(logged(&engine, Engine::back_to_plan), Some(welcome));
     assert_eq!(on(&engine), None, "it was cleared when the detour began");
+    assert_eq!(engine.undo_take_label(), None, "emptied: nothing to undo");
     assert_eq!(current(&engine), Some(welcome));
 }
 
@@ -350,6 +344,12 @@ fn undoing_the_first_step_puts_back_what_was_on_as_the_show_started() {
     logged(&engine, |e| e.seek(Duration::from_secs(20)));
     logged(&engine, Engine::play);
     let id = logged(&engine, |e| e.start_show(None).unwrap());
+    // A log from before its header said what was on reads as an empty stage.
+    let log = String::from_utf8(engine.show().to_jsonl().unwrap()).unwrap();
+    let older = format!("{}}}\n", log.rsplit_once(r#","stage":"#).unwrap().0);
+    let (older, report) = Show::from_jsonl(older.as_bytes()).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(older.place().resource, None);
     drop(engine);
     let engine = Engine::new();
     engine.keep_shows(store);
@@ -361,7 +361,7 @@ fn undoing_the_first_step_puts_back_what_was_on_as_the_show_started() {
 }
 
 #[test]
-fn undo_take_never_puts_back_what_is_on_already() {
+fn undo_take_skips_a_retake_that_changes_nothing_and_undoes_back_to_the_plan() {
     let engine = Engine::new();
     let mut plan = Plan::new("Sunday");
     let clip = plan.show(video("Testimony"));
@@ -383,6 +383,19 @@ fn undo_take_never_puts_back_what_is_on_already() {
     assert_eq!(engine.return_point().unwrap().step, Some(clip));
     logged(&engine, Engine::undo_take);
     assert_eq!(title(&engine).as_deref(), Some("Testimony"));
+
+    // Another page of the same thing, or a video from its start, is a change.
+    logged(&engine, |e| e.show_now(Arc::new(document("Handout"))));
+    logged(&engine, |e| e.goto_frame(2));
+    logged(&engine, |e| e.show_now(Arc::new(document("Handout"))));
+    let undone = logged(&engine, Engine::undo_take);
+    assert_eq!(undone.as_deref(), Some("page 3 of Handout"));
+    logged(&engine, |e| e.show_now(Arc::new(video("Clip"))));
+    logged(&engine, |e| e.seek(Duration::from_secs(20)));
+    logged(&engine, Engine::pause);
+    logged(&engine, |e| e.show_now(Arc::new(video("Clip"))));
+    let undone = logged(&engine, Engine::undo_take);
+    assert_eq!(undone.as_deref(), Some("Clip at 0:20"));
 }
 
 // ----- 2d: what Enter on a search result does --------------------------
@@ -552,6 +565,9 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
         engine.next();
         pages(&engine, 5);
         engine.goto_frame(2);
+        // Failing to render is no page turned: the way back keeps page 3.
+        let reason = "damaged".into();
+        report(&engine, MediaReport::Failed { reason });
         engine
             .add_resource(None, &image("Added mid-service"))
             .unwrap();

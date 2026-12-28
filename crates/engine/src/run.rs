@@ -296,20 +296,20 @@ impl Run {
 
     /// Starts a service, whose plan's file is `path` if it has one: of the
     /// plan as prepared, or of `plan` (an empty, unnamed one grows). The
-    /// one running is ended first. Its log starts from what `stage` has
-    /// on. A store that can't make its file leaves it in memory, and says
-    /// why.
+    /// one running is ended first. Its log starts from `opening`, what is
+    /// on stage. A store that can't make its file leaves it in memory, and
+    /// says why.
     pub(crate) fn start(
         &mut self,
         path: Option<PathBuf>,
         plan: Option<Plan>,
-        stage: &Showman,
+        opening: Opening,
     ) -> Result<ShowId, ShowError> {
         let plan = plan.unwrap_or_else(|| self.prepared.plan().clone());
         let (at, plan) = (SystemTime::now(), Some(PlanRef::new(path, plan)));
         // What is on may be what no log can hold: the service starts all
         // the same, and says so.
-        let (show, unheld) = match Show::over(at, plan.clone(), Opening::of(stage.state())) {
+        let (show, unheld) = match Show::over(at, plan.clone(), opening) {
             Ok(show) => (show, None),
             Err(refused) => (Show::new(at, plan)?, Some(refused.to_string())),
         };

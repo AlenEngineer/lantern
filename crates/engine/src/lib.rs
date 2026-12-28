@@ -31,6 +31,7 @@ use std::time::{Duration, SystemTime};
 
 use run::{Doing, Logged, Run, Seen};
 
+use lantern_orchestrator::Opening;
 pub use lantern_orchestrator::timing::{
     self, Basis, Estimate, Laid, Pace, Phase, Schedule, SectionTiming, TimeOfDay, Timing,
 };
@@ -519,21 +520,24 @@ impl Engine {
     /// on or off stage: the service waits at its start, and its log says
     /// what was on.
     pub fn start_show(&self, path: Option<PathBuf>) -> Result<ShowId, EngineError> {
-        let mut run = lock(&self.run);
-        let mut stage = lock(&self.stage);
-        let id = run.start(path, None, &stage)?;
-        self.follow(run.walker(), &mut stage, false);
-        Ok(id)
+        self.start(path, None)
     }
 
     /// Starts a service with no plan: an unnamed one grows in its copy,
     /// a step for each thing shown ([`Engine::show_copy`]). A service
     /// running is ended first.
     pub fn start_show_without_plan(&self) -> Result<ShowId, EngineError> {
+        self.start(None, Some(Plan::new("")))
+    }
+
+    /// Starts a service as [`Run::start`] says. The stage is let go while
+    /// the log's file is made; it can't change meanwhile, as whatever
+    /// changes it takes `run` first.
+    fn start(&self, path: Option<PathBuf>, plan: Option<Plan>) -> Result<ShowId, EngineError> {
         let mut run = lock(&self.run);
-        let mut stage = lock(&self.stage);
-        let id = run.start(None, Some(Plan::new("")), &stage)?;
-        self.follow(run.walker(), &mut stage, false);
+        let opening = Opening::of(lock(&self.stage).state());
+        let id = run.start(path, plan, opening)?;
+        self.follow(run.walker(), &mut lock(&self.stage), false);
         Ok(id)
     }
 
