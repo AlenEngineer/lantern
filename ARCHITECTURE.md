@@ -625,11 +625,13 @@ anyone with the address can drive the stage. Control stays with one operator.
 ## Workflows (`.github/workflows`)
 
 - Of `ci.yml`'s jobs only `check` gates a merge, and it needs every other one
-  **(check)**: `scripts/test-release.sh`. A job is named for all it runs.
-- What a workflow leans on by name is checked in CI, so a rename fails there
-  and doesn't quietly stop the work: `areas.yml` starts on `ci.yml`'s name
-  **(check)**: a step of the repo checks job. Work that borrows another
-  workflow's trigger also has a sweep for the runs that trigger misses.
+  **(check)**: `scripts/test-release.sh`. Each of its jobs is named for all it
+  runs.
+- A workflow name that a `workflow_run` starts on is checked in CI, so a rename
+  fails there and doesn't quietly stop the work: `areas.yml` starts on
+  `ci.yml`'s name **(check)**: a step of the repo checks job. Work that
+  borrows another workflow's trigger also has a sweep for the runs that
+  trigger misses.
 
 ## Design decisions
 

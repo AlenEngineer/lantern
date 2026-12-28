@@ -18,8 +18,8 @@ name: Areas
 #
 # CI doesn't start on a PR with a merge conflict, and a run can be missed. So
 # four times a day, and by hand (gh workflow run areas.yml), it also labels the
-# open PRs that have no area: label. Only those: on the others it would put
-# back a label someone took off.
+# open PRs that have no area: label and never had one taken off: on any other
+# it could put back a label someone took off by hand.
 on:
   workflow_run:
     # ci.yml's name; its repo checks job fails when the two differ.
@@ -58,6 +58,15 @@ jobs:
               else any(.labels[].name; startswith("area:")) | not end) | .number')
           [[ -n $prs ]] || echo "no open PR to label"
           for pr in $prs; do
+            if [[ -z $HEAD_SHA ]]; then
+              # --jq runs once per page, so list the matches, not one true or false.
+              removed=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/events" --paginate \
+                --jq '.[] | select(.event == "unlabeled" and (.label.name | startswith("area:"))) | .label.name')
+              if [[ -n $removed ]]; then
+                echo "#$pr skipped: an area label was taken off"
+                continue
+              fi
+            fi
             # A renamed file counts at its old path too.
             gh api "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --paginate \
               --jq '.[] | .filename, (.previous_filename // empty)' >"$RUNNER_TEMP/paths"
