@@ -2,35 +2,41 @@
 # Runs a command cut off from your desktop and your own Lantern, then proves it was.
 #
 #   scripts/isolated.sh [--display headless|none] [--keep] -- <command...>
+#   scripts/isolated.sh --join <run folder> -- <helper...>
 #
 #   scripts/isolated.sh -- cargo test -p lantern-app
-#   scripts/isolated.sh --keep -- sh -c \
-#       'E2E_COMPOSITOR=sway scripts/e2e.sh scripts/e2e/show.script "$ISOLATED_RUN/e2e"'
 #   scripts/isolated.sh --display headless -- \
 #       sh -c 'target/debug/lantern 2>"$ISOLATED_RUN/app.log"'
-#   scripts/isolated.sh --display headless -- bash    # a shell to drive the app from
+#   scripts/isolated.sh --join <run folder> -- wf-recorder -o HEADLESS-1 -f <file>
 #
-# Lantern reaches your desktop through what its environment hands it. Here
-# the command gets its own:
+# Lantern reaches your desktop through what its environment hands it. So the
+# command starts from an empty one, and gets only what is listed here:
 #
+# - of yours, when set: the names in `yours` below (PATH, the locale, what
+#   cargo needs, LANTERN_CONFIG). Cargo and rustup keep their homes.
 # - run folder, ~/.cache/lantern-isolated/<id> (never /tmp: it is RAM),
-#   named in $ISOLATED_RUN, with a fresh HOME and XDG_* folders in it: the
-#   usual folders, and your GStreamer registry (making it again takes 10 s).
-#   Cargo and rustup keep their homes, so `cargo test` runs.
+#   named in $ISOLATED_RUN, with a fresh HOME, XDG_* folders and TMPDIR in
+#   it: the usual folders, and your GStreamer registry (making it again
+#   takes 10 s).
+# - runtime dir, an empty one in the run folder: your session bus,
+#   Hyprland, PipeWire and ssh-agent have their sockets in yours.
 # - session bus, one that isn't there: DBUS_SESSION_BUS_ADDRESS names a
-#   path that doesn't exist. Unset isn't enough: zbus then falls back to
-#   $XDG_RUNTIME_DIR/bus, yours.
+#   path that doesn't exist, and so does $XDG_RUNTIME_DIR/bus, where a
+#   client falls back to. That holds for every library in the app, the
+#   webview's too, not only the connection the proof reads about.
 # - sound output, a null sink in PULSE_SINK: nothing plays on your speakers.
+#   PULSE_SERVER is your sound server, the one thing of your desktop's that
+#   stays in reach, since the sink lives there.
 # - display. --display none, the default, for tests: none at all.
 #   WAYLAND_DISPLAY names a socket that doesn't exist, since a client with
-#   it unset tries wayland-0. --display headless: a headless sway, started
-#   as scripts/e2e.sh does, with a stage output and a dashboard output, in
-#   WAYLAND_DISPLAY and SWAYSOCK. Nothing shows on your screen. It refuses
-#   to run while WAYLAND_DISPLAY would still be yours.
+#   it unset tries wayland-0. --display headless: a headless sway with a
+#   stage output and a dashboard output, in WAYLAND_DISPLAY and SWAYSOCK.
+#   Nothing shows on your screen.
 #
-# HYPRLAND_INSTANCE_SIGNATURE, SWAYSOCK and DISPLAY are unset, so it talks to
-# no Hyprland, sway or X server of yours. After the command, the proof, which
-# fails the run when it doesn't hold:
+# The network stays yours; with ISOLATED_RUN set, the app's phone remote
+# listens on this machine alone, on any free port.
+#
+# After the command, the proof, which fails the run when it doesn't hold:
 #
 # - your ~/.config/lantern, ~/.local/share/lantern and ~/.cache/lantern list
 #   the same files, sizes and mtimes as before. A Lantern of yours running
@@ -38,16 +44,22 @@
 # - no app.log in the run folder says the app reached a session bus. The app
 #   logs the outcome once, the first time it asks (`desktop: no session bus`
 #   or `desktop: on a session bus`): when the projector is first in use,
-#   stage window open or not. A log whose stage opened with neither line,
-#   from a build older than that line, fails too. Write the app's log there
-#   to have it checked, as above.
+#   stage window open or not. A log whose stage opened with neither line
+#   fails too. Write the app's log there, as above: a run with a display, or
+#   one Lantern left its webview's folder in, fails without one.
 # - nothing the command started is left running: what is gets TERM, and
-#   KILL 3 s later, before the proof. What you start from a shell that
-#   sourced env.sh is yours, and left alone.
+#   KILL 3 s later, before the proof. A systemd slice holds the command and
+#   every --join helper, so nothing leaves it by dropping its environment or
+#   its session. With no systemd user session, a process is found by the
+#   ISOLATED_COMMAND in its environment, and one that drops it is missed;
+#   the first line printed says which. The slice sits in the caller's, and
+#   the command keeps the caller's memory cap.
 #
-# $ISOLATED_RUN/env.sh sets the same environment in another shell: to drive
-# the app with wtype, swaymsg or grim while the command runs, as the
-# run-lantern skill does. Sourced, it hides your gh login and your desktop's
+# --join starts a helper, such as a recorder, in a run still going: in its
+# environment, and stopped with it. $ISOLATED_RUN/env.sh sets that
+# environment in a shell of yours instead, to drive the app with wtype,
+# swaymsg or grim, as the run-lantern skill does; what you start there is
+# yours, and left alone. Sourced, it hides your gh login and your desktop's
 # bus, so run those outside it.
 #
 # Then the sway and the sink go, and so does the run folder unless --keep is
@@ -59,15 +71,22 @@ set -euo pipefail
 
 usage() {
     echo "usage: $0 [--display headless|none] [--keep] -- <command...>" >&2
+    echo "       $0 --join <run folder> -- <helper...>" >&2
     exit 2
 }
 display=none
 keep=
+join=
 while [[ $# -gt 0 && $1 != -- ]]; do
     case $1 in
     --display)
         [[ $# -ge 2 ]] || usage
         display=$2
+        shift 2
+        ;;
+    --join)
+        [[ $# -ge 2 ]] || usage
+        join=$2
         shift 2
         ;;
     --keep)
@@ -84,6 +103,22 @@ done
 [[ $# -ge 2 && $display =~ ^(headless|none)$ ]] || usage
 shift
 
+# systemd's user manager, whatever bus the caller's environment names.
+manager=(env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR="/run/user/$UID")
+scope=("${manager[@]}" systemd-run --user --scope --quiet --collect)
+
+if [[ -n $join ]]; then
+    if [[ ! -f $join/env.sh ]]; then
+        echo "isolated: no run is going in $join" >&2
+        exit 1
+    fi
+    hold=()
+    if [[ -s $join/slice ]]; then hold=("${scope[@]}" --slice="$(<"$join/slice")"); fi
+    # shellcheck disable=SC2016  # for the inner bash
+    exec "${hold[@]}" env -i "$BASH" -c '. "$0" && ISOLATED_COMMAND=$ISOLATED_RUN exec "$@"' \
+        "$join/env.sh" "$@"
+fi
+
 # Asked of env itself, before anything is made: a version number says nothing
 # about an env that isn't GNU's.
 if ! env --default-signal=INT,QUIT true 2>/dev/null; then
@@ -92,7 +127,6 @@ if ! env --default-signal=INT,QUIT true 2>/dev/null; then
     exit 1
 fi
 
-runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 cache=${XDG_CACHE_HOME:-$HOME/.cache}
 # Your own Lantern folders: where the app writes when nothing stops it.
 mine=("${XDG_CONFIG_HOME:-$HOME/.config}/lantern" "${XDG_DATA_HOME:-$HOME/.local/share}/lantern"
@@ -117,6 +151,7 @@ listing >"$run/before"
 sink=lantern-isolated-${run##*/}
 module=
 sway=
+slice=
 # shellcheck disable=SC2329  # called by the trap below
 cleanup() {
     local status=$?
@@ -134,6 +169,7 @@ cleanup() {
         done
         pactl unload-module "$module" || true
     fi
+    if [[ -n $slice ]]; then "${manager[@]}" systemctl --user stop "$slice" || true; fi
     if [[ -n $keep || $status -ne 0 ]]; then
         echo "isolated: kept $run" >&2
     else
@@ -143,8 +179,9 @@ cleanup() {
 trap cleanup EXIT
 
 home=$run/home
-mkdir -p "$home"/{Documents,Downloads,Music,Pictures,Videos,.config,.local/share,.local/state} \
+mkdir -p "$run/tmp" "$home"/{Documents,Downloads,Music,Pictures,Videos,.config,.local/share,.local/state} \
     "$home/.cache/gstreamer-1.0"
+mkdir -m 700 "$run/runtime"
 for registry in "$cache"/gstreamer-1.0/registry.*.bin; do
     if [[ -f $registry ]]; then cp "$registry" "$home/.cache/gstreamer-1.0/"; fi
 done
@@ -155,11 +192,20 @@ if ! module=$(pactl load-module module-null-sink "sink_name=$sink" \
     exit 1
 fi
 
-isolated=(-u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK -u DISPLAY -u WAYLAND_DISPLAY
-    HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share"
+server=$(LC_ALL=C pactl info | sed -n 's/^Server String: //p')
+
+# All the command gets: what isn't here, it doesn't have.
+isolated=(HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share"
     XDG_CACHE_HOME="$home/.cache" XDG_STATE_HOME="$home/.local/state"
+    XDG_RUNTIME_DIR="$run/runtime" TMPDIR="$run/tmp"
     CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-    DBUS_SESSION_BUS_ADDRESS="unix:path=$run/no-bus" PULSE_SINK="$sink" ISOLATED_RUN="$run")
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$run/no-bus" ISOLATED_RUN="$run"
+    PULSE_SERVER="$server" PULSE_SINK="$sink")
+yours=(PATH USER LOGNAME SHELL TERM TZ LANG LC_ALL LANTERN_CONFIG
+    RUST_LOG RUST_BACKTRACE RUSTFLAGS RUSTUP_TOOLCHAIN CARGO_TARGET_DIR CARGO_TERM_COLOR)
+for name in "${yours[@]}"; do
+    if [[ -n ${!name+set} ]]; then isolated+=("$name=${!name}"); fi
+done
 
 wayland=$run/no-display
 if [[ $display == headless ]]; then
@@ -176,10 +222,11 @@ mouse_warping none
 xwayland disable
 exec echo "\$WAYLAND_DISPLAY" >"$run/display"
 CONF
-    env "${isolated[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 \
+    swaysock=$run/runtime/sway.sock # sway listens where SWAYSOCK says
+    isolated+=(SWAYSOCK="$swaysock")
+    env -i "${isolated[@]}" WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 \
         sway -c "$run/sway.conf" >"$run/sway.log" 2>&1 &
     sway=$!
-    swaysock=$runtime/sway-ipc.$UID.$sway.sock
     for _ in $(seq 100); do
         [[ -S $swaysock && -s $run/display ]] && break
         kill -0 "$sway" 2>/dev/null || break
@@ -190,34 +237,52 @@ CONF
         exit 1
     fi
     wayland=$(<"$run/display")
-    # New windows open on the dashboard's output, as in scripts/e2e.sh.
+    # New windows open on the dashboard's output.
     swaymsg -s "$swaysock" 'workspace dashboard' >/dev/null
-    isolated+=(SWAYSOCK="$swaysock")
 fi
 isolated+=(WAYLAND_DISPLAY="$wayland")
 
-# The socket a Wayland client connects to for the display $1.
-socket() { if [[ $1 == /* ]]; then echo "$1"; else echo "$runtime/$1"; fi; }
-if [[ -n ${WAYLAND_DISPLAY:-} && $(socket "$wayland") -ef $(socket "$WAYLAND_DISPLAY") ]]; then
-    echo "isolated: WAYLAND_DISPLAY would still be yours ($WAYLAND_DISPLAY); not running" >&2
-    exit 1
-fi
+# The same environment for other shells, to drive a command left running (see
+# the header): the rest of what the shell exports goes.
+{
+    printf 'export %q\n' "${isolated[@]}"
+    names=$(printf '%s|' "${isolated[@]%%=*}")
+    echo "unset \$(env | grep -oE '^[A-Za-z_][A-Za-z_0-9]*=' | tr -d = |" \
+        "grep -vxE '${names}PWD|OLDPWD|SHLVL|_')"
+} >"$run/env.sh"
 
-# The same environment for other shells, to drive a command left running (see the header).
-for setting in "${isolated[@]}"; do
-    case $setting in
-    -u) ;;
-    *=*) printf 'export %s=%q\n' "${setting%%=*}" "${setting#*=}" ;;
-    *) printf 'unset %s\n' "$setting" ;;
-    esac
-done >"$run/env.sh"
+# The slice that holds what the command starts: in the caller's slice, whose
+# limits stay, or a login shell's, which has none, on its own. The caller's
+# own memory cap is copied, since the command leaves its cgroup.
+hold=()
+cgroup=
+name=${run##*/}
+for inherit in --slice-inherit ""; do
+    cgroup=$("${scope[@]}" ${inherit:+"$inherit"} --slice="lantern_${name//-/_}" \
+        sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null) || cgroup=
+    cgroup=${cgroup%/*}
+    if [[ $cgroup == *"lantern_${name//-/_}.slice" ]]; then
+        slice=${cgroup##*/}
+        cgroup=/sys/fs/cgroup$cgroup
+        echo "$slice" >"$run/slice"
+        hold=("${scope[@]}" --slice="$slice")
+        own=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)
+        for cap in memory.max:MemoryMax memory.swap.max:MemorySwapMax; do
+            value=$(cat "$own/${cap%:*}" 2>/dev/null) || continue
+            if [[ $value != max ]]; then hold+=(-p "${cap#*:}=$value"); fi
+        done
+        break
+    fi
+    cgroup=
+done
 
-echo "isolated: in $run, display $display ($wayland), sound to $sink" >&2
+echo "isolated: in $run, display $display ($wayland), sound to $sink," \
+    "held by ${slice:-ISOLATED_COMMAND alone: no systemd user session}" >&2
 # A signal to this script ends the command, and the proof still runs. The
 # command runs in the background, so the trap can pass the signal on, but
 # with Ctrl-C and its input as in the foreground: bash would have it ignore
 # SIGINT and SIGQUIT, and everything it starts would inherit that.
-env --default-signal=INT,QUIT "${isolated[@]}" ISOLATED_COMMAND="$run" "$@" <&0 &
+"${hold[@]}" env -i --default-signal=INT,QUIT "${isolated[@]}" ISOLATED_COMMAND="$run" "$@" <&0 &
 child=$!
 trap 'kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
 status=0
@@ -228,12 +293,19 @@ while true; do
 done
 trap : HUP INT TERM # the proof runs to its end
 
+rm -f "$run/env.sh" # no helper joins from here on
+
 # What the command started and left running would go on in the run's
 # environment after its sink and sway go, so it is stopped before the proof:
-# every process carrying ISOLATED_COMMAND, which only the command gets (not
-# env.sh, so what you start from a shell that sourced it is left alone).
+# every process in the slice or, with none, every one carrying
+# ISOLATED_COMMAND, which only the command and --join get (not env.sh, so
+# what you start from a shell that sourced it is left alone).
 left() {
     local environ pid
+    if [[ -n $cgroup ]]; then
+        find "$cgroup" -name cgroup.procs -exec cat {} + 2>/dev/null || true
+        return 0
+    fi
     for environ in /proc/[0-9]*/environ; do
         pid=${environ#/proc/}
         pid=${pid%/environ}
@@ -270,7 +342,7 @@ while IFS= read -r -d '' log; do
     elif grep -q 'desktop: no session bus' "$log"; then
         echo "isolated: $log: the app asked for the session bus and found none" >&2
     elif grep -q 'stage: the window opens' "$log"; then
-        # With the stage up the app asks; a build from before it logged a bus it reached says nothing.
+        # With the stage up the app asks.
         echo "isolated: PROOF FAILED: $log: the stage opened, but the log doesn't say what the bus answered" >&2
         held=
     else
@@ -278,7 +350,14 @@ while IFS= read -r -d '' log; do
     fi
 done < <(find "$run" -name app.log -print0)
 if ((logs == 0)); then
-    echo "isolated: no app.log in the run folder, so the bus went unchecked" >&2
+    # The webview makes a folder of the app's identifier as the app starts.
+    if [[ $display == headless || -n $(find "$run" -name org.lantern.app -print -quit) ]]; then
+        echo "isolated: PROOF FAILED: no app.log in the run folder, so nothing says what the bus" \
+            "answered; start the app with 2>\"\$ISOLATED_RUN/app.log\"" >&2
+        held=
+    else
+        echo "isolated: Lantern didn't run, so there is no app.log to check" >&2
+    fi
 fi
 if [[ -z $held ]]; then exit 3; fi
 echo "isolated: the proof held: your Lantern folders are as they were" >&2

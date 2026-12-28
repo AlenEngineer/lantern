@@ -138,6 +138,8 @@ Gone with the old app:
   opened plan plays and "Keep as a plan" saves its steps to disk.
 - The phone remote now displays 1-based slide numbers and binds loopback only
   during isolated runs; remote restarts no longer stall the stage.
+- Isolated runs (`scripts/isolated.sh`) start from an allow-listed environment
+  with a private runtime dir, and their phone remote takes any free port.
 - A PDF or presentation turns its pages on the projector without black between
   them.
 - The projector never shows the mouse pointer.

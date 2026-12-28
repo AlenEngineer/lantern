@@ -45,11 +45,13 @@ For anything about the screens, keys, focus or timing:
    windows.
 4. Type with `wtype -s 150`: without the delay the first key is often dropped. Screenshot with
    `grim -o HEADLESS-1 <file>` (or `HEADLESS-2`); a shot right after a mode switch can show the
-   old frame, so wait for the change. Record timing bugs with `wf-recorder`.
+   old frame, so wait for the change. Record timing bugs with
+   `scripts/isolated.sh --join <run> -- wf-recorder -o HEADLESS-1 -f <file>`, as a background
+   call: it runs in the run's environment, and is stopped with it.
 5. Write files you keep (screenshots, notes) to full paths outside the run folder: after
    `source <run>/env.sh`, `~` is the run's home, deleted with it.
 6. Open the stage, or run a show of a plan, before you finish: the app asks the bus only then,
-   so otherwise the bus goes unchecked.
+   so otherwise the bus goes unchecked. Without an `app.log` the run fails.
 
 ## Finish
 

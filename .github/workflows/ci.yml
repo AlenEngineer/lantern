@@ -125,6 +125,17 @@ jobs:
       - run: scripts/antigravity-agents.sh --check
       - run: shellcheck scripts/*.sh
 
+  # Only desktop.rs reaches the desktop, and scripts/isolated.sh keeps a run
+  # off it. It puts its null sink in a sound server, which a runner lacks.
+  isolation:
+    name: isolated runs stay off the desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+      - run: pulseaudio --start --exit-idle-time=-1
+      - run: scripts/test-isolated.sh
+
   # The one check of this workflow the main-branch ruleset requires: it passes
   # only when every other job passed or was skipped (the PR-only jobs, on a
   # push to main). Any other result fails it, naming the job: failure,
@@ -133,7 +144,7 @@ jobs:
   check:
     name: check
     if: always()
-    needs: [ui, linux, windows, engine, binary, msrv, release-check]
+    needs: [ui, linux, windows, engine, binary, msrv, release-check, isolation]
     runs-on: ubuntu-latest
     steps:
       - env:

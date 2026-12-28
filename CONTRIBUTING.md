@@ -203,17 +203,19 @@ in the environment you, or an agent, were given. They run through `scripts/isola
 
     scripts/isolated.sh [--display headless|none] [--keep] -- <command...>
 
-It gives the command a home, a bus that isn't there, a null sink for the sound and, with
-`--display headless`, a headless sway with a stage and a dashboard output (the default, `none`,
-is no display at all). After the command it proves the run stayed off: your own Lantern folders
-are unchanged, and no `app.log` in the run folder says the app reached a session bus (it logs
-the outcome once, when the projector is first in use). It exits 3 when the proof fails, and
-keeps the run folder. Its header says what each setting is for, and is the one place they are
-written.
+It starts the command from an empty environment and gives it a home, a runtime dir, a bus that
+isn't there, a null sink for the sound and, with `--display headless`, a headless sway with a
+stage and a dashboard output (the default, `none`, is no display at all). After the command it
+stops whatever that left running and proves the run stayed off: your own Lantern folders are
+unchanged, and no `app.log` in the run folder says the app reached a session bus (it logs the
+outcome once, when the projector is first in use). A run with a display, or one where Lantern
+ran, fails without an `app.log`. It exits 3 when the proof fails, and keeps the run folder. Its
+header says what each setting is for, and is the one place they are written.
 
-Still yours inside it: `XDG_RUNTIME_DIR`, `TMPDIR`, `SSH_AUTH_SOCK`, `XDG_CURRENT_DESKTOP`,
-and `LANTERN_CONFIG` if you set one. The phone remote binds loopback only when `ISOLATED_RUN`
-is set.
+Still yours inside it: the sound server (`PULSE_SERVER`, where the null sink is), the network,
+cargo's and rustup's homes, and, when set, the variables its `yours` list names: `PATH`, the
+locale, cargo's settings and `LANTERN_CONFIG`. The phone remote binds loopback only, on any free
+port, when `ISOLATED_RUN` is set.
 
 `lantern --version` and `lantern --help` answer and exit without reading config or data; any
 unknown argument exits 2 before touching the host.
@@ -240,7 +242,8 @@ app carries the pages built in `ui/dist`, so build them first, or it shows old o
 binary, such as CI's `lantern-linux` artifact, runs the same way from its own path (made
 executable again: artifacts lose the bit). Other shells drive it after sourcing
 `$ISOLATED_RUN/env.sh`, and stop it with `kill $(cat "$ISOLATED_RUN/app.pid")`; agents do so
-with the `run-lantern` skill.
+with the `run-lantern` skill. A helper that should stop with the run, such as a recorder, starts
+with `scripts/isolated.sh --join <run folder> -- <helper...>`.
 
 ## Releasing
 
