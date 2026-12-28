@@ -706,8 +706,8 @@ impl Engine {
     }
 
     /// Whether a service taken up again ([`resume_show`](Self::resume_show))
-    /// still waits to be picked up: nothing was done since, and nothing
-    /// is on stage.
+    /// still waits to be picked up: nothing was done since but lining up
+    /// in preview, and nothing is on stage.
     pub fn waits_to_pick_up(&self) -> bool {
         lock(&self.run).held
     }
@@ -1011,19 +1011,20 @@ impl Engine {
 
     // ----- The stage, operator side --------------------------------------
 
-    /// Lines a resource up in preview (dashboard only).
+    /// Lines a resource up in preview (dashboard only). Nothing on stage
+    /// changes, so a service that waits to be picked up still waits.
     pub fn preview(&self, resource: Arc<Resource>) {
-        self.control(|stage| stage.preview(resource));
+        lock(&self.stage).preview(resource);
     }
 
     /// Lines a resource up in preview at one of its frames.
     pub fn preview_at(&self, resource: Arc<Resource>, frame: usize) {
-        self.control(|stage| stage.preview_at(resource, frame));
+        lock(&self.stage).preview_at(resource, frame);
     }
 
     /// Empties the preview.
     pub fn clear_preview(&self) {
-        self.control(Showman::clear_preview);
+        lock(&self.stage).clear_preview();
     }
 
     /// Puts the preview on stage, as found by a search. Returns `false`

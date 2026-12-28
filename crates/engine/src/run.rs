@@ -40,7 +40,8 @@ pub(crate) struct Run {
     /// written, or it refused what the stage did.
     pub(crate) trouble: Option<String>,
     /// A service taken up again after a crash waits, with nothing on
-    /// stage, until the operator picks it up or does anything else.
+    /// stage, until the operator picks it up or does anything else but
+    /// line something up in preview.
     pub(crate) held: bool,
     /// Steps edits removed that the show still names (its place, its way
     /// back), and the step left that stands for each
