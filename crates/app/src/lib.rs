@@ -8,6 +8,7 @@ mod config;
 mod desktop;
 mod ipc;
 mod media;
+mod plans;
 mod remote;
 mod snapshot;
 mod sources;
@@ -27,6 +28,12 @@ pub(crate) fn log(message: impl AsRef<str>) {
     let elapsed = START.get_or_init(Instant::now).elapsed().as_secs_f64();
     eprintln!("[{elapsed:8.3}] {}", message.as_ref());
 }
+
+/// What writing a file of the user's asks for, so that no two are written
+/// at once: each write finds the file as the last one left it. The app has
+/// one, behind `AppState`'s `saving` lock.
+#[derive(Debug, Default)]
+pub(crate) struct Saving(());
 
 /// Opens the dashboard and runs until it is closed.
 pub fn run() {

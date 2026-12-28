@@ -1,7 +1,8 @@
 use std::ffi::OsString;
 use std::fs::File;
+use std::hash::{DefaultHasher, Hasher};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
@@ -262,6 +263,105 @@ impl Old {
 /// Tells apart the temporary files of saves running at once.
 static SAVES: AtomicU64 = AtomicU64::new(0);
 
+/// Writes a file the user owns, whole or not at all: to a new file beside
+/// it, flushed to the disk, which then takes its place. A crash or a full
+/// disk leaves the file as it was. A symlink stays one, and the file it
+/// leads to is written; on Unix, a file already there keeps its permissions.
+///
+/// Gives the stamp of what the file holds now. An error always means it
+/// wasn't written: once it is in place, a folder that can't be flushed is
+/// only logged, as the file is then no less Lantern's own.
+#[allow(clippy::disallowed_methods, reason = "the one door to a user's file")]
+pub fn write_whole(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<FileStamp> {
+    let path = &followed(path.as_ref())?;
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path names no file"))?;
+    let dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let mut temp = OsString::from(".");
+    temp.push(name);
+    temp.push(format!(
+        ".{}-{}.tmp",
+        std::process::id(),
+        SAVES.fetch_add(1, Ordering::Relaxed)
+    ));
+    let temp = dir.join(temp);
+    let written = create_like(&temp, path)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, path));
+    if let Err(err) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(err);
+    }
+    if let Err(err) = sync_dir(dir) {
+        let path = path.display();
+        eprintln!("warning: {path} is written, but its folder couldn't be flushed: {err}");
+    }
+    Ok(FileStamp::of(bytes))
+}
+
+/// Where `path` leads, through any symlinks, whether or not a file is there.
+fn followed(path: &Path) -> io::Result<PathBuf> {
+    let mut path = path.to_path_buf();
+    for _ in 0..40 {
+        let Ok(to) = std::fs::read_link(&path) else {
+            return Ok(path);
+        };
+        path = path.parent().unwrap_or(Path::new("")).join(to);
+    }
+    Err(io::Error::other("too many symlinks"))
+}
+
+/// Creates `temp` with the permissions of the file at `path`, if there is
+/// one: never open, even while empty, to someone that file is closed to.
+#[cfg_attr(not(unix), allow(unused_variables))]
+fn create_like(temp: &Path, path: &Path) -> io::Result<File> {
+    let mut new = File::options();
+    new.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if let Ok(old) = std::fs::metadata(path) {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let file = new.mode(old.permissions().mode() & 0o7777).open(temp)?;
+        // Again, as the umask may have taken some off.
+        file.set_permissions(old.permissions())?;
+        return Ok(file);
+    }
+    new.open(temp)
+}
+
+/// What a file held when it was last read or written, or that there was
+/// none: another stamp later means something else changed it. It goes by
+/// content, so a copy or a sync that leaves the same bytes is no change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStamp(Option<u64>);
+
+impl FileStamp {
+    /// No file is there.
+    pub const MISSING: FileStamp = FileStamp(None);
+
+    /// The stamp of a file that holds `bytes`.
+    pub fn of(bytes: &[u8]) -> FileStamp {
+        let mut hasher = DefaultHasher::new();
+        hasher.write(bytes);
+        FileStamp(Some(hasher.finish()))
+    }
+
+    /// The stamp of the file at `path` now.
+    pub fn read(path: impl AsRef<Path>) -> io::Result<FileStamp> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(FileStamp::of(&bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(FileStamp::MISSING),
+            Err(err) => Err(err),
+        }
+    }
+}
+
 impl Plan {
     /// A new plan titled `title` from this one as a template: its sections,
     /// steps, live slots and their searches, lengths and look, with nothing
@@ -306,37 +406,10 @@ impl Plan {
         Ok(plan)
     }
 
-    /// Writes the plan to a file, whole or not at all: to a new file beside
-    /// it, flushed to the disk, which then takes its place. A crash or a
-    /// full disk leaves the file as it was.
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), PlanError> {
-        let path = path.as_ref();
-        let name = path.file_name().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "a plan's path names no file")
-        })?;
-        let dir = match path.parent() {
-            Some(dir) if !dir.as_os_str().is_empty() => dir,
-            _ => Path::new("."),
-        };
-        let mut temp = OsString::from(".");
-        temp.push(name);
-        temp.push(format!(
-            ".{}-{}.tmp",
-            std::process::id(),
-            SAVES.fetch_add(1, Ordering::Relaxed)
-        ));
-        let temp = dir.join(temp);
-        let written = File::create(&temp)
-            .and_then(|mut file| {
-                file.write_all(self.to_json().as_bytes())?;
-                file.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&temp, path))
-            .and_then(|()| sync_dir(dir));
-        if written.is_err() {
-            let _ = std::fs::remove_file(&temp);
-        }
-        Ok(written?)
+    /// Writes the plan to a file, whole or not at all ([`write_whole`]),
+    /// whatever the file holds by now: that is its caller's to check.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<FileStamp, PlanError> {
+        Ok(write_whole(path, self.to_json().as_bytes())?)
     }
 
     /// Reads a plan from a file.

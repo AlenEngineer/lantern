@@ -23,7 +23,7 @@
       p.media.positionMs = t.positionMs;
       if (t.durationMs !== null) p.media.durationMs = t.durationMs;
     });
-    const unlistenNotice = on('notice', (text) => say(text, 3000));
+    const unlistenNotice = on('notice', (text) => say(text, Math.max(3000, text.length * 60)));
     return () => {
       void unlisten.then((stop) => stop());
       void unlistenNotice.then((stop) => stop());

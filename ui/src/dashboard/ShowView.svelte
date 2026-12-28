@@ -44,7 +44,7 @@
   function keep(typed: string) {
     keepName = null;
     const name = typed.trim();
-    if (name) tell(ipc.keepShowAsPlan(name).then(() => `Kept in “${name}”`));
+    if (name) tell(ipc.keepShowAsPlan(name).then((elsewhere) => elsewhere ?? `Kept in “${name}”`));
   }
 
   // ── Plan: sections, folded once done ──
