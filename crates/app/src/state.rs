@@ -445,16 +445,21 @@ impl Operator {
     }
 
     /// Picks up the show a crash cut short, and says whether that put
-    /// anything back. Every pick-up in the app goes through here: the step
-    /// it puts on air is no longer to come, so a pick of that step made
-    /// while the show waited is let go of.
+    /// anything back. Every pick-up in the app goes through here.
     fn pick_up(&mut self, engine: &Engine) -> bool {
         let back = engine.pick_up();
+        self.drop_reached_cue(engine);
+        back
+    }
+
+    /// Lets go of a pick of the step on air now: once reached, however the
+    /// show got there, it is no longer to come. [`AppState::refresh`] asks
+    /// after every change, so no action has to.
+    fn drop_reached_cue(&mut self, engine: &Engine) {
         if self.cued_step.is_some() && self.cued_step == live_step(engine) {
             self.cued_step = None;
             engine.clear_preview();
         }
-        back
     }
 
     /// The clicker's back: lifts the cover, or turns back a slide or page,
@@ -1015,12 +1020,15 @@ impl AppState {
     pub fn refresh(&self) {
         // One at a time, so an older push never lands after a newer one.
         let mut sent = lock(&self.sent);
-        let stage = self.engine.stage();
-        let up = {
+        let (stage, up) = {
             let mut op = lock(&self.operator);
+            // Before the stage is read: it may empty the preview.
+            op.drop_reached_cue(&self.engine);
+            let stage = self.engine.stage();
             // A fade out is timed from here, where the stage is told of it.
             op.faded(&stage, Instant::now());
-            op.up(&self.engine, &stage)
+            let up = op.up(&self.engine, &stage);
+            (stage, up)
         };
         self.render_pages(&stage, up.upcoming());
         let (snapshot, payload, phone) = self.snapshot(&stage);
@@ -3093,54 +3101,63 @@ mod tests {
 
     #[test]
     fn an_auto_step_a_crash_cut_short_waits_to_be_picked_up_then_goes_on() {
-        let dir = std::env::temp_dir().join(format!("lantern-pickup-{}", std::process::id()));
-        let on_shows = || {
-            let engine = Engine::new();
-            engine.keep_shows(ShowStore::new(&dir));
-            engine
+        type Ends = fn(&mut Operator, &Engine);
+        let pick_up: Ends = |op, engine| op.next(engine).unwrap();
+        let cover: Ends = |op, engine| {
+            for on in [true, false] {
+                op.set_cover(engine, on).unwrap();
+                op.drop_reached_cue(engine); // as each refresh does
+            }
         };
-        let mut plan = Plan::new("t");
-        plan.push("Before", auto(SectionLoop::Once));
-        let [left, _, after] = [1, 2, 3].map(|n| plan.show((*item(n)).clone()));
-        let crashed = on_shows();
-        crashed.load_plan(plan);
-        crashed.start_show(None).unwrap();
-        crashed.next();
-        drop(crashed);
+        for (way, ends_the_wait, seen) in
+            [("pick-up", pick_up, Some("Song 1")), ("cover", cover, None)]
+        {
+            let dir = std::env::temp_dir().join(format!("lantern-pickup-{}", std::process::id()));
+            let on_shows = || {
+                let engine = Engine::new();
+                engine.keep_shows(ShowStore::new(&dir));
+                engine
+            };
+            let mut plan = Plan::new("t");
+            plan.push("Before", auto(SectionLoop::Once));
+            let [left, _, after] = [1, 2, 3].map(|n| plan.show((*item(n)).clone()));
+            let crashed = on_shows();
+            crashed.load_plan(plan);
+            crashed.start_show(None).unwrap();
+            crashed.next();
+            drop(crashed);
 
-        let resumed = || {
-            let engine = on_shows();
-            let show = engine.unfinished_show().unwrap().unwrap();
-            engine.resume_show(show.id()).unwrap();
-            engine
-        };
-        let engine = resumed();
-        let mut op = showing();
-        let now = Instant::now();
-        let up_after_an_hour = |op: &mut Operator| {
-            [now, now + Duration::from_secs(3600)]
-                .map(|at| op.time_up(&engine, &engine.stage(), at))
-        };
-        assert_eq!(up_after_an_hour(&mut op), [false, false], "not picked up");
-        op.cue_step(&engine, left).unwrap();
-        assert_eq!(coming(&op, &engine), Some(left), "it isn't on air yet");
-        op.next(&engine).unwrap();
-        assert_eq!(on_air(&engine).as_deref(), Some("Song 1"), "where it was");
-        assert!(
-            engine.stage().preview.is_none(),
-            "picked up, so not to come"
-        );
-        assert_eq!(up_after_an_hour(&mut op), [false, true], "picked up");
-        engine.go_on_by_itself();
-        assert_eq!(coming(&op, &engine), Some(after), "never back to it");
+            let resumed = || {
+                let engine = on_shows();
+                let show = engine.unfinished_show().unwrap().unwrap();
+                engine.resume_show(show.id()).unwrap();
+                engine
+            };
+            let engine = resumed();
+            let mut op = showing();
+            let now = Instant::now();
+            let up_after_an_hour = |op: &mut Operator| {
+                [now, now + Duration::from_secs(3600)]
+                    .map(|at| op.time_up(&engine, &engine.stage(), at))
+            };
+            assert_eq!(up_after_an_hour(&mut op), [false, false], "not picked up");
+            op.cue_step(&engine, left).unwrap();
+            assert_eq!(coming(&op, &engine), Some(left), "it isn't on air yet");
+            ends_the_wait(&mut op, &engine);
+            assert_eq!(on_air(&engine).as_deref(), seen, "{way}: what is on");
+            assert!(engine.stage().preview.is_none(), "{way}: not to come");
+            assert_eq!(up_after_an_hour(&mut op), [false, true], "{way}: goes on");
+            engine.go_on_by_itself();
+            assert_eq!(coming(&op, &engine), Some(after), "{way}: not back");
 
-        op.play_now(&engine, item(9)).unwrap();
-        drop(engine);
-        let (engine, mut op) = (resumed(), showing());
-        let left = engine.current_step().unwrap().id;
-        op.cue_step(&engine, left).unwrap();
-        assert_eq!(coming(&op, &engine), Some(left), "nor after a detour");
-        std::fs::remove_dir_all(&dir).unwrap();
+            op.play_now(&engine, item(9)).unwrap();
+            drop(engine);
+            let (engine, mut op) = (resumed(), showing());
+            let left = engine.current_step().unwrap().id;
+            op.cue_step(&engine, left).unwrap();
+            assert_eq!(coming(&op, &engine), Some(left), "nor after a detour");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
     }
 
     #[test]

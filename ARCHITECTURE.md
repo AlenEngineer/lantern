@@ -384,7 +384,10 @@ the engine is the only way to change its stage.
   learned about a scene.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
 
-Every operator method runs through one private function, `operate`. It
+Every operator method that can change what is on stage or the place in the
+plan runs through one private function, `operate`. `preview`, `preview_at`
+and `clear_preview` don't: the preview is neither on stage nor in the log,
+so a show that waits to be picked up still waits. `operate`
 takes the locks in order, notes what the stage held, runs the action, and
 records in the show what changed (`Run::derive`): a new scene on program is
 a `Took` (from the plan, a search or the history), an emptied stage
@@ -643,6 +646,9 @@ These are short ADRs. Add new ones at the end.
     `with_stage` used to hand out the whole `Showman`, which skipped the log.
     Now each control is an engine method, and `operate` records in the show
     whatever changed on stage. A new method can't forget to record.
+    `preview`, `preview_at` and `clear_preview` don't go through `operate`:
+    the preview is neither on stage nor in the log, so a show that waits to
+    be picked up still waits.
 11. **A service is a log, and its plan is a copy.** What happens during a
     service is appended to its `Show` as it happens, and the run is folded
     from that log, never kept beside it (except the undo of mid-service
