@@ -251,9 +251,9 @@ fn load_plan_into(
 
 /// Keeps what the running show without a plan grew as a plan titled
 /// `name`, in `file` (the plan open: one with no steps yet, or the one it
-/// was kept as before) or else in a new file in `dir`. The show goes on,
-/// and the plan is the one open. Returns its file.
-fn keep_show(engine: &Engine, dir: &Path, file: Option<PathBuf>, name: &str) -> Reply<PathBuf> {
+/// was kept as before) or else in a new file in `dir`, which `file` then
+/// is. The show goes on, and the plan is the one open.
+fn keep_show(engine: &Engine, dir: &Path, file: &mut Option<PathBuf>, name: &str) -> Reply {
     let grown = engine.show_copy().filter(|_| !engine.runs_a_plan());
     let (Some(id), Some(mut plan)) = (engine.show_id(), grown) else {
         return Err("no show without a plan is running".to_string());
@@ -264,19 +264,22 @@ fn keep_show(engine: &Engine, dir: &Path, file: Option<PathBuf>, name: &str) -> 
     let title = titled(name);
     plan.title = title.to_string();
     let path = match file {
-        Some(file) => file,
+        Some(file) => file.clone(),
         None => new_plan_file(dir, title)?,
     };
     plan.save(&path).map_err(|err| err.to_string())?;
     let title = plan.title.clone();
+    // Both before the log, which can fail: kept again, it is this file, and
+    // the plan open is the one in it, so no other is ever saved over it.
+    engine.load_plan(plan);
+    *file = Some(path.clone());
     engine
         .apply_command(PlanCommand::SetTitle { title })
         .map_err(|err| err.to_string())?;
     engine
-        .answer_show(&id, Answer::Kept(path.clone()))
-        .map_err(|err| err.to_string())?;
-    engine.load_plan(plan);
-    Ok(path)
+        .answer_show(&id, Answer::Kept(path))
+        .map(drop)
+        .map_err(|err| err.to_string())
 }
 
 /// `name` as a plan's title.
@@ -1351,7 +1354,7 @@ impl AppState {
         let undone = match mode {
             Mode::Plan => {
                 drop(op);
-                let undone = self.engine.undo();
+                let undone = self.engine.undo().map_err(|err| err.to_string())?;
                 self.save_plan();
                 undone
             }
@@ -1370,10 +1373,8 @@ impl AppState {
     /// Keeps what the running show without a plan grew as a plan titled
     /// `name` ([`keep_show`]); the show goes on.
     pub fn keep_show_as_plan(&self, name: &str) -> Reply {
-        let file = lock(&self.operator).plan_file.clone();
-        let kept = keep_show(&self.engine, &self.dirs.plans(), file, name)?;
-        lock(&self.operator).plan_file = Some(kept);
-        Ok(())
+        let file = &mut lock(&self.operator).plan_file;
+        keep_show(&self.engine, &self.dirs.plans(), file, name)
     }
 
     pub fn go_frame(&self, frame: usize) -> Reply {
@@ -1438,10 +1439,7 @@ impl AppState {
 
     /// Edits the plan as prepared, refused while a service runs.
     fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> Reply<R> {
-        let made = self.engine.edit_plan(f);
-        if let Some(why) = self.engine.refused_edit() {
-            return Err(why.to_string());
-        }
+        let made = self.engine.edit_plan(f).map_err(|err| err.to_string())?;
         self.save_plan();
         Ok(made)
     }
@@ -1707,16 +1705,14 @@ impl AppState {
         let id = match target {
             LookTarget::Plan => {
                 let usual = lock(&self.setup).loaded.config.stage.clone();
-                let made = self.engine.edit_plan_as(Edit::new("Change look"), |plan| {
+                let edit = Edit::new("Change look");
+                let made = self.engine.edit_plan_as(edit, |plan| {
                     let mut look = plan.look.clone().unwrap_or_else(|| usual.clone());
                     patch_plan_look(&mut look, &usual, patch, &image)?;
                     plan.look = (look != usual).then_some(look);
                     Ok::<_, String>(())
                 });
-                if let Some(why) = self.engine.refused_edit() {
-                    return Err(why.to_string());
-                }
-                made?;
+                made.map_err(|err| err.to_string())??;
                 self.save_plan();
                 return Ok(());
             }
@@ -2298,9 +2294,11 @@ impl AppState {
             }
             C::Show { id } => self.play_now(&id),
             C::LineUp { id } => self.cue_resource(&id),
-            C::Add { id } => self.resolve(&id).map(|r| {
-                engine.add_resource(None, &r);
+            C::Add { id } => self.resolve(&id).and_then(|r| {
+                let made = engine.add_resource(None, &r);
+                made.map_err(|err| err.to_string())?;
                 self.save_plan();
+                Ok(())
             }),
         };
         if let Err(err) = done {
@@ -2855,14 +2853,16 @@ mod tests {
     fn a_show_kept_as_a_plan_goes_on_and_kept_again_is_the_same_file() {
         let dir = std::env::temp_dir().join(format!("lantern-keep-{}", std::process::id()));
         let engine = Engine::new();
-        let keep = |file| keep_show(&engine, &dir, file, "Vigil");
-        assert!(keep(None).is_err(), "no show runs");
+        let keep = |file: &mut _| keep_show(&engine, &dir, file, "Vigil");
+        let mut kept = None;
+        assert!(keep(&mut kept).is_err(), "no show runs");
         engine.start_show_without_plan().unwrap();
-        assert!(keep(None).is_err(), "nothing shown yet");
+        assert!(keep(&mut kept).is_err(), "nothing shown yet");
         let show = engine.show_id();
         engine.show_now(item(1));
         engine.show_now(item(2));
-        let file = keep(None).unwrap();
+        keep(&mut kept).unwrap();
+        let file = kept.clone().unwrap();
         let steps = || Plan::load(&file).unwrap().steps().len();
         assert_eq!(steps(), 2);
         assert_eq!(engine.show_id(), show, "the same show");
@@ -2870,7 +2870,8 @@ mod tests {
         assert_eq!(unkept(&engine, None), None);
         engine.show_now(item(3));
         assert!(unkept(&engine, None).is_some_and(|said| said.contains("since it was kept")));
-        assert_eq!(keep(Some(file.clone())).as_ref(), Ok(&file));
+        keep(&mut kept).unwrap();
+        assert_eq!(kept.as_ref(), Some(&file));
         assert_eq!(steps(), 3);
         engine.end_show();
         assert_eq!(
@@ -2878,7 +2879,29 @@ mod tests {
             ("Vigil".to_string(), 3)
         );
         engine.start_show(None).unwrap();
-        assert!(keep(None).is_err(), "it runs a plan");
+        assert!(keep(&mut kept).is_err(), "it runs a plan");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The log can't hold a path that isn't Unicode, so its answer fails
+    /// after the file is written.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_show_kept_whose_log_refuses_it_is_kept_again_in_the_same_file() {
+        use std::os::unix::ffi::OsStringExt;
+        let name = format!("lantern-keep-{}-", std::process::id()).into_bytes();
+        let name = std::ffi::OsString::from_vec([name, vec![0xff]].concat());
+        let dir = std::env::temp_dir().join(name);
+        let engine = Engine::new();
+        engine.start_show_without_plan().unwrap();
+        engine.show_now(item(1));
+        let mut kept = None;
+        for _ in 0..2 {
+            assert!(keep_show(&engine, &dir, &mut kept, "Vigil").is_err());
+            assert_eq!(kept, Some(dir.join("vigil.json")));
+        }
+        let open = engine.read_prepared(Plan::clone);
+        assert_eq!(open, Plan::load(dir.join("vigil.json")).unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

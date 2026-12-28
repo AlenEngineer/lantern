@@ -518,6 +518,10 @@ pub enum Refused {
     /// [`Recording::edit`], which works out the plan they make.
     #[error("an edit is recorded with `edit`, which works out its plan")]
     EditByHand,
+    /// A change no [`PlanCommand`] makes, such as the plan's look: the
+    /// service's copy changes only by one, so that its log can name it.
+    #[error("that can't change while the service runs")]
+    NoCommand,
     /// It can't be written to the show's file, as a time before 1970
     /// can't.
     #[error("it can't be written: {0}")]

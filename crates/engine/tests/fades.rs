@@ -97,7 +97,7 @@ fn pressed_again_while_it_fades_it_goes_on_at_once() {
         "the stage's word comes too late to move the plan again"
     );
     assert_eq!(current(&engine), Some(picture));
-    engine.edit_plan(|plan| fading(plan, song, 0, 0));
+    engine.edit_plan(|plan| fading(plan, song, 0, 0)).unwrap();
     engine.go_to(song).unwrap();
     assert_eq!(
         engine.next(),

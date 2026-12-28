@@ -120,12 +120,13 @@ fn a_text_whose_words_change_while_on_is_off_the_plan_until_shown_again() {
     assert_eq!(off_plan(&engine), None);
     // A typo fixed while it's on: the same text, its id kept, but what is
     // on stage is the words before.
-    engine.edit_plan(|plan| {
+    let made = engine.edit_plan(|plan| {
         let Action::Show { resource } = &mut plan.get_mut(welcome).unwrap().action else {
             panic!("it shows the text");
         };
         resource.location = Location::Inline("¡Bienvenidos!".into());
     });
+    made.unwrap();
     assert_eq!(off_plan(&engine), Some(welcome));
     engine.back_to_plan();
     assert_eq!(off_plan(&engine), None);
@@ -263,14 +264,17 @@ fn what_is_on_follows_its_steps_layout_as_the_plan_is_edited() {
     engine.next();
     let scene = engine.stage().program.unwrap().id;
 
-    engine.edit_plan(|plan| {
+    let made = engine.edit_plan(|plan| {
         plan.get_mut(verse).unwrap().layout = Layout::LowerThird(band.clone());
     });
+    made.unwrap();
     let program = engine.stage().program.unwrap();
     assert_eq!(program.layout, Layout::LowerThird(band));
     assert_eq!(program.id, scene, "it isn't shown again");
 
-    engine.edit_plan(|plan| plan.get_mut(verse).unwrap().layout = Layout::One);
+    engine
+        .edit_plan(|plan| plan.get_mut(verse).unwrap().layout = Layout::One)
+        .unwrap();
     assert_eq!(engine.stage().program.unwrap().layout, Layout::One);
 }
 
@@ -372,7 +376,9 @@ fn the_look_follows_the_plan_and_the_default_as_they_are_edited() {
     engine.set_default_look(usual.clone());
     assert_eq!(engine.stage().look, usual);
 
-    engine.edit_plan(|plan| plan.get_mut(hymn).unwrap().look = Some(background("#800000")));
+    engine
+        .edit_plan(|plan| plan.get_mut(hymn).unwrap().look = Some(background("#800000")))
+        .unwrap();
     let look = engine.stage().look;
     assert_eq!(
         (look.background, look.text),
@@ -380,7 +386,9 @@ fn the_look_follows_the_plan_and_the_default_as_they_are_edited() {
     );
 
     // A plan's own look replaces the default; the step still changes it.
-    engine.edit_plan(|plan| plan.look = Some(Look::default()));
+    engine
+        .edit_plan(|plan| plan.look = Some(Look::default()))
+        .unwrap();
     let look = engine.stage().look;
     assert_eq!(
         (look.background, look.text),
@@ -408,7 +416,9 @@ fn what_is_on_keeps_its_look_when_another_plan_is_opened() {
     assert_eq!(engine.stage().look, red, "the audience is looking at it");
 
     // Nor does editing the new plan change what is still on.
-    engine.edit_plan(|plan| plan.get_mut(psalm).unwrap().look = Some(background("#808000")));
+    engine
+        .edit_plan(|plan| plan.get_mut(psalm).unwrap().look = Some(background("#808000")))
+        .unwrap();
     assert!(engine.next_frame());
     assert_eq!(engine.stage().look, red);
 

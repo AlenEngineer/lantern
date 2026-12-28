@@ -134,6 +134,9 @@ Gone with the old app:
 
 ### Fixed
 
+- A plan edit a running show can't take now says why, instead of being dropped
+  silently or leaving an undo that does nothing; keeping a show again after its
+  log failed writes the same file, not a second one.
 - Opening or creating a plan during a no-plan show now ends the old show so the
   opened plan plays and "Keep as a plan" saves its steps to disk.
 - The phone remote now displays 1-based slide numbers and binds loopback only
