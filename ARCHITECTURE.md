@@ -369,11 +369,11 @@ the engine is the only way to change its stage.
   `toggle_playback` and `seek` are the other operator controls.
 - `on_detour()` is the only answer to whether the show is off the plan,
   and it is no while a show waits to be picked up. The dashboard's
-  `show_state` lays one exception over it: something taken from the queue
-  reads on air. `off_plan`, the half that looks at the stage, is private to
-  the engine **(check)**: Rust's visibility. `show_id()` and
-  `return_point()` stay public, so review sees to it that no reader works
-  the answer out from them again.
+  `show_state` lays two exceptions over it: under the cover it reads
+  covered, and something taken from the queue reads on air. `off_plan`,
+  the half that looks at the stage, is private to the engine **(check)**:
+  Rust's visibility. `show_id()` and `return_point()` stay public, so
+  review sees to it that no reader works the answer out from them again.
 - The stage's look and the layout of what is seen follow the plan: the
   look is the current step's (`Plan::look_at` over `set_default_look`),
   and the layout is the current step's while the stage shows what that
