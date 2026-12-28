@@ -410,9 +410,14 @@ impl Engine {
     /// Whether the show is off the plan: the stage shows something that
     /// isn't the current step, or, in a service, a way back to the plan is
     /// held ([`return_point`](Self::return_point)), even where what was
-    /// shown on the fly is what the step shows.
+    /// shown on the fly is what the step shows. Never while a service waits
+    /// to be picked up ([`waits_to_pick_up`](Self::waits_to_pick_up)): that
+    /// comes first, and puts the detour back.
     pub fn on_detour(&self) -> bool {
         let run = lock(&self.run);
+        if run.held {
+            return false;
+        }
         (run.in_service() && run.show().return_point().is_some()) || self.off_plan(&run)
     }
 

@@ -300,11 +300,12 @@ fn new_plan_file(dir: &Path, title: &str) -> Reply<PathBuf> {
         .unwrap_or_else(|| dir.join("untitled.json")))
 }
 
-/// The step on air as the plan has it: none on a detour.
+/// The step on air as the plan has it: none on a detour, or while a show
+/// waits to be picked up.
 fn live_step(engine: &Engine) -> Option<StepId> {
     engine
         .current_step()
-        .filter(|_| !engine.on_detour())
+        .filter(|_| !engine.on_detour() && !engine.waits_to_pick_up())
         .map(|step| step.id)
 }
 
@@ -2985,9 +2986,13 @@ mod tests {
         crashed.next();
         drop(crashed);
 
-        let engine = on_shows();
-        let show = engine.unfinished_show().unwrap().unwrap();
-        engine.resume_show(show.id()).unwrap();
+        let resumed = || {
+            let engine = on_shows();
+            let show = engine.unfinished_show().unwrap().unwrap();
+            engine.resume_show(show.id()).unwrap();
+            engine
+        };
+        let engine = resumed();
         let mut op = showing();
         let now = Instant::now();
         let up_after_an_hour = |op: &mut Operator| {
@@ -2998,6 +3003,13 @@ mod tests {
         op.next(&engine).unwrap();
         assert_eq!(on_air(&engine).as_deref(), Some("Song 1"), "where it was");
         assert_eq!(up_after_an_hour(&mut op), [false, true], "picked up");
+
+        op.play_now(&engine, item(9)).unwrap();
+        drop(engine);
+        let (engine, mut op) = (resumed(), showing());
+        let left = engine.current_step().unwrap().id;
+        op.cue_step(&engine, left).unwrap();
+        assert_eq!(coming(&op, &engine), Some(left), "it isn't on air yet");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

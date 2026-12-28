@@ -138,8 +138,8 @@ Gone with the old app:
   opened plan plays and "Keep as a plan" saves its steps to disk.
 - The phone remote now displays 1-based slide numbers and binds loopback only
   during isolated runs; remote restarts no longer stall the stage.
-- The phone remote shows **Back to the plan** when what the current step shows is
-  played now, off the plan, as the dashboard does.
+- The phone remote shows **Back to the plan** whenever something is played now
+  off the plan, as the dashboard does.
 - A PDF or presentation turns its pages on the projector without black between
   them.
 - The projector never shows the mouse pointer.
