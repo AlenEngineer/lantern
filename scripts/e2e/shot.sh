@@ -10,30 +10,14 @@ set -euo pipefail
 name=$1
 app=$PPID
 
-# Every window as one JSON object a line, the same shape on either
-# compositor: {class, title, pid, id, output, fullscreen, at: [x, y], size: [w, h]}.
-if [[ ${E2E_COMPOSITOR:-hyprland} == sway ]]; then
-    windows() {
-        swaymsg -t get_tree | jq -c '.nodes[] | select(.type == "output") | .name as $output
-            | .. | objects | select(.pid? and (.type == "con" or .type == "floating_con"))
-            | {class: (.app_id // .window_properties.class), title: .name, pid, id, output: $output,
-               fullscreen: (.fullscreen_mode != 0), at: [.rect.x, .rect.y], size: [.rect.width, .rect.height]}'
-    }
-    move_to() { swaymsg "[con_id=$1] move container to output $2, focus" >/dev/null; }
-else
-    windows() {
-        local names
-        names=$(hyprctl monitors -j | jq -c 'map({key: (.id | tostring), value: .name}) | from_entries')
-        hyprctl clients -j | jq -c --argjson names "$names" '.[]
-            | {class, title, pid, id: .address, output: $names[.monitor | tostring],
-               fullscreen: (.fullscreen != 0), at, size}'
-    }
-    move_to() {
-        local workspace
-        workspace=$(hyprctl monitors -j | jq --arg name "$2" '.[] | select(.name == $name) | .activeWorkspace.id')
-        hyprctl dispatch "hl.dsp.window.move({ workspace = $workspace, window = \"address:$1\" })" >/dev/null
-    }
-fi
+# Every window as one JSON object a line: {class, title, pid, id, output, fullscreen, at: [x, y], size: [w, h]}.
+windows() {
+    swaymsg -t get_tree | jq -c '.nodes[] | select(.type == "output") | .name as $output
+        | .. | objects | select(.pid? and (.type == "con" or .type == "floating_con"))
+        | {class: (.app_id // .window_properties.class), title: .name, pid, id, output: $output,
+           fullscreen: (.fullscreen_mode != 0), at: [.rect.x, .rect.y], size: [.rect.width, .rect.height]}'
+}
+move_to() { swaymsg "[con_id=$1] move container to output $2, focus" >/dev/null; }
 
 client() {
     windows | jq -c --arg class "$1" --argjson pid "$app" 'select(.class == $class and .pid == $pid)' | head -n 1

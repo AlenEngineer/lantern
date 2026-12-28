@@ -20,16 +20,17 @@ impl Remote {
     /// Listens on `port` with the token kept in `data`, handing each
     /// command a phone sends to `act`. Under `scripts/isolated.sh`, which
     /// sets `ISOLATED_RUN`, a run stays off the network too: only this
-    /// machine reaches it.
+    /// machine reaches it, on any free port, so it never takes the one of a
+    /// Lantern in use.
     pub fn start(
         port: u16,
         data: &Path,
         act: impl Fn(Command) + Send + Sync + 'static,
     ) -> Result<Remote, String> {
         let token = token(&data.join("remote-token"));
-        let (reach, address) = match std::env::var_os("ISOLATED_RUN") {
-            Some(_) => (Reach::ThisMachine, None),
-            None => (Reach::Network, lan_address()),
+        let (port, reach, address) = match std::env::var_os("ISOLATED_RUN") {
+            Some(_) => (0, Reach::ThisMachine, None),
+            None => (port, Reach::Network, lan_address()),
         };
         let server = Server::start(port, reach, token.clone(), act)
             .map_err(|err| format!("the remote can't listen on port {port}: {err}"))?;

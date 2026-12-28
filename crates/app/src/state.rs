@@ -2009,6 +2009,7 @@ impl AppState {
             let stage = match self.app.get_webview_window("stage") {
                 Some(stage) => stage,
                 None => {
+                    log("stage: the window opens");
                     lock(&self.sent).stage.clear();
                     tauri::WebviewWindowBuilder::new(
                         &self.app,
