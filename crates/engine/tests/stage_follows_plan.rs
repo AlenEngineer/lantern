@@ -46,7 +46,8 @@ fn on_stage(engine: &Engine) -> Option<String> {
 }
 
 fn off_plan(engine: &Engine) -> Option<StepId> {
-    engine.off_plan().map(|step| step.id)
+    let step = engine.current_step().filter(|_| engine.on_detour())?;
+    Some(step.id)
 }
 
 #[test]

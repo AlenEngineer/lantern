@@ -300,17 +300,11 @@ fn new_plan_file(dir: &Path, title: &str) -> Reply<PathBuf> {
         .unwrap_or_else(|| dir.join("untitled.json")))
 }
 
-/// Whether the stage is off the plan: something shown on the fly, or a
-/// way back to the plan held.
-fn detour(engine: &Engine) -> bool {
-    engine.off_plan().is_some() || engine.show_id().is_some() && engine.return_point().is_some()
-}
-
 /// The step on air as the plan has it: none on a detour.
 fn live_step(engine: &Engine) -> Option<StepId> {
     engine
         .current_step()
-        .filter(|_| !detour(engine))
+        .filter(|_| !engine.on_detour())
         .map(|step| step.id)
 }
 
@@ -340,7 +334,7 @@ impl Operator {
             ShowState::CrashPickup
         } else if self.cover.hides(self.quick.cover_scope, stage.blackout) {
             ShowState::Covered
-        } else if !queued_on && detour(engine) {
+        } else if !queued_on && engine.on_detour() {
             ShowState::Detour
         } else if stage.program.is_some() {
             ShowState::OnAir
@@ -563,7 +557,7 @@ impl Operator {
             || stage.fading_out.is_some()
             || stage.program.as_ref().is_some_and(timed)
             || !engine.goes_on()
-            || detour(engine);
+            || engine.on_detour();
         let step = engine.current_step().filter(|step| {
             !waits
                 && matches!(step.action, Action::Show { .. } | Action::Blank)
@@ -1033,11 +1027,11 @@ impl AppState {
                 .and_then(|path| media::cached_pages(&self.dirs.cache, path))
         };
         let current = engine.current_step();
-        let off_plan = engine.off_plan().is_some();
+        let on_detour = engine.on_detour();
         let scene = |scene: &Scene| {
             let of_step = current
                 .as_ref()
-                .filter(|step| !off_plan && step.shows(&scene.resource))
+                .filter(|step| !on_detour && step.shows(&scene.resource))
                 .map(|step| step.id);
             let queued = op.queued_scene == Some(scene.id);
             snapshot::scene(scene, of_step, queued, &pages)
@@ -1127,7 +1121,7 @@ impl AppState {
                 title: step.label,
             }),
             blackout: payload.covered,
-            off_plan,
+            off_plan: on_detour,
             bangs: engine
                 .searcher()
                 .bangs()

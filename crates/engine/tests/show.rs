@@ -226,6 +226,21 @@ fn back_to_the_plan_from_a_cleared_stage_comes_back_cleared() {
     assert_eq!(current(&engine), Some(welcome));
 }
 
+#[test]
+fn playing_now_what_the_step_already_shows_is_a_detour_until_back_to_the_plan() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    plan.show(image("Welcome"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    assert!(!engine.on_detour());
+    engine.show_now(Arc::new(image("Welcome")));
+    assert!(engine.on_detour());
+    engine.back_to_plan();
+    assert!(!engine.on_detour());
+}
+
 // ----- 2c: undo a take --------------------------------------------------
 
 #[test]

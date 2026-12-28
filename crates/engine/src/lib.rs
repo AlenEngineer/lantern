@@ -407,30 +407,41 @@ impl Engine {
         lock(&self.run).current().cloned()
     }
 
-    /// The plan's current step, while the stage shows something that
-    /// isn't it: a result shown on the fly in the middle of the plan. A
+    /// Whether the show is off the plan: the stage shows something that
+    /// isn't the current step, or, in a service, a way back to the plan is
+    /// held ([`return_point`](Self::return_point)), even where what was
+    /// shown on the fly is what the step shows.
+    pub fn on_detour(&self) -> bool {
+        let run = lock(&self.run);
+        (run.in_service() && run.show().return_point().is_some()) || self.off_plan(&run)
+    }
+
+    /// Whether the stage shows something that isn't the current step of
+    /// `run`: a result shown on the fly in the middle of the plan. A
     /// step that blanks the stage is off as long as anything is on. A
     /// live slot or a note has nothing of its own on stage, so it's never
     /// off. Under a sound, what counts is the picture it plays over,
     /// unless the sound is the step's own: a planned sound is on the plan
     /// over whatever picture it found on, an earlier step's or one shown
     /// on the fly.
-    pub fn off_plan(&self) -> Option<Step> {
-        let run = lock(&self.run);
-        let step = run.current()?;
+    fn off_plan(&self, run: &Run) -> bool {
+        let Some(step) = run.current() else {
+            return false;
+        };
         let stage = lock(&self.stage);
         let state = stage.state();
-        let seen = state.picture().or(state.program.as_ref())?;
+        let Some(seen) = state.picture().or(state.program.as_ref()) else {
+            return false;
+        };
         let own = state
             .program
             .as_ref()
             .is_some_and(|program| of_step(step, program));
-        let off = match &step.action {
+        match &step.action {
             Action::Show { .. } => !own && !step.shows(&seen.resource),
             Action::Blank => true,
             Action::Live { .. } | Action::Note | Action::Section { .. } => false,
-        };
-        off.then(|| step.clone())
+        }
     }
 
     /// Whether the current step goes on by itself when done

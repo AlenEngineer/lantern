@@ -367,8 +367,8 @@ the engine is the only way to change its stage.
 - `clear`, `clear_preview`, `set_blackout`, `toggle_blackout`,
   `goto_frame`, `next_frame`, `prev_frame`, `play`, `pause`,
   `toggle_playback` and `seek` are the other operator controls.
-- `off_plan()` is the current step while the stage shows something that
-  isn't it.
+- `on_detour()` is the only answer to whether the show is off the plan;
+  `off_plan` is private to the engine **(check)**: Rust's visibility.
 - The stage's look and the layout of what is seen follow the plan: the
   look is the current step's (`Plan::look_at` over `set_default_look`),
   and the layout is the current step's while the stage shows what that
