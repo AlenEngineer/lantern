@@ -125,8 +125,10 @@ jobs:
       - run: scripts/antigravity-agents.sh --check
       - run: shellcheck scripts/*.sh
 
-  # Only desktop.rs reaches the desktop, and scripts/isolated.sh keeps a run
-  # off it. It puts its null sink in a sound server, which a runner lacks.
+  # Lantern's own code calls the session bus, hyprctl and a shell only through
+  # desktop.rs. Its libraries open the bus and the display themselves, so
+  # scripts/isolated.sh closes both in a run's environment. It puts its null
+  # sink in a sound server, which a runner lacks.
   isolation:
     name: isolated runs stay off the desktop
     runs-on: ubuntu-latest

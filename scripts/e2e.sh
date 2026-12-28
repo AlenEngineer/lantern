@@ -32,7 +32,8 @@ if [[ $# -ne 2 ]]; then
     echo "usage: $0 <script> <outdir>" >&2
     exit 2
 fi
-if [[ -z ${ISOLATED_RUN:-} || -z ${SWAYSOCK:-} ]]; then
+# ISOLATED_COMMAND, which a shell that only sourced the run's env.sh lacks.
+if [[ -z ${ISOLATED_COMMAND:-} || -z ${SWAYSOCK:-} ]]; then
     echo "$0 runs only inside scripts/isolated.sh --display headless; its header says how" >&2
     exit 1
 fi
@@ -61,10 +62,11 @@ else
     data=$out/data
     rm -rf "$data"
 fi
-# The dashboard gets a laptop-sized 1280x720 logical screen. A bigger
+# isolated.sh gives the dashboard a laptop-sized logical screen. A bigger
 # E2E_DASHBOARD_SCALE makes it smaller, to check narrow layouts.
-scale=${E2E_DASHBOARD_SCALE:-1.5}
-swaymsg "output HEADLESS-2 scale $scale" >/dev/null
+if [[ -n ${E2E_DASHBOARD_SCALE:-} ]]; then
+    swaymsg "output HEADLESS-2 scale $E2E_DASHBOARD_SCALE" >/dev/null
+fi
 export E2E_OUT=$out E2E_STAGE_OUTPUT=HEADLESS-1 E2E_DASHBOARD_OUTPUT=HEADLESS-2
 app=
 mouse=

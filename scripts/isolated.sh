@@ -38,9 +38,10 @@
 #
 # After the command, the proof, which fails the run when it doesn't hold:
 #
-# - your ~/.config/lantern, ~/.local/share/lantern and ~/.cache/lantern list
-#   the same files, sizes and mtimes as before. A Lantern of yours running
-#   meanwhile, or anything else writing there, changes them too.
+# - your ~/.config/lantern, ~/.local/share/lantern, ~/.cache/lantern and the
+#   webview's ~/.local/share/org.lantern.app list the same files, sizes and
+#   mtimes as before. A Lantern of yours running meanwhile, or anything else
+#   writing there, changes them too.
 # - no app.log in the run folder says the app reached a session bus. The app
 #   logs the outcome once, the first time it asks (`desktop: no session bus`
 #   or `desktop: on a session bus`): when the projector is first in use,
@@ -130,9 +131,11 @@ if ! env --default-signal=INT,QUIT true 2>/dev/null; then
 fi
 
 cache=${XDG_CACHE_HOME:-$HOME/.cache}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+# The webview's data folder: the identifier in crates/app/tauri.conf.json.
+webview=org.lantern.app
 # Your own Lantern folders: where the app writes when nothing stops it.
-mine=("${XDG_CONFIG_HOME:-$HOME/.config}/lantern" "${XDG_DATA_HOME:-$HOME/.local/share}/lantern"
-    "$cache/lantern")
+mine=("${XDG_CONFIG_HOME:-$HOME/.config}/lantern" "$data/lantern" "$data/$webview" "$cache/lantern")
 
 # Every file and folder in yours, with its size and mtime.
 listing() {
@@ -204,7 +207,8 @@ isolated=(HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.loc
     DBUS_SESSION_BUS_ADDRESS="unix:path=$run/no-bus" ISOLATED_RUN="$run"
     PULSE_SERVER="$server" PULSE_SINK="$sink")
 yours=(PATH USER LOGNAME SHELL TERM TZ LANG LC_ALL LANTERN_CONFIG
-    RUST_LOG RUST_BACKTRACE RUSTFLAGS RUSTUP_TOOLCHAIN CARGO_TARGET_DIR CARGO_TERM_COLOR)
+    RUST_LOG RUST_BACKTRACE RUSTFLAGS RUSTUP_TOOLCHAIN RUSTC_WRAPPER
+    CARGO_TARGET_DIR CARGO_BUILD_JOBS CARGO_TERM_COLOR)
 for name in "${yours[@]}"; do
     if [[ -n ${!name+set} ]]; then isolated+=("$name=${!name}"); fi
 done
@@ -352,8 +356,8 @@ while IFS= read -r -d '' log; do
     fi
 done < <(find "$run" -name app.log -print0)
 if ((logs == 0)); then
-    # The webview makes a folder of the app's identifier as the app starts.
-    if [[ $display == headless || -n $(find "$run" -name org.lantern.app -print -quit) ]]; then
+    # The webview makes its folder as the app starts.
+    if [[ $display == headless || -n $(find "$run" -name "$webview" -print -quit) ]]; then
         echo "isolated: PROOF FAILED: no app.log in the run folder, so nothing says what the bus" \
             "answered; start the app with 2>\"\$ISOLATED_RUN/app.log\"" >&2
         held=

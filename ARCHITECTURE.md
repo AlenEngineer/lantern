@@ -516,9 +516,10 @@ it holds the policy the engine leaves out.
   unseen over the old one and fades in once its picture has loaded. The
   dashboard's monitors draw with the same components, scaled down, silent
   and reporting nothing.
-- The app reaches the bus, the compositor and shell hooks only through
-  `desktop.rs`; an isolated run gets only what `isolated.sh` allow-lists
-  **(check)**: CI grep and isolation smoke test (`scripts/test-isolated.sh`).
+- Lantern's own code calls the session bus, `hyprctl` and a shell only
+  through `desktop.rs` **(check)**. Its libraries (tao, the webview) open the
+  bus and the display themselves, so an isolated run closes both in its
+  environment, which `isolated.sh` allow-lists **(check)**.
 - **PDFs and decks** are turned into one picture a page by `pdftoppm`, after
   LibreOffice for anything that isn't a PDF, on a thread of its own and kept
   in the cache. The app counts the pages for the engine once they are made.
