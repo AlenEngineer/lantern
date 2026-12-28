@@ -87,6 +87,9 @@ closes; an alert banner clears when the show ends.
 | Ctrl+, | settings |
 | Esc | close what is open on top; with nothing open, during a detour, back to the plan |
 
+In Show, a key held down counts once. PgDn and PgUp work while you search or type a
+name too; only an open dialog (Settings, your saved plans) stops them.
+
 In the search:
 
 | Key | Does |
@@ -124,6 +127,10 @@ What happens in a show never changes the plan's file. If the show has
 something no plan has (what was shown with no plan, for one), Lantern says
 so as it ends and names the show's log, where all of it is kept. It doesn't
 ask whether to keep it.
+
+A plan's file changed or removed outside Lantern while the plan is open is
+left as it is: the next edit is saved in a copy beside it (`sunday-2.json`),
+which is then the plan open, and Lantern says so.
 
 While a show of a plan runs, that plan can't be edited and no other plan can
 be opened: end the show first.
@@ -369,6 +376,8 @@ remote's port, the service hooks, the colours file, and what Enter does in
 the search. **Save** writes the file and applies it at once: the folders and
 Bibles are reindexed and the colours reload, no restart. It rewrites the
 file, so comments in it are not kept. The rest is set in the file itself.
+A file Lantern couldn't read, or one changed outside it since it started, is
+never written over: Save says so, and a restart reads the file again.
 
 The media folders are watched: a file added, removed or renamed shows up in
 search about a second later, without a reindex. A folder that isn't there
@@ -427,7 +436,8 @@ menu), fullscreen.
 
 - **On Hyprland**, `stage_output` in `config.toml` names the screen it goes
   to, as `hyprctl monitors` does (`HDMI-A-1`). Without it, or with that
-  screen unplugged, it opens where Hyprland puts it.
+  screen unplugged, it opens where Hyprland puts it. With the stage on another
+  screen than the dashboard, the keyboard stays with the dashboard.
 - **Elsewhere**, move the window to the projector yourself, by your desktop's
   own keys. Its title is "Lantern stage"; the dashboard's is "Lantern".
 

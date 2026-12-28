@@ -12,7 +12,9 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
-  # The Svelte 5 frontend: type-check and production bundle.
+  # The Svelte 5 frontend: type-check, production bundle and the key tests.
+  # keys.ts alone listens for keys on the window or asks whether the
+  # operator is typing (ARCHITECTURE.md, "The desktop app").
   ui:
     name: ui (Svelte check & build)
     runs-on: ubuntu-latest
@@ -22,6 +24,13 @@ jobs:
       - run: bun install --cwd ui --frozen-lockfile
       - run: bun run --cwd ui check
       - run: bun run --cwd ui build
+      - run: bun test --cwd ui
+      - name: one owner for the keyboard
+        run: |
+          if grep -rPzo --exclude='keys.*' '(?s)<svelte:(window|document|body)\b[^<]*?\bon:?key\w+|\b(window|document|body)\.(addEventListener\(\s*.key|onkey)\w*|\b(isT|t)yping\(' ui/src | tr '\0' '\n' | grep .; then
+            echo "::error::only ui/src/dashboard/keys.ts may do this"
+            exit 1
+          fi
 
   # The whole workspace, app included.
   linux:

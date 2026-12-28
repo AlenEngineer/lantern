@@ -89,7 +89,7 @@ pub fn end_show(state: State<'_, AppState>) -> Reply<Option<String>> {
 }
 
 #[tauri::command]
-pub fn keep_show_as_plan(state: State<'_, AppState>, name: String) -> Reply {
+pub fn keep_show_as_plan(state: State<'_, AppState>, name: String) -> Reply<Option<String>> {
     pushed(&state, state.keep_show_as_plan(&name))
 }
 

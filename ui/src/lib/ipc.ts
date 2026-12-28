@@ -53,8 +53,9 @@ export const ipc = {
   undo: () => invoke<void>('undo'),
   /** What of the show is in no plan, and where it is; null when all is. */
   endShow: () => invoke<string | null>('end_show'),
-  /** Keeps what a show without a plan has shown as a plan; the show goes on. */
-  keepShowAsPlan: (name: string) => invoke<void>('keep_show_as_plan', { name }),
+  /** Keeps what a show without a plan has shown as a plan; the show goes on.
+   *  Says where when its file changed outside Lantern; else null. */
+  keepShowAsPlan: (name: string) => invoke<string | null>('keep_show_as_plan', { name }),
   goFrame: (frame: number) => invoke<void>('go_frame', { frame }),
   mediaControl: (control: MediaControl) => invoke<void>('media_control', { control }),
   reportMedia: (sceneId: number, report: MediaReport) =>

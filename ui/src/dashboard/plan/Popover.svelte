@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { layer } from '../keys';
 
   interface Props {
     open: boolean;
@@ -69,17 +70,9 @@
     window.addEventListener('pointerdown', outside, true);
     return () => window.removeEventListener('pointerdown', outside, true);
   });
-
-  function keydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || !open) return;
-    e.stopPropagation();
-    e.preventDefault();
-    onclose();
-  }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="anchor" bind:this={root} onkeydown={keydown}>
+<div class="anchor" bind:this={root}>
   {@render button()}
   {#if open}
     <div
@@ -87,6 +80,7 @@
       role="dialog"
       aria-label={label}
       bind:this={pop}
+      use:layer={{ kind: 'popup', close: onclose }}
       style:width="{width}px"
       style:max-width="calc(100vw - {2 * EDGE}px)"
       style:left="{pos.left}px"

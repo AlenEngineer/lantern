@@ -134,6 +134,9 @@ Gone with the old app:
 
 ### Fixed
 
+- Autosave no longer overwrites a plan file changed outside Lantern (your plan
+  goes on in a copy beside it), and saving the settings no longer overwrites a
+  `config.toml` that can't be read or was edited outside Lantern.
 - A plan edit a running show can't take now says why, instead of being dropped
   silently or leaving an undo that does nothing; keeping a show again after its
   log failed writes the same file, not a second one.
@@ -148,6 +151,10 @@ Gone with the old app:
 - A PDF or presentation turns its pages on the projector without black between
   them.
 - The projector never shows the mouse pointer.
+- Holding Space or PgDn no longer races through the plan, Esc closes a popover
+  before it ends a detour, and a dialog takes the keyboard as it opens.
+- On Hyprland, the keyboard stays with the dashboard when the stage opens on
+  another screen.
 - Closing the stage while it is on air takes a second press.
 - A picture or page that doesn't fill the screen has plain bars beside it, not
   strips of the stage's image.
