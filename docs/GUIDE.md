@@ -187,7 +187,8 @@ while on air) is what the audience sees. Under them, the slides or pages of
 what is on, to click; then Cover, Overlays, undo and **TAKE**.
 
 - **TAKE** puts on what the preview shows: a step you clicked, else the front
-  of the queue, else the plan's next step.
+  of the queue, else the plan's next step. A step that goes on by itself also
+  takes the front of the queue first.
 - **Next** (PgDn, →, Space or a clicker) turns what is on to its next slide
   first, and takes once there is none left.
 - A video or a sound starts as it goes on. Pause it or jump in it on the

@@ -485,11 +485,9 @@ impl Operator {
                 self.queue.end_undo();
                 engine.take();
             }
-            Up::Queued(_) => {
-                if let Some(next) = self.queue.take() {
-                    engine.show_now_from(next, 0, TakenFrom::Search);
-                    self.queued_scene = engine.stage().program.map(|p| p.id);
-                }
+            Up::Queued(next) => {
+                engine.show_now_from(next, 0, TakenFrom::Search);
+                self.front_went_on(engine);
             }
             Up::Step(step) => {
                 self.queue.end_undo();
@@ -508,6 +506,28 @@ impl Operator {
         }
         self.uncover(engine);
         Ok(())
+    }
+
+    /// The front of the queue is on program now, and out of the queue.
+    fn front_went_on(&mut self, engine: &Engine) {
+        self.queue.take();
+        self.queued_scene = engine.stage().program.map(|p| p.id);
+    }
+
+    /// The step's time is up: the show goes on by itself, to the front of
+    /// the queue before the plan's next step. A pick waits for its Take.
+    fn go_on_by_itself(&mut self, engine: &Engine) {
+        if engine.go_on_by_itself(self.queue.front()) == Moved::Queued {
+            self.front_went_on(engine);
+        }
+    }
+
+    /// What the stage says of `scene`; where the step is over with it, as
+    /// [`go_on_by_itself`](Self::go_on_by_itself).
+    fn report(&mut self, engine: &Engine, scene: SceneId, report: lantern_engine::MediaReport) {
+        if engine.report_over(scene, report, self.queue.front()) == Some(Moved::Queued) {
+            self.front_went_on(engine);
+        }
     }
 
     /// Picks the step `id` to take next. Picking the one on air, or the
@@ -591,18 +611,14 @@ impl Operator {
 
     /// Whether the step on goes on by itself at `now`: what is seen for it
     /// has had its share of the step's length, its slides or pages sharing
-    /// it. Counted anew from each of them, and not under a cover, on a
-    /// detour, or while the stage plays or fades something to its own end,
-    /// or a show a crash cut short waits to be picked up. The last of them
-    /// gives the step's fade out its time, so a fade never adds any (#254).
+    /// it. Counted anew from each of them, and only while the engine says it
+    /// may ([`Engine::may_go_on`]) and the stage plays or fades nothing to
+    /// its own end. The last of them gives the step's fade out its time, so a fade never adds any (#254).
     fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
         let timed = |scene: &Scene| scene.timed().is_some();
-        let waits = engine.waits_to_pick_up()
-            || stage.blackout
+        let waits = !engine.may_go_on()
             || stage.fading_out.is_some()
-            || stage.program.as_ref().is_some_and(timed)
-            || !engine.goes_on()
-            || engine.on_detour();
+            || stage.program.as_ref().is_some_and(timed);
         let step = engine.current_step().filter(|step| {
             !waits
                 && matches!(step.action, Action::Show { .. } | Action::Blank)
@@ -1291,12 +1307,12 @@ impl AppState {
         if faded.is_some() || time_up || clock_moved || prev_sec.is_none() {
             op.last_tick_sec = Some(since);
         }
+        if time_up {
+            op.go_on_by_itself(&self.engine);
+        }
         drop(op);
         if let Some(id) = faded {
             self.engine.faded(id);
-        }
-        if time_up {
-            self.engine.go_on_by_itself();
         }
         if faded.is_some() || time_up || clock_moved {
             self.refresh();
@@ -1446,7 +1462,7 @@ impl AppState {
         // About the program, the bed or the track: the engine finds which.
         // One about a scene gone from the stage is ignored, as the stage may
         // send one in flight as the scene changes.
-        self.engine.report(id, report);
+        lock(&self.operator).report(&self.engine, id, report);
         Ok(())
     }
 
@@ -3102,7 +3118,7 @@ mod tests {
             assert!(!op.time_up(&engine, &engine.stage(), now));
             now += page;
             assert!(op.time_up(&engine, &engine.stage(), now));
-            engine.go_on_by_itself();
+            op.go_on_by_itself(&engine);
             engine.stage().program.unwrap().frame()
         });
         assert_eq!(turned, [1, 2, 0]);
@@ -3157,7 +3173,7 @@ mod tests {
             assert_eq!(on_air(&engine).as_deref(), seen, "{way}: what is on");
             assert!(engine.stage().preview.is_none(), "{way}: not to come");
             assert_eq!(up_after_an_hour(&mut op), [false, true], "{way}: goes on");
-            engine.go_on_by_itself();
+            op.go_on_by_itself(&engine);
             assert_eq!(coming(&op, &engine), Some(after), "{way}: not back");
 
             op.play_now(&engine, item(9)).unwrap();
@@ -3274,6 +3290,42 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_goes_on_by_itself_takes_the_queue_once_its_slides_are_through() {
+        for by_music in [false, true] {
+            let mut plan = Plan::new("t");
+            plan.push("Before", auto(SectionLoop::Once));
+            let words = if by_music { "one" } else { "one\n\ntwo" };
+            let hymn = plan.show(made("Hymn", Kind::Text, Location::Inline(words.into())));
+            plan.show((*item(1)).clone());
+            plan.get_mut(hymn).unwrap().sound = by_music.then(|| sound("song.mp3"));
+            let engine = Engine::new();
+            engine.load_plan(plan);
+            engine.start_show(None).unwrap();
+            let mut op = showing();
+            op.take(&engine).unwrap();
+            op.queue.add(item(8));
+            op.queue.add(item(9));
+
+            if by_music {
+                let (music, _) = engine.plays_apart().unwrap();
+                op.report(&engine, music, MediaReport::Ended);
+            } else {
+                op.go_on_by_itself(&engine);
+                assert_eq!(on_air(&engine).as_deref(), Some("Hymn"), "slide 2 first");
+                op.go_on_by_itself(&engine);
+            }
+            assert_eq!(on_air(&engine).as_deref(), Some("Song 8"));
+            assert_eq!(titles(&op.queue), ["Song 9"], "out of the queue, once");
+            let state = op.show_state(&engine, &engine.stage(), true);
+            assert_eq!(state, ShowState::OnAir, "as when Take puts it on");
+            assert_eq!(engine.current_step().map(|s| s.id), Some(hymn));
+            op.queue = Queue::default();
+            op.take(&engine).unwrap();
+            assert_eq!(on_air(&engine).as_deref(), Some("Song 1"), "not skipped");
+        }
+    }
+
+    #[test]
     fn a_fade_out_is_part_of_a_steps_own_time_and_counts_from_its_start() {
         let mut plan = Plan::new("t");
         plan.push("Before", auto(SectionLoop::Once));
@@ -3298,7 +3350,7 @@ mod tests {
                 engine.faded(id);
                 went.push((secs, "faded"));
             } else if op.time_up(&engine, &stage, at(secs)) {
-                engine.go_on_by_itself();
+                op.go_on_by_itself(&engine);
                 // As the refresh it brings does, before the next tick.
                 op.faded(&engine.stage(), at(secs));
                 went.push((secs, "time up"));

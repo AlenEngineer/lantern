@@ -359,11 +359,17 @@ the engine is the only way to change its stage.
   (`Show` → stage, `Blank` → clear, `Live`/`Note` → nothing). A step
   with a fade out that still has something on stage fades it out first.
   The renderer calls `faded(scene)` when it has, and the plan goes on.
-  `next()` again during the fade goes on at once. A step that goes on by
-  itself, its time up or its own sound or video ended, goes on with
-  `go_on_by_itself()`: the same, except that a document whose pages the
-  stage hasn't counted yet is one page, the one its time was given to,
-  so the plan never turns by itself to a page that may not be there.
+  `next()` again during the fade goes on at once.
+- A step goes on by itself, its time up or its own sound or video ended,
+  only through `go_on_by_itself` (guarded by `may_go_on`), which does
+  nothing while the stage is black, a show waits to be picked up, or the
+  show is on a detour **(check)**: `crates/engine/tests/show.rs`. `report`
+  runs the same guarded step under the locks it holds. It turns pages as
+  `next()` does, except that a document whose pages the stage hasn't
+  counted yet is one page, the one its time was given to, so the plan never
+  turns by itself to a page that may not be there. After the last page, the
+  front of the queue, which the app passes in, goes on ahead of the plan's
+  next step.
 - `preview` / `take` / `show_now` handle off-plan content.
 - `clear`, `clear_preview`, `set_blackout`, `toggle_blackout`,
   `goto_frame`, `next_frame`, `prev_frame`, `play`, `pause`,
@@ -386,7 +392,8 @@ the engine is the only way to change its stage.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
 
 Every operator method that can change what is on stage or the place in the
-plan runs through one private function, `operate`. `preview`, `preview_at`
+plan runs through one private function, `operate` (`operate_on` where the
+locks are held already). `preview`, `preview_at`
 and `clear_preview` don't: the preview is neither on stage nor in the log,
 so a show that waits to be picked up still waits. `operate`
 takes the locks in order, notes what the stage held, runs the action, and
