@@ -7,8 +7,8 @@ use std::thread;
 use std::time::Duration;
 
 use lantern_engine::{
-    Action, Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, PlanCommand, Playback,
-    Refused, Resource, ResourceId, Show, ShowStore, SourceId, Step, StepId, StepSound,
+    Action, Engine, Enter, Kind, Location, Look, MediaReport, Meets, Moved, Plan, PlanCommand,
+    Playback, Refused, Resource, ResourceId, Show, ShowStore, SourceId, Step, StepId, StepSound,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -164,65 +164,81 @@ fn going_to_a_page_while_black_lifts_the_black_onto_it() {
     assert_eq!(on(&engine), Some(("Sermon Notes".into(), 2)));
 }
 
+/// The show started again and cut short by a crash at its first step, then
+/// taken up in a new engine: it waits to be picked up.
+fn cut_short(engine: Engine) -> Engine {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    engine.keep_shows(store.clone());
+    engine.start_show(None).unwrap();
+    engine.next();
+    drop(engine);
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    let show = engine.unfinished_show().unwrap().unwrap();
+    engine.resume_show(show.id()).unwrap();
+    engine
+}
+
 #[test]
 fn a_step_goes_on_by_itself_only_while_nothing_holds_it() {
-    type Holds = fn(&Engine);
-    let cases: [(&str, Holds, bool); 4] = [
-        ("plain", |_| {}, true),
-        ("black", |engine| engine.set_blackout(true), false),
-        (
-            "detour",
-            |engine| engine.show_now(Arc::new(image("A verse"))),
-            false,
-        ),
-        ("not picked up", |_| {}, false),
-    ];
-    for (case, hold, goes) in cases {
-        for by in ["clock", "media end"] {
-            let dir = tempfile::tempdir().unwrap();
-            let on_shows = || {
-                let engine = Engine::new();
-                engine.keep_shows(ShowStore::new(dir.path().join("shows")));
-                engine
-            };
-            let mut engine = on_shows();
-            let mut plan = Plan::new("Sunday");
-            let welcome = plan.show(image("Welcome"));
-            let next = plan.show(image("Next"));
-            let step = plan.get_mut(welcome).unwrap();
-            step.goes_on = true;
-            step.sound = Some(StepSound::new(resource(
-                "Piano",
-                Kind::Audio,
-                Location::File("/piano.mp3".into()),
-            )));
-            engine.load_plan(plan);
-            engine.start_show(None).unwrap();
-            engine.next();
-            let (piano, _) = engine.plays_apart().unwrap();
-            if case == "not picked up" {
-                engine = on_shows();
-                let show = engine.unfinished_show().unwrap().unwrap();
-                engine.resume_show(show.id()).unwrap();
-            }
-            hold(&engine);
-            let before = (on(&engine), engine.stage().blackout, engine.on_detour());
+    let check = |case: &str, by_media: bool, hold: fn(Engine) -> Engine, goes: bool| {
+        let case = format!(
+            "{case}, by {}",
+            if by_media { "media end" } else { "clock" }
+        );
+        let engine = Engine::new();
+        let mut plan = Plan::new("Sunday");
+        let welcome = plan.show(image("Welcome"));
+        let next = plan.show(image("Next"));
+        let step = plan.get_mut(welcome).unwrap();
+        step.goes_on = true;
+        // In the background, so a detour doesn't stop it.
+        let piano = Location::File("/piano.mp3".into());
+        step.sound = Some(StepSound {
+            until: Some(next),
+            meets: Meets::Under,
+            ..StepSound::new(resource("Piano", Kind::Audio, piano))
+        });
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        engine.next();
+        let engine = hold(engine);
+        let seen = || {
+            let black = engine.stage().blackout;
+            let waits = engine.waits_to_pick_up();
+            (on(&engine), black, engine.on_detour(), waits)
+        };
+        let before = seen();
 
-            assert_eq!(engine.may_go_on(), goes, "{case}");
-            if by == "clock" {
-                engine.go_on_by_itself(None);
-            } else {
-                engine.report(piano, MediaReport::Ended);
-            }
-            let at = if goes { next } else { welcome };
-            assert_eq!(current(&engine), Some(at), "{case}, by {by}");
-            if !goes {
-                let after = (on(&engine), engine.stage().blackout, engine.on_detour());
-                assert_eq!(after, before, "{case}, by {by}: held as it was");
-                assert_eq!(engine.waits_to_pick_up(), case == "not picked up");
-            }
+        assert_eq!(engine.may_go_on(), goes, "{case}");
+        if by_media {
+            let (piano, _) = engine.background().unwrap();
+            assert!(engine.report(piano, MediaReport::Ended), "{case}: heard");
+        } else {
+            engine.go_on_by_itself(None);
         }
+        let at = if goes { next } else { welcome };
+        assert_eq!(current(&engine), Some(at), "{case}");
+        if !goes {
+            assert_eq!(seen(), before, "{case}: held as it was");
+        }
+    };
+    let black = |engine: Engine| {
+        engine.set_blackout(true);
+        engine
+    };
+    let detour = |engine: Engine| {
+        engine.show_now(Arc::new(image("A verse")));
+        engine
+    };
+    for by_media in [false, true] {
+        check("plain", by_media, |engine| engine, true);
+        check("black", by_media, black, false);
+        check("detour", by_media, detour, false);
     }
+    // Nothing plays then, so no media can end.
+    check("not picked up", false, cut_short, false);
 }
 
 // ----- 2b: back to exactly where the plan was left -------------------------

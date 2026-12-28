@@ -613,7 +613,8 @@ impl Operator {
     /// has had its share of the step's length, its slides or pages sharing
     /// it. Counted anew from each of them, and only while the engine says it
     /// may ([`Engine::may_go_on`]) and the stage plays or fades nothing to
-    /// its own end. The last of them gives the step's fade out its time, so a fade never adds any (#254).
+    /// its own end. The last of them gives the step's fade out its time, so
+    /// a fade never adds any (#254).
     fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
         let timed = |scene: &Scene| scene.timed().is_some();
         let waits = !engine.may_go_on()
@@ -1293,10 +1294,14 @@ impl AppState {
         let now = chrono::Local::now();
         let since = chrono::Timelike::num_seconds_from_midnight(&now);
         self.engine.tell_time(Duration::from_secs(u64::from(since)));
-        let stage = self.engine.stage();
+        // Every press that moves the show takes this lock, so none lands
+        // between the stage as it is read here and what moves on by it.
         let mut op = lock(&self.operator);
+        let stage = self.engine.stage();
         let faded = op.faded(&stage, Instant::now());
         let time_up = op.time_up(&self.engine, &stage, Instant::now());
+        // Refused behind the black, and offered again at the next tick.
+        let faded = faded.is_some_and(|id| self.engine.faded(id));
         let in_show = self.engine.show_id().is_some();
         let prev_sec = op.last_tick_sec;
         let clock_moved = match prev_sec {
@@ -1304,17 +1309,14 @@ impl AppState {
             Some(prev) => prev / 60 != since / 60,
             None => false,
         };
-        if faded.is_some() || time_up || clock_moved || prev_sec.is_none() {
+        if faded || time_up || clock_moved || prev_sec.is_none() {
             op.last_tick_sec = Some(since);
         }
         if time_up {
             op.go_on_by_itself(&self.engine);
         }
         drop(op);
-        if let Some(id) = faded {
-            self.engine.faded(id);
-        }
-        if faded.is_some() || time_up || clock_moved {
+        if faded || time_up || clock_moved {
             self.refresh();
         }
     }
@@ -1386,8 +1388,9 @@ impl AppState {
     /// Back to the plan after a detour, or, after a crash, the service put
     /// back as it was.
     pub fn return_to_plan(&self) -> Reply {
+        let mut op = lock(&self.operator);
         let back = match self.engine.waits_to_pick_up() {
-            true => lock(&self.operator).pick_up(&self.engine),
+            true => op.pick_up(&self.engine),
             false => self.engine.back_to_plan().is_some(),
         };
         back.then_some(())
@@ -1438,6 +1441,7 @@ impl AppState {
     }
 
     pub fn go_frame(&self, frame: usize) -> Reply {
+        let _op = lock(&self.operator);
         self.engine
             .goto_frame(frame)
             .then_some(())
@@ -1445,6 +1449,7 @@ impl AppState {
     }
 
     pub fn media_control(&self, control: MediaControl) -> Reply {
+        let _op = lock(&self.operator);
         let done = match control {
             MediaControl::Play => self.engine.play(),
             MediaControl::Pause => self.engine.pause(),
@@ -2365,16 +2370,20 @@ impl AppState {
         use lantern_remote::Command as C;
         log(format!("remote: {command:?}"));
         let engine = &self.engine;
-        let in_show = || lock(&self.operator).in_show();
+        // Held through the press, as every press holds it.
+        let in_show = || {
+            let op = lock(&self.operator);
+            op.in_show().map(|()| op)
+        };
         let done = match command {
             C::Next => self.next(),
             C::Prev => self.prev(),
-            C::PlayPause => in_show().map(|()| {
+            C::PlayPause => in_show().map(|_op| {
                 engine.toggle_playback();
             }),
             C::Blackout => lock(&self.operator).toggle_cover(engine),
-            C::Clear => in_show().map(|()| engine.clear()),
-            C::Resume => in_show().and_then(|()| self.return_to_plan()),
+            C::Clear => in_show().map(|_op| engine.clear()),
+            C::Resume => in_show().map(drop).and_then(|()| self.return_to_plan()),
             C::Go { step } => lock(&self.operator).go_to(engine, StepId::from_raw(step)),
             C::Search { text, enter } => {
                 self.phone_search(text, enter);

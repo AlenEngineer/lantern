@@ -72,7 +72,9 @@ pub enum EngineError {
     Show(#[from] ShowError),
 }
 
-/// What [`Engine::next`] or [`Engine::prev`] did.
+/// What a move of the show did: the operator's ([`Engine::next`],
+/// [`Engine::prev`]) or its own ([`Engine::go_on_by_itself`],
+/// [`Engine::report_over`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Moved {
     /// Moved within what's on stage (next stanza, next slide).
@@ -810,11 +812,14 @@ impl Engine {
     /// put it there. Where the operator went to another step meanwhile,
     /// one that leaves the stage as it is, the plan stays there. Ignored,
     /// returning `false`, when that scene isn't on program or isn't
-    /// fading out any more: something else was put on.
+    /// fading out any more: something else was put on. Ignored too while the
+    /// stage is black, as nothing moves on behind that: said again once the
+    /// black lifts, it goes on.
     pub fn faded(&self, scene: SceneId) -> bool {
         self.operate(Doing::Plan, |act, stage| {
             let state = stage.state();
-            let due = state.fading_out.is_some()
+            let due = !state.blackout
+                && state.fading_out.is_some()
                 && stage.program().is_some_and(|program| program.id == scene);
             if !due {
                 return false;

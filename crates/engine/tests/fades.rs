@@ -70,6 +70,11 @@ fn going_on_from_a_step_that_fades_out_waits_until_it_has_faded() {
         })
     );
 
+    engine.set_blackout(true);
+    assert!(!engine.faded(scene), "nothing goes on behind the black");
+    assert_eq!(current(&engine), Some(song));
+    engine.set_blackout(false);
+
     assert!(engine.faded(scene));
     assert_eq!(current(&engine), Some(picture));
     assert_eq!(seen(&engine).as_deref(), Some("Welcome"));

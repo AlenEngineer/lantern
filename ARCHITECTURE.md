@@ -363,13 +363,17 @@ the engine is the only way to change its stage.
 - A step goes on by itself, its time up or its own sound or video ended,
   only through `go_on_by_itself` (guarded by `may_go_on`), which does
   nothing while the stage is black, a show waits to be picked up, or the
-  show is on a detour **(check)**: `crates/engine/tests/show.rs`. `report`
-  runs the same guarded step under the locks it holds. It turns pages as
-  `next()` does, except that a document whose pages the stage hasn't
-  counted yet is one page, the one its time was given to, so the plan never
-  turns by itself to a page that may not be there. After the last page, the
-  front of the queue, which the app passes in, goes on ahead of the plan's
-  next step.
+  show is on a detour. `report` runs the same guarded step under the locks
+  it holds. Where the step fades out first, `faded` is the second half of the
+  move, as of the operator's `next()`, and does nothing while the stage is
+  black: it is said again until the black lifts. **(check)**, in part:
+  `crates/engine/tests/show.rs` and `fades.rs` hold the step each way, but
+  nothing checks the "only through".
+- Going on by itself turns pages as `next()` does, except that a document
+  whose pages the stage hasn't counted yet is one page, the one its time was
+  given to, so the plan never turns by itself to a page that may not be
+  there. After the last page, the front of the queue, which the app passes
+  in, goes on ahead of the plan's next step.
 - `preview` / `take` / `show_now` handle off-plan content.
 - `clear`, `clear_preview`, `set_blackout`, `toggle_blackout`,
   `goto_frame`, `next_frame`, `prev_frame`, `play`, `pause`,
@@ -613,8 +617,12 @@ anyone with the address can drive the stage. Control stays with one operator.
   `BEAT` (5 s) from `report`, on the thread that calls it, with `stage`
   held too. How long that flush takes is measured in #402. Starting a show
   creates its file under `run` alone: what is on stage is read first.
-  The lock order is `run` before `stage`; `Engine::operate` and
-  `Engine::report` take both, in that order.
+  The lock order is `run` before `stage`; `Engine::operate`,
+  `Engine::go_on_by_itself` and `Engine::report` take both, in that order.
+  The app's own `operator` lock comes before both: every press that moves
+  the show holds it, and so do `AppState::tick` and `AppState::report_media`,
+  from what they read of the stage to the move they make by it. The engine
+  never calls back into the app, so nothing takes it after them.
 - `save_plan` copies the plan under the lock and writes it after letting
   go, so a stage window's report never waits behind a save. The app writes
   the user's files one at a time (`saving`, taken before any other lock): what
