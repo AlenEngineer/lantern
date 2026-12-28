@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use lantern_resource::Resource;
-use lantern_showman::{Playback, Timed};
+use lantern_showman::{Playback, Scene, StageState, Timed};
 use serde::{Deserialize, Serialize};
 
 use crate::{Plan, PlanCommand, PlanCommandError, StepId};
@@ -143,6 +143,33 @@ impl PlanRef {
     /// The plan's title when the show started.
     pub fn title(&self) -> &str {
         &self.plan.title
+    }
+}
+
+/// What was on stage as a show started, left there by what ran before it.
+/// It is no take of the show's.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Opening {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resource: Option<Resource>,
+    #[serde(default)]
+    frame: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    timeline: Option<Timed>,
+    #[serde(default)]
+    black: bool,
+}
+
+impl Opening {
+    /// What `stage` has on program, and whether it is black.
+    pub fn of(stage: &StageState) -> Opening {
+        let program = stage.program.as_ref();
+        Opening {
+            resource: program.map(|scene| (*scene.resource).clone()),
+            frame: program.map_or(0, Scene::frame),
+            timeline: program.and_then(Scene::timed).copied(),
+            black: stage.blackout,
+        }
     }
 }
 
@@ -434,6 +461,17 @@ impl Spot {
             .map(|timeline| timeline.within(timeline.position + played))
     }
 
+    /// Whether the room can't tell it from `other`: the same thing at the
+    /// same frame. A timeline starts over or stops as it is taken again,
+    /// which it can.
+    fn looks_like(&self, other: &Spot) -> bool {
+        let both = self.resource.as_ref().zip(other.resource.as_ref());
+        both.is_some_and(|(on, other)| on.shows_same(other))
+            && self.frame == other.frame
+            && self.timeline.is_none()
+            && other.timeline.is_none()
+    }
+
     /// The spot kept to come back to, put back at `at`: a timeline that
     /// was playing plays on from where it was held.
     fn resumed(mut self, at: SystemTime) -> Spot {
@@ -570,6 +608,7 @@ pub struct Show {
     id: ShowId,
     started: SystemTime,
     plan_ref: Option<PlanRef>,
+    opening: Opening,
     events: Vec<ShowEvent>,
     /// The start snapshot, or the plan the last edit holds.
     copy: Option<Plan>,
@@ -580,7 +619,8 @@ pub struct Show {
     kept_into: Option<PathBuf>,
     here: Spot,
     back: Option<Spot>,
-    /// What was on stage just before the latest take, held as it was.
+    /// What undoing the latest take puts back, held as it was
+    /// ([`put_on`](Self::put_on)).
     before_take: Option<Spot>,
     /// Each step reached, in the order first reached, with when.
     reached: Vec<(StepId, SystemTime)>,
@@ -589,23 +629,37 @@ pub struct Show {
 }
 
 impl Show {
-    /// A show that started at `started`, running `plan` if there is one.
-    /// A start before 1970 is taken as 1970 itself, and the plan is kept
-    /// as its file reads back. Refused where the plan can't be written or
-    /// read back, as a path that isn't Unicode can't.
+    /// A show that started at `started` on an empty stage, running `plan`
+    /// if there is one. A start before 1970 is taken as 1970 itself, and
+    /// the plan is kept as its file reads back. Refused where the plan
+    /// can't be written or read back, as a path that isn't Unicode can't.
     pub fn new(started: SystemTime, plan: Option<PlanRef>) -> Result<Show, Refused> {
-        let started = within_ids(started);
-        // Kept as it reads back from its line, as events are.
-        let plan = plan
-            .map(|plan| {
-                let line = file::line(&plan).map_err(Refused::unwritable)?;
-                serde_json::from_slice::<PlanRef>(&line).map_err(Refused::unwritable)
-            })
-            .transpose()?;
-        Ok(Show::with_id(ShowId::from_time(started), started, plan))
+        Show::over(started, plan, Opening::default())
     }
 
-    fn with_id(id: ShowId, started: SystemTime, plan: Option<PlanRef>) -> Show {
+    /// [`new`](Self::new), on a stage with `opening` on it. Refused where
+    /// that can't be written either.
+    pub fn over(
+        started: SystemTime,
+        plan: Option<PlanRef>,
+        opening: Opening,
+    ) -> Result<Show, Refused> {
+        let started = within_ids(started);
+        // Kept as it reads back from its line, as events are.
+        let line = file::line(&(plan, opening)).map_err(Refused::unwritable)?;
+        let (plan, opening) = serde_json::from_slice(&line).map_err(Refused::unwritable)?;
+        let id = ShowId::from_time(started);
+        Ok(Show::with_id(id, started, plan, opening))
+    }
+
+    fn with_id(id: ShowId, started: SystemTime, plan: Option<PlanRef>, opening: Opening) -> Show {
+        let mut here = Spot {
+            resource: opening.resource.clone(),
+            frame: opening.frame,
+            timeline: opening.timeline,
+            ..Spot::default()
+        };
+        here.restart_clock(started);
         Show {
             id,
             started,
@@ -614,11 +668,12 @@ impl Show {
             kept_into: None,
             plan_ref: plan,
             events: Vec::new(),
-            here: Spot::default(),
+            here,
             back: None,
             before_take: None,
             reached: Vec::new(),
-            black: false,
+            black: opening.black,
+            opening,
             ended: None,
         }
     }
@@ -739,6 +794,19 @@ impl Show {
         Ok(())
     }
 
+    /// `next` is on in place of what was, at `at`: the one place that says
+    /// what undoing a take puts back. That is what was on, held as it was;
+    /// where the room can't tell the two apart, what undoing put back
+    /// already; and after an emptied stage, nothing.
+    fn put_on(&mut self, at: SystemTime, next: Spot) {
+        let was = std::mem::replace(&mut self.here, next);
+        if self.here.resource.is_none() {
+            self.before_take = None;
+        } else if !was.looks_like(&self.here) {
+            self.before_take = Some(was.held(at));
+        }
+    }
+
     /// Folds `event` into what the show knows, then keeps it.
     fn commit(&mut self, event: ShowEvent) -> &ShowEvent {
         let at = event.at;
@@ -750,12 +818,10 @@ impl Show {
                 from,
                 frame,
             } => {
-                let held = here.held(at);
                 if step.is_none() && here.on_plan() {
-                    self.back = Some(held.clone());
+                    self.back = Some(here.held(at));
                 }
-                self.before_take = Some(held);
-                *here = Spot {
+                let mut next = Spot {
                     step: *step,
                     resource: Some(resource.clone()),
                     from: Some(*from),
@@ -764,9 +830,10 @@ impl Show {
                     playing_since: None,
                 };
                 if let Some(timeline) = Timed::guessed(resource) {
-                    here.timeline = Some(timeline);
-                    here.change_timeline(at, Timed::play);
+                    next.timeline = Some(timeline);
+                    next.change_timeline(at, Timed::play);
                 }
+                self.put_on(at, next);
                 if let Some(step) = step {
                     self.back = None;
                     reach(&mut self.reached, *step, at);
@@ -789,16 +856,15 @@ impl Show {
             EventKind::Timeline { duration } => here.found_timeline(at, *duration),
             EventKind::Black { on } => self.black = *on,
             EventKind::Cleared => {
-                // An empty stage has nothing before it to put back.
-                self.before_take = None;
-                *here = Spot {
+                let empty = Spot {
                     step: here.step,
                     ..Spot::default()
                 };
+                self.put_on(at, empty);
             }
             EventKind::BackToPlan => {
                 if let Some(back) = self.back.take() {
-                    *here = back.resumed(at);
+                    self.put_on(at, back.resumed(at));
                 }
             }
             EventKind::Edited { plan, .. } => self.copy = Some(Plan::clone(plan)),
@@ -825,10 +891,12 @@ impl Show {
         self.back.as_ref()
     }
 
-    /// What was on stage just before the latest take, held as it was
-    /// then: the step, what was on and where it was, its timeline still.
-    /// What undoing that take puts back. `None` before anything was
-    /// taken, and after the stage was cleared.
+    /// What undoing the latest take puts back: what was on stage just
+    /// before it, held as it was then, the step, what was on and where it
+    /// was, its timeline still. Going back to the plan counts as a take
+    /// here, of the detour it left; taking what is already on, as it is,
+    /// doesn't. `None` before anything was taken, and once the stage is
+    /// empty.
     pub fn before_last_take(&self) -> Option<&Spot> {
         self.before_take.as_ref()
     }

@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use lantern_orchestrator::{
-    Action, EventKind, Origin, Plan, PlanCommand, PlanDelta, PlanRef, Position, Recording, Refused,
-    Session, Show, ShowError, ShowId, ShowStore, Spot, Step, StepId,
+    Action, EventKind, Opening, Origin, Plan, PlanCommand, PlanDelta, PlanRef, Position, Recording,
+    Refused, Session, Show, ShowError, ShowId, ShowStore, Spot, Step, StepId,
 };
 use lantern_resource::{Kind, Resource};
-use lantern_showman::{Playback, Scene, SceneId, Showman, Timed};
+use lantern_showman::{Frames, Playback, Scene, SceneId, Showman, Timed};
 
 /// The plan as prepared, and the show being performed.
 ///
@@ -296,15 +296,23 @@ impl Run {
 
     /// Starts a service, whose plan's file is `path` if it has one: of the
     /// plan as prepared, or of `plan` (an empty, unnamed one grows). The
-    /// one running is ended first. A store that can't make its file
-    /// leaves it in memory, and says why.
+    /// one running is ended first. Its log starts from what `stage` has
+    /// on. A store that can't make its file leaves it in memory, and says
+    /// why.
     pub(crate) fn start(
         &mut self,
         path: Option<PathBuf>,
         plan: Option<Plan>,
+        stage: &Showman,
     ) -> Result<ShowId, ShowError> {
         let plan = plan.unwrap_or_else(|| self.prepared.plan().clone());
-        let show = Show::new(SystemTime::now(), Some(PlanRef::new(path, plan)))?;
+        let (at, plan) = (SystemTime::now(), Some(PlanRef::new(path, plan)));
+        // What is on may be what no log can hold: the service starts all
+        // the same, and says so.
+        let (show, unheld) = match Show::over(at, plan.clone(), Opening::of(stage.state())) {
+            Ok(show) => (show, None),
+            Err(refused) => (Show::new(at, plan)?, Some(refused.to_string())),
+        };
         // A service that can't be kept still runs, in memory, and says so.
         let (recording, trouble) = match &self.store {
             Some(store) => match store.create(show.clone()) {
@@ -315,7 +323,7 @@ impl Run {
         };
         self.end();
         self.begin(recording);
-        self.trouble = trouble;
+        self.trouble = trouble.or(unheld);
         Ok(self.show().id().clone())
     }
 
@@ -713,8 +721,9 @@ impl Run {
         }
     }
 
-    /// The stage found a timeline in what is on program, or the end of
-    /// it: what a renderer's report changed, `before` it. A playing
+    /// The stage counted the pages of what is on program and brought its
+    /// frame back to one there is, or found a timeline in it, or the end
+    /// of it: what a renderer's report changed, `before` it. A playing
     /// timeline's point is [`beat`](Self::beat) apart.
     pub(crate) fn derive_report(&mut self, before: Option<&Scene>, after: Option<&Scene>) {
         let (Some(before), Some(after)) = (before, after) else {
@@ -722,6 +731,14 @@ impl Run {
         };
         if before.id != after.id {
             return;
+        }
+        // What failed is at no frame, which is no turn to the first.
+        if let Some(now) = after.position()
+            && before.position().map(Frames::current) != Some(now.current())
+        {
+            self.note(EventKind::Moved {
+                to: Position::Frame(now.current()),
+            });
         }
         let (was, now) = (before.timed(), after.timed());
         if let Some(now) = now

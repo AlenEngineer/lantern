@@ -34,8 +34,8 @@ pub use plan::{
 };
 pub use session::Session;
 pub use show::{
-    Answer, BadLine, EventKind, Format, Listed, Origin, PlanRef, Position, ReadReport, Recording,
-    Refused, SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot,
-    Take,
+    Answer, BadLine, EventKind, Format, Listed, Opening, Origin, PlanRef, Position, ReadReport,
+    Recording, Refused, SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId,
+    ShowStore, Spot, Take,
 };
 pub use timing::Coming;

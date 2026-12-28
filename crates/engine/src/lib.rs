@@ -516,11 +516,13 @@ impl Engine {
     /// Starts a service of the plan as prepared, whose file is `path` if
     /// it has one: a show is recorded from here on, and edits go to its
     /// copy of the plan. A service running is ended first. Nothing goes
-    /// on stage: the service waits at its start.
+    /// on or off stage: the service waits at its start, and its log says
+    /// what was on.
     pub fn start_show(&self, path: Option<PathBuf>) -> Result<ShowId, EngineError> {
         let mut run = lock(&self.run);
-        let id = run.start(path, None)?;
-        self.follow(run.walker(), &mut lock(&self.stage), false);
+        let mut stage = lock(&self.stage);
+        let id = run.start(path, None, &stage)?;
+        self.follow(run.walker(), &mut stage, false);
         Ok(id)
     }
 
@@ -529,8 +531,9 @@ impl Engine {
     /// running is ended first.
     pub fn start_show_without_plan(&self) -> Result<ShowId, EngineError> {
         let mut run = lock(&self.run);
-        let id = run.start(None, Some(Plan::new("")))?;
-        self.follow(run.walker(), &mut lock(&self.stage), false);
+        let mut stage = lock(&self.stage);
+        let id = run.start(None, Some(Plan::new("")), &stage)?;
+        self.follow(run.walker(), &mut stage, false);
         Ok(id)
     }
 
@@ -882,12 +885,13 @@ impl Engine {
         })
     }
 
-    /// Undoes the latest take: puts back what was on stage before it,
-    /// held as it was then, at its frame, audio or video paused where it
-    /// was ([`Show::before_last_take`]). It is a take itself, from what
-    /// was shown earlier, so undoing again puts back what it took off;
-    /// but putting back an empty stage clears it, which is no take: after
-    /// any emptied stage there is nothing more to undo.
+    /// Undoes the latest take, or going back to the plan: puts back what
+    /// was on stage before it, held as it was then, at its frame, audio or
+    /// video paused where it was ([`Show::before_last_take`]). It is a
+    /// take itself, from what was shown earlier, so undoing again puts back
+    /// what it took off; but putting back an empty stage clears it, which
+    /// is no take: after any emptied stage there is nothing more to undo.
+    /// Taking what is on already, as it is, is nothing to undo either.
     /// Returns what it put back, as [`undo_take_label`](Self::undo_take_label)
     /// said; `None` with nothing taken yet, or since the stage was emptied.
     pub fn undo_take(&self) -> Option<String> {
@@ -1125,8 +1129,9 @@ impl Engine {
     /// What a renderer learned about a scene: page count, timeline,
     /// position, end, failure. Ignored, returning `false`, if the scene has
     /// left the stage or the report doesn't apply to it. A timeline found
-    /// in what is on program, or its end, goes in the show's log; a
-    /// position doesn't, as the log runs its own clock.
+    /// in what is on program, its end, or the page a count brought it back
+    /// to goes in the show's log; a position doesn't, as the log runs its
+    /// own clock.
     ///
     /// When the current step's video ends and the step goes on by itself
     /// ([`Plan::goes_on`]), the plan moves to its next step, with no
