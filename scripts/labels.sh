@@ -87,12 +87,15 @@ sev:room|b60205|Can change what the room sees, or lose or misdirect a go or back
 sev:operator|d93f0b|Misleads the operator, blocks an action, or changes the plan unasked
 sev:dev|fef2c0|Developer-facing: code shape, docs, tests, the harness
 
-# The reach: findings, how what hurts is reached in use. Each has a weight in
+# The reach: findings, how what hurts is reached in use. The test between normal
+# and unusual: must something be off first, a fault or an odd input? No is
+# normal, however seldom it happens; yes is unusual, however often. Who does the
+# reaching is the operator, or for sev:dev a developer. Each has a weight in
 # CONTRIBUTING.md ("Findings and root causes", step 3). The finding form's
 # dropdown copies these lines but reach:contrived (CONTRIBUTING.md, "Findings
 # and root causes", step 1); checked by scripts/check-labels.sh.
-reach:normal|0052cc|Whoever the severity names (the operator; a developer for sev:dev) hits it doing their job
-reach:unusual|5ebeff|Real but uncommon: odd media, after a crash, a slow disk or a mistyped key
+reach:normal|0052cc|Ordinary use (for sev:dev, ordinary dev work) reaches it with no fault or odd input first
+reach:unusual|5ebeff|Real, but needs a fault or odd input first: a crash, a slow disk, odd media, a mistyped key
 reach:contrived|ededed|Only constructed inputs reach it, like year 99999 or two shows started in the same millisecond
 
 # The kind of cause: root causes, one each. The root form's dropdown copies the

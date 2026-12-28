@@ -18,9 +18,11 @@ is the one place they are written; the other docs and the agents' skills point h
 Every issue has one type: `type:bug` (it doesn't do what the guide or the code says),
 `type:feature` (something new), `type:finding` (noticed by a review or an agent, and not a
 must-fix) or `type:root` (a root cause found by five whys). The issue forms set it. Findings
-and root causes also get an area, and findings a severity and a reach. `scripts/labels.sh` is
-the one list of labels and what each means, severities and reaches worst first: read them
-there, change them there, then run it.
+and root causes also get an area, findings a severity and a reach, and root causes a cause.
+Whoever files the issue sets those labels, the same as the form's answers; the triage that
+starts the next [five-whys pass](#findings-and-root-causes) checks them, and sets any the filer
+couldn't. `scripts/labels.sh` is the one list of labels and what each means, severities and
+reaches worst first: read them there, change them there, then run it.
 
 An idea or feature decided against is closed as not planned with a one-line reason and the
 `wontfix` label, never silently, so whoever has it next finds the answer.
@@ -32,7 +34,7 @@ An idea or feature decided against is closed as not planned with a one-line reas
 | Findings waiting for five whys | `gh issue list --label needs-5whys` |
 | Findings parked for a repeating root | `gh issue list --label candidate-root` |
 | Root causes not ranked yet | `gh issue list --label type:root --search '-label:scheduled'` |
-| Root causes ranked (in the order of the [roadmap](docs/ROADMAP.md#root-causes)) | `gh issue list --label type:root --label scheduled` |
+| Root causes ranked (listed newest first: the ranked order is only in the [roadmap](docs/ROADMAP.md#root-causes)) | `gh issue list --label type:root --label scheduled` |
 | Findings closed into a root cause (each root's own are on its checklist) | `gh issue list --state closed --label rooted` |
 | Ideas decided against | `gh issue list --state closed --label wontfix` |
 | Findings closed as not reachable in use | `gh issue list --state closed --label reach:contrived` |
@@ -153,8 +155,10 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    filed naming it. Agents use the `file-finding` skill.
 2. **Five whys** run when ten or more `needs-5whys` issues are open, and before each release
    (agents: the `root-causes` skill). A pass reads every open `needs-5whys` and `candidate-root`
-   issue together (the ten-issue trigger counts only `needs-5whys`). First a triage gives each
-   untriaged finding a reach label, if it has none. A `reach:contrived` one is closed as not
+   issue together (the ten-issue trigger counts only `needs-5whys`). First comes a triage, done
+   by whoever runs the pass: each `needs-5whys` issue holds one finding (a bundle is split into
+   one issue each), and its area, severity and reach labels fit what `scripts/labels.sh` says,
+   the wrong ones corrected and the missing ones set. A `reach:contrived` one is closed as not
    planned with "Not reachable in use: <why>.", keeping its reach label and not `wontfix` (that
    is for ideas decided against), and goes no further.
    - A finding explained by an **existing open `type:root`** is always added to its checklist.
