@@ -13,52 +13,47 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-The scored roots below are from #477 and the
+The scored roots below are from #477, the
 [2026-12-14 five-whys scoring record](https://github.com/AlenEngineer/lantern/pull/589#issuecomment-7709172341),
-ranked by score with ties broken as
-[CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
+and the 2026-12-28 post-Tauri sweep on `483eb06` (after #592–#596, #601 and #602,
+closing #480, #488, #492, #506, #577 and #584), ranked by remaining score with ties
+broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
-1. #481: A fact several screens need has no query, so each reader works it out its own way (73)
-2. #480: Keyboard focus and key routing have no owner (68)
-3. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (30)
-4. #484: The show log is the authority, but copies kept beside it are bridged case by case (23)
-5. #482: Going on by itself has no operation of its own; it borrows the operator's Next (22)
-6. #492: The app reaches the session bus, Hyprland and real data by default; isolation is opt-in (21)
-7. #568: How code is laid out is review prose with no check, and a should-fix is filed, never fixed (21)
-8. #567: The stage keeps no state per picture; loading, ready, failed and memory held are read off which map holds a handle (19)
-9. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes (16)
-10. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it (16)
-11. #488: What must happen when something changes is written at each call site, not tied to the change (15)
-12. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (14)
-13. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (14)
-14. #569: What a press will do is decided once for its words and again for its act (12)
-15. #570: Messages to the operator have no owner; each feature keeps its own slot, place and lifetime (10)
-16. #493: No test or script enters through the operator's keyboard and widgets (10)
-17. #491: No one place decides which show to offer after a crash (9)
-18. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (9)
-19. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (8)
-20. #573: What fits and where things scroll is guessed outside the layout (8)
-21. #574: Each script reads a shared format its own way (8)
-22. #575: Nobody owns an isolated run's verdict, its folder's lifetime or where its binary comes from (8)
-23. #576: Repo docs and issues point at things that exist only on the owner's machine (8)
-24. #577: What a resource id means is prose (7)
-25. #578: Work on the UI thread has no budget, so it ships unmeasured (7)
-26. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner (6)
-27. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path (6)
-28. #579: Triage is named, but nobody owns it and its tests aren't written (6)
-29. #580: Which CI jobs gate a merge is written twice, by hand (6)
-30. #581: When a link a mechanism leans on breaks, it does nothing and says nothing (5)
-31. #582: The checks a review runs by hand are thrown away after the PR (5)
-32. #583: Identity is read off an attribute that can change or collide (4)
-33. #585: Where Back lands across a step was never decided (4)
-34. #584: The show format's fixture is kept complete by hand (4)
-35. #586: The release check prints claims it didn't check (2)
-36. #587: The scripts need tool versions nobody stated or checks (2)
+1. #481: A fact several screens need has no query, so each reader works it out its own way (22)
+2. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (14)
+3. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes (11)
+4. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (11)
+5. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it (8)
+6. #575: Nobody owns an isolated run's verdict, its folder's lifetime or where its binary comes from (8)
+7. #568: How code is laid out is review prose with no check, and a should-fix is filed, never fixed (7)
+8. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (7)
+9. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner (6)
+10. #579: Triage is named, but nobody owns it and its tests aren't written (6)
+11. #482: Going on by itself has no operation of its own; it borrows the operator's Next (5)
+12. #491: No one place decides which show to offer after a crash (5)
+13. #570: Messages to the operator have no owner; each feature keeps its own slot, place and lifetime (4)
+14. #585: Where Back lands across a step was never decided (4)
+15. #567: The stage keeps no state per picture; loading, ready, failed and memory held are read off which map holds a handle (3)
+16. #574: Each script reads a shared format its own way (3)
+17. #484: The show log is the authority, but copies kept beside it are bridged case by case (2)
+18. #493: No test or script enters through the operator's keyboard and widgets (2)
+19. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path (2)
+20. #569: What a press will do is decided once for its words and again for its act (2)
+21. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (2)
+22. #576: Repo docs and issues point at things that exist only on the owner's machine (2)
+23. #580: Which CI jobs gate a merge is written twice, by hand (2)
+24. #581: When a link a mechanism leans on breaks, it does nothing and says nothing (2)
+25. #582: The checks a review runs by hand are thrown away after the PR (2)
+26. #586: The release check prints claims it didn't check (2)
+27. #578: Work on the UI thread has no budget, so it ships unmeasured (1)
+28. #583: Identity is read off an attribute that can change or collide (1)
+29. #587: The scripts need tool versions nobody stated or checks (1)
+30. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (0; 1 unscored box left)
+31. #573: What fits and where things scroll is guessed outside the layout (0; 1 unscored box left)
 
-Roots with no scored finding (here all `cause:process`), after the scored roots:
+Roots with no scored finding (here `cause:process`), after the scored roots:
 
-37. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
-38. #506: Run cleanup deletes the logs of something nobody has explained, and the quit path logs too little to place a stall
+32. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
 
 ## Stage appearance
 
