@@ -122,6 +122,34 @@ pub fn place_on(title: &str, output: &str) {
     let _ = hyprctl(&["dispatch", "movewindow", &format!("mon:{output}")]);
 }
 
+/// Gives the keyboard back to the dashboard from the stage window titled
+/// `stage`, under Hyprland. Only when they are on two screens: on one, the
+/// stage would drop out of fullscreen, and it is the one still to be moved.
+pub fn focus_dashboard(stage: &str) {
+    let json = hyprctl(&["clients", "-j"]).unwrap_or_default();
+    let windows: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+    let ours = |of_stage: bool| {
+        windows
+            .iter()
+            .find(|w| w["pid"] == std::process::id() && (w["title"] == stage) == of_stage)
+    };
+    let (Some(stage), Some(dashboard)) = (ours(true), ours(false)) else {
+        return;
+    };
+    let Some(address) = dashboard["address"].as_str() else {
+        return;
+    };
+    if stage["monitor"] == dashboard["monitor"] {
+        return;
+    }
+    // With a config in Lua, Hyprland reads what it is told as Lua too.
+    let old = hyprctl(&["dispatch", "focuswindow", &format!("address:{address}")]);
+    if !old.is_some_and(|reply| reply.starts_with("ok")) {
+        let lua = format!("hl.dsp.focus({{ window = 'address:{address}' }})");
+        let _ = hyprctl(&["dispatch", &lua]);
+    }
+}
+
 /// `hyprctl args`'s output, when Hyprland runs and answers.
 fn hyprctl(args: &[&str]) -> Option<String> {
     if cfg!(test) {

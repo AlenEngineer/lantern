@@ -87,6 +87,9 @@ closes; an alert banner clears when the show ends.
 | Ctrl+, | settings |
 | Esc | close what is open on top; with nothing open, during a detour, back to the plan |
 
+In Show, a key held down counts once. PgDn and PgUp work while you search or type a
+name too; only an open dialog (Settings, your saved plans) stops them.
+
 In the search:
 
 | Key | Does |

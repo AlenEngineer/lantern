@@ -13,7 +13,8 @@
   import { PlanFeedback } from './plan/feedback.svelte';
   import type { DragPayload, Selection } from './plan/plan';
   import { TextDraft } from './plan/textDraft.svelte';
-  import { call, typing } from './util.svelte';
+  import { openLayer } from './keys.svelte';
+  import { call } from './util.svelte';
 
   let { snapshot }: { snapshot: AppSnapshot } = $props();
 
@@ -78,12 +79,8 @@
     call(p);
   }
 
-  function keydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || typing() || !selection) return;
-    e.stopPropagation();
-    e.preventDefault();
-    selection = null;
-  }
+  const picked = $derived(!!selection);
+  $effect(() => (picked ? openLayer({ kind: 'selection', close: () => (selection = null) }) : undefined));
 
   /** A drop on the outline, before listed step `at`. */
   function dropOnOutline(d: DragPayload, at: number) {
@@ -117,8 +114,7 @@
   let drawerOpen = $state(false);
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="plan" class:narrow bind:clientWidth={width} onkeydown={keydown}>
+<div class="plan" class:narrow bind:clientWidth={width}>
   <PlanOutline
     {snapshot}
     {selection}

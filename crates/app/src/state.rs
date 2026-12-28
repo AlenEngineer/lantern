@@ -2015,7 +2015,7 @@ impl AppState {
                 Some(stage) => stage,
                 None => {
                     lock(&self.sent).stage.clear();
-                    tauri::WebviewWindowBuilder::new(
+                    let stage = tauri::WebviewWindowBuilder::new(
                         &self.app,
                         "stage",
                         tauri::WebviewUrl::App("stage.html".into()),
@@ -2025,7 +2025,15 @@ impl AppState {
                     .decorations(false)
                     .visible(false)
                     .build()
-                    .map_err(|err| err.to_string())?
+                    .map_err(|err| err.to_string())?;
+                    // Coming up, it takes the keyboard, and no key does anything there.
+                    let back = std::sync::Once::new();
+                    stage.on_window_event(move |event| {
+                        if matches!(event, tauri::WindowEvent::Focused(true)) {
+                            back.call_once(|| desktop::focus_dashboard("Lantern stage"));
+                        }
+                    });
+                    stage
                 }
             };
             stage.show().map_err(|err| err.to_string())?;
