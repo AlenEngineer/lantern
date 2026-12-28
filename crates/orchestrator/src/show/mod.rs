@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Plan, PlanCommand, PlanCommandError, StepId};
 
 pub(crate) use file::sync_dir;
-pub use file::{BadLine, Format, Listed, ReadReport, Recording, ShowEntry, ShowError, ShowStore};
+pub use file::{BadLine, Format, LineError, ReadReport, Recording, ShowError, ShowStore};
 
 /// The version of the show file format this build writes, and the newest
 /// it reads. A change to how an event or a [`PlanCommand`] is written, the
@@ -128,9 +128,9 @@ pub struct PlanRef {
     /// The plan's file, if it had one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
-    /// The whole plan when the show started. Read back the way a plan
-    /// file is, so a snapshot from an older version is brought up to date.
-    #[serde(with = "snapshot")]
+    /// The whole plan when the show started. [`Show::from_jsonl`] reads it
+    /// back the way a plan file is, so a snapshot from an older version is
+    /// brought up to date; `Deserialize` alone doesn't.
     pub plan: Plan,
 }
 
@@ -170,26 +170,6 @@ impl Opening {
             timeline: program.and_then(Scene::timed).copied(),
             black: stage.blackout,
         }
-    }
-}
-
-/// A plan in a show's header or an edit: written as a plan file is, and
-/// read as [`Plan::from_json`] reads one.
-mod snapshot {
-    use serde::de::Error;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    use crate::Plan;
-
-    pub fn serialize<S: Serializer>(plan: &Plan, s: S) -> Result<S::Ok, S::Error> {
-        plan.serialize(s)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>, P: From<Plan>>(d: D) -> Result<P, D::Error> {
-        let saved = serde_json::Value::deserialize(d)?;
-        Plan::from_json(&saved.to_string())
-            .map(P::from)
-            .map_err(D::Error::custom)
     }
 }
 
@@ -343,9 +323,8 @@ pub enum EventKind {
         command: Option<PlanCommand>,
         /// The copy as the change left it. It becomes the copy as it is,
         /// so what an old log's edits made never depends on what commands
-        /// do now. Read back the way a plan file is, as the header's
-        /// snapshot is.
-        #[serde(with = "snapshot")]
+        /// do now. Read back as the header's snapshot is
+        /// ([`PlanRef::plan`]).
         plan: Box<Plan>,
     },
     /// The service ended. Nothing more is recorded but the operator's
@@ -766,7 +745,7 @@ impl Show {
     /// take it. Changes nothing.
     fn ready(&self, event: ShowEvent) -> Result<Prepared, Refused> {
         let line = file::line(&event).map_err(Refused::unwritable)?;
-        let event = serde_json::from_slice(&line).map_err(Refused::unwritable)?;
+        let event = file::parse_event(&line).map_err(Refused::unwritable)?;
         self.check(&event)?;
         Ok(Prepared { line, event })
     }

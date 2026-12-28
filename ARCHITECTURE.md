@@ -285,19 +285,22 @@ and each event is kept as its line reads back. It holds a lock on
 the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
 being written; `latest_unfinished` finds the newest show without an `Ended`
-to recover after a crash, and stops at a show a newer version wrote that
-may not have ended (`ShowError::Newer`: its log, or a plan in it, the
-header's or an edit's, is in a newer `Format`), so it never offers an older
-show in its place. A show whose plans only are newer is in a log this
-version reads, and is passed over once that log says it ended; a log in a
-newer format may not have ended, for all this version can read. `list`
-lists such a show as `Listed::Newer`. `resume` cuts a torn last line away
+to recover after a crash, and stops at a show that may not have ended and
+that a newer version wrote (`ShowError::Newer`: its log, or a plan in it, the
+header's or an edit's, is in a newer `Format`) or whose header's plan is
+damaged (`ShowError::DamagedPlan`), so it never offers an older show in its
+place. Where only a plan can't be read, the refusal holds the rest of the
+show, and one that ended is passed over; a log in a
+newer format may not have ended, for all this version can read. `resume` cuts a torn last line away
 before recording on. A last line that lost only its newline, the header
 included, is whole: it is read, and `resume` gives it its newline back.
-`waiting` lists the ended shows
-whose copy's changes aren't answered yet (`Show::waits_for_answer`),
-reading every show file in full, and `answer` appends an answer to one no
+`answer` appends the operator's answer about the copy's changes to a show no
 recording holds.
+
+One reader reads a show's log, and what it couldn't read comes back typed
+with the show's id. **(check)**, in part: a `ReadReport` returned can't be
+ignored by accident (`#[must_use]`, and CI denies warnings); one bound to `_`,
+or a second reader, is for review.
 
 A session counts its plan's changes (`Session::revision`, and
 `Engine::plan_revision`), so a caller can tell the plan is as it was without
@@ -412,8 +415,7 @@ kept in memory only, so looking at things leaves no trace.
   waits until the service ends. The plan as prepared, and its file, stay as
   they were before the service; whether to keep the copy's changes is the
   operator's answer, recorded with `answer_show` (during the service for a
-  grown plan kept, else after its end, in its file), and `shows_waiting`
-  lists the shows still to ask about. `plan_revision` counts the plan that
+  grown plan kept, else after its end, in its file). `plan_revision` counts the plan that
   runs; `prepared_revision` and `plan_and_revision` the prepared one, which
   is what is saved.
 - A change the show refuses is returned to whoever asked for it, never kept
@@ -436,8 +438,9 @@ kept in memory only, so looking at things leaves no trace.
   nowhere, starts empty.
 - `end_show` records `Ended`.
 - `unfinished_show` and `resume_show` take up a service a crash cut short;
-  `unfinished_show` refuses with `ShowError::Newer` where a newer version's
-  service that may not have ended comes first.
+  `unfinished_show` refuses where a service that may not have ended and can't
+  be picked up here comes first (`ShowError::Newer`, `ShowError::DamagedPlan`),
+  and `resume_show` returns what of the log couldn't be read.
   A timeline that was playing is recorded paused where the log last knew
   it to be (the time of its last event): the time down is no play. While
   something plays, `report` writes down the point it has reached each
@@ -686,9 +689,8 @@ These are short ADRs. Add new ones at the end.
     too: `Kept { into }` (the plan file it was written to) or `LetGo`, the
     one kind a show takes after `Ended`. A show waits for an answer while
     it has ended and its copy differs from what the last answer, or the
-    start, left (`Show::waits_for_answer`), so `ShowStore::waiting` lists
-    every show still to ask about, through crashes and restarts, and a front
-    end keeps no ask of its own (the desktop app asks none since ADR 12). Each `Edited` holds its `PlanCommand` and the
+    start, left (`Show::waits_for_answer`), so its log alone says whether to
+    ask, through crashes and restarts, and a front end keeps no ask of its own (the desktop app asks none since ADR 12). Each `Edited` holds its `PlanCommand` and the
     whole copy the command made, and reading a log takes that copy without
     running the command. So what a log means never depends on what commands
     do: that can change without a new format, and an old log keeps the copies

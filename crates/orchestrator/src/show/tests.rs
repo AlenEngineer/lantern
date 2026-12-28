@@ -4,7 +4,7 @@ use lantern_resource::{Kind, Location, ResourceId, SourceId};
 use lantern_showman::Playback;
 
 use super::*;
-use crate::{Action, Step};
+use crate::{Action, PlanError, Step};
 
 /// A resource of the kind its title starts with: a still otherwise.
 fn resource(title: &str) -> Resource {
@@ -357,7 +357,7 @@ fn reading_a_show_back_takes_each_edits_plan_and_runs_no_command() {
     let mut bytes = show.to_jsonl().unwrap();
     bytes.extend(line);
     bytes.push(b'\n');
-    let (read, report) = Show::from_jsonl(&bytes).unwrap();
+    let (read, report) = Show::from_jsonl(show.id(), &bytes).unwrap();
     assert!(report.is_clean(), "{report:?}");
     assert_eq!(read.events().len(), 2);
     assert_eq!(read.plan(), Some(&then));
@@ -368,9 +368,11 @@ fn reading_a_show_back_takes_each_edits_plan_and_runs_no_command() {
     let events = log.iter().position(|b| *b == b'\n').unwrap() + 1;
     let mut bytes = Show::new(at(0), None).unwrap().to_jsonl().unwrap();
     bytes.extend(&log[events..]);
-    let (read, report) = Show::from_jsonl(&bytes).unwrap();
-    assert_eq!(report.bad.len(), 1, "{report:?}");
-    assert!(report.bad[0].why.contains("no plan"), "{report:?}");
+    let (read, report) = Show::from_jsonl(show.id(), &bytes).unwrap();
+    assert!(
+        matches!(&report.bad[..], [bad] if matches!(bad.why, LineError::Refused(Refused::NoPlan))),
+        "{report:?}"
+    );
     assert!(read.events().is_empty());
     assert_eq!(read.plan(), None);
 }
@@ -399,7 +401,7 @@ fn an_undo_and_an_older_logs_retired_command_keep_their_plan_with_no_command() {
     );
     let mut bytes = recording.show().to_jsonl().unwrap();
     bytes.extend(line.as_bytes());
-    let (read, report) = Show::from_jsonl(&bytes).unwrap();
+    let (read, report) = Show::from_jsonl(recording.show().id(), &bytes).unwrap();
     assert!(report.is_clean(), "{report:?}");
     assert_eq!(read.plan(), Some(&older));
     assert!(matches!(
@@ -513,63 +515,29 @@ fn an_ended_show_waits_for_an_answer_while_its_changes_are_not_kept_or_let_go() 
 }
 
 #[test]
-fn the_shows_waiting_are_read_from_their_files_and_answered_there() {
+fn an_ended_show_is_answered_in_its_file_and_a_running_one_by_its_recording() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path().join("shows"));
-    assert_eq!(store.waiting().unwrap().len(), 0);
-    let (plan, ids) = plan();
+    let (show, ids) = show();
+    let id = show.id().clone();
     let [move_note, _] = some_edits(ids);
-    let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
-    // Ended with a change, twice; ended with none; changed, still running.
-    let mut ids = Vec::new();
-    for (secs, edit, end) in [(0, true, true), (100, false, true), (200, true, true)] {
-        let mut recording = store.create(start(secs)).unwrap();
-        if edit {
-            recording.edit(at(secs + 1), move_note.clone()).unwrap();
-        }
-        if end {
-            recording.record(at(secs + 2), EventKind::Ended).unwrap();
-        }
-        ids.push(recording.show().id().clone());
-    }
-    let mut running = store.create(start(300)).unwrap();
-    running.edit(at(301), move_note.clone()).unwrap();
-    let waiting = |store: &ShowStore| -> Vec<ShowId> {
-        store
-            .waiting()
-            .unwrap()
-            .iter()
-            .map(|show| show.id().clone())
-            .collect()
-    };
-    assert_eq!(
-        waiting(&store),
-        [ids[2].clone(), ids[0].clone()],
-        "newest first"
-    );
-
-    // The answer goes at the end of the show's file: read again, it holds.
-    let answered = store
-        .answer(&ids[2], at(400), Answer::Kept("sunday.json".into()))
-        .unwrap();
-    assert!(!answered.waits_for_answer());
-    assert_eq!(answered.kept_into(), Some(Path::new("sunday.json")));
-    assert_eq!(waiting(&store), [ids[0].clone()]);
-    let (read, report) = store.open(&ids[2]).unwrap();
-    assert!(report.is_clean(), "{report:?}");
-    assert_eq!(
-        read.events().last().unwrap().kind,
-        EventKind::Kept {
-            into: "sunday.json".into()
-        }
-    );
-    store.answer(&ids[0], at(401), Answer::LetGo).unwrap();
-    assert_eq!(waiting(&store), []);
-    // One being recorded is answered by its recording.
+    let mut recording = store.create(show).unwrap();
+    recording.edit(at(1), move_note).unwrap();
+    recording.record(at(2), EventKind::Ended).unwrap();
+    let kept = Answer::Kept("sunday.json".into());
     assert!(matches!(
-        store.answer(running.show().id(), at(402), Answer::LetGo),
+        store.answer(&id, at(3), kept.clone()),
         Err(ShowError::Busy(_))
     ));
+    drop(recording);
+
+    let answered = store.answer(&id, at(3), kept).unwrap();
+    let (read, report) = store.open(&id).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    for show in [answered, read] {
+        assert!(!show.waits_for_answer());
+        assert_eq!(show.kept_into(), Some(Path::new("sunday.json")));
+    }
 }
 
 /// Every kind of event, as a show might have them.
@@ -839,10 +807,14 @@ fn garbled_and_refused_lines_are_reported_and_the_rest_kept() {
     lines.splice(2..2, junk);
     bytes = lines.join(&b'\n');
     bytes.extend(b"\n[1,2,3]\n");
-    let (read, report) = Show::from_jsonl(&bytes).unwrap();
+    let (read, report) = Show::from_jsonl(show.id(), &bytes).unwrap();
     assert!(!report.torn);
     let bad: Vec<usize> = report.bad.iter().map(|bad| bad.line).collect();
     assert_eq!(bad, [3, 4, 6, 7, 9]);
+    assert!(
+        matches!(report.bad[3].why, LineError::Plan(PlanError::VersionZero)),
+        "{report:?}"
+    );
     assert_same(&show, &read);
 }
 
@@ -860,33 +832,39 @@ fn a_file_without_a_whole_header_is_not_a_show() {
         b"\xff\xff\n",
     ] {
         assert!(
-            matches!(Show::from_jsonl(bytes), Err(ShowError::NotAShow(_))),
+            matches!(Show::from_jsonl(show.id(), bytes), Err(ShowError::NotAShow { .. })),
             "{:?}",
             String::from_utf8_lossy(bytes)
         );
     }
     let none = b"{\"lantern_show\":0,\"id\":\"20261209-103000-000\",\"started\":{\"secs_since_epoch\":1,\"nanos_since_epoch\":0}}\n";
     assert!(
-        matches!(Show::from_jsonl(none), Err(ShowError::NotAShow(_))),
+        matches!(
+            Show::from_jsonl(show.id(), none),
+            Err(ShowError::NotAShow { .. })
+        ),
         "no show has format 0"
     );
     let newer = b"{\"lantern_show\":3,\"id\":\"x\"}\n";
     assert!(matches!(
-        Show::from_jsonl(newer),
+        Show::from_jsonl(show.id(), newer),
         Err(ShowError::Newer {
-            found: Format::Log(3)
+            found: Format::Log(3),
+            read: None,
+            ..
         })
     ));
 }
 
 /// `log` with the plan on its line `line` (from 0, the header) in plan
-/// format 9999, as a newer version saves one.
-fn newer_plan_on(log: &str, line: usize) -> String {
+/// format `format`: 9999, as a newer version saves one, or 0, a damaged one.
+fn plan_in(format: u64, log: &str, line: usize) -> String {
+    let format = format!("\"schema_version\":{format},\"was\":");
     log.split_inclusive('\n')
         .enumerate()
         .map(|(n, text)| {
             if n == line {
-                text.replacen("\"schema_version\":", "\"schema_version\":9999,\"was\":", 1)
+                text.replacen("\"schema_version\":", &format, 1)
             } else {
                 text.to_owned()
             }
@@ -895,13 +873,13 @@ fn newer_plan_on(log: &str, line: usize) -> String {
 }
 
 #[test]
-fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_place() {
+fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
     let (plan, _) = plan();
     let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
     // A show started a minute after one cut short: by a version that
     // writes a newer log, or a newer plan in a log of this format, or by
-    // this version and then picked up and edited by a newer one; each
-    // also as a crash can leave it, its last line without its newline.
+    // this version and then picked up and edited by a newer one; or one
+    // whose plan is damaged; each also as a crash can leave it, its last line without its newline.
     let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
     let mut edited = start(60);
     edited
@@ -913,20 +891,23 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
         )
         .unwrap();
     let edited = String::from_utf8(edited.to_jsonl().unwrap()).unwrap();
-    // Each with what its refusal says is newer: the log's format, or a
-    // plan's.
+    // Each with what its refusal says is wrong.
     let logs = [
         (
             later.replacen("{\"lantern_show\":2,", "{\"lantern_show\":3,", 1),
             "the show log is in format 3,",
         ),
         (
-            newer_plan_on(&later, 0),
+            plan_in(9999, &later, 0),
             "a plan in the show log is in format 9999,",
         ),
         (
-            newer_plan_on(&edited, 1),
+            plan_in(9999, &edited, 1),
             "a plan in the show log is in format 9999,",
+        ),
+        (
+            plan_in(0, &later, 0),
+            "the plan it ran can't be read: the plan is damaged",
         ),
     ];
     let logs = logs
@@ -935,36 +916,17 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
     for (newer, says) in logs {
         let dir = tempfile::tempdir().unwrap();
         let store = ShowStore::new(dir.path());
-        let cut_short = store.create(start(0)).unwrap().show().clone();
+        drop(store.create(start(0)).unwrap());
         let id = ShowId::from_time(at(60));
         std::fs::write(store.path_of(&id), &newer).unwrap();
 
-        let opened = store.open(&id).map(|(show, _)| show.id().clone());
-        assert!(matches!(opened, Err(ShowError::Newer { .. })), "{opened:?}");
-        let why = opened.unwrap_err().to_string();
-        assert!(why.starts_with(says), "{why}");
-        let listed: Vec<(ShowId, Listed)> = store
-            .list()
-            .unwrap()
-            .into_iter()
-            .map(|entry| (entry.id, entry.read))
-            .collect();
-        let older = Listed::Show {
-            started: at(0),
-            title: Some("Sunday".into()),
-            ended: None,
-        };
-        assert_eq!(
-            listed,
-            [(id, Listed::Newer), (cut_short.id().clone(), older)],
-            "{newer}"
-        );
-        let offered = store
-            .latest_unfinished()
-            .map(|found| found.map(|(show, _)| show.id().clone()));
+        let says = format!("show {id}: {says}");
+        let why = store.open(&id).unwrap_err().to_string();
+        assert!(why.starts_with(&says), "{why}");
+        let why = store.latest_unfinished().unwrap_err().to_string();
         assert!(
-            matches!(offered, Err(ShowError::Newer { .. })),
-            "not the show cut short before it: {offered:?}"
+            why.starts_with(&says),
+            "not the show cut short before it: {why}"
         );
     }
 }
@@ -973,7 +935,6 @@ fn a_show_a_newer_version_wrote_is_listed_and_no_older_one_is_offered_in_its_pla
 fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path().join("shows"));
-    assert_eq!(store.list().unwrap(), []);
     assert!(store.latest_unfinished().unwrap().is_none());
 
     let (plan, _) = plan();
@@ -1005,29 +966,10 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
             crashed.id().clone()
         ]
     );
-    let listed: Vec<(ShowId, bool)> = store
-        .list()
-        .unwrap()
-        .into_iter()
-        .map(|entry| {
-            (
-                entry.id,
-                matches!(entry.read, Listed::Show { ended: Some(_), .. }),
-            )
-        })
-        .collect();
-    assert_eq!(
-        listed,
-        [
-            (latest.id().clone(), true),
-            (ended.id().clone(), true),
-            (crashed.id().clone(), false)
-        ]
-    );
-    // Newer still, shows a newer version wrote in a log of this format,
-    // that ended: one that ran a plan in a newer format, and one of this
-    // version's that a newer version picked up and edited. Whether they
-    // ended is read all the same, and they are passed over as ended.
+    // Newer still, shows that ended in a log of this format: one that ran
+    // a plan in a newer format, one that a newer version picked up and
+    // edited, and one whose plan is damaged. The rest of each is read all
+    // the same, so they are passed over as ended.
     let mut ran = start(4 * 86_400);
     ran.record(at(4 * 86_400 + 5), EventKind::Ended).unwrap();
     let mut edited = start(5 * 86_400);
@@ -1040,9 +982,13 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
         )
         .unwrap();
     edited.record(at(5 * 86_400 + 5), EventKind::Ended).unwrap();
-    for (newer, line) in [(ran, 0), (edited, 1)] {
-        let log = String::from_utf8(newer.to_jsonl().unwrap()).unwrap();
-        std::fs::write(store.path_of(newer.id()), newer_plan_on(&log, line)).unwrap();
+    let mut damaged = start(6 * 86_400);
+    damaged
+        .record(at(6 * 86_400 + 5), EventKind::Ended)
+        .unwrap();
+    for (show, format, line) in [(ran, 9999, 0), (edited, 9999, 1), (damaged, 0, 0)] {
+        let log = String::from_utf8(show.to_jsonl().unwrap()).unwrap();
+        std::fs::write(store.path_of(show.id()), plan_in(format, &log, line)).unwrap();
     }
     let (found, report) = store.latest_unfinished().unwrap().unwrap();
     assert_eq!(found.id(), crashed.id());
@@ -1057,7 +1003,7 @@ fn a_file_renamed_to_another_show_is_refused() {
     let show = store.create(show).unwrap().show().clone();
     let other = ShowId::from_time(at(7));
     std::fs::rename(store.path_of(show.id()), store.path_of(&other)).unwrap();
-    assert!(matches!(store.open(&other), Err(ShowError::NotAShow(_))));
+    assert!(matches!(store.open(&other), Err(ShowError::NotAShow { id, .. }) if id == other));
 }
 
 #[cfg(unix)]
@@ -1141,7 +1087,7 @@ fn random_shows_read_back_as_they_were() {
     for _ in 0..40 {
         let len = rng.below(60) as usize;
         let show = random_show(&mut rng, len);
-        let (read, report) = Show::from_jsonl(&show.to_jsonl().unwrap()).unwrap();
+        let (read, report) = Show::from_jsonl(show.id(), &show.to_jsonl().unwrap()).unwrap();
         assert!(report.is_clean(), "{report:?}");
         assert_same(&show, &read);
     }
@@ -1154,10 +1100,10 @@ fn a_file_cut_off_anywhere_reads_as_a_prefix_of_the_show() {
     let bytes = show.to_jsonl().unwrap();
     let header = bytes.iter().position(|b| *b == b'\n').unwrap() + 1;
     for cut in 0..=bytes.len() {
-        match Show::from_jsonl(&bytes[..cut]) {
+        match Show::from_jsonl(show.id(), &bytes[..cut]) {
             // The header is read once all of it is in, with its newline
             // or without.
-            Err(ShowError::NotAShow(_)) => assert!(cut + 1 < header, "cut at {cut}"),
+            Err(ShowError::NotAShow { .. }) => assert!(cut + 1 < header, "cut at {cut}"),
             Err(other) => panic!("cut at {cut}: {other}"),
             Ok((read, report)) => {
                 assert!(cut + 1 >= header, "cut at {cut}");

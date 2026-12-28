@@ -659,7 +659,7 @@ fn a_service_is_picked_up_at_its_step_and_slide() {
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
+    assert!(engine.resume_show(show.id()).unwrap().is_clean());
     // Nothing is on until it is picked up, at its step and slide.
     assert!(engine.stage().program.is_none());
     assert_eq!(engine.current_step().map(|step| step.id), Some(second));
