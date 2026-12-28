@@ -251,10 +251,10 @@ Versions follow [Semantic Versioning](https://semver.org/). Every crate
 shares the one version in `[workspace.package]`.
 
 Each release fixes at least one root cause: a `type:root` issue closed as completed since the
-last tag. `scripts/release.sh` checks it with `scripts/release-root-check.sh`, and names those
-it finds in the release commit. A release that can't wait for one runs with
+last release on GitHub. `scripts/release.sh` checks it with `scripts/release-root-check.sh`,
+and names those it finds in the release commit. A release that can't wait for one runs with
 `--urgent "<reason>"`, and the reason, which can't be blank, is written into the release commit
-instead.
+with any root it did find.
 
 `scripts/changelog-draft.sh` lists the PRs merged since the last tag. Before a release,
 check that *Unreleased* covers each of them, and give it a short paragraph on what matters,
