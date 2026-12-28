@@ -160,9 +160,8 @@ Gone with the old app:
 - On Hyprland, the keyboard stays with the dashboard when the stage opens on
   another screen.
 - Closing the stage while it is on air takes a second press.
-- Show mode's transport controls now wrap in a narrow window, and stay in view
-  while the slides above them scroll, instead of clipping Take, Back and Undo
-  off-screen.
+- Show mode's controls now wrap in a narrow window, and stay in view while the
+  slides above them scroll, instead of clipping Take, Back and Undo off-screen.
 - A picture or page that doesn't fill the screen has plain bars beside it, not
   strips of the stage's image.
 

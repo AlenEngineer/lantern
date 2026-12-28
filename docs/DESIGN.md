@@ -69,11 +69,11 @@ operator moved it.
   air. Under program, one row of live frames (the slides, pages or verses
   of what is on), the frame on stage marked. Then one `Cover` control and
   one `TAKE`, with Overlays and undo beside them.
-- In a window 1180px wide or narrower, that row wraps and stays at the foot of
-  the deck while the rest scrolls: `Cover`, Overlays, undo, `Back to the plan`
-  and `TAKE` are never cut off or scrolled away, down to 640×360. Titles are
-  cut short first, and the layout decides where a line breaks, never a width
-  added up by hand.
+- In a window 1180px wide or narrower, that row wraps, and what is above it
+  scrolls in a pane of its own: `Cover`, Overlays, undo, `Back to the plan`
+  and `TAKE` are never cut off or scrolled away, and cover nothing, down to
+  640×360. Titles are cut short first. A toast sits above the row, however
+  many lines it takes.
 - `TAKE` (`BEGIN` before the show's first) is solid green, and in a calm show
   the only solid button on the screen.
 - `Cover` takes the stage to its backdrop and, by its scope, the sound
@@ -168,7 +168,13 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
 - A length is a clock, `m:ss` (`h:mm:ss` past an hour), with `~` before a
   guess: `0:06`, `~4:00`. Words such as "4 min behind" are for sentences
   about the schedule.
-- What doesn't fit a row is cut at its edge, never wrapped.
+- What doesn't fit a row is cut at its edge, never wrapped. Show's controls in
+  a narrow window are the exception (*Show mode*): they wrap, so that none
+  is lost.
+- The layout decides what fits and where a line breaks. A length that must be
+  given, such as the least a button takes before its line breaks, is a
+  `calc()` of named parts (its padding, its icon, its gap), never a sum
+  written out as a number.
 
 ## Keys and confirmation
 
