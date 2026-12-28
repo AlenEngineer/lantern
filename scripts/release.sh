@@ -12,9 +12,9 @@
 #
 # Each release fixes at least one root cause (CONTRIBUTING.md, "Releasing"):
 # scripts/release-root-check.sh refuses unless a type:root issue was closed
-# as completed since the last tag, which it asks GitHub with gh, and this
-# names those in the commit. --urgent releases without one, and writes the
-# reason there instead; a blank reason is refused.
+# as completed since the last release, which it asks GitHub with gh, and this
+# names those in the commit. --urgent releases even without one, and writes
+# the reason there; a blank reason is refused.
 #
 # The version is a choice: before 1.0, a minor version for anything added
 # or changed, a patch for fixes alone.

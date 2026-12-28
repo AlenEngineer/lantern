@@ -747,6 +747,21 @@ These are short ADRs. Add new ones at the end.
     stage to the commands it needs (`get_stage`, `report_media`) would close
     most of this; anything else that loads outside code there needs it first.
 
+## Scripts
+
+Rules for `scripts/`, each from a root cause:
+
+- `release-root-check.sh` states only what it looked up in that run, and looks
+  it up where the fact is kept: the last release is GitHub's, not the clone's
+  tags. What it couldn't ask, it says it couldn't (#586). **(check)**:
+  `scripts/test-release.sh`. `release-check.sh` and `changelog-draft.sh` read
+  the clone's tags instead, so they need `git fetch --tags` first.
+- A script that needs a newer tool than macOS or an old Linux ships names the
+  version in its header and refuses an older one before doing anything (#587).
+- A check a review ran by hand to find or guard something lands as a test on
+  that PR, and a stand-in for a tool refuses a call it wasn't written for
+  (#582).
+
 ## Using the engine on its own
 
 The engine is the part of Lantern a UI embeds: sources, search, plans and

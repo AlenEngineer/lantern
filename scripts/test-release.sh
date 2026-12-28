@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests scripts/release-check.sh, scripts/release.sh's one root fix per
-# release (scripts/release-root-check.sh) and scripts/check-changelog.sh on
-# small made-up changelogs and changes, and that ci.yml's check job waits for
-# every other job. Without the network, unless uv has to fetch PyYAML. CI runs it.
+# release (scripts/release-root-check.sh), scripts/check-changelog.sh and
+# scripts/antigravity-agents.sh on small made-up changelogs, changes and
+# agents, and that ci.yml's check job waits for every other job. Needs jq.
+# Without the network, unless uv has to fetch PyYAML. CI runs it.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
@@ -34,13 +35,30 @@ expect "an undated section isn't enough" "fail" "$(release 0.4.0 $'## [0.4.0]\n'
 expect "a version below the last tag fails" "fail" "$(release 0.2.9 $'## [0.2.9] - 2026-11-20\n')"
 
 # release.sh asks GitHub which type:root issues were closed since the last
-# tag. A gh on the PATH answers for it with what $dir/fake/roots holds, and
-# a cargo with nothing to update stands in for cargo.
+# release. A gh on the PATH answers for it, and only the two queries written
+# here: any other fails, as every one does while $dir/fake/down exists. It runs
+# the query's own --jq on the issues in $dir/fake/issues. The release's date is
+# not the date of the clone's v0.3.0 tag, which is made now. The cargo there
+# updates nothing, and fails on any call but release.sh's own.
 rs=$dir/rs
 mkdir -p "$rs/scripts" "$dir/fake"
 cp "$repo"/scripts/{release,release-check,release-root-check}.sh "$rs/scripts/"
-printf '#!/bin/sh\ncat "%s/fake/roots"\n' "$dir" >"$dir/fake/gh"
-printf '#!/bin/sh\n' >"$dir/fake/cargo"
+cat >"$dir/fake/gh" <<'GH'
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+[[ ! -e down ]] || exit 1
+case "${*:1:$#-1}" in
+"release list --exclude-drafts --exclude-pre-releases --json tagName,createdAt,isLatest --jq")
+    answer='[{"tagName":"v0.2.1","createdAt":"2026-11-14T00:00:00Z","isLatest":false},
+        {"tagName":"v0.3.0","createdAt":"2026-11-13T19:19:59Z","isLatest":true}]' ;;
+"issue list --state closed --label type:root --search closed:>=2026-11-13T19:19:59Z --limit 100 --json number,title,stateReason --jq")
+    answer=$(<issues) ;;
+*) exit 1 ;;
+esac
+jq -r "${!#}" <<<"$answer"
+GH
+printf '#!/bin/sh\n[ "$*" = "update --workspace --quiet" ]\n' >"$dir/fake/cargo"
 chmod +x "$dir/fake/gh" "$dir/fake/cargo"
 git -C "$rs" init -q
 git -C "$rs" config user.name t
@@ -51,8 +69,10 @@ git -C "$rs" add -A
 git -C "$rs" commit -q -m base
 git -C "$rs" tag v0.3.0
 git -C "$rs" switch -q -c release/v0.4.0
-released() { # ROOTS ARGS...: the release commit's message, or "refused"
-    printf '%s' "$1" >"$dir/fake/roots"
+fixed='[{"number":480,"title":"One rule, one owner","stateReason":"COMPLETED"}]'
+dropped='[{"number":577,"title":"Not worth it","stateReason":"NOT_PLANNED"}]'
+released() { # ISSUES ARGS...: the release commit's message, or "refused"
+    printf '%s' "$1" >"$dir/fake/issues"
     shift
     git -C "$rs" reset -q --hard v0.3.0
     if (cd "$rs" && PATH="$dir/fake:$PATH" scripts/release.sh "$@" >/dev/null 2>&1); then
@@ -62,15 +82,24 @@ released() { # ROOTS ARGS...: the release commit's message, or "refused"
     fi
 }
 
-expect "no root cause fixed since the last tag refuses" refused "$(released '' 0.4.0)"
+expect "no root cause fixed since the last release refuses" refused "$(released '[]' 0.4.0)"
+expect "a root cause closed as not planned isn't a fix" refused "$(released "$dropped" 0.4.0)"
 expect "a root cause fixed is named in the release commit" \
     $'chore(release): v0.4.0\n\nRoot causes fixed since v0.3.0:\n- #480 One rule, one owner' \
-    "$(released '- #480 One rule, one owner' 0.4.0)"
+    "$(released "$fixed" 0.4.0)"
 expect "--urgent releases with none, and says why, trimmed" \
     $'chore(release): v0.4.0\n\nUrgent, with no root cause fixed since v0.3.0: the stage goes black' \
-    "$(released '' 0.4.0 --urgent '  the stage goes black ')"
+    "$(released '[]' 0.4.0 --urgent '  the stage goes black ')"
+expect "--urgent still names a root cause that was fixed" \
+    $'chore(release): v0.4.0\n\nUrgent: the stage goes black\n\nRoot causes fixed since v0.3.0:\n- #480 One rule, one owner' \
+    "$(released "$fixed" 0.4.0 --urgent 'the stage goes black')"
 # With a root to fall back on, so a blank reason taken as no --urgent would release.
-expect "--urgent with a blank reason refuses" refused "$(released '- #480 One rule, one owner' 0.4.0 --urgent '   ')"
+expect "--urgent with a blank reason refuses" refused "$(released "$fixed" 0.4.0 --urgent '   ')"
+touch "$dir/fake/down"
+expect "GitHub out of reach refuses" refused "$(released "$fixed" 0.4.0)"
+expect "--urgent releases with GitHub out of reach, and claims nothing about the roots" \
+    $'chore(release): v0.4.0\n\nUrgent, without knowing which root causes were fixed (GitHub couldn\'t be asked): the stage goes black' \
+    "$(released "$fixed" 0.4.0 --urgent 'the stage goes black')"
 
 changelog() { # BODY: the Unreleased section's contents
     printf '# Changelog\n\n## [Unreleased]\n\n%s\n\n## [0.3.0] - 2026-11-13\n\n### Added\n\n- Old.\n' "$1" >"$dir/CHANGELOG.md"
@@ -103,6 +132,27 @@ git -C "$dir" mv sources/bible/a.rs a.rs
 expect "a file moved out of the code counts" fail "$(check)"
 changelog $'### Added\n\n- Drag to reorder.'
 expect "code with an entry passes" pass "$(check)"
+
+# antigravity-agents.sh writes and deletes only when asked to: its exit code,
+# and the copies left, after each run on one agent and one copy with no source.
+ag=$dir/ag
+mkdir -p "$ag/scripts" "$ag/.claude/agents" "$ag/.agents/agents"
+cp "$repo/scripts/antigravity-agents.sh" "$ag/scripts/"
+printf -- '---\nname: a\ndescription: d\nmodel: opus\n---\nhi\n' >"$ag/.claude/agents/a.md"
+echo by hand >"$ag/.agents/agents/orphan.md"
+agents() { # ARGS...
+    local status=0
+    "$ag/scripts/antigravity-agents.sh" "$@" >/dev/null 2>&1 || status=$?
+    (cd "$ag/.agents/agents" && echo "$status" *)
+}
+expect "a mistyped --check writes and deletes nothing" "2 orphan.md" "$(agents --chek)"
+expect "an argument after --check is refused" "2 orphan.md" "$(agents --check now)"
+expect "--check fails on a missing copy and an orphan, and leaves both" "1 orphan.md" "$(agents --check)"
+expect "a write adds the copy and deletes the orphan" "0 a.md" "$(agents)"
+expect "--check passes on what a write left" "0 a.md" "$(agents --check)"
+echo 'no frontmatter' >"$ag/.claude/agents/a.md"
+expect "an agent that can't be read fails" "1 a.md" "$(agents)"
+expect "and its copy stays as it was" "name: a" "$(sed -n 2p "$ag/.agents/agents/a.md")"
 
 # A CI job blocks a merge only when ci.yml's check job needs it (#539).
 if python3 -c 'import yaml' 2>/dev/null; then
