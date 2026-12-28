@@ -2,6 +2,7 @@
   import { ipc } from '../lib/ipc';
   import type { AppSnapshot, CoverScope, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
+  import { layer } from './keys';
   import { call } from './util.svelte';
 
   interface Props {
@@ -108,7 +109,7 @@
         {#if status.t === 'live'}<i></i>{/if}{status.word}{#if running && snapshot.stage.muted}<Icon name="mute" size={12} />{/if}<span class="car">▾</span>
       </button>
       {#if menuOpen}
-        <div class="pop popup-surface" role="menu">
+        <div class="pop popup-surface" role="menu" use:layer={{ kind: 'popup', close: () => (menuOpen = false) }}>
           <div class="mi static">
             Cover
             <div class="r fseg w">
@@ -165,7 +166,7 @@
             <div class="mi static err"><Icon name="warn" size={13} />{snapshot.remoteStatus.error}</div>
           {/if}
           <div class="sep"></div>
-          <button class="mi" onclick={() => ((menuOpen = false), onSettings())}>
+          <button class="mi" onclick={onSettings}>
             <Icon name="gear" size={15} />Settings<span class="r kb">Ctrl ,</span>
           </button>
           {#if snapshot.inShow}

@@ -2,6 +2,7 @@
   import { ipc } from '../lib/ipc';
   import type { AppSnapshot, PlanListItem, Step } from '../lib/types';
   import Icon from './Icon.svelte';
+  import { layer } from './keys';
   import Monitor from './Monitor.svelte';
   import OverlaysPopover from './OverlaysPopover.svelte';
   import Thumb from './Thumb.svelte';
@@ -142,11 +143,10 @@
             <button class="quiet-btn" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
           </div>
         {:else}
-          <!-- svelte-ignore a11y_autofocus -->
           <input
             class="inline"
             placeholder="Plan name"
-            autofocus
+            use:layer={{ kind: 'field', close: () => (newName = null) }}
             bind:value={newName}
             onkeydown={(e) => e.key === 'Enter' && createPlan()}
             onblur={() => (newName = null)}
@@ -202,11 +202,10 @@
       </div>
       {#if canKeep}
         {#if keepName !== null}
-          <!-- svelte-ignore a11y_autofocus -->
           <input
             class="inline"
             placeholder="Plan name"
-            autofocus
+            use:layer={{ kind: 'field', close: () => (keepName = null) }}
             bind:value={keepName}
             onkeydown={(e) => e.key === 'Enter' && keep(keepName ?? '')}
             onblur={() => (keepName = null)}

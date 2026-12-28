@@ -110,16 +110,51 @@ pub fn monitors() -> Vec<String> {
         .collect()
 }
 
-/// Moves the window titled `title` to the screen `output` and makes it
-/// fullscreen there, under Hyprland. Elsewhere nothing happens: the
-/// compositor places the window, and Tauri makes it fullscreen.
-pub fn place_on(title: &str, output: &str) {
-    if !monitors().iter().any(|name| name == output) {
+/// Moves the stage window titled `stage` to the screen `output`, if one is
+/// named and plugged in, then gives the keyboard back to the dashboard, under
+/// Hyprland. Elsewhere nothing happens: the compositor places the window.
+///
+/// Call it once the stage is on the screen: before that Hyprland has no such
+/// window, and would move the one in focus, the dashboard. The keyboard goes
+/// back only when the two are on two screens: on one, the stage would drop
+/// out of fullscreen, and it is the one still to be moved.
+pub fn settle_stage(stage: &str, output: Option<&str>) {
+    if let Some(output) = output.filter(|o| monitors().iter().any(|name| name == o)) {
+        let window = format!("title:^({stage})$");
+        let moved = dispatch(&["focuswindow", &window])
+            && dispatch(&["movewindow", &format!("mon:{output}")]);
+        if !moved {
+            dispatch(&[&format!(
+                "hl.dsp.window.move({{ window = '{window}', monitor = '{output}' }})"
+            )]);
+        }
+    }
+    let json = hyprctl(&["clients", "-j"]).unwrap_or_default();
+    let windows: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+    let ours = |of_stage: bool| {
+        windows
+            .iter()
+            .find(|w| w["pid"] == std::process::id() && (w["title"] == stage) == of_stage)
+    };
+    let (Some(stage), Some(dashboard)) = (ours(true), ours(false)) else {
+        return;
+    };
+    let Some(address) = dashboard["address"].as_str() else {
+        return;
+    };
+    if stage["monitor"] == dashboard["monitor"] {
         return;
     }
-    let window = format!("title:^({title})$");
-    let _ = hyprctl(&["dispatch", "focuswindow", &window]);
-    let _ = hyprctl(&["dispatch", "movewindow", &format!("mon:{output}")]);
+    if !dispatch(&["focuswindow", &format!("address:{address}")]) {
+        dispatch(&[&format!("hl.dsp.focus({{ window = 'address:{address}' }})")]);
+    }
+}
+
+/// Tells Hyprland to do something; whether it did. With a config in Lua it
+/// reads what it is told as Lua too, and refuses the older words.
+fn dispatch(what: &[&str]) -> bool {
+    let reply = hyprctl(&[&["dispatch"], what].concat());
+    reply.is_some_and(|reply| reply.starts_with("ok"))
 }
 
 /// `hyprctl args`'s output, when Hyprland runs and answers.

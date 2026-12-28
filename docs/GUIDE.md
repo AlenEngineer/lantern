@@ -87,6 +87,9 @@ closes; an alert banner clears when the show ends.
 | Ctrl+, | settings |
 | Esc | close what is open on top; with nothing open, during a detour, back to the plan |
 
+In Show, a key held down counts once. PgDn and PgUp work while you search or type a
+name too; only an open dialog (Settings, your saved plans) stops them.
+
 In the search:
 
 | Key | Does |
@@ -427,7 +430,8 @@ menu), fullscreen.
 
 - **On Hyprland**, `stage_output` in `config.toml` names the screen it goes
   to, as `hyprctl monitors` does (`HDMI-A-1`). Without it, or with that
-  screen unplugged, it opens where Hyprland puts it.
+  screen unplugged, it opens where Hyprland puts it. With the stage on another
+  screen than the dashboard, the keyboard stays with the dashboard.
 - **Elsewhere**, move the window to the projector yourself, by your desktop's
   own keys. Its title is "Lantern stage"; the dashboard's is "Lantern".
 

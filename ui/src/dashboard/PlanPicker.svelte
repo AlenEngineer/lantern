@@ -6,6 +6,7 @@
   import { ipc } from '../lib/ipc';
   import type { PlanListItem } from '../lib/types';
   import Icon from './Icon.svelte';
+  import { layer } from './keys';
   import { call, stepCount } from './util.svelte';
 
   interface Props {
@@ -29,6 +30,12 @@
     );
   });
 
+  // Enter opens the newest, once they are listed.
+  let root = $state<HTMLElement>();
+  $effect(() => {
+    if (plans && document.activeElement === root) root?.querySelector<HTMLElement>('.plrow')?.focus();
+  });
+
   function open(p: PlanListItem) {
     onClose();
     if (p.id !== current) tell(ipc.openPlan(p.id));
@@ -37,15 +44,14 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
-<div class="modal popup-surface" role="dialog" aria-label="Open a plan">
+<div class="modal popup-surface" role="dialog" aria-label="Open a plan" bind:this={root} use:layer={{ kind: 'dialog', close: onClose }}>
   <header><b>Open a plan</b><span class="kb">Ctrl O</span><button class="x" aria-label="Close" onclick={onClose}><Icon name="x" /></button></header>
   <div class="body">
     {#if plans && plans.length === 0}
       <p class="none">No saved plans yet.</p>
     {/if}
-    {#each plans ?? [] as p, i (p.id)}
-      <!-- svelte-ignore a11y_autofocus -->
-      <button class="plrow list-row" class:cur={p.id === current} autofocus={i === 0} onclick={() => open(p)}>
+    {#each plans ?? [] as p (p.id)}
+      <button class="plrow list-row" class:cur={p.id === current} onclick={() => open(p)}>
         <b>{p.name}</b>
         <small class="num">{[p.startsAt, stepCount(p.stepCount), p.id === current ? 'open' : null].filter(Boolean).join(' · ')}</small>
       </button>

@@ -2057,7 +2057,7 @@ impl AppState {
                 None => {
                     log("stage: the window opens");
                     lock(&self.sent).stage.clear();
-                    tauri::WebviewWindowBuilder::new(
+                    let stage = tauri::WebviewWindowBuilder::new(
                         &self.app,
                         "stage",
                         tauri::WebviewUrl::App("stage.html".into()),
@@ -2067,14 +2067,21 @@ impl AppState {
                     .decorations(false)
                     .visible(false)
                     .build()
-                    .map_err(|err| err.to_string())?
+                    .map_err(|err| err.to_string())?;
+                    // `show` only asks for the window. It is on the screen, to be moved,
+                    // once it takes the keyboard, and no key does anything there.
+                    let title = stage.title().map_err(|err| err.to_string())?;
+                    let output = lock(&self.setup).loaded.config.stage_output.clone();
+                    let up = std::sync::Once::new();
+                    stage.on_window_event(move |event| {
+                        if matches!(event, tauri::WindowEvent::Focused(true)) {
+                            up.call_once(|| desktop::settle_stage(&title, output.as_deref()));
+                        }
+                    });
+                    stage
                 }
             };
             stage.show().map_err(|err| err.to_string())?;
-            let output = lock(&self.setup).loaded.config.stage_output.clone();
-            if let (Some(output), Ok(title)) = (output, stage.title()) {
-                desktop::place_on(&title, &output);
-            }
             stage.set_fullscreen(true).map_err(|err| err.to_string())?;
         } else {
             lock(&self.operator).stage_window_open = false;

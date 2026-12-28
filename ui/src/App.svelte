@@ -7,7 +7,8 @@
   import SettingsModal from './dashboard/SettingsModal.svelte';
   import ShowView from './dashboard/ShowView.svelte';
   import TopBar from './dashboard/TopBar.svelte';
-  import { call, endShow, toast, typing } from './dashboard/util.svelte';
+  import { listenForKeys } from './dashboard/keys';
+  import { call, endShow, toast } from './dashboard/util.svelte';
 
   let snapshot = $state<AppSnapshot | null>(null);
   let error = $state<string | null>(null);
@@ -98,67 +99,31 @@
   let menuOpen = $state(false);
   let pickerOpen = $state(false);
 
-  function openSearch(prefill = '') {
-    menuOpen = false;
-    searchText = prefill;
-  }
+  const openSearch = (prefill = '') => (searchText = prefill);
 
   /** Ctrl+O: another plan, but never out from under a show of one. */
   function openPicker() {
-    menuOpen = false;
     if (snapshot?.plannedShow || snapshot?.showState === 'crash_pickup') call(Promise.reject('End the show to open another plan'));
     else pickerOpen = true;
   }
 
-  function keydown(e: KeyboardEvent) {
-    if (!snapshot) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    const inField = typing();
-    const show = snapshot.mode === 'show';
-    const overlay = searchText !== null || settingsOpen || pickerOpen;
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-
-    const handled = (() => {
-      if (k === 'Escape') {
-        if (searchText !== null) searchText = null;
-        else if (menuOpen) menuOpen = false;
-        else if (settingsOpen) settingsOpen = false;
-        else if (pickerOpen) pickerOpen = false;
-        else if (snapshot.showState === 'detour') call(ipc.returnToPlan());
-        else return false;
-        return true;
-      }
-      // Held down, a key is one press, not the two these ask for.
-      if (e.repeat && (k === 'F7' || (ctrl && k === '1'))) return true;
-      if (k === 'F7') return toggleStage(), true;
-      if (ctrl && k === 'k') return openSearch(), true;
-      if (ctrl && k === 'b') {
-        if (show) call(ipc.setCover(!snapshot.stage.cover));
-        return true;
-      }
-      if (ctrl && k === '1') return toPlan(), true;
-      if (ctrl && k === '2') return call(ipc.setMode('show')), true;
-      if (ctrl && k === ',') return (settingsOpen = true), (menuOpen = false), true;
-      if (ctrl && k === 'o') return openPicker(), true;
-      if (inField || overlay) return false;
-      if (ctrl && k === 'z') {
-        // No redo command exists yet, so Ctrl+Shift+Z does nothing.
-        if (!e.shiftKey) call(ipc.undo());
-        return true;
-      }
-      if (ctrl || e.altKey) return false;
-      if (k === '/') return openSearch(), true;
-      if (!show) return false;
-      if (k === ' ' || k === 'PageDown' || k === 'ArrowRight') return call(ipc.next()), true;
-      if (k === 'PageUp' || k === 'ArrowLeft') return call(ipc.prev()), true;
-      if (/^\p{L}$/u.test(e.key) || e.key === '!') return openSearch(e.key), true;
-      return false;
-    })();
-    if (handled) e.preventDefault();
-  }
+  $effect(() =>
+    listenForKeys(() => snapshot && { show: snapshot.mode === 'show', detour: snapshot.showState === 'detour' }, {
+      returnToPlan: () => call(ipc.returnToPlan()),
+      stageWindow: toggleStage,
+      cover: () => call(ipc.setCover(!snapshot?.stage.cover)),
+      plan: toPlan,
+      show: () => call(ipc.setMode('show')),
+      search: () => openSearch(),
+      searchWith: openSearch,
+      settings: () => (settingsOpen = true),
+      openPlan: openPicker,
+      undo: () => call(ipc.undo()),
+      next: () => call(ipc.next()),
+      prev: () => call(ipc.prev()),
+    }),
+  );
 </script>
-
-<svelte:window onkeydown={keydown} />
 
 {#if snapshot}
   <div class="app">

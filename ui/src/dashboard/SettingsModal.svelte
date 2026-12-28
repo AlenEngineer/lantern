@@ -3,6 +3,7 @@
   import { ipc } from '../lib/ipc';
   import type { BibleLang, ConfigDto, SearchDefault, ShowQuickSettings, YoutubeMode } from '../lib/types';
   import Icon from './Icon.svelte';
+  import { layer } from './keys';
   import Select from './Select.svelte';
 
   interface Props {
@@ -100,7 +101,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
-<div class="modal popup-surface" role="dialog" aria-label="Settings">
+<div class="modal popup-surface" role="dialog" aria-label="Settings" use:layer={{ kind: 'dialog', close: onClose }}>
   <header><b>Settings</b><button class="x" aria-label="Close" onclick={onClose}><Icon name="x" /></button></header>
   <div class="body">
     {#if error}<p class="err"><Icon name="warn" size={13} />{error}</p>{/if}
