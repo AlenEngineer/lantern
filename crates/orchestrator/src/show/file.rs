@@ -169,8 +169,9 @@ struct HeaderOut<'a> {
 impl Show {
     /// Reads the show `id` from the bytes of its file. Lines that are not
     /// events it can take, and a last line cut off partway, are passed
-    /// over and reported; only a missing or unreadable header, or a log or
-    /// a plan in it a newer version wrote ([`ShowError::Newer`]), fails it.
+    /// over and reported; only a missing or unreadable header, its plan
+    /// included ([`ShowError::DamagedPlan`]), or a log or a plan in it a
+    /// newer version wrote ([`ShowError::Newer`]), fails it.
     pub fn from_jsonl(id: &ShowId, bytes: &[u8]) -> Result<(Show, ReadReport), ShowError> {
         read(id, bytes).map(|(show, report, _)| (show, report))
     }

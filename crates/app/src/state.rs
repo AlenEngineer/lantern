@@ -3209,7 +3209,7 @@ mod tests {
         let (op, refused) = take_up(&engine, &plans);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(refused.unwrap().contains(id.as_str()));
-        assert!(op.mode == Mode::Plan && !engine.in_service());
+        assert!(op.mode == Mode::Plan && engine.show_id().is_none());
         assert_eq!(op.plan_file.unwrap().path(), plans.join("sunday.json"));
         assert_eq!(engine.read_prepared(|plan| plan.title.clone()), "Sunday");
     }
