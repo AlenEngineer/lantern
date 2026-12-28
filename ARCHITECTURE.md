@@ -366,11 +366,21 @@ the engine is the only way to change its stage.
   (`Show` → stage, `Blank` → clear, `Live`/`Note` → nothing). A step
   with a fade out that still has something on stage fades it out first.
   The renderer calls `faded(scene)` when it has, and the plan goes on.
-  `next()` again during the fade goes on at once. A step that goes on by
-  itself, its time up or its own sound or video ended, goes on with
-  `go_on_by_itself()`: the same, except that a document whose pages the
-  stage hasn't counted yet is one page, the one its time was given to,
-  so the plan never turns by itself to a page that may not be there.
+  `next()` again during the fade goes on at once.
+- A step goes on by itself, its time up or its own sound or video ended,
+  only through `go_on_by_itself` (guarded by `may_go_on`), which does
+  nothing while the stage is black, a show waits to be picked up, or the
+  show is on a detour. `report` runs the same guarded step under the locks
+  it holds. Where the step fades out first, `faded` is the second half of the
+  move, as of the operator's `next()`, and does nothing while the stage is
+  black: it is said again until the black lifts. **(check)**, in part:
+  `crates/engine/tests/show.rs` and `fades.rs` hold the step each way, but
+  nothing checks the "only through".
+- Going on by itself turns pages as `next()` does, except that a document
+  whose pages the stage hasn't counted yet is one page, the one its time was
+  given to, so the plan never turns by itself to a page that may not be
+  there. After the last page, the front of the queue, which the app passes
+  in, goes on ahead of the plan's next step.
 - `preview` / `take` / `show_now` handle off-plan content.
 - `clear`, `clear_preview`, `set_blackout`, `toggle_blackout`,
   `goto_frame`, `next_frame`, `prev_frame`, `play`, `pause`,
@@ -393,7 +403,8 @@ the engine is the only way to change its stage.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
 
 Every operator method that can change what is on stage or the place in the
-plan runs through one private function, `operate`. `preview`, `preview_at`
+plan runs through one private function, `operate` (`operate_on` where the
+locks are held already). `preview`, `preview_at`
 and `clear_preview` don't: the preview is neither on stage nor in the log,
 so a show that waits to be picked up still waits. `operate`
 takes the locks in order, notes what the stage held, runs the action, and
@@ -613,8 +624,12 @@ anyone with the address can drive the stage. Control stays with one operator.
   `BEAT` (5 s) from `report`, on the thread that calls it, with `stage`
   held too. How long that flush takes is measured in #402. Starting a show
   creates its file under `run` alone: what is on stage is read first.
-  The lock order is `run` before `stage`; `Engine::operate` and
-  `Engine::report` take both, in that order.
+  The lock order is `run` before `stage`; `Engine::operate`,
+  `Engine::go_on_by_itself` and `Engine::report` take both, in that order.
+  The app's own `operator` lock comes before both: every press that moves
+  the show holds it, and so do `AppState::tick` and `AppState::report_media`,
+  from what they read of the stage to the move they make by it. The engine
+  never calls back into the app, so nothing takes it after them.
 - `save_plan` copies the plan under the lock and writes it after letting
   go, so a stage window's report never waits behind a save. The app writes
   the user's files one at a time (`saving`, taken before any other lock): what
@@ -752,6 +767,21 @@ These are short ADRs. Add new ones at the end.
     shown, over HTTPS, and no other outside script is loaded. Narrowing the
     stage to the commands it needs (`get_stage`, `report_media`) would close
     most of this; anything else that loads outside code there needs it first.
+
+## Scripts
+
+Rules for `scripts/`, each from a root cause:
+
+- `release-root-check.sh` states only what it looked up in that run, and looks
+  it up where the fact is kept: the last release is GitHub's, not the clone's
+  tags. What it couldn't ask, it says it couldn't (#586). **(check)**:
+  `scripts/test-release.sh`. `release-check.sh` and `changelog-draft.sh` read
+  the clone's tags instead, so they need `git fetch --tags` first.
+- A script that needs a newer tool than macOS or an old Linux ships names the
+  version in its header and refuses an older one before doing anything (#587).
+- A check a review ran by hand to find or guard something lands as a test on
+  that PR, and a stand-in for a tool refuses a call it wasn't written for
+  (#582).
 
 ## Using the engine on its own
 

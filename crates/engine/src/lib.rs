@@ -73,7 +73,9 @@ pub enum EngineError {
     Show(#[from] ShowError),
 }
 
-/// What [`Engine::next`] or [`Engine::prev`] did.
+/// What a move of the show did: the operator's ([`Engine::next`],
+/// [`Engine::prev`]) or its own ([`Engine::go_on_by_itself`],
+/// [`Engine::report_over`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Moved {
     /// Moved within what's on stage (next stanza, next slide).
@@ -86,6 +88,9 @@ pub enum Moved {
     /// The stage was black: the press lifted the black, onto what was
     /// behind it, and moved nothing.
     Lifted,
+    /// What was queued went on, off the plan
+    /// ([`Engine::go_on_by_itself`]).
+    Queued,
     /// Already at the edge; nothing changed.
     Nothing,
 }
@@ -397,10 +402,13 @@ impl Engine {
     /// comes first, and puts the detour back.
     pub fn on_detour(&self) -> bool {
         let run = lock(&self.run);
-        if run.held {
-            return false;
-        }
-        (run.in_service() && run.show().return_point().is_some()) || self.off_plan(&run)
+        Self::detours(&run, lock(&self.stage).state())
+    }
+
+    /// [`on_detour`](Self::on_detour), of a `run` and `stage` already locked.
+    fn detours(run: &Run, stage: &StageState) -> bool {
+        let back = run.in_service() && run.show().return_point().is_some();
+        !run.held && (back || Self::off_plan(run, stage))
     }
 
     /// Whether the stage shows something that isn't the current step of
@@ -411,12 +419,10 @@ impl Engine {
     /// unless the sound is the step's own: a planned sound is on the plan
     /// over whatever picture it found on, an earlier step's or one shown
     /// on the fly.
-    fn off_plan(&self, run: &Run) -> bool {
+    fn off_plan(run: &Run, state: &StageState) -> bool {
         let Some(step) = run.current() else {
             return false;
         };
-        let stage = lock(&self.stage);
-        let state = stage.state();
         let Some(seen) = state.picture().or(state.program.as_ref()) else {
             return false;
         };
@@ -431,10 +437,20 @@ impl Engine {
         }
     }
 
-    /// Whether the current step goes on by itself when done
-    /// ([`Plan::goes_on`]).
-    pub fn goes_on(&self) -> bool {
-        goes_on(&lock(&self.run))
+    /// Whether the current step goes on by itself once it is over
+    /// ([`Plan::goes_on`]), and nothing holds it: the stage is black, the
+    /// show waits to be picked up, or it is on a detour.
+    pub fn may_go_on(&self) -> bool {
+        let run = lock(&self.run);
+        Self::goes_on(&run, lock(&self.stage).state())
+    }
+
+    /// [`may_go_on`](Self::may_go_on), of a `run` and `stage` already locked.
+    fn goes_on(run: &Run, stage: &StageState) -> bool {
+        run.at().is_some_and(|id| run.plan().goes_on(id))
+            && !stage.blackout
+            && !run.held
+            && !Self::detours(run, stage)
     }
 
     /// Whether the step `id` of the plan that runs goes on by itself when
@@ -720,40 +736,69 @@ impl Engine {
     /// it has faded ([`faded`](Self::faded)). Pressed again while it
     /// fades, it goes on at once.
     pub fn next(&self) -> Moved {
-        self.step_on(true)
-    }
-
-    /// The plan going on by itself, a step's time up, its own sound or
-    /// video ended ([`report`](Self::report)): as [`next`](Self::next), except that a document whose
-    /// pages the stage hasn't counted yet is one page, the one its step's
-    /// time was given to. It goes on, rather than turn to a page that may
-    /// not be there and couldn't show yet (#471).
-    pub fn go_on_by_itself(&self) -> Moved {
-        self.step_on(false)
-    }
-
-    /// [`next`](Self::next); `uncounted`: whether it turns a page of a
-    /// document the stage hasn't counted yet.
-    fn step_on(&self, uncounted: bool) -> Moved {
-        self.operate(Doing::Plan, |act, stage| {
-            if lift(stage) {
-                return Moved::Lifted;
-            }
-            let turns = uncounted || stage.state().picture().is_none_or(|on| !on.uncounted());
-            if turns && stage.next_frame() {
-                return Moved::Frame(current_frame(stage));
-            }
-            if stage.state().fading_out.is_none()
-                && let Some(fade) = act
-                    .session
-                    .current()
-                    .and_then(|step| how_it_fades_out(step, stage.state()))
-            {
-                stage.fade_out(fade);
-                return Moved::FadingOut(fade.over);
-            }
-            self.go_on(act.session, stage)
+        self.operate(Doing::Plan, |act, stage| match lift(stage) {
+            true => Moved::Lifted,
+            false => self.step_on(act.session, stage, true),
         })
+    }
+
+    /// The step that is on is over, its time up: the show goes on by
+    /// itself, as where its own sound or video ended
+    /// ([`report`](Self::report)). [`Moved::Nothing`] unless it
+    /// [`may_go_on`](Self::may_go_on). As [`next`](Self::next), except
+    /// that a document whose pages the stage hasn't counted yet is one
+    /// page, the one its step's time was given to: it goes on, rather than
+    /// turn to a page that may not be there and couldn't show yet (#471).
+    /// With no page left to turn, `queued`, the front of the operator's
+    /// queue, goes on ahead of the plan's next step ([`Moved::Queued`]).
+    pub fn go_on_by_itself(&self, queued: Option<Arc<Resource>>) -> Moved {
+        let mut run = lock(&self.run);
+        self.step_over(&mut run, &mut lock(&self.stage), queued)
+    }
+
+    /// [`go_on_by_itself`](Self::go_on_by_itself), under locks already
+    /// held: what says it may is still so as it moves.
+    fn step_over(
+        &self,
+        run: &mut Run,
+        stage: &mut Showman,
+        queued: Option<Arc<Resource>>,
+    ) -> Moved {
+        if !Self::goes_on(run, stage.state()) {
+            return Moved::Nothing;
+        }
+        let turns = stage
+            .state()
+            .picture()
+            .is_some_and(|on| !on.uncounted() && on.has_next_frame());
+        match queued.filter(|_| !turns) {
+            Some(queued) => {
+                self.operate_on(run, stage, Doing::Off(TakenFrom::Search), |_, stage| {
+                    stage.show_at(queued, 0);
+                    Moved::Queued
+                })
+            }
+            None => self.operate_on(run, stage, Doing::Plan, |act, stage| {
+                self.step_on(act.session, stage, turns)
+            }),
+        }
+    }
+
+    /// Turns to the next frame if `turns` and there is one, else fades the
+    /// step out or goes on to the next.
+    fn step_on(&self, session: &mut Session, stage: &mut Showman, turns: bool) -> Moved {
+        if turns && stage.next_frame() {
+            return Moved::Frame(current_frame(stage));
+        }
+        if stage.state().fading_out.is_none()
+            && let Some(fade) = session
+                .current()
+                .and_then(|step| how_it_fades_out(step, stage.state()))
+        {
+            stage.fade_out(fade);
+            return Moved::FadingOut(fade.over);
+        }
+        self.go_on(session, stage)
     }
 
     /// The stage has faded out what was on, `scene` on program, as it was
@@ -761,11 +806,14 @@ impl Engine {
     /// put it there. Where the operator went to another step meanwhile,
     /// one that leaves the stage as it is, the plan stays there. Ignored,
     /// returning `false`, when that scene isn't on program or isn't
-    /// fading out any more: something else was put on.
+    /// fading out any more: something else was put on. Ignored too while the
+    /// stage is black, as nothing moves on behind that: said again once the
+    /// black lifts, it goes on.
     pub fn faded(&self, scene: SceneId) -> bool {
         self.operate(Doing::Plan, |act, stage| {
             let state = stage.state();
-            let due = state.fading_out.is_some()
+            let due = !state.blackout
+                && state.fading_out.is_some()
                 && stage.program().is_some_and(|program| program.id == scene);
             if !due {
                 return false;
@@ -1129,36 +1177,44 @@ impl Engine {
     /// to goes in the show's log; a position doesn't, as the log runs its
     /// own clock.
     ///
-    /// When the current step's video ends and the step goes on by itself
-    /// ([`Plan::goes_on`]), the plan moves to its next step, with no
-    /// fade: it is over. So does the end of the step's own sound playing
-    /// apart, under a picture with no end of its own. Not while the stage
-    /// is black: nothing moves on behind the black.
+    /// When the current step's video ends, the step is over, and goes on
+    /// where it [`may_go_on`](Self::may_go_on), with no fade. So does the
+    /// end of the step's own sound playing apart, under a picture with no
+    /// end of its own.
     pub fn report(&self, scene: SceneId, report: MediaReport) -> bool {
+        self.report_over(scene, report, None).is_some()
+    }
+
+    /// [`report`](Self::report), and where the step is over with it,
+    /// `queued` is what [`go_on_by_itself`](Self::go_on_by_itself) says.
+    /// Returns what moved, or `None` where the report is ignored.
+    pub fn report_over(
+        &self,
+        scene: SceneId,
+        report: MediaReport,
+        queued: Option<Arc<Resource>>,
+    ) -> Option<Moved> {
         let ended = report == MediaReport::Ended;
         let mut run = lock(&self.run);
         let mut stage = lock(&self.stage);
         let before = stage.program().filter(|on| on.id == scene).cloned();
         let applied = stage.report(scene, report);
         if !applied {
-            return false;
+            return None;
         }
         run.derive_report(before.as_ref(), stage.program());
         run.beat(stage.program());
-        let go_on = ended && !stage.state().blackout && self.goes_on_after(&run, &stage, scene);
-        drop(stage);
-        drop(run);
-        if go_on {
-            self.go_on_by_itself();
-        }
-        true
+        Some(match ended && self.over_with(&run, &stage, scene) {
+            true => self.step_over(&mut run, &mut stage, queued),
+            false => Moved::Nothing,
+        })
     }
 
-    /// Whether `scene` is what the current step plays, and that step goes
-    /// on by itself: its own on program, or its sound apart from the
-    /// program while what is seen has no end of its own.
-    fn goes_on_after(&self, run: &Run, stage: &Showman, scene: SceneId) -> bool {
-        let Some(step) = run.current().filter(|_| goes_on(run)) else {
+    /// Whether the current step is over once `scene` has ended: its own on
+    /// program, or its sound apart from the program while what is seen has
+    /// no end of its own.
+    fn over_with(&self, run: &Run, stage: &Showman, scene: SceneId) -> bool {
+        let Some(step) = run.current() else {
             return false;
         };
         let Action::Show { resource } = &step.action else {
@@ -1188,9 +1244,15 @@ impl Engine {
 
     // ----- The one door --------------------------------------------------
 
-    /// Runs an operator action with both locks, the run first. This is
-    /// the only place both are taken for an action, so the lock order
-    /// lives here.
+    /// Runs an operator action with both locks, the run first
+    /// ([`operate_on`](Self::operate_on)).
+    fn operate<R>(&self, doing: Doing, f: impl FnOnce(&mut Act<'_>, &mut Showman) -> R) -> R {
+        let mut run = lock(&self.run);
+        self.operate_on(&mut run, &mut lock(&self.stage), doing, f)
+    }
+
+    /// Runs an action on a `run` and `stage` already locked: the one door
+    /// every action goes through.
     ///
     /// The show's log is derived, not called. What `f` did to the stage
     /// goes in it as what `doing` says it is ([`Run::derive`]): a scene on
@@ -1198,11 +1260,15 @@ impl Engine {
     /// resource again counts) is a take, of the step the plan moved to or
     /// off the plan; a frame, a play, a pause, a seek, black or a clear
     /// is what it is; a step reached that put nothing new on is reached.
-    fn operate<R>(&self, doing: Doing, f: impl FnOnce(&mut Act<'_>, &mut Showman) -> R) -> R {
-        let mut run = lock(&self.run);
-        let mut stage = lock(&self.stage);
+    fn operate_on<R>(
+        &self,
+        run: &mut Run,
+        stage: &mut Showman,
+        doing: Doing,
+        f: impl FnOnce(&mut Act<'_>, &mut Showman) -> R,
+    ) -> R {
         let held = std::mem::take(&mut run.held);
-        let before = Seen::of(&stage);
+        let before = Seen::of(stage);
         let was_at = run.at();
         let program = stage.program().map(|scene| scene.id);
         let (session, show) = run.walker_and_show();
@@ -1212,16 +1278,16 @@ impl Engine {
                 show,
                 held,
             },
-            &mut stage,
+            stage,
         );
         let fresh = stage.program().map(|scene| scene.id) != program;
-        run.derive(doing, &before, was_at, &stage);
+        run.derive(doing, &before, was_at, stage);
         let walker = run.walker();
-        self.follow(walker, &mut stage, fresh);
+        self.follow(walker, stage, fresh);
         let mut accompanying = lock(&self.accompanying);
-        accompany(walker, &mut stage, &mut accompanying.bed);
-        accompany_track(walker, &mut stage, &mut accompanying.track);
-        mute(walker, &mut stage, &accompanying);
+        accompany(walker, stage, &mut accompanying.bed);
+        accompany_track(walker, stage, &mut accompanying.track);
+        mute(walker, stage, &accompanying);
         result
     }
 
@@ -1366,11 +1432,6 @@ fn lift(stage: &mut Showman) -> bool {
         stage.set_blackout(false);
     }
     black
-}
-
-/// Whether the service's current step goes on by itself when done.
-fn goes_on(run: &Run) -> bool {
-    run.at().is_some_and(|id| run.plan().goes_on(id))
 }
 
 /// How the stage looks where the plan doesn't say, and whether what is

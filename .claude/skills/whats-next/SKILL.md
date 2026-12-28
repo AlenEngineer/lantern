@@ -35,9 +35,9 @@ from a list without it):
   the backlog as clear while worst-severity `candidate-root` findings remain open; list them
   right under root causes.
 - **The next release:** run `scripts/release-root-check.sh` with no arguments (it
-  only reads) and report what it prints: the roots fixed since the last tag, or that there are
-  none. Commits since the last tag (`git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1`, the
-  script's own rule): `git log --oneline <tag>..origin/main | wc -l`.
+  only reads) and report what it prints: the roots fixed since the last release, or that there are
+  none. Commits since the last release's tag (`gh release view --json tagName -q .tagName`, after
+  `git fetch --tags`): `git log --oneline <tag>..origin/main | wc -l`.
 - **Direct work:** open findings that CONTRIBUTING ("Findings and root causes", working a finding
   on its own) lets be worked directly, found with the labels it names; open `type:bug` issues;
   and `type:feature` issues the roadmap lists.
