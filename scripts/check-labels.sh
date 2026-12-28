@@ -12,6 +12,12 @@
 # go unlabelled. CI runs it; it prints each difference and fails.
 #
 #   scripts/check-labels.sh
+#
+# Needs bash 4.4 or later, for mapfile -d. macOS comes with 3.2.
+if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 404)); then
+    echo "$0 needs bash 4.4 or later; this is $BASH_VERSION" >&2
+    exit 1
+fi
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
