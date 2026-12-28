@@ -289,18 +289,22 @@ to recover after a crash, and stops at a show that may not have ended and
 that a newer version wrote (`ShowError::Newer`: its log, or a plan in it, the
 header's or an edit's, is in a newer `Format`) or whose header's plan is
 damaged (`ShowError::DamagedPlan`), so it never offers an older show in its
-place. Where only a plan can't be read, the refusal holds the rest of the
-show, and one that ended is passed over; a log in a
-newer format may not have ended, for all this version can read. `resume` cuts a torn last line away
-before recording on. A last line that lost only its newline, the header
-included, is whole: it is read, and `resume` gives it its newline back.
+place. Where only a plan can't be read, the refusal holds what is read
+without it, and the `ReadReport` of what isn't: an edit whose plan is newer
+is missing, and where the header's plan can't be read, so are the plan's
+path, every edit and every answer. `Ended` and the takes are still read, so
+one that ended is passed over; a log in a newer format may not have ended,
+for all this version can read. `resume` cuts a torn last line away before
+recording on. A last line that lost only its newline, the header included,
+is whole: it is read, and `resume` gives it its newline back.
 `answer` appends the operator's answer about the copy's changes to a show no
 recording holds.
 
 One reader reads a show's log, and what it couldn't read comes back typed
-with the show's id. **(check)**, in part: a `ReadReport` returned can't be
-ignored by accident (`#[must_use]`, and CI denies warnings); one bound to `_`,
-or a second reader, is for review.
+with the show's id, a file that can't be opened included
+(`ShowError::Unreadable`). **(check)**, in part: a `ReadReport` returned
+can't be ignored by accident (`#[must_use]`, and CI denies warnings); one
+bound to `_`, or a second reader, is for review.
 
 A session counts its plan's changes (`Session::revision`, and
 `Engine::plan_revision`), so a caller can tell the plan is as it was without

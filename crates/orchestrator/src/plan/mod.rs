@@ -37,7 +37,8 @@ pub enum PlanError {
     /// The file is not a valid plan.
     #[error("invalid plan: {0}")]
     Format(#[from] serde_json::Error),
-    /// The file was saved by a newer version of the app. Nothing is read from it, so nothing in it is lost by saving over it.
+    /// The file was saved by a newer version of the app. Nothing is read
+    /// from it, so nothing in it is lost by saving over it.
     #[error(
         "the plan is saved in format version {found}, and this version reads up to {supported}: \
          open it with a newer version"

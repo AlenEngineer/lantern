@@ -872,6 +872,59 @@ fn plan_in(format: u64, log: &str, line: usize) -> String {
         .collect()
 }
 
+/// Edits the show's copy of its plan at `secs`.
+fn retitle(show: &mut Show, secs: u64) {
+    let title = "Evening".into();
+    show.edit(at(secs), PlanCommand::SetTitle { title })
+        .unwrap();
+}
+
+#[test]
+fn a_show_refused_for_a_plan_holds_what_was_read_and_what_was_not() {
+    let (mut show, _) = show();
+    retitle(&mut show, 1);
+    show.rec(2, took("song", None, Origin::Search, 0));
+    show.rec(3, EventKind::Ended);
+    show.rec(4, EventKind::LetGo);
+    let log = String::from_utf8(show.to_jsonl().unwrap()).unwrap() + "{\"at\":";
+    // The plan's format and line, and the lines then passed over: with no
+    // plan to read, the edit and the answer go too.
+    for (format, line, lost) in [(9999, 0, &[2, 5][..]), (0, 0, &[2, 5]), (9999, 1, &[2])] {
+        let read = match Show::from_jsonl(show.id(), plan_in(format, &log, line).as_bytes()) {
+            Err(ShowError::Newer { read, .. }) if format == 9999 => read.unwrap(),
+            Err(ShowError::DamagedPlan { read, .. }) if format == 0 => read,
+            other => panic!("format {format}, line {line}: {other:?}"),
+        };
+        let (read, report) = *read;
+        assert!(read.is_ended() && read.takes().count() == 1);
+        let bad: Vec<usize> = report.bad.iter().map(|bad| bad.line).collect();
+        assert_eq!((&bad[..], report.torn), (lost, true), "{format} on {line}");
+    }
+}
+
+#[test]
+fn an_older_versions_plan_in_a_log_reads_as_its_file_does() {
+    let old = r#"{"schema_version": 2, "title": "Loop", "steps": [
+        {"id": 0, "label": "Notices", "action": {"type": "section"}},
+        {"id": 1, "label": "A", "action": {"type": "blank"}}],
+      "flow": {"repeat": "forever"}}"#;
+    let (mut show, _) = show();
+    retitle(&mut show, 1);
+    let log = String::from_utf8(show.to_jsonl().unwrap()).unwrap();
+    for (line, plan) in [(0, "/plan/plan"), (1, "/plan")] {
+        let mut lines: Vec<serde_json::Value> = log
+            .lines()
+            .take(line + 1)
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        *lines[line].pointer_mut(plan).unwrap() = serde_json::from_str(old).unwrap();
+        let log: String = lines.iter().map(|line| format!("{line}\n")).collect();
+        let (read, report) = Show::from_jsonl(show.id(), log.as_bytes()).unwrap();
+        assert!(report.is_clean(), "{report:?}");
+        assert_eq!(read.plan(), Some(&Plan::from_json(old).unwrap()), "{plan}");
+    }
+}
+
 #[test]
 fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
     let (plan, _) = plan();
@@ -882,14 +935,7 @@ fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
     // whose plan is damaged; each also as a crash can leave it, its last line without its newline.
     let later = String::from_utf8(start(60).to_jsonl().unwrap()).unwrap();
     let mut edited = start(60);
-    edited
-        .edit(
-            at(61),
-            PlanCommand::SetTitle {
-                title: "Evening".into(),
-            },
-        )
-        .unwrap();
+    retitle(&mut edited, 61);
     let edited = String::from_utf8(edited.to_jsonl().unwrap()).unwrap();
     // Each with what its refusal says is wrong.
     let logs = [
@@ -973,14 +1019,7 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     let mut ran = start(4 * 86_400);
     ran.record(at(4 * 86_400 + 5), EventKind::Ended).unwrap();
     let mut edited = start(5 * 86_400);
-    edited
-        .edit(
-            at(5 * 86_400 + 1),
-            PlanCommand::SetTitle {
-                title: "Evening".into(),
-            },
-        )
-        .unwrap();
+    retitle(&mut edited, 5 * 86_400 + 1);
     edited.record(at(5 * 86_400 + 5), EventKind::Ended).unwrap();
     let mut damaged = start(6 * 86_400);
     damaged
@@ -1004,6 +1043,28 @@ fn a_file_renamed_to_another_show_is_refused() {
     let other = ShowId::from_time(at(7));
     std::fs::rename(store.path_of(show.id()), store.path_of(&other)).unwrap();
     assert!(matches!(store.open(&other), Err(ShowError::NotAShow { id, .. }) if id == other));
+}
+
+#[test]
+fn a_show_whose_files_cant_be_opened_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path());
+    let (show, _) = show();
+    let id = show.id();
+    let named = |refused: ShowError| {
+        let says = refused.to_string();
+        assert!(says.starts_with(&format!("show {id}: could not")), "{says}");
+    };
+    named(store.open(id).unwrap_err());
+    named(store.resume(id).unwrap_err());
+    // The file is there, but its lock can't be made.
+    #[cfg(unix)]
+    {
+        std::fs::write(store.path_of(id), show.to_jsonl().unwrap()).unwrap();
+        let lock = dir.path().join(format!("{id}.lock"));
+        std::os::unix::fs::symlink(dir.path().join("gone/lock"), lock).unwrap();
+        named(store.resume(id).unwrap_err());
+    }
 }
 
 #[cfg(unix)]

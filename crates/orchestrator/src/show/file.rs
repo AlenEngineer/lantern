@@ -24,9 +24,18 @@ const EXTENSION: &str = "jsonl";
 /// Why a show can't be read, written or recorded.
 #[derive(Debug, thiserror::Error)]
 pub enum ShowError {
-    /// The file or its folder couldn't be read or written.
+    /// The folder couldn't be read, or a show couldn't be written.
     #[error("could not read or write the show: {0}")]
     Io(#[from] io::Error),
+    /// The show's file, or its lock, couldn't be opened, read or made
+    /// ready to go on with.
+    #[error("show {id}: could not open it: {why}")]
+    Unreadable {
+        /// The show asked for.
+        id: ShowId,
+        /// What went wrong.
+        why: io::Error,
+    },
     /// The file is not a show's log: its first line is missing, cut off,
     /// or not a show's header.
     #[error("show {id}: not a show log: {why}")]
@@ -45,10 +54,12 @@ pub enum ShowError {
         /// The format it says it is in.
         found: Format,
         /// What this version reads of it where only a plan in it is newer
-        /// ([`Format::Plan`]): every event but the edits that hold one.
-        /// It says whether the show ended and what was taken, but is no
-        /// show to go on with. `None` for a newer log ([`Format::Log`]).
-        read: Option<Box<Show>>,
+        /// ([`Format::Plan`]), and what it passed over. It says whether
+        /// the show ended and what was taken, but is no show to go on
+        /// with: an edit whose plan is newer is missing, and where the
+        /// header's is, so are the plan's path, every edit and every
+        /// answer. `None` for a newer log ([`Format::Log`]).
+        read: Option<Box<(Show, ReadReport)>>,
     },
     /// The plan in the header can't be read, though it is in no newer
     /// format: it is damaged.
@@ -58,8 +69,9 @@ pub enum ShowError {
         id: ShowId,
         /// What is wrong with the plan.
         why: PlanError,
-        /// The rest of it, as in [`Newer`](Self::Newer).
-        read: Box<Show>,
+        /// What is read without it, and what was passed over, as in
+        /// [`Newer`](Self::Newer) where the header's plan is newer.
+        read: Box<(Show, ReadReport)>,
     },
     /// Shows aren't kept in files here, so there is none to read.
     #[error("show {0}: no shows are kept")]
@@ -74,6 +86,19 @@ pub enum ShowError {
     /// The show can't take the event, or can't be written.
     #[error(transparent)]
     Refused(#[from] Refused),
+}
+
+impl ShowError {
+    /// This error, met opening the show `id`: an I/O error says which.
+    fn opening(self, id: &ShowId) -> ShowError {
+        match self {
+            ShowError::Io(why) => ShowError::Unreadable {
+                id: id.clone(),
+                why,
+            },
+            other => other,
+        }
+    }
 }
 
 /// A format a show's file is in, as [`ShowError::Newer`] names it.
@@ -127,8 +152,9 @@ pub enum LineError {
 #[must_use = "it says what the show lost"]
 pub struct ReadReport {
     /// Lines that are not an event this show can take: garbled (an edit
-    /// whose plan is damaged included), or refused (an event after the
-    /// end other than an answer, an edit in a show that runs no plan).
+    /// whose plan is damaged or newer included), or refused (an event
+    /// after the end other than an answer, an edit or an answer in a show
+    /// that runs no plan, or whose plan can't be read).
     pub bad: Vec<BadLine>,
     /// Whether the file ended partway through a line, as a crash while
     /// writing leaves it. That part is passed over. A last line that lost
@@ -218,7 +244,8 @@ fn read(id: &ShowId, bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowErro
             why: "it has no whole first line".to_owned(),
         });
     };
-    let (header, mut unread) = parse_header(id, first)?;
+    let (header, unread) = parse_header(id, first)?;
+    let mut newer_edit = None;
     let mut show = Show::with_id(header.id, header.started, header.plan, header.stage);
     for (index, line) in lines {
         if line.iter().all(u8::is_ascii_whitespace) {
@@ -226,29 +253,31 @@ fn read(id: &ShowId, bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowErro
         }
         match parse_event(line).and_then(|event| Ok(show.apply(event)?)) {
             Ok(()) => {}
-            Err(LineError::Plan(newer @ PlanError::UnknownVersion { .. })) => {
-                unread.get_or_insert(newer);
+            Err(why) => {
+                if let LineError::Plan(PlanError::UnknownVersion { found, .. }) = why {
+                    newer_edit.get_or_insert(found);
+                }
+                report.bad.push(BadLine {
+                    line: index + 1,
+                    why,
+                });
             }
-            Err(why) => report.bad.push(BadLine {
-                line: index + 1,
-                why,
-            }),
         }
     }
     let id = id.clone();
-    match unread {
-        None => Ok((show, report, whole)),
-        Some(PlanError::UnknownVersion { found, .. }) => Err(ShowError::Newer {
-            id,
-            found: Format::Plan(found),
-            read: Some(Box::new(show)),
-        }),
-        Some(why) => Err(ShowError::DamagedPlan {
-            id,
-            why,
-            read: Box::new(show),
-        }),
-    }
+    let found = match (unread, newer_edit) {
+        (None, None) => return Ok((show, report, whole)),
+        (Some(PlanError::UnknownVersion { found, .. }), _) | (None, Some(found)) => found,
+        (Some(why), _) => {
+            let read = Box::new((show, report));
+            return Err(ShowError::DamagedPlan { id, why, read });
+        }
+    };
+    Err(ShowError::Newer {
+        id,
+        found: Format::Plan(found),
+        read: Some(Box::new((show, report))),
+    })
 }
 
 /// The header on `line`, and why its plan can't be read, where it can't:
@@ -433,7 +462,7 @@ impl Recording {
 ///
 /// The lock is on a file of its own beside the show's, `<id>.lock`, never
 /// on the show's file: where locks are enforced (Windows), a locked file
-/// can't be read, and a show being recorded can still be listed and read.
+/// can't be read, and a show being recorded can still be read.
 /// The lock file stays when the recording ends; only its lock goes. It is
 /// opened only to read, so one that can't be written still locks.
 ///
@@ -524,7 +553,9 @@ impl ShowStore {
 
     /// Reads the show `id`, with what reading it passed over.
     pub fn open(&self, id: &ShowId) -> Result<(Show, ReadReport), ShowError> {
-        let (show, report, _) = read(id, &std::fs::read(self.path_of(id))?)?;
+        let bytes =
+            std::fs::read(self.path_of(id)).map_err(|why| ShowError::from(why).opening(id))?;
+        let (show, report, _) = read(id, &bytes)?;
         Ok((show, report))
     }
 
@@ -534,6 +565,11 @@ impl ShowStore {
     /// line that lost only its newline gets it back first. Refused while
     /// another recording has it.
     pub fn resume(&self, id: &ShowId) -> Result<(Recording, ReadReport), ShowError> {
+        self.reopen(id).map_err(|error| error.opening(id))
+    }
+
+    /// [`resume`](Self::resume), its I/O errors not yet naming the show.
+    fn reopen(&self, id: &ShowId) -> Result<(Recording, ReadReport), ShowError> {
         let path = self.path_of(id);
         let mut file = OpenOptions::new().read(true).write(true).open(&path)?;
         let lock = lock(&self.dir, id)?;
@@ -616,7 +652,7 @@ impl ShowStore {
                         read: Some(read), ..
                     }
                     | ShowError::DamagedPlan { read, .. },
-                ) if read.is_ended() => {}
+                ) if read.0.is_ended() => {}
                 Err(refused @ (ShowError::Newer { .. } | ShowError::DamagedPlan { .. })) => {
                     return Err(refused);
                 }
