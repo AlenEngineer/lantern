@@ -40,7 +40,7 @@ pub use lantern_orchestrator::{
     StepSound, UNDO_DEPTH,
 };
 pub use lantern_orchestrator::{
-    Answer, EventKind, Listed, Origin as TakenFrom, PlanRef, Position, ReadReport,
+    Answer, EventKind, Listed, Origin as TakenFrom, PlanRef, Position, ReadReport, Refused,
     SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
 };
 pub use lantern_resource::{
@@ -228,22 +228,20 @@ impl Engine {
     ///
     /// While a service runs, its copy changes only by a command
     /// ([`apply_command`](Self::apply_command)), which goes in its log as
-    /// itself: an edit made here is refused then, with the copy left as it
-    /// was, and [`refused_edit`](Self::refused_edit) says so.
-    pub fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> R {
+    /// itself: an edit made here is refused then ([`Refused::NoCommand`]),
+    /// with the copy left as it was.
+    pub fn edit_plan<R>(&self, f: impl FnOnce(&mut Plan) -> R) -> Result<R, Refused> {
         self.revise(Logged::Not, |session| session.edit(f))
     }
 
     /// Edits the plan as prepared in place, kept for undo as `edit` says.
     /// See [`Session::edit_as`] and [`edit_plan`](Self::edit_plan).
-    pub fn edit_plan_as<R>(&self, edit: Edit, f: impl FnOnce(&mut Plan) -> R) -> R {
+    pub fn edit_plan_as<R>(
+        &self,
+        edit: Edit,
+        f: impl FnOnce(&mut Plan) -> R,
+    ) -> Result<R, Refused> {
         self.revise(Logged::Not, |session| session.edit_as(&edit, f))
-    }
-
-    /// Why the latest edit was refused while a service ran, once: only a
-    /// command changes the service's copy.
-    pub fn refused_edit(&self) -> Option<&'static str> {
-        lock(&self.run).refused.take()
     }
 
     /// A look at the plan as prepared, without copying it: the one saved,
@@ -259,14 +257,15 @@ impl Engine {
 
     /// Takes the newest edit of the plan back. Returns its name, or
     /// `None` with nothing to undo. See [`Session::undo`]. While a
-    /// service runs, of the edits made to its copy.
-    pub fn undo(&self) -> Option<String> {
+    /// service runs, of the edits made to its copy; one its log refuses
+    /// can still be undone.
+    pub fn undo(&self) -> Result<Option<String>, Refused> {
         self.revise(Logged::PutBack, |session| session.undo().map(Into::into))
     }
 
     /// Does the newest edit undone again. Returns its name, or `None`
-    /// with nothing to redo.
-    pub fn redo(&self) -> Option<String> {
+    /// with nothing to redo. Refused as [`undo`](Self::undo) is.
+    pub fn redo(&self) -> Result<Option<String>, Refused> {
         self.revise(Logged::PutBack, |session| session.redo().map(Into::into))
     }
 
@@ -353,7 +352,7 @@ impl Engine {
     /// refused is not. While a service runs, it changes the service's copy
     /// and goes in its log. What is on stage follows, as after
     /// [`edit_plan`](Self::edit_plan).
-    pub fn apply_command(&self, command: PlanCommand) -> Result<PlanDelta, PlanCommandError> {
+    pub fn apply_command(&self, command: PlanCommand) -> Result<PlanDelta, Refused> {
         let mut run = lock(&self.run);
         let made = run.apply(command);
         self.follow(run.walker(), &mut lock(&self.stage), false);
@@ -600,12 +599,12 @@ impl Engine {
     /// that show (a plan grown kept during it), as every event of a
     /// service is (kept in memory if its file can no longer be written,
     /// which [`show_trouble`](Self::show_trouble) says); else at the end
-    /// of the show's file, refused if it can't be written there. The
-    /// show, with it.
+    /// of the show's file, an error if it can't be written there. An
+    /// answer the show refuses is an error in both. The show, with it.
     pub fn answer_show(&self, id: &ShowId, answer: Answer) -> Result<Show, EngineError> {
         let mut run = lock(&self.run);
         if run.in_service() && run.show().id() == id {
-            run.record(answer.into());
+            run.record(answer.into()).map_err(ShowError::from)?;
             return Ok(run.show().clone());
         }
         let store = run
@@ -649,8 +648,9 @@ impl Engine {
         lock(&self.run).file().map(Path::to_path_buf)
     }
 
-    /// Why the service's file stopped being written, if it did: the
-    /// service goes on, kept in memory only from then on.
+    /// Why the service's log is missing something, if it is: its file
+    /// stopped being written, and the service goes on in memory only, or
+    /// something the stage did can't be written.
     pub fn show_trouble(&self) -> Option<String> {
         lock(&self.run).trouble.clone()
     }
@@ -951,15 +951,19 @@ impl Engine {
         after: Option<StepId>,
         label: impl Into<String>,
         action: Action,
-    ) -> Option<StepId> {
-        let made = self.add_steps(after, vec![Step::new(label, action)]);
-        made.first().copied()
+    ) -> Result<StepId, Refused> {
+        self.add_steps(after, vec![Step::new(label, action)])
+            .and_then(only)
     }
 
     /// Adds a step showing each of `resources`, titled after it, one after
     /// another from where [`add`](Self::add) puts one, as one edit. Returns
     /// their ids.
-    pub fn add_resources(&self, after: Option<StepId>, resources: &[Resource]) -> Vec<StepId> {
+    pub fn add_resources(
+        &self,
+        after: Option<StepId>,
+        resources: &[Resource],
+    ) -> Result<Vec<StepId>, Refused> {
         let steps = resources
             .iter()
             .map(|resource| {
@@ -973,17 +977,25 @@ impl Engine {
     }
 
     /// Adds a step showing `resource`, titled after it. See [`add`](Self::add).
-    pub fn add_resource(&self, after: Option<StepId>, resource: &Resource) -> Option<StepId> {
-        let made = self.add_resources(after, std::slice::from_ref(resource));
-        made.first().copied()
+    pub fn add_resource(
+        &self,
+        after: Option<StepId>,
+        resource: &Resource,
+    ) -> Result<StepId, Refused> {
+        self.add_resources(after, std::slice::from_ref(resource))
+            .and_then(only)
     }
 
     /// Puts `steps` in, in order, where [`add`](Self::add) puts one, as one
     /// command ([`PlanCommand::InsertSteps`]): one undo takes them all back,
     /// and while a service runs it goes in its log. Returns their ids.
-    pub fn add_steps(&self, after: Option<StepId>, steps: Vec<Step>) -> Vec<StepId> {
+    pub fn add_steps(
+        &self,
+        after: Option<StepId>,
+        steps: Vec<Step>,
+    ) -> Result<Vec<StepId>, Refused> {
         if steps.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut run = lock(&self.run);
         let current = run.at();
@@ -994,7 +1006,7 @@ impl Engine {
             .map_or(plan.len(), |at| at + 1);
         let made = run.apply(PlanCommand::InsertSteps { steps, at });
         self.follow(run.walker(), &mut lock(&self.stage), false);
-        made.map(|delta| delta.created).unwrap_or_default()
+        made.map(|delta| delta.created)
     }
 
     // ----- The stage, operator side --------------------------------------
@@ -1237,7 +1249,7 @@ impl Engine {
     /// Changes the plan, or the place in it, without putting anything on
     /// stage ([`Run::edit`]), logged in a service as `logged` says. What
     /// is on follows: its look, and how it is laid out.
-    fn revise<R>(&self, logged: Logged, f: impl FnOnce(&mut Session) -> R) -> R {
+    fn revise<R>(&self, logged: Logged, f: impl FnOnce(&mut Session) -> R) -> Result<R, Refused> {
         let mut run = lock(&self.run);
         let result = run.edit(logged, f);
         self.follow(run.walker(), &mut lock(&self.stage), false);
@@ -1715,6 +1727,11 @@ fn current_frame(stage: &Showman) -> usize {
     stage.state().picture().map_or(0, Scene::frame)
 }
 
+/// The step an edit that adds one made.
+fn only(made: Vec<StepId>) -> Result<StepId, Refused> {
+    Ok(*made.first().ok_or(PlanCommandError::Empty)?)
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -1733,16 +1750,18 @@ mod tests {
     fn the_plan_revision_goes_up_with_each_change_to_the_plan() {
         let engine = Engine::new();
         let start = engine.plan_revision();
-        engine.edit_plan(|plan| plan.len());
+        engine.edit_plan(|plan| plan.len()).unwrap();
         assert_eq!(engine.plan_revision(), start, "a look changes nothing");
 
         let mut plan = Plan::new("Sunday");
         plan.live("Worship", None);
         engine.load_plan(plan);
         assert_eq!(engine.plan_revision(), start + 1);
-        engine.add(None, "Prayer", Action::Blank);
+        engine.add(None, "Prayer", Action::Blank).unwrap();
         assert_eq!(engine.plan_revision(), start + 2);
-        engine.edit_plan(|plan| plan.title = "Sabbath".into());
+        engine
+            .edit_plan(|plan| plan.title = "Sabbath".into())
+            .unwrap();
         assert_eq!(engine.plan_revision(), start + 3);
 
         // Moving leaves the plan alone, and so does showing something in
@@ -1776,7 +1795,7 @@ mod tests {
         };
         assert_eq!(
             engine.apply_command(refused),
-            Err(PlanCommandError::NotSection(welcome))
+            Err(PlanCommandError::NotSection(welcome).into())
         );
         assert_eq!(
             (engine.plan(), engine.plan_revision()),
@@ -1794,8 +1813,13 @@ mod tests {
                 Resource::new(id, name, Kind::Image, Location::Url(name.into()))
             })
             .collect();
-        assert_eq!(engine.add_resources(Some(welcome), &songs).len(), 2);
-        engine.edit_plan(|plan| plan.title = "Sabbath".into());
+        assert_eq!(
+            engine.add_resources(Some(welcome), &songs).unwrap().len(),
+            2
+        );
+        engine
+            .edit_plan(|plan| plan.title = "Sabbath".into())
+            .unwrap();
         engine
             .apply_command(PlanCommand::RemoveSteps { ids: vec![welcome] })
             .unwrap();
@@ -1803,7 +1827,7 @@ mod tests {
         assert_eq!(engine.plan_revision(), revision + 4);
 
         let mut undone = Vec::new();
-        while let Some(label) = engine.undo() {
+        while let Some(label) = engine.undo().unwrap() {
             undone.push(label);
         }
         assert_eq!(
@@ -1812,7 +1836,7 @@ mod tests {
         );
         assert_eq!(engine.plan(), start);
         assert!(!engine.plan_is_dirty(), "undone back to what was opened");
-        assert_eq!(engine.redo().as_deref(), Some("Set start time"));
+        assert_eq!(engine.redo(), Ok(Some("Set start time".into())));
         assert!(engine.plan_is_dirty());
     }
 
@@ -1821,13 +1845,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("plan.json");
         let engine = Engine::new();
-        engine.add(None, "a", Action::Note);
+        engine.add(None, "a", Action::Note).unwrap();
         engine.save_plan(&path).unwrap();
         assert!(!engine.plan_is_dirty());
 
         // Saved from a copy: an edit made meanwhile is still to save.
         let (_, revision) = engine.plan_and_revision();
-        engine.add(None, "b", Action::Note);
+        engine.add(None, "b", Action::Note).unwrap();
         engine.mark_plan_saved_at(revision);
         assert!(engine.plan_is_dirty());
 

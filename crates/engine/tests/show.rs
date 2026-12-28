@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use lantern_engine::{
     Action, Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, PlanCommand, Playback,
-    Resource, ResourceId, ShowStore, SourceId, Step, StepId,
+    Refused, Resource, ResourceId, ShowStore, SourceId, Step, StepId,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -398,17 +398,66 @@ fn edits_during_a_service_go_to_its_copy_and_never_the_plan() {
     assert!(!engine.plan_is_dirty(), "nothing for the plan file to save");
     assert_eq!(engine.plan_and_revision(), (prepared.clone(), revision));
 
-    // An edit no command can make is refused, and said to be.
-    engine.edit_plan(|plan| plan.look = Some(Look::default()));
-    assert!(engine.refused_edit().is_some());
-    assert_eq!(engine.refused_edit(), None, "said once");
-    assert!(engine.read_plan(|plan| plan.look.is_none()));
+    // One no command makes, or its log can't hold, is refused whole.
+    let was = (engine.show_copy(), engine.show().events().len());
+    let look = engine.edit_plan(|plan| plan.look = Some(Look::default()));
+    assert_eq!(look, Err(Refused::NoCommand));
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let path = std::ffi::OsString::from_vec(b"/\xff.png".to_vec());
+        let unwritable = resource("Unwritable", Kind::Image, Location::File(path.into()));
+        let made = engine.add_resource(None, &unwritable);
+        assert!(matches!(made, Err(Refused::Unwritable(_))), "{made:?}");
+        assert_eq!(engine.show_trouble(), None, "said to the one who asked");
+        engine.show_now(Arc::new(unwritable));
+        assert!(engine.show_trouble().is_some(), "on, but not in the log");
+    }
+    assert_eq!((engine.show_copy(), engine.show().events().len()), was);
+    assert_eq!(engine.undo(), Ok(Some("Add step".into())), "the one made");
+    assert_eq!(engine.undo(), Ok(None), "and none of those refused");
+    assert_eq!(engine.show_copy().unwrap().steps(), prepared.steps());
+    assert_eq!(engine.redo(), Ok(Some("Add step".into())));
 
     // The copy, edits and all, stays in the show's log when it ends.
     engine.end_show();
     let copy = engine.show().plan().cloned();
     assert_eq!(copy, None, "an idle show keeps no copy");
     assert_eq!(engine.plan(), prepared, "the plan as it was prepared");
+}
+
+#[test]
+fn an_edit_undone_during_a_service_reads_back_from_its_log_with_the_same_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    let engine = Engine::new();
+    engine.keep_shows(store.clone());
+    let mut plan = Plan::new("Sunday");
+    let ids = ["Welcome", "Song", "Closing"].map(|title| plan.show(image(title)));
+    engine.load_plan(plan);
+    let id = engine.start_show(None).unwrap();
+    engine.next();
+    engine.next();
+    let before = engine.show_copy();
+    let logged = || store.open(&id).unwrap().0.plan().cloned();
+    let steps = vec![Step::new("Prayer", Action::Note)];
+    for command in [
+        PlanCommand::RemoveSteps { ids: vec![ids[1]] },
+        PlanCommand::InsertSteps { steps, at: 1 },
+        PlanCommand::MoveSteps {
+            ids: vec![ids[2]],
+            to: 0,
+        },
+    ] {
+        let name = command.edit().label.into_owned();
+        engine.apply_command(command).unwrap();
+        let after = engine.show_copy();
+        assert_ne!(after, before, "{name}");
+        assert_eq!(logged(), after, "{name}, in the log");
+        assert_eq!(engine.undo(), Ok(Some(name.clone())));
+        assert_eq!(engine.show_copy(), before, "{name} undone");
+        assert_eq!(logged(), before, "{name} undone, in the log");
+    }
 }
 
 // ----- A crash ------------------------------------------------------------
@@ -427,7 +476,9 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
         engine.next();
         pages(&engine, 5);
         engine.goto_frame(2);
-        engine.add_resource(None, &image("Added mid-service"));
+        engine
+            .add_resource(None, &image("Added mid-service"))
+            .unwrap();
         engine.show_now(Arc::new(image("A verse")));
         thread::sleep(Duration::from_millis(200));
         (notes, engine.elapsed())
@@ -524,7 +575,7 @@ fn outside_a_service_the_step_on_removed_leaves_the_walk_at_the_one_before() {
     engine.load_plan(plan);
     engine.next();
     engine.next();
-    engine.edit_plan(|plan| plan.remove(notes));
+    engine.edit_plan(|plan| plan.remove(notes)).unwrap();
     assert_eq!(current(&engine), Some(welcome));
     assert_eq!(engine.next(), Moved::Step(closing));
 }

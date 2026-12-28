@@ -411,9 +411,14 @@ kept in memory only, so looking at things leaves no trace.
   lists the shows still to ask about. `plan_revision` counts the plan that
   runs; `prepared_revision` and `plan_and_revision` the prepared one, which
   is what is saved.
+- A change the show refuses is returned to whoever asked for it, never kept
+  aside. **(check)**, in part: a `Refused` returned can't be ignored by
+  accident (`Result` is must-use and CI denies warnings); that a method
+  returns it is for review.
 - Where it is, the way back, when each step was reached and the clock
   come from the show. A file that can't be written stops being written,
-  and the service goes on in memory (`show_trouble`).
+  and the service goes on in memory (`show_trouble`). What the stage already
+  did and the log can't hold has nobody to be returned to: `show_trouble` says it.
 - `end_show` records `Ended`.
 - `unfinished_show` and `resume_show` take up a service a crash cut short;
   `unfinished_show` refuses with `ShowError::Newer` where a newer version's
@@ -575,7 +580,10 @@ anyone with the address can drive the stage. Control stays with one operator.
   The lock order is `run` before `stage`; `Engine::operate` and
   `Engine::report` take both, in that order.
 - `save_plan` copies the plan under the lock and writes it after letting
-  go, so a stage window's report never waits behind a save.
+  go, so a stage window's report never waits behind a save. Keeping a show
+  as a plan does the same with the operator's lock, then takes it again to
+  open the plan: what the show grew meanwhile is saved first, and if the
+  show or the plan open is another by then, nothing is opened.
 - Stage events go out on std `mpsc` channels. A UI thread that can't block
   moves the feed's receiver to a small thread of its own.
 - Blocking work happens only in `Source::scan` (during reindex, on scoped

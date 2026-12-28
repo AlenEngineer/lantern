@@ -482,6 +482,7 @@ fn a_steps_sound_plays_from_its_slide_and_stops_with_the_step() {
         });
         step
     });
+    let step = step.unwrap();
     // What is on program, the picture seen, and the sound playing apart
     // from the program.
     let on = |engine: &Engine| {
@@ -574,7 +575,7 @@ fn a_videos_own_sound_gives_way_to_its_steps_sound() {
         )
     };
     let engine = Engine::new();
-    engine.edit_plan(|plan| {
+    let made = engine.edit_plan(|plan| {
         let step = plan.show(file("hymn.mp4", Kind::Video));
         plan.push("Oración", Action::Note);
         plan.get_mut(step).unwrap().sound = Some(StepSound {
@@ -584,6 +585,7 @@ fn a_videos_own_sound_gives_way_to_its_steps_sound() {
             meets: lantern_engine::Meets::Fade,
         });
     });
+    made.unwrap();
     engine.next();
     let stage = engine.stage();
     assert_eq!(stage.program.unwrap().resource.title, "hymn.mp4");
@@ -611,7 +613,7 @@ fn a_steps_sound_from_the_first_slide_starts_with_the_step() {
         Location::File("/music.mp3".into()),
     );
     let engine = Engine::new();
-    engine.edit_plan(|plan| {
+    let made = engine.edit_plan(|plan| {
         let step = plan.show(hymn(&source, "1", "Santo", "Uno\n\nDos"));
         plan.get_mut(step).unwrap().sound = Some(StepSound {
             resource: music,
@@ -620,6 +622,7 @@ fn a_steps_sound_from_the_first_slide_starts_with_the_step() {
             meets: lantern_engine::Meets::Fade,
         });
     });
+    made.unwrap();
     engine.next();
     let stage = engine.stage();
     assert_eq!(stage.bed.as_ref().unwrap().resource.title, "Instrumental");
@@ -646,6 +649,7 @@ fn a_service_is_picked_up_at_its_step_and_slide() {
             let second = plan.show(hymn(&source, "2", "Grande", "Uno\n\nDos"));
             (first, second)
         });
+        let ids = ids.unwrap();
         engine.start_show(None).unwrap();
         engine.go_to(ids.1).unwrap();
         assert_eq!(engine.next(), Moved::Frame(1));

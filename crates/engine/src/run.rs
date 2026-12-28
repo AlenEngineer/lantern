@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use lantern_orchestrator::{
-    Action, EventKind, Origin, Plan, PlanCommand, PlanCommandError, PlanDelta, PlanRef, Position,
-    Recording, Session, Show, ShowError, ShowId, ShowStore, Spot, Step, StepId,
+    Action, EventKind, Origin, Plan, PlanCommand, PlanDelta, PlanRef, Position, Recording, Refused,
+    Session, Show, ShowError, ShowId, ShowStore, Spot, Step, StepId,
 };
 use lantern_resource::{Kind, Resource};
 use lantern_showman::{Playback, Scene, SceneId, Showman, Timed};
@@ -36,13 +36,12 @@ pub(crate) struct Run {
     /// Added to the revisions counted, so that they only go up when a
     /// service starts or ends and the plan run changes.
     base: u64,
-    /// Why the service's file stopped being written, once it has.
+    /// Why the service's log is missing something: its file stopped being
+    /// written, or it refused what the stage did.
     pub(crate) trouble: Option<String>,
     /// A service taken up again after a crash waits, with nothing on
     /// stage, until the operator picks it up or does anything else.
     pub(crate) held: bool,
-    /// Why the latest edit was refused during a service, until asked.
-    pub(crate) refused: Option<&'static str>,
     /// Steps edits removed that the show still names (its place, its way
     /// back), and the step left that stands for each
     /// ([`Plan::kept_before`]): `None` for back before the start.
@@ -172,7 +171,6 @@ impl Run {
             base: 0,
             trouble: None,
             held: false,
-            refused: None,
             moved: HashMap::new(),
             recorded: Instant::now(),
             of_day: None,
@@ -263,7 +261,7 @@ impl Run {
             && self.plan().get(step).is_none()
             && let Some(kept) = self.stand_in(step)
         {
-            self.record(EventKind::Reached { step: kept });
+            self.note(EventKind::Reached { step: kept });
         }
     }
 
@@ -343,8 +341,8 @@ impl Run {
         if place.playback() == Some(Playback::Playing)
             && let Some(was) = place.media_at(last)
         {
-            self.record(EventKind::Paused);
-            self.record(EventKind::Moved {
+            self.note(EventKind::Paused);
+            self.note(EventKind::Moved {
                 to: Position::Media(was),
             });
         }
@@ -372,7 +370,7 @@ impl Run {
         if !self.in_service() {
             return;
         }
-        self.record(EventKind::Ended);
+        self.note(EventKind::Ended);
         let copy = self.copy.take();
         self.held = false;
         self.base += copy.map_or(0, |copy| copy.revision()) + 1;
@@ -393,46 +391,77 @@ impl Run {
     /// Records `kind` now. Where the file can't be written, the service
     /// goes on in memory and says why ([`trouble`](Self::trouble)). An
     /// event the show refuses is not kept.
-    pub(crate) fn record(&mut self, kind: EventKind) {
+    pub(crate) fn record(&mut self, kind: EventKind) -> Result<(), Refused> {
         debug_assert!(
             !matches!(kind, EventKind::Edited { .. }),
             "an edit is recorded with record_edit"
         );
-        self.write(|show, at| show.record(at, kind.clone()).map(drop));
+        self.write(|show, at| show.record(at, kind.clone()).map(drop))
+    }
+
+    /// Records `kind`, which the stage or the walk already did: nobody
+    /// asked the log for it, so where it is refused the service's
+    /// [`trouble`](Self::trouble) says so.
+    fn note(&mut self, kind: EventKind) {
+        let kept = self.record(kind);
+        self.trouble_from(kept);
+    }
+
+    /// What `kept` holds, or `None` with its refusal as the service's
+    /// [`trouble`](Self::trouble). An idle show's log is nobody's to miss.
+    fn trouble_from<T>(&mut self, kept: Result<T, Refused>) -> Option<T> {
+        kept.map_err(|refused| {
+            if self.in_service() {
+                self.trouble.get_or_insert(refused.to_string());
+            }
+        })
+        .ok()
     }
 
     /// Keeps what `keep` writes in the show, now: in its file, or, where
-    /// that can't be written, in memory from then on.
-    fn write(&mut self, keep: impl Fn(&mut Recording, SystemTime) -> Result<(), ShowError>) {
+    /// that can't be written, in memory from then on. What the show
+    /// refuses is kept in neither.
+    fn write(
+        &mut self,
+        keep: impl Fn(&mut Recording, SystemTime) -> Result<(), ShowError>,
+    ) -> Result<(), Refused> {
         let at = SystemTime::now();
         self.recorded = Instant::now();
-        match keep(&mut self.show, at) {
-            Ok(()) | Err(ShowError::Refused(_)) => {}
-            Err(error) => {
-                self.trouble = Some(error.to_string());
-                let kept = std::mem::replace(&mut self.show, idle());
-                self.show = kept.into_unkept();
-                let _ = keep(&mut self.show, at);
-            }
+        let mut kept = keep(&mut self.show, at);
+        if let Err(error) = &kept
+            && !matches!(error, ShowError::Refused(_))
+        {
+            self.trouble = Some(error.to_string());
+            let show = std::mem::replace(&mut self.show, idle());
+            self.show = show.into_unkept();
+            kept = keep(&mut self.show, at);
+        }
+        match kept {
+            Err(ShowError::Refused(refused)) => Err(refused),
+            // In memory, only a refusal can fail.
+            _ => Ok(()),
         }
     }
 
     /// Makes `command` on the plan that runs, kept for undo by the name it
     /// gives ([`PlanCommand::edit`]); while a service runs, it goes in the
     /// log as itself. One refused changes nothing.
-    pub(crate) fn apply(&mut self, command: PlanCommand) -> Result<PlanDelta, PlanCommandError> {
+    pub(crate) fn apply(&mut self, command: PlanCommand) -> Result<PlanDelta, Refused> {
         let edit = command.edit();
         let logged = Logged::Command(command.clone());
         self.edit(logged, |session| {
             session.edit_as(&edit, |plan| plan.apply_command(command))
-        })
+        })?
+        .map_err(Refused::from)
     }
 
-    /// Records an edit of the service's copy, and has its session follow.
-    /// One the copy refuses is not kept.
-    fn record_edit(&mut self, command: PlanCommand) {
-        self.write(|show, at| show.edit(at, command.clone()).map(drop));
+    /// Records an edit of the service's copy, has its session follow, and
+    /// says what it did. It isn't kept for undo.
+    fn record_edit(&mut self, command: PlanCommand) -> Result<PlanDelta, Refused> {
+        let delta = self.plan().clone().apply_command(command.clone())?;
+        self.write(|show, at| show.edit(at, command.clone()).map(drop))?;
         self.follow_the_copy();
+        Ok(delta)
     }
 
     /// Has the service's session follow its copy of the plan, as the log
@@ -445,45 +474,45 @@ impl Run {
     }
 
     /// Changes the plan that runs with `f`. While a service runs, the
-    /// change goes to its copy only, and into its log as `logged` says: a
-    /// change logged as nothing is refused then, with the copy left as it
-    /// was. A place whose step is taken away goes to the step before it.
-    pub(crate) fn edit<R>(&mut self, logged: Logged, f: impl FnOnce(&mut Session) -> R) -> R {
-        let at = self.at();
-        let service = self.in_service();
-        let session = self.copy.as_mut().unwrap_or(&mut self.prepared);
-        session.stand_at(at);
+    /// change goes to its copy only, and into its log as `logged` says.
+    /// One the log refuses, or that is logged as nothing, is returned as
+    /// refused, with the copy and its undo left as they were. A place
+    /// whose step is taken away goes to the step before it.
+    pub(crate) fn edit<R>(
+        &mut self,
+        logged: Logged,
+        f: impl FnOnce(&mut Session) -> R,
+    ) -> Result<R, Refused> {
+        let place = self.at();
+        // The service's session takes the change only once the log has it.
+        let mut scratch = self.copy.clone();
+        let session = scratch.as_mut().unwrap_or(&mut self.prepared);
+        session.stand_at(place);
         let before = session.plan().clone();
-        if service && matches!(logged, Logged::Not) {
-            let mut scratch = session.clone();
-            let result = f(&mut scratch);
-            if *scratch.plan() != before {
-                self.refused = Some("that can't change while the service runs");
-            }
-            return result;
-        }
         let result = f(session);
-        if *session.plan() == before {
-            return result;
-        }
         let after = session.plan().clone();
-        if service {
+        if scratch.is_some() && after != before {
             match logged {
                 Logged::Command(command) => {
-                    self.write(|show, at| show.edit(at, command.clone()).map(drop));
+                    self.write(|show, at| show.edit(at, command.clone()).map(drop))?;
                 }
-                Logged::PutBack | Logged::Not => {
-                    self.write(|show, at| show.restore(at, after.clone()).map(drop));
+                Logged::PutBack => {
+                    self.write(|show, at| show.restore(at, after.clone()).map(drop))?;
                 }
+                Logged::Not => return Err(Refused::NoCommand),
             }
-            self.follow_the_copy();
         }
+        self.copy = scratch;
+        if after == before {
+            return Ok(result);
+        }
+        self.follow_the_copy();
         // One change, one event in the log: as a restart replays it.
         for step in self.named() {
             move_on(&mut self.moved, step, &before, &after);
         }
         self.stand_at_stand_in();
-        result
+        Ok(result)
     }
 
     /// After a crash: a way back to a step an edit removed before it is
@@ -540,11 +569,11 @@ impl Run {
         let fresh = program.map(|scene| scene.id) != before.program;
         let mut took = None;
         if doing == Doing::Back && self.show().return_point().is_some() {
-            self.record(EventKind::BackToPlan);
+            self.note(EventKind::BackToPlan);
         }
         if fresh && doing != Doing::Back {
             match program {
-                None => self.record(EventKind::Cleared),
+                None => self.note(EventKind::Cleared),
                 Some(scene) => {
                     let step = match doing {
                         Doing::Plan => now_at,
@@ -567,7 +596,7 @@ impl Run {
                         _ => Origin::History,
                     };
                     took = step;
-                    self.record(EventKind::Took {
+                    self.note(EventKind::Took {
                         resource: (*scene.resource).clone(),
                         step,
                         from,
@@ -581,12 +610,12 @@ impl Run {
             && took != now_at
             && let Some(step) = now_at
         {
-            self.record(EventKind::Reached { step });
+            self.note(EventKind::Reached { step });
         }
         if !fresh {
             let frame = program.map_or(0, Scene::frame);
             if frame != before.frame && program.is_some() {
-                self.record(EventKind::Moved {
+                self.note(EventKind::Moved {
                     to: Position::Frame(frame),
                 });
             }
@@ -594,15 +623,15 @@ impl Run {
             if let (Some(was), Some(now)) = (before.timed, timed) {
                 let replayed = was.playback == Playback::Ended && now.playback == Playback::Playing;
                 if now.position != was.position && !replayed {
-                    self.record(EventKind::Moved {
+                    self.note(EventKind::Moved {
                         to: Position::Media(now.position),
                     });
                 }
                 match (was.playback, now.playback) {
                     (from, Playback::Playing) if from != Playback::Playing => {
-                        self.record(EventKind::Played);
+                        self.note(EventKind::Played);
                     }
-                    (Playback::Playing, Playback::Paused) => self.record(EventKind::Paused),
+                    (Playback::Playing, Playback::Paused) => self.note(EventKind::Paused),
                     _ => {}
                 }
             }
@@ -611,7 +640,7 @@ impl Run {
             self.follow_the_stage(stage);
         }
         if state.blackout != before.black {
-            self.record(EventKind::Black { on: state.blackout });
+            self.note(EventKind::Black { on: state.blackout });
         }
     }
 
@@ -641,11 +670,11 @@ impl Run {
                 resource: resource.clone(),
             },
         );
-        self.record_edit(PlanCommand::InsertSteps {
+        let made = self.record_edit(PlanCommand::InsertSteps {
             steps: vec![step],
             at: index,
         });
-        self.plan().steps().get(index).map(|step| step.id)
+        self.trouble_from(made)?.created.first().copied()
     }
 
     /// Before a detour, sets the show's playhead to the stage's where
@@ -656,7 +685,7 @@ impl Run {
             return;
         };
         if place.on_plan() && stage.position.abs_diff(show) >= DRIFT {
-            self.record(EventKind::Moved {
+            self.note(EventKind::Moved {
                 to: Position::Media(stage.position),
             });
         }
@@ -674,11 +703,11 @@ impl Run {
             return;
         };
         if playback == Playback::Playing && timed.playback != Playback::Playing {
-            self.record(EventKind::Paused);
+            self.note(EventKind::Paused);
         }
         let ended = playback == Playback::Ended && timed.playback != Playback::Ended;
         if ended || at != timed.position {
-            self.record(EventKind::Moved {
+            self.note(EventKind::Moved {
                 to: Position::Media(timed.position),
             });
         }
@@ -698,7 +727,7 @@ impl Run {
         if let Some(now) = now
             && was.is_none_or(|was| was.duration != now.duration)
         {
-            self.record(EventKind::Timeline {
+            self.note(EventKind::Timeline {
                 duration: now.duration,
             });
         }
@@ -706,7 +735,7 @@ impl Run {
             && now.playback == Playback::Ended
             && was.is_none_or(|was| was.playback != Playback::Ended)
         {
-            self.record(EventKind::Finished);
+            self.note(EventKind::Finished);
         }
     }
 
@@ -724,7 +753,7 @@ impl Run {
             && self.recorded.elapsed() >= BEAT
             && self.show().place().playback() == Some(Playback::Playing)
         {
-            self.record(EventKind::Moved {
+            self.note(EventKind::Moved {
                 to: Position::Media(now.position),
             });
         }
