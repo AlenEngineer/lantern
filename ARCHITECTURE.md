@@ -751,10 +751,11 @@ These are short ADRs. Add new ones at the end.
 
 Rules for `scripts/`, each from a root cause:
 
-- A script states only what it looked up in that run, and looks it up where
-  the fact is kept: a release is GitHub's, not the clone's tags. What it
-  couldn't ask, it says it couldn't (#586). **(check)**, for the release
-  scripts: `scripts/test-release.sh`.
+- `release-root-check.sh` states only what it looked up in that run, and looks
+  it up where the fact is kept: the last release is GitHub's, not the clone's
+  tags. What it couldn't ask, it says it couldn't (#586). **(check)**:
+  `scripts/test-release.sh`. `release-check.sh` and `changelog-draft.sh` read
+  the clone's tags instead, so they need `git fetch --tags` first.
 - A script that needs a newer tool than macOS or an old Linux ships names the
   version in its header and refuses an older one before doing anything (#587).
 - A check a review ran by hand to find or guard something lands as a test on

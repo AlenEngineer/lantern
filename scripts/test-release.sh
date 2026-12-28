@@ -38,8 +38,8 @@ expect "a version below the last tag fails" "fail" "$(release 0.2.9 $'## [0.2.9]
 # release. A gh on the PATH answers for it, and only the two queries written
 # here: any other fails, as every one does while $dir/fake/down exists. It runs
 # the query's own --jq on the issues in $dir/fake/issues. The release's date is
-# not the date of the clone's v0.3.0 tag, which is made now. A cargo with
-# nothing to update stands in for cargo.
+# not the date of the clone's v0.3.0 tag, which is made now. The cargo there
+# updates nothing, and fails on any call but release.sh's own.
 rs=$dir/rs
 mkdir -p "$rs/scripts" "$dir/fake"
 cp "$repo"/scripts/{release,release-check,release-root-check}.sh "$rs/scripts/"
@@ -58,7 +58,7 @@ case "${*:1:$#-1}" in
 esac
 jq -r "${!#}" <<<"$answer"
 GH
-printf '#!/bin/sh\n' >"$dir/fake/cargo"
+printf '#!/bin/sh\n[ "$*" = "update --workspace --quiet" ]\n' >"$dir/fake/cargo"
 chmod +x "$dir/fake/gh" "$dir/fake/cargo"
 git -C "$rs" init -q
 git -C "$rs" config user.name t
