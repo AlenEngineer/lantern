@@ -45,8 +45,10 @@ fn on_stage(engine: &Engine) -> Option<String> {
     engine.stage().program.map(|s| s.resource.title.clone())
 }
 
+/// The step left by a detour. No test here starts a show, so only what the stage shows counts.
 fn off_plan(engine: &Engine) -> Option<StepId> {
-    engine.off_plan().map(|step| step.id)
+    let step = engine.current_step().filter(|_| engine.on_detour())?;
+    Some(step.id)
 }
 
 #[test]

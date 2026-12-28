@@ -72,8 +72,7 @@ pub struct Snapshot {
     pub next: Option<Upcoming>,
     /// Whether the stage is blacked out.
     pub blackout: bool,
-    /// Whether what is on stage isn't the plan's step: there is a plan to
-    /// go back to.
+    /// Whether the show is on a detour: there is a plan to go back to.
     pub off_plan: bool,
     /// The bangs a search can start with, each for one kind of thing.
     pub bangs: Vec<Bang>,

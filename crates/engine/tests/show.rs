@@ -226,6 +226,28 @@ fn back_to_the_plan_from_a_cleared_stage_comes_back_cleared() {
     assert_eq!(current(&engine), Some(welcome));
 }
 
+#[test]
+fn playing_now_what_the_step_already_shows_is_a_detour_until_back_to_the_plan() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    plan.show(image("Welcome"));
+    let notes = plan.show(image("Notes"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.next();
+    assert!(!engine.on_detour());
+    engine.show_now(Arc::new(image("Notes")));
+    assert!(engine.on_detour());
+    engine.back_to_plan();
+    assert!(!engine.on_detour());
+
+    // With no way back held, what the stage shows still counts.
+    remove(&engine, notes);
+    assert_eq!(engine.return_point(), None);
+    assert!(engine.on_detour(), "a removed step's picture is still up");
+}
+
 // ----- 2c: undo a take --------------------------------------------------
 
 #[test]
@@ -467,6 +489,10 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
     let show = engine.unfinished_show().unwrap().expect("left unfinished");
     engine.resume_show(show.id()).unwrap();
     assert!(engine.waits_to_pick_up());
+    assert!(
+        !engine.on_detour(),
+        "picked up first, then back to the plan"
+    );
     assert!(engine.elapsed() >= ran, "the clock runs from the start");
     assert!(engine.elapsed() >= Duration::from_millis(200));
     assert_eq!(engine.show_copy().unwrap().steps().len(), 2, "edits kept");
@@ -474,8 +500,10 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
     assert!(engine.pick_up());
     assert!(!engine.waits_to_pick_up());
     assert_eq!(title(&engine).as_deref(), Some("A verse"));
+    assert!(engine.on_detour(), "the detour is back as it was");
     assert_eq!(engine.back_to_plan(), Some(notes));
     assert_eq!(on(&engine), Some(("Sermon Notes".into(), 2)));
+    assert!(!engine.on_detour());
 }
 
 #[test]

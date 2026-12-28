@@ -387,30 +387,46 @@ impl Engine {
         lock(&self.run).current().cloned()
     }
 
-    /// The plan's current step, while the stage shows something that
-    /// isn't it: a result shown on the fly in the middle of the plan. A
+    /// Whether the show is off the plan: the stage shows something that
+    /// isn't the current step, or, in a service, a way back to the plan is
+    /// held ([`return_point`](Self::return_point)), even where what was
+    /// shown on the fly is what the step shows. Never while a service waits
+    /// to be picked up ([`waits_to_pick_up`](Self::waits_to_pick_up)): that
+    /// comes first, and puts the detour back.
+    pub fn on_detour(&self) -> bool {
+        let run = lock(&self.run);
+        if run.held {
+            return false;
+        }
+        (run.in_service() && run.show().return_point().is_some()) || self.off_plan(&run)
+    }
+
+    /// Whether the stage shows something that isn't the current step of
+    /// `run`: a result shown on the fly in the middle of the plan. A
     /// step that blanks the stage is off as long as anything is on. A
     /// live slot or a note has nothing of its own on stage, so it's never
     /// off. Under a sound, what counts is the picture it plays over,
     /// unless the sound is the step's own: a planned sound is on the plan
     /// over whatever picture it found on, an earlier step's or one shown
     /// on the fly.
-    pub fn off_plan(&self) -> Option<Step> {
-        let run = lock(&self.run);
-        let step = run.current()?;
+    fn off_plan(&self, run: &Run) -> bool {
+        let Some(step) = run.current() else {
+            return false;
+        };
         let stage = lock(&self.stage);
         let state = stage.state();
-        let seen = state.picture().or(state.program.as_ref())?;
+        let Some(seen) = state.picture().or(state.program.as_ref()) else {
+            return false;
+        };
         let own = state
             .program
             .as_ref()
             .is_some_and(|program| of_step(step, program));
-        let off = match &step.action {
+        match &step.action {
             Action::Show { .. } => !own && !step.shows(&seen.resource),
             Action::Blank => true,
             Action::Live { .. } | Action::Note | Action::Section { .. } => false,
-        };
-        off.then(|| step.clone())
+        }
     }
 
     /// Whether the current step goes on by itself when done
@@ -671,8 +687,8 @@ impl Engine {
     }
 
     /// Whether a service taken up again ([`resume_show`](Self::resume_show))
-    /// still waits to be picked up: nothing was done since, and nothing
-    /// is on stage.
+    /// still waits to be picked up: nothing was done since but lining up
+    /// in preview, and nothing is on stage.
     pub fn waits_to_pick_up(&self) -> bool {
         lock(&self.run).held
     }
@@ -976,19 +992,20 @@ impl Engine {
 
     // ----- The stage, operator side --------------------------------------
 
-    /// Lines a resource up in preview (dashboard only).
+    /// Lines a resource up in preview (dashboard only). Nothing on stage
+    /// changes, so a service that waits to be picked up still waits.
     pub fn preview(&self, resource: Arc<Resource>) {
-        self.control(|stage| stage.preview(resource));
+        lock(&self.stage).preview(resource);
     }
 
     /// Lines a resource up in preview at one of its frames.
     pub fn preview_at(&self, resource: Arc<Resource>, frame: usize) {
-        self.control(|stage| stage.preview_at(resource, frame));
+        lock(&self.stage).preview_at(resource, frame);
     }
 
     /// Empties the preview.
     pub fn clear_preview(&self) {
-        self.control(Showman::clear_preview);
+        lock(&self.stage).clear_preview();
     }
 
     /// Puts the preview on stage, as found by a search. Returns `false`

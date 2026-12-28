@@ -367,8 +367,13 @@ the engine is the only way to change its stage.
 - `clear`, `clear_preview`, `set_blackout`, `toggle_blackout`,
   `goto_frame`, `next_frame`, `prev_frame`, `play`, `pause`,
   `toggle_playback` and `seek` are the other operator controls.
-- `off_plan()` is the current step while the stage shows something that
-  isn't it.
+- `on_detour()` is the only answer to whether the show is off the plan,
+  and it is no while a show waits to be picked up. The dashboard's
+  `show_state` lays two exceptions over it: under the cover it reads
+  covered, and something taken from the queue reads on air. `off_plan`,
+  the half that looks at the stage, is private to the engine **(check)**:
+  Rust's visibility. `show_id()` and `return_point()` stay public, so
+  review sees to it that no reader works the answer out from them again.
 - The stage's look and the layout of what is seen follow the plan: the
   look is the current step's (`Plan::look_at` over `set_default_look`),
   and the layout is the current step's while the stage shows what that
@@ -379,7 +384,10 @@ the engine is the only way to change its stage.
   learned about a scene.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
 
-Every operator method runs through one private function, `operate`. It
+Every operator method that can change what is on stage or the place in the
+plan runs through one private function, `operate`. `preview`, `preview_at`
+and `clear_preview` don't: the preview is neither on stage nor in the log,
+so a show that waits to be picked up still waits. `operate`
 takes the locks in order, notes what the stage held, runs the action, and
 records in the show what changed (`Run::derive`): a new scene on program is
 a `Took` (from the plan, a search or the history), an emptied stage
@@ -649,6 +657,9 @@ These are short ADRs. Add new ones at the end.
     `with_stage` used to hand out the whole `Showman`, which skipped the log.
     Now each control is an engine method, and `operate` records in the show
     whatever changed on stage. A new method can't forget to record.
+    `preview`, `preview_at` and `clear_preview` don't go through `operate`:
+    the preview is neither on stage nor in the log, so a show that waits to
+    be picked up still waits.
 11. **A service is a log, and its plan is a copy.** What happens during a
     service is appended to its `Show` as it happens, and the run is folded
     from that log, never kept beside it (except the undo of mid-service
