@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends string">
   import Icon from './Icon.svelte';
+  import { layer } from './keys';
 
   interface Props {
     value: T;
@@ -70,12 +71,7 @@
       }
       return;
     }
-    if (k === 'Escape') {
-      // The Settings modal also closes on Escape; this one is ours.
-      e.stopPropagation();
-      e.preventDefault();
-      close(true);
-    } else if (k === 'ArrowDown') {
+    if (k === 'ArrowDown') {
       e.preventDefault();
       active = (active + 1) % options.length;
     } else if (k === 'ArrowUp') {
@@ -133,6 +129,7 @@
 {#if open}
   <div
     use:portal
+    use:layer={{ kind: 'popup', close: () => close(true) }}
     bind:this={menu}
     {id}
     class="menu popup-surface"

@@ -108,17 +108,6 @@ export function stepCount(n: number): string {
   return `${n} ${n === 1 ? 'step' : 'steps'}`;
 }
 
-/** True when keys typed now belong to a text field, not to the show. */
-export function typing(): boolean {
-  const el = document.activeElement;
-  return (
-    el instanceof HTMLInputElement ||
-    el instanceof HTMLTextAreaElement ||
-    el instanceof HTMLSelectElement ||
-    (el instanceof HTMLElement && el.isContentEditable)
-  );
-}
-
 /**
  * One caller's view of the shared `search` event: it keeps only the
  * responses to its own calls, so the palette and the library never see

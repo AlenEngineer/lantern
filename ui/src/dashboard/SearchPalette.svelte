@@ -3,6 +3,7 @@
   import { ipc } from '../lib/ipc';
   import type { SearchDefault, SearchHit, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
+  import { layer } from './keys';
   import Thumb from './Thumb.svelte';
   import TranslationFilter from './TranslationFilter.svelte';
   import { bangGlyph, bangTitle, call, FALLBACK_BANGS, promoteBang, searchFeed, translationFilter } from './util.svelte';
@@ -113,7 +114,16 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={onClose}></div>
-<div class="pal popup-surface" role="dialog" aria-label="Search">
+<!-- A click in here leaves the caret in the box, so what is typed next still goes there. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="pal popup-surface"
+  role="dialog"
+  aria-label="Search"
+  tabindex="-1"
+  use:layer={{ kind: 'search', close: onClose }}
+  onmousedown={(e) => e.target !== input && e.preventDefault()}
+>
   <div class="field">
     <Icon name="search" size={18} />
     {#if chip}

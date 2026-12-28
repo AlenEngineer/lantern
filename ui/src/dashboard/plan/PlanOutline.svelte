@@ -13,6 +13,7 @@
   import { ipc } from '../../lib/ipc';
   import type { AppSnapshot, PlanListItem, Section, Step } from '../../lib/types';
   import Icon from '../Icon.svelte';
+  import { layer } from '../keys';
   import Thumb from '../Thumb.svelte';
   import { call, fmtMs, stepCount } from '../util.svelte';
   import { replay, type PlanFeedback } from './feedback.svelte';
@@ -258,16 +259,12 @@
           <button class="quiet-btn" onclick={() => (newName = '')}><Icon name="plus" size={14} />New plan</button>
         </div>
       {:else}
-        <!-- svelte-ignore a11y_autofocus -->
         <input
           class="field"
           placeholder="Plan name, then Enter"
-          autofocus
+          use:layer={{ kind: 'field', close: () => (newName = null) }}
           bind:value={newName}
-          onkeydown={(e) => {
-            if (e.key === 'Enter') createPlan();
-            if (e.key === 'Escape') (e.stopPropagation(), (newName = null));
-          }}
+          onkeydown={(e) => e.key === 'Enter' && createPlan()}
           onblur={() => (newName = null)}
         />
       {/if}
