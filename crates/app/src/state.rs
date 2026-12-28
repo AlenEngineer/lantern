@@ -32,7 +32,7 @@ use crate::ipc::{
 use crate::plans::PlanFile;
 use crate::remote::Remote;
 use crate::snapshot::{self, resource_ref};
-use crate::{log, media, sources};
+use crate::{Saving, log, media, sources};
 
 type Reply<T = ()> = Result<T, String>;
 
@@ -859,9 +859,9 @@ pub struct AppState {
     configured: Mutex<Vec<SourceId>>,
     applying: Mutex<()>,
     restarting: Mutex<()>,
-    /// Held while a file of the user's is written, so that each write finds
-    /// the file as the last one left it. Taken before any other lock.
-    saving: Mutex<()>,
+    /// Held while a file of the user's is written ([`Saving`]). Taken before
+    /// any other lock.
+    saving: Mutex<Saving>,
     rendering: Mutex<HashSet<PathBuf>>,
     reindexing: Mutex<HashSet<SourceId>>,
     search_seq: AtomicU64,
@@ -1394,11 +1394,11 @@ impl AppState {
     /// `name` ([`keep_show`]); the show goes on. Says where, when that isn't
     /// the file it was to be ([`PlanFile::save`]).
     pub fn keep_show_as_plan(&self, name: &str) -> Reply<Option<String>> {
-        let _one_at_a_time = lock(&self.saving);
+        let saving = lock(&self.saving);
         let plans = self.dirs.plans();
         let mut elsewhere = None;
         keep_show(&self.engine, &self.operator, name, |file, plan| {
-            let (file, notice) = PlanFile::keep(&plans, file, plan)?;
+            let (file, notice) = PlanFile::keep(&saving, &plans, file, plan)?;
             elsewhere = notice.or(elsewhere.take());
             Ok(file)
         })?;
@@ -1533,7 +1533,7 @@ impl AppState {
             Some(template) => template.from_template(name),
             None => Plan::new(name),
         };
-        let file = PlanFile::create(&self.dirs.plans(), &plan)?;
+        let file = PlanFile::create(&lock(&self.saving), &self.dirs.plans(), &plan)?;
         self.load_plan(plan, file)
     }
 
@@ -1846,7 +1846,7 @@ impl AppState {
     /// ([`PlanFile::save`]). A service's copy is its log's, never the
     /// file's.
     fn save_plan(&self) {
-        let _one_at_a_time = lock(&self.saving);
+        let saving = lock(&self.saving);
         // The file and its plan are taken together, so that a plan opened
         // meanwhile is never written to this one's file.
         let (file, (plan, revision)) = {
@@ -1858,7 +1858,7 @@ impl AppState {
                 _ => return,
             }
         };
-        match file.save(&plan) {
+        match file.save(&saving, &plan) {
             Ok((saved, notice)) => {
                 let mut op = lock(&self.operator);
                 if op.plan_file.as_ref() == Some(&file) {
@@ -2129,12 +2129,12 @@ impl AppState {
     pub fn save_config(&self, dto: crate::ipc::ConfigDto) -> Reply {
         let home = self.dirs.home.as_deref();
         {
-            let _one_at_a_time = lock(&self.saving);
+            let saving = lock(&self.saving);
             // A copy, so that the stage never waits for the disk.
             let mut loaded = lock(&self.setup).loaded.clone();
             let dir = loaded.path.parent().unwrap_or(Path::new("."));
             let config = loaded.config.with_dto(dto, dir, home)?;
-            loaded.save(config, home)?;
+            loaded.save(&saving, config, home)?;
             let colors = read_colors(&loaded.config);
             let mut setup = lock(&self.setup);
             setup.colors = colors;
@@ -2900,7 +2900,7 @@ mod tests {
         let op = Mutex::new(showing());
         let keep = || {
             keep_show(&engine, &op, "Vigil", |file, plan| {
-                PlanFile::keep(&dir, file, plan).map(|(file, _)| file)
+                PlanFile::keep(&Saving::default(), &dir, file, plan).map(|(file, _)| file)
             })
         };
         assert!(keep().is_err(), "no show runs");
@@ -2921,6 +2921,11 @@ mod tests {
         keep().unwrap();
         assert_eq!(open_at(&op).as_ref(), Some(&file));
         assert_eq!(steps(), 3);
+        // Written outside Lantern since: that stays, and the plan goes beside it.
+        std::fs::write(&file, "theirs").unwrap();
+        keep().unwrap();
+        assert_eq!(open_at(&op), Some(dir.join("vigil-2.json")));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "theirs");
         engine.end_show();
         assert_eq!(
             engine.read_plan(|p| (p.title.clone(), p.steps().len())),
@@ -2946,7 +2951,7 @@ mod tests {
                 if std::mem::take(&mut first) {
                     meanwhile();
                 }
-                PlanFile::keep(&dir, file, plan).map(|(file, _)| file)
+                PlanFile::keep(&Saving::default(), &dir, file, plan).map(|(file, _)| file)
             })
         };
         keep(&|| engine.show_now(item(2))).unwrap();
@@ -2981,7 +2986,7 @@ mod tests {
         let op = Mutex::new(showing());
         for _ in 0..2 {
             let kept = keep_show(&engine, &op, "Vigil", |file, plan| {
-                PlanFile::keep(&dir, file, plan).map(|(file, _)| file)
+                PlanFile::keep(&Saving::default(), &dir, file, plan).map(|(file, _)| file)
             });
             assert!(kept.is_err());
             assert_eq!(open_at(&op), Some(dir.join("vigil.json")));

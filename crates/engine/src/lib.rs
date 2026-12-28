@@ -63,9 +63,6 @@ pub enum EngineError {
     /// Registering, finding or scanning a source failed.
     #[error(transparent)]
     Search(#[from] SearchError),
-    /// Loading or saving a plan failed.
-    #[error(transparent)]
-    Plan(#[from] PlanError),
     /// No step with that id in the current plan.
     #[error("no step {0} in the plan")]
     UnknownStep(StepId),
@@ -382,22 +379,6 @@ impl Engine {
         let mut run = lock(&self.run);
         *lock(&self.default_look) = DefaultLook { look, held: false };
         self.follow(run.walker(), &mut lock(&self.stage), false);
-    }
-
-    /// Loads a plan from a JSON file.
-    pub fn open_plan(&self, path: impl AsRef<Path>) -> Result<(), EngineError> {
-        self.load_plan(Plan::load(path)?);
-        Ok(())
-    }
-
-    /// Saves the plan as prepared, whole or not at all ([`Plan::save`]):
-    /// it is the one saved now. A service's copy is never saved here
-    /// ([`show_copy`](Self::show_copy)).
-    pub fn save_plan(&self, path: impl AsRef<Path>) -> Result<(), EngineError> {
-        let (plan, revision) = self.plan_and_revision();
-        plan.save(path)?;
-        self.mark_plan_saved_at(revision);
-        Ok(())
     }
 
     /// The step the service is at: where it is on the plan, or on a
@@ -1825,12 +1806,11 @@ mod tests {
     }
 
     #[test]
-    fn saving_marks_the_plan_saved_and_a_newer_one_is_not_opened() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("plan.json");
+    fn a_plan_is_to_save_until_the_revision_saved_is_its_last() {
         let engine = Engine::new();
         engine.add(None, "a", Action::Note).unwrap();
-        engine.save_plan(&path).unwrap();
+        let (saved, revision) = engine.plan_and_revision();
+        engine.mark_plan_saved_at(revision);
         assert!(!engine.plan_is_dirty());
 
         // Saved from a copy: an edit made meanwhile is still to save.
@@ -1839,22 +1819,10 @@ mod tests {
         engine.mark_plan_saved_at(revision);
         assert!(engine.plan_is_dirty());
 
-        engine.open_plan(&path).unwrap();
+        engine.load_plan(saved);
         assert!(!engine.plan_is_dirty(), "as it was read");
         assert_eq!(engine.undo_label(), None);
         assert_eq!(engine.plan().len(), 1);
-
-        let future = dir.path().join("future.json");
-        std::fs::write(&future, r#"{"schema_version": 999, "title": "New"}"#).unwrap();
-        let error = engine.open_plan(&future).unwrap_err();
-        assert!(
-            matches!(
-                error,
-                EngineError::Plan(PlanError::UnknownVersion { found: 999, .. })
-            ),
-            "{error:?}"
-        );
-        assert_eq!(engine.plan().len(), 1, "the open plan stays");
     }
 
     /// A source with its whole catalog in folders.

@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use lantern_engine::{FileStamp, Look, write_whole};
 use serde::{Deserialize, Serialize};
 
+use crate::Saving;
 use crate::ipc::{self, BibleLang, ConfigDto, MatugenColors, YoutubeMode};
 
 /// The port the phone remote listens on unless the config says another.
@@ -127,27 +128,29 @@ pub struct Loaded {
 impl Loaded {
     /// Writes `config` to the file, and has it as the one loaded. Refused
     /// over a file that couldn't be read or that changed outside Lantern
-    /// since: what it holds would be lost.
-    pub fn save(&mut self, config: Config, home: Option<&Path>) -> Result<(), String> {
+    /// since: what it holds would be lost. One that is gone is written again.
+    pub fn save(&mut self, _: &Saving, config: Config, home: Option<&Path>) -> Result<(), String> {
         let path = self.path.display();
         let fail = |err: std::io::Error| format!("{path}: {err}");
-        if let Some(error) = &self.error {
-            return Err(format!(
-                "not saved, because {path} couldn't be read: fix it, then restart Lantern: {error}"
-            ));
-        }
-        let now = FileStamp::read(&self.path).map_err(fail)?;
-        if now != self.stamp && now != FileStamp::MISSING {
-            return Err(format!(
-                "not saved, because {path} was changed outside Lantern: restart Lantern to read it"
-            ));
+        let now = FileStamp::read(&self.path);
+        if !matches!(now, Ok(FileStamp::MISSING)) {
+            if let Some(error) = &self.error {
+                return Err(format!(
+                    "not saved, because {path} couldn't be read: fix it, then restart Lantern: {error}"
+                ));
+            }
+            if now.map_err(fail)? != self.stamp {
+                return Err(format!(
+                    "not saved, because {path} was changed outside Lantern: restart Lantern to read it"
+                ));
+            }
         }
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(fail)?;
         }
         let text = config.to_toml(home)?;
-        write_whole(&self.path, text.as_bytes()).map_err(fail)?;
-        self.stamp = FileStamp::of(text.as_bytes());
+        self.stamp = write_whole(&self.path, text.as_bytes()).map_err(fail)?;
+        self.error = None;
         self.config = config;
         Ok(())
     }
@@ -475,22 +478,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lantern-config-{}", std::process::id()));
         let file = dir.join("config.toml");
         // What the file held at the start, what it holds at the save, and
-        // whether the save goes through.
+        // whether the save goes through. The folder is there once a file is.
         let cases = [
             (None, None, true),
             (Some("remote = false"), Some("remote = false"), true),
             (Some("remote = false"), None, true),
             (Some("remote = maybe"), Some("remote = maybe"), false),
-            (Some("remote = maybe"), Some("remote = false"), false),
+            (Some("remote = maybe"), None, true),
             (Some("remote = false"), Some("no_motion = true"), false),
             (None, Some("no_motion = true"), false),
         ];
         let put = |text: Option<&str>| match text {
-            Some(text) => std::fs::write(&file, text).unwrap(),
+            Some(text) => {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(&file, text).unwrap();
+            }
             None => drop(std::fs::remove_file(&file)),
         };
+        let saving = &Saving::default();
         for case @ (start, now, saves) in cases {
-            std::fs::create_dir_all(&dir).unwrap();
             put(start);
             let mut loaded = Config::load(&Dirs::from_env(|var| {
                 (var == "LANTERN_CONFIG").then(|| file.display().to_string())
@@ -498,16 +504,24 @@ mod tests {
             put(now);
             let mut on = loaded.config.clone();
             on.remote = true;
-            assert_eq!(loaded.save(on.clone(), None).is_ok(), saves, "{case:?}");
+            assert_eq!(
+                loaded.save(saving, on.clone(), None).is_ok(),
+                saves,
+                "{case:?}"
+            );
             let held = std::fs::read_to_string(&file).unwrap();
             if saves {
                 assert!(held.contains("remote = true"), "{case:?}");
-                assert_eq!(loaded.save(on, None), Ok(()), "its own save, {case:?}");
+                assert_eq!(
+                    loaded.save(saving, on, None),
+                    Ok(()),
+                    "its own save, {case:?}"
+                );
             } else {
                 assert_eq!(Some(&*held), now, "{case:?}");
             }
+            std::fs::remove_dir_all(&dir).unwrap();
         }
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

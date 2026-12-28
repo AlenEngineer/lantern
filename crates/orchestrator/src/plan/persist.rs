@@ -267,8 +267,12 @@ static SAVES: AtomicU64 = AtomicU64::new(0);
 /// it, flushed to the disk, which then takes its place. A crash or a full
 /// disk leaves the file as it was. A symlink stays one, and the file it
 /// leads to is written; on Unix, a file already there keeps its permissions.
+///
+/// Gives the stamp of what the file holds now. An error always means it
+/// wasn't written: once it is in place, a folder that can't be flushed is
+/// only logged, as the file is then no less Lantern's own.
 #[allow(clippy::disallowed_methods, reason = "the one door to a user's file")]
-pub fn write_whole(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
+pub fn write_whole(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<FileStamp> {
     let path = &followed(path.as_ref())?;
     let name = path
         .file_name()
@@ -290,12 +294,16 @@ pub fn write_whole(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
             file.write_all(bytes)?;
             file.sync_all()
         })
-        .and_then(|()| std::fs::rename(&temp, path))
-        .and_then(|()| sync_dir(dir));
-    if written.is_err() {
+        .and_then(|()| std::fs::rename(&temp, path));
+    if let Err(err) = written {
         let _ = std::fs::remove_file(&temp);
+        return Err(err);
     }
-    written
+    if let Err(err) = sync_dir(dir) {
+        let path = path.display();
+        eprintln!("warning: {path} is written, but its folder couldn't be flushed: {err}");
+    }
+    Ok(FileStamp::of(bytes))
 }
 
 /// Where `path` leads, through any symlinks, whether or not a file is there.
@@ -398,8 +406,9 @@ impl Plan {
         Ok(plan)
     }
 
-    /// Writes the plan to a file, whole or not at all ([`write_whole`]).
-    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), PlanError> {
+    /// Writes the plan to a file, whole or not at all ([`write_whole`]),
+    /// whatever the file holds by now: that is its caller's to check.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<FileStamp, PlanError> {
         Ok(write_whole(path, self.to_json().as_bytes())?)
     }
 

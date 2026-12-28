@@ -299,6 +299,9 @@ fn writing_a_file_whole_keeps_its_symlink_and_its_permissions() {
     symlink("dotfiles/config.toml", at("inner")).unwrap();
     symlink(at("inner"), at("config.toml")).unwrap();
     let real = at("dotfiles/config.toml");
+    let folder = |mode| {
+        std::fs::set_permissions(at("dotfiles"), PermissionsExt::from_mode(mode)).unwrap();
+    };
     // Led to before it is there, then over what is.
     for (mode, words) in [
         (None, "new"),
@@ -308,7 +311,11 @@ fn writing_a_file_whole_keeps_its_symlink_and_its_permissions() {
         if let Some(mode) = mode {
             std::fs::set_permissions(&real, PermissionsExt::from_mode(mode)).unwrap();
         }
-        write_whole(at("config.toml"), words.as_bytes()).unwrap();
+        // A folder that can't be opened can't be flushed, but is written in.
+        folder(0o300);
+        let written = write_whole(at("config.toml"), words.as_bytes());
+        folder(0o700);
+        assert_eq!(written.unwrap(), FileStamp::of(words.as_bytes()));
         assert_eq!(std::fs::read_to_string(&real).unwrap(), words);
         assert!(at("config.toml").is_symlink() && at("inner").is_symlink());
         let now = std::fs::metadata(&real).unwrap().permissions().mode() & 0o777;

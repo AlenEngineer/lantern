@@ -9,6 +9,7 @@ mod persist;
 mod step;
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests of the write itself")]
 mod tests;
 
 use std::path::PathBuf;

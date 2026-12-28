@@ -1,3 +1,4 @@
 disallowed-methods = [
     { path = "std::fs::rename", reason = "a user's file is written with lantern_orchestrator::write_whole, which keeps its symlink and permissions" },
+    { path = "lantern_orchestrator::plan::Plan::save", reason = "a plan's file is written with the app's PlanFile, which never goes over a change made outside Lantern" },
 ]

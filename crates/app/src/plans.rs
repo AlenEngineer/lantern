@@ -3,7 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use lantern_engine::{FileStamp, Plan, write_whole};
+use lantern_engine::{FileStamp, Plan};
+
+use crate::Saving;
 
 type Reply<T = ()> = Result<T, String>;
 
@@ -35,22 +37,22 @@ impl PlanFile {
     }
 
     /// Saves `plan` in a new file in `dir`, named after its title.
-    pub fn create(dir: &Path, plan: &Plan) -> Reply<PlanFile> {
-        PlanFile::write(new_plan_file(dir, &slug(&plan.title), 1)?, plan)
+    pub fn create(saving: &Saving, dir: &Path, plan: &Plan) -> Reply<PlanFile> {
+        PlanFile::write(saving, new_plan_file(dir, &slug(&plan.title), 1)?, plan)
     }
 
     /// Saves `plan` in this file. Where it was changed or removed outside
     /// Lantern since, it is left as it is, and the plan goes in a new file
     /// beside it: neither side's edits are lost.
-    pub fn save(&self, plan: &Plan) -> Reply<Saved> {
+    pub fn save(&self, saving: &Saving, plan: &Plan) -> Reply<Saved> {
         // One that can't be read can't be told unchanged.
         if FileStamp::read(&self.path).is_ok_and(|now| now == self.stamp) {
-            return Ok((PlanFile::write(self.path.clone(), plan)?, None));
+            return Ok((PlanFile::write(saving, self.path.clone(), plan)?, None));
         }
         let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
         let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
         let dir = self.path.parent().unwrap_or(Path::new(""));
-        let copy = PlanFile::write(new_plan_file(dir, &stem, 2)?, plan)?;
+        let copy = PlanFile::write(saving, new_plan_file(dir, &stem, 2)?, plan)?;
         let notice = format!(
             "{} was changed or removed outside Lantern: your plan is now saved in {}",
             name(&self.path),
@@ -61,17 +63,16 @@ impl PlanFile {
 
     /// Saves `plan` in `file`, as [`save`](Self::save) does, or else in a
     /// new one in `dir`.
-    pub fn keep(dir: &Path, file: Option<PlanFile>, plan: &Plan) -> Reply<Saved> {
+    pub fn keep(saving: &Saving, dir: &Path, file: Option<PlanFile>, plan: &Plan) -> Reply<Saved> {
         match file {
-            Some(file) => file.save(plan),
-            None => Ok((PlanFile::create(dir, plan)?, None)),
+            Some(file) => file.save(saving, plan),
+            None => Ok((PlanFile::create(saving, dir, plan)?, None)),
         }
     }
 
-    fn write(path: PathBuf, plan: &Plan) -> Reply<PlanFile> {
-        let json = plan.to_json();
-        write_whole(&path, json.as_bytes()).map_err(|err| err.to_string())?;
-        let stamp = FileStamp::of(json.as_bytes());
+    #[allow(clippy::disallowed_methods, reason = "the one door to a plan's file")]
+    fn write(_: &Saving, path: PathBuf, plan: &Plan) -> Reply<PlanFile> {
+        let stamp = plan.save(&path).map_err(|err| err.to_string())?;
         Ok(PlanFile { path, stamp })
     }
 }
@@ -107,7 +108,10 @@ fn slug(name: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "something else writes there")]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     /// A plan's file that isn't on the disk.
@@ -124,8 +128,9 @@ mod tests {
     fn a_plan_changed_or_removed_outside_lantern_is_saved_in_a_copy() {
         let dir = std::env::temp_dir().join(format!("lantern-plans-{}", std::process::id()));
         type Outside = fn(&Path);
-        // What happens outside, and the files there are after the save.
-        let cases: [(&str, Outside, &[&str]); 4] = [
+        // What happens outside, and the files there are after the save: the
+        // plan's, then the others'.
+        let cases: [(&str, Outside, &[&str]); 5] = [
             ("nothing", |_| {}, &["sunday.json"]),
             (
                 "written again the same",
@@ -134,8 +139,16 @@ mod tests {
             ),
             (
                 "changed",
-                |file| Plan::new("Theirs").save(file).unwrap(),
+                |file| assert!(Plan::new("Theirs").save(file).is_ok()),
                 &["sunday-2.json", "sunday.json"],
+            ),
+            (
+                "changed, with a copy there",
+                |file| {
+                    Plan::new("Theirs").save(file).unwrap();
+                    std::fs::copy(file, file.with_file_name("sunday-2.json")).unwrap();
+                },
+                &["sunday-3.json", "sunday-2.json", "sunday.json"],
             ),
             (
                 "removed",
@@ -143,29 +156,30 @@ mod tests {
                 &["sunday-2.json"],
             ),
         ];
+        let saving = &Saving::default();
         for (outside, act, files) in cases {
-            PlanFile::create(&dir, &Plan::new("Sunday")).unwrap();
+            PlanFile::create(saving, &dir, &Plan::new("Sunday")).unwrap();
             let path = dir.join("sunday.json");
             let (file, mut plan) = PlanFile::open(&path).unwrap();
             act(&path);
             plan.title = "Ours".into();
-            let (saved, notice) = file.save(&plan).unwrap();
+            let (saved, notice) = file.save(saving, &plan).unwrap();
             assert_eq!(saved.path(), dir.join(files[0]), "{outside}");
             assert_eq!(notice.is_some(), files[0] != "sunday.json", "{outside}");
             // The next save finds the file it left.
-            let (again, notice) = saved.save(&plan).unwrap();
+            let (again, notice) = saved.save(saving, &plan).unwrap();
             assert_eq!((&again, notice), (&saved, None), "{outside}");
 
-            let mut there: Vec<_> = std::fs::read_dir(&dir)
+            let there: BTreeSet<_> = std::fs::read_dir(&dir)
                 .unwrap()
                 .map(|entry| entry.unwrap().file_name().into_string().unwrap())
                 .collect();
-            there.sort();
-            assert_eq!(there, files, "{outside}");
+            let expected = files.iter().map(|file| file.to_string()).collect();
+            assert_eq!(there, expected, "{outside}");
             let title = |file: &str| Plan::load(dir.join(file)).unwrap().title;
             assert_eq!(title(files[0]), "Ours", "{outside}");
-            if outside == "changed" {
-                assert_eq!(title("sunday.json"), "Theirs");
+            for theirs in &files[1..] {
+                assert_eq!(title(theirs), "Theirs", "{outside}");
             }
             std::fs::remove_dir_all(&dir).unwrap();
         }

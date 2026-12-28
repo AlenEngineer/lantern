@@ -528,8 +528,9 @@ it holds the policy the engine leaves out.
   environment, which `isolated.sh` allow-lists **(check)**.
 - User files are written only through `write_whole` (preserving symlinks and
   permissions), and plans only through `plans.rs` **(check)**: clippy
-  `disallowed_methods` on `std::fs::rename`. The check sees a write that
-  replaces a file by hand; a plain `fs::write` over one is for review.
+  `disallowed_methods` on `std::fs::rename` and on `Plan::save`, which only
+  `plans.rs` and tests may call. A plain `fs::write` over a user's file, and
+  a plan's JSON given to `write_whole` elsewhere, are for review.
 - **PDFs and decks** are turned into one picture a page by `pdftoppm`, after
   LibreOffice for anything that isn't a PDF, on a thread of its own and kept
   in the cache. The app counts the pages for the engine once they are made.
@@ -581,7 +582,8 @@ anyone with the address can drive the stage. Control stays with one operator.
   `Engine::report` take both, in that order.
 - `save_plan` copies the plan under the lock and writes it after letting
   go, so a stage window's report never waits behind a save. The app writes
-  the user's files one at a time (`saving`, taken before any other lock). Keeping a show
+  the user's files one at a time (`saving`, taken before any other lock): what
+  writes one asks for its `&Saving` **(check)**, the compiler's. Keeping a show
   as a plan does the same with the operator's lock, then takes it again to
   open the plan: what the show grew meanwhile is saved first, and if the
   show or the plan open is another by then, nothing is opened.
