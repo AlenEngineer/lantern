@@ -298,9 +298,14 @@ fn parse_header(id: &ShowId, line: &[u8]) -> Result<(Header, Option<PlanError>),
 
 /// The event on `line`, an edit's plan read as a plan file is.
 pub(super) fn parse_event(line: &[u8]) -> Result<ShowEvent, LineError> {
-    let saved: Value = serde_json::from_slice(line)?;
-    let read = saved.get("plan").map(Plan::from_saved).transpose()?;
-    let mut event: ShowEvent = serde_json::from_value(saved)?;
+    /// Only an edit's plan: the other lines are many, and hold none.
+    #[derive(Deserialize)]
+    struct Saved {
+        plan: Option<Value>,
+    }
+    let saved: Saved = serde_json::from_slice(line)?;
+    let read = saved.plan.as_ref().map(Plan::from_saved).transpose()?;
+    let mut event: ShowEvent = serde_json::from_slice(line)?;
     if let (EventKind::Edited { plan, .. }, Some(read)) = (&mut event.kind, read) {
         **plan = read;
     }
