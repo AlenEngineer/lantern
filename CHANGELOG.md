@@ -134,6 +134,8 @@ Gone with the old app:
 
 ### Fixed
 
+- A step that goes on by itself now takes what is queued instead of skipping
+  it, and its sound ending during a detour no longer moves the plan on.
 - Undoing the first step of a plan opened over something already on stage puts
   that back instead of clearing the projector. Undo take also skips the same
   picture or page taken twice, and brings the detour back after **Back to the
