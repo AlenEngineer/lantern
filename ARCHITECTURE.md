@@ -508,8 +508,9 @@ it holds the policy the engine leaves out.
 
 - The **dashboard** (`ui/src/App.svelte`, `ui/src/dashboard/`) is the
   operator's view: Plan mode builds the plan, Show mode runs it.
-  Only `ui/src/dashboard/keys.svelte.ts` listens for keys on the window or
-  decides whether the operator is typing **(check)**: CI grep and `bun test`.
+  Only `ui/src/dashboard/keys.ts` listens for keys on the window **(check)**:
+  a CI grep, and `bun test` for what each key does. It alone decides whether
+  the operator is typing.
 - The **stage** (`ui/src/StageApp.svelte`, `ui/src/stage/`) draws what is on
   program and plays its sound, with the bed and the background track beside
   it, then says what it learned (a length, a position, the end, a failure)

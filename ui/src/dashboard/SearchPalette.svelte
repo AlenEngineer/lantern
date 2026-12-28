@@ -3,7 +3,7 @@
   import { ipc } from '../lib/ipc';
   import type { SearchDefault, SearchHit, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
-  import { layer } from './keys.svelte';
+  import { layer } from './keys';
   import Thumb from './Thumb.svelte';
   import TranslationFilter from './TranslationFilter.svelte';
   import { bangGlyph, bangTitle, call, FALLBACK_BANGS, promoteBang, searchFeed, translationFilter } from './util.svelte';

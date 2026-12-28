@@ -2,7 +2,7 @@
   import { ipc } from '../lib/ipc';
   import type { AppSnapshot, CoverScope, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
-  import { layer } from './keys.svelte';
+  import { layer } from './keys';
   import { call } from './util.svelte';
 
   interface Props {

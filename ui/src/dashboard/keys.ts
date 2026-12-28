@@ -2,10 +2,11 @@
 // typing, and what each key does. Nothing else listens for keys on the window;
 // an element may handle a key of its own, and calls preventDefault to keep it.
 
-/** What can be open over the dashboard. A `dialog` keeps every key but its
- * own; `search` keeps all but the clicker's; a `popup` (a menu, a popover)
- * only the keys of the button in focus; a `field` is a name being typed;
- * `selection` is Plan's picked step, let go last. */
+/** What can be open over the dashboard. A `dialog` lets through only Esc, F7,
+ * Ctrl+B, Ctrl+1 and Ctrl+2; `search` the clicker's and the Ctrl keys that open
+ * something too; a `popup` (a menu, a popover) keeps only the keys of the
+ * button in focus; a `field` is a name being typed; `selection` is Plan's
+ * picked step, let go last. */
 export type LayerKind = 'dialog' | 'search' | 'popup' | 'field' | 'selection';
 export interface Layer {
   kind: LayerKind;
@@ -46,15 +47,13 @@ export type Focus = 'text' | 'slider' | 'button' | 'other';
 
 const BUTTONS = ['checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image'];
 
-function focusOf(target: EventTarget | null): Focus {
+/** Text is typed in a field, not on a slider, a checkbox or a button. */
+export function focusOf(target: EventTarget | null): Focus {
   const el = target as Partial<HTMLInputElement> | null;
   if (el?.tagName === 'INPUT') return el.type === 'range' ? 'slider' : BUTTONS.includes(el.type ?? '') ? 'button' : 'text';
   if (el?.tagName === 'TEXTAREA' || el?.isContentEditable) return 'text';
   return el?.tagName === 'BUTTON' ? 'button' : 'other';
 }
-
-/** Whether keys pressed on `target` are text: not on a slider or a button. */
-export const isTyping = (target: EventTarget | null): boolean => focusOf(target) === 'text';
 
 export type Action =
   | 'closeTop'
@@ -144,29 +143,39 @@ export function listenForKeys(
   state: () => { show: boolean; detour: boolean } | null,
   act: Record<Exclude<Action, 'closeTop' | 'nothing'>, (key: string) => void>,
 ): () => void {
-  /** When text was last typed; long ago once a key or a click ended it. */
+  /** When text was last typed; long ago once Enter, Esc, Tab, a shortcut or a
+   * click ended it. */
   let typedAt = -Infinity;
-  /** The key down now. The webview calls a press a repeat when the last one's
-   * release went to another window, as F7's does to the stage it opens. */
+  /** The last key pressed, until the window loses the focus. The webview calls
+   * a press a repeat when the last one's release went to another window, as
+   * F7's does to the stage it opens. */
   let down: string | null = null;
 
   const keydown = (e: KeyboardEvent) => {
     const now = performance.now();
     const focus = focusOf(e.target);
     const stray = focus !== 'text' && now - typedAt < STRAY_MS;
-    if (['Enter', 'Escape', 'Tab'].includes(e.key)) typedAt = -Infinity;
-    else if (focus === 'text' || stray) typedAt = now;
     const repeat = e.repeat && down === e.code;
     down = e.code;
 
     const s = state();
-    if (!s || e.defaultPrevented) return;
     const within = layers.filter((l) => l.node?.contains(e.target as Node)).at(-1)?.kind ?? null;
     const { key, ctrlKey, metaKey, altKey, shiftKey } = e;
-    const action = routeKey(
-      { key, repeat, ctrlKey, metaKey, altKey, shiftKey },
-      { ...s, layers: layers.map((l) => l.kind), focus, within, stray },
-    );
+    const action =
+      s && !e.defaultPrevented
+        ? routeKey(
+            { key, repeat, ctrlKey, metaKey, altKey, shiftKey },
+            { ...s, layers: layers.map((l) => l.kind), focus, within, stray },
+          )
+        : null;
+
+    // Only a key that types goes on with the typing: not the clicker, an arrow
+    // or a modifier on its own. A shortcut of ours ends it, as Enter does.
+    const ctrl = ctrlKey || metaKey;
+    const types = (key.length === 1 && !ctrl && !altKey) || (focus === 'text' && (key === 'Backspace' || key === 'Delete'));
+    if (['Enter', 'Escape', 'Tab'].includes(key) || (ctrl && action)) typedAt = -Infinity;
+    else if (types && (focus === 'text' || stray)) typedAt = now;
+
     if (!action) return;
     e.preventDefault();
     if (action === 'closeTop') layers.at(-1)?.close();

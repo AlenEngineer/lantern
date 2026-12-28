@@ -7,7 +7,7 @@
   import SettingsModal from './dashboard/SettingsModal.svelte';
   import ShowView from './dashboard/ShowView.svelte';
   import TopBar from './dashboard/TopBar.svelte';
-  import { listenForKeys } from './dashboard/keys.svelte';
+  import { listenForKeys } from './dashboard/keys';
   import { call, endShow, toast } from './dashboard/util.svelte';
 
   let snapshot = $state<AppSnapshot | null>(null);

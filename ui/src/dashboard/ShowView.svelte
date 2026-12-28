@@ -2,7 +2,7 @@
   import { ipc } from '../lib/ipc';
   import type { AppSnapshot, PlanListItem, Step } from '../lib/types';
   import Icon from './Icon.svelte';
-  import { layer } from './keys.svelte';
+  import { layer } from './keys';
   import Monitor from './Monitor.svelte';
   import OverlaysPopover from './OverlaysPopover.svelte';
   import Thumb from './Thumb.svelte';

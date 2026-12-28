@@ -1,6 +1,6 @@
 <script lang="ts" generics="T extends string">
   import Icon from './Icon.svelte';
-  import { layer } from './keys.svelte';
+  import { layer } from './keys';
 
   interface Props {
     value: T;

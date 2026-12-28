@@ -13,7 +13,7 @@ env:
 
 jobs:
   # The Svelte 5 frontend: type-check, production bundle and the key tests.
-  # keys.svelte.ts alone listens for keys on the window or asks whether the
+  # keys.ts alone listens for keys on the window or asks whether the
   # operator is typing (ARCHITECTURE.md, "The desktop app").
   ui:
     name: ui (Svelte check & build)
@@ -28,7 +28,7 @@ jobs:
       - name: one owner for the keyboard
         run: |
           if grep -rPzo --exclude='keys.*' '(?s)<svelte:(window|document|body)\b[^<]*?\bon:?key\w+|\b(window|document|body)\.(addEventListener\(\s*.key|onkey)\w*|\b(isT|t)yping\(' ui/src | tr '\0' '\n' | grep .; then
-            echo "::error::only ui/src/dashboard/keys.svelte.ts may do this"
+            echo "::error::only ui/src/dashboard/keys.ts may do this"
             exit 1
           fi
 

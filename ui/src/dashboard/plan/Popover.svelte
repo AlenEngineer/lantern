@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { layer } from '../keys.svelte';
+  import { layer } from '../keys';
 
   interface Props {
     open: boolean;

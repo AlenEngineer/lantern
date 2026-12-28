@@ -13,7 +13,7 @@
   import { PlanFeedback } from './plan/feedback.svelte';
   import type { DragPayload, Selection } from './plan/plan';
   import { TextDraft } from './plan/textDraft.svelte';
-  import { openLayer } from './keys.svelte';
+  import { openLayer } from './keys';
   import { call } from './util.svelte';
 
   let { snapshot }: { snapshot: AppSnapshot } = $props();

@@ -6,7 +6,7 @@
   import { ipc } from '../lib/ipc';
   import type { PlanListItem } from '../lib/types';
   import Icon from './Icon.svelte';
-  import { layer } from './keys.svelte';
+  import { layer } from './keys';
   import { call, stepCount } from './util.svelte';
 
   interface Props {

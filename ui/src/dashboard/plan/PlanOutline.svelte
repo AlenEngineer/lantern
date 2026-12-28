@@ -13,7 +13,7 @@
   import { ipc } from '../../lib/ipc';
   import type { AppSnapshot, PlanListItem, Section, Step } from '../../lib/types';
   import Icon from '../Icon.svelte';
-  import { layer } from '../keys.svelte';
+  import { layer } from '../keys';
   import Thumb from '../Thumb.svelte';
   import { call, fmtMs, stepCount } from '../util.svelte';
   import { replay, type PlanFeedback } from './feedback.svelte';
