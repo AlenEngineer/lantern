@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use lantern_engine::{
     Action, Engine, Enter, Kind, Location, Look, MediaReport, Moved, Plan, PlanCommand, Playback,
-    Refused, Resource, ResourceId, ShowStore, SourceId, Step, StepId,
+    Refused, Resource, ResourceId, Show, ShowStore, SourceId, Step, StepId,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -89,6 +89,31 @@ fn remove(engine: &Engine, step: StepId) {
 
 fn near(at: Duration, to: Duration) -> bool {
     at.abs_diff(to) < Duration::from_millis(500)
+}
+
+/// Does `what` to the stage, then checks that the show's log, read back,
+/// says what is on it: the rule in ARCHITECTURE.md.
+fn logged<R>(engine: &Engine, what: impl FnOnce(&Engine) -> R) -> R {
+    let done = what(engine);
+    let (show, report) = Show::from_jsonl(&engine.show().to_jsonl().unwrap()).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    let (place, stage) = (show.place(), engine.stage());
+    let in_log = place
+        .resource
+        .as_ref()
+        .map(|r| (r.title.clone(), place.frame));
+    assert_eq!(in_log, on(engine));
+    assert_eq!(show.is_black(), stage.blackout);
+    assert_eq!(
+        place.playback(),
+        timed(engine).map(|(playback, _)| playback)
+    );
+    // The log's clock runs while it plays; the stage's waits for a report.
+    if let Some((Playback::Paused, at)) = timed(engine) {
+        let in_log = place.media_at(std::time::SystemTime::now()).unwrap();
+        assert!(near(in_log, at), "{in_log:?} in the log, {at:?} on stage");
+    }
+    done
 }
 
 // ----- 2a: black lifts, onto the same picture -----------------------------
@@ -197,17 +222,10 @@ fn back_to_the_plan_holds_a_video_paused_where_it_was_left() {
 
     engine.show_now(Arc::new(image("A verse")));
     thread::sleep(Duration::from_millis(300));
-    assert_eq!(engine.back_to_plan(), Some(clip));
+    assert_eq!(logged(&engine, Engine::back_to_plan), Some(clip));
     let (playback, at) = timed(&engine).unwrap();
     assert_eq!(playback, Playback::Paused, "the operator plays it on");
     assert!(near(at, Duration::from_secs(20)), "{at:?}");
-    // The show agrees with the stage.
-    let place = engine.show().place().clone();
-    assert_eq!(place.playback(), Some(Playback::Paused));
-    assert!(near(
-        place.media_at(std::time::SystemTime::now()).unwrap(),
-        at
-    ));
 }
 
 #[test]
@@ -218,11 +236,12 @@ fn back_to_the_plan_from_a_cleared_stage_comes_back_cleared() {
     engine.load_plan(plan);
     engine.start_show(None).unwrap();
     engine.next();
-    engine.clear();
+    logged(&engine, Engine::clear);
     engine.show_now(Arc::new(image("Oops")));
 
-    assert_eq!(engine.back_to_plan(), Some(welcome));
+    assert_eq!(logged(&engine, Engine::back_to_plan), Some(welcome));
     assert_eq!(on(&engine), None, "it was cleared when the detour began");
+    assert_eq!(engine.undo_take_label(), None, "emptied: nothing to undo");
     assert_eq!(current(&engine), Some(welcome));
 }
 
@@ -314,6 +333,91 @@ fn undoing_a_take_of_a_video_holds_it_where_it_was() {
     let (playback, at) = timed(&engine).unwrap();
     assert_eq!(playback, Playback::Paused);
     assert!(near(at, Duration::from_secs(36)), "{at:?}");
+}
+
+#[test]
+fn undoing_the_first_step_puts_back_what_was_on_as_the_show_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ShowStore::new(dir.path().join("shows"));
+    let engine = Engine::new();
+    engine.keep_shows(store.clone());
+    engine.start_show_without_plan().unwrap();
+    logged(&engine, |e| e.show_now(Arc::new(document("Handout"))));
+    // Past the end, until its pages are counted.
+    logged(&engine, |e| e.goto_frame(6));
+    logged(&engine, |e| pages(e, 5));
+    logged(&engine, |e| e.set_blackout(true));
+
+    let mut plan = Plan::new("Sunday");
+    plan.show(video("Intro"));
+    engine.load_plan(plan);
+    logged(&engine, |e| e.start_show(None).unwrap());
+    assert_eq!(engine.undo_take_label(), None, "it is no take of this show");
+    logged(&engine, Engine::next);
+    logged(&engine, Engine::next);
+    assert_eq!(
+        logged(&engine, Engine::undo_take).as_deref(),
+        Some("page 5 of Handout")
+    );
+    assert_eq!(on(&engine), Some(("Handout".into(), 4)));
+
+    // Over something playing; and a crash before its first step keeps it.
+    logged(&engine, Engine::undo_take);
+    logged(&engine, |e| e.seek(Duration::from_secs(20)));
+    logged(&engine, Engine::play);
+    let id = logged(&engine, |e| e.start_show(None).unwrap());
+    // A log from before its header said what was on reads as an empty stage.
+    let log = String::from_utf8(engine.show().to_jsonl().unwrap()).unwrap();
+    let older = format!("{}}}\n", log.rsplit_once(r#","stage":"#).unwrap().0);
+    let (older, report) = Show::from_jsonl(older.as_bytes()).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(older.place().resource, None);
+    drop(engine);
+    let engine = Engine::new();
+    engine.keep_shows(store);
+    engine.resume_show(&id).unwrap();
+    assert!(logged(&engine, Engine::pick_up));
+    let (playback, at) = timed(&engine).unwrap();
+    assert_eq!(playback, Playback::Paused);
+    assert!(near(at, Duration::from_secs(20)), "{at:?}");
+}
+
+#[test]
+fn undo_take_skips_a_retake_that_changes_nothing_and_undoes_back_to_the_plan() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let clip = plan.show(video("Testimony"));
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    logged(&engine, Engine::next);
+
+    // The same picture twice is one thing to undo.
+    logged(&engine, |e| e.show_now(Arc::new(image("Verse 1"))));
+    logged(&engine, |e| e.show_now(Arc::new(image("Verse 2"))));
+    logged(&engine, |e| e.show_now(Arc::new(image("Verse 2"))));
+    assert_eq!(logged(&engine, Engine::undo_take).unwrap(), "Verse 1");
+    assert_eq!(title(&engine).as_deref(), Some("Verse 1"));
+
+    // Going back to the plan is undone to the detour (#435), and again.
+    assert_eq!(logged(&engine, Engine::back_to_plan), Some(clip));
+    assert_eq!(logged(&engine, Engine::undo_take).unwrap(), "Verse 1");
+    assert_eq!(title(&engine).as_deref(), Some("Verse 1"));
+    assert_eq!(engine.return_point().unwrap().step, Some(clip));
+    logged(&engine, Engine::undo_take);
+    assert_eq!(title(&engine).as_deref(), Some("Testimony"));
+
+    // Another page of the same thing, or a video from its start, is a change.
+    logged(&engine, |e| e.show_now(Arc::new(document("Handout"))));
+    logged(&engine, |e| e.goto_frame(2));
+    logged(&engine, |e| e.show_now(Arc::new(document("Handout"))));
+    let undone = logged(&engine, Engine::undo_take);
+    assert_eq!(undone.as_deref(), Some("page 3 of Handout"));
+    logged(&engine, |e| e.show_now(Arc::new(video("Clip"))));
+    logged(&engine, |e| e.seek(Duration::from_secs(20)));
+    logged(&engine, Engine::pause);
+    logged(&engine, |e| e.show_now(Arc::new(video("Clip"))));
+    let undone = logged(&engine, Engine::undo_take);
+    assert_eq!(undone.as_deref(), Some("Clip at 0:20"));
 }
 
 // ----- 2d: what Enter on a search result does --------------------------
@@ -424,6 +528,13 @@ fn edits_during_a_service_go_to_its_copy_and_never_the_plan() {
     let copy = engine.show().plan().cloned();
     assert_eq!(copy, None, "an idle show keeps no copy");
     assert_eq!(engine.plan(), prepared, "the plan as it was prepared");
+
+    // What is on that no log can hold keeps no service from starting.
+    #[cfg(unix)]
+    {
+        engine.start_show(None).unwrap();
+        assert!(engine.show_trouble().is_some());
+    }
 }
 
 #[test]
@@ -476,6 +587,9 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
         engine.next();
         pages(&engine, 5);
         engine.goto_frame(2);
+        // Failing to render is no page turned: the way back keeps page 3.
+        let reason = "damaged".into();
+        report(&engine, MediaReport::Failed { reason });
         engine
             .add_resource(None, &image("Added mid-service"))
             .unwrap();

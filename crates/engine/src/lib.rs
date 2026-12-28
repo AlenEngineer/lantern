@@ -31,6 +31,7 @@ use std::time::{Duration, SystemTime};
 
 use run::{Doing, Logged, Run, Seen};
 
+use lantern_orchestrator::Opening;
 pub use lantern_orchestrator::timing::{
     self, Basis, Estimate, Laid, Pace, Phase, Schedule, SectionTiming, TimeOfDay, Timing,
 };
@@ -513,20 +514,26 @@ impl Engine {
     /// Starts a service of the plan as prepared, whose file is `path` if
     /// it has one: a show is recorded from here on, and edits go to its
     /// copy of the plan. A service running is ended first. Nothing goes
-    /// on stage: the service waits at its start.
+    /// on or off stage: the service waits at its start, and its log says
+    /// what was on.
     pub fn start_show(&self, path: Option<PathBuf>) -> Result<ShowId, EngineError> {
-        let mut run = lock(&self.run);
-        let id = run.start(path, None)?;
-        self.follow(run.walker(), &mut lock(&self.stage), false);
-        Ok(id)
+        self.start(path, None)
     }
 
     /// Starts a service with no plan: an unnamed one grows in its copy,
     /// a step for each thing shown ([`Engine::show_copy`]). A service
     /// running is ended first.
     pub fn start_show_without_plan(&self) -> Result<ShowId, EngineError> {
+        self.start(None, Some(Plan::new("")))
+    }
+
+    /// Starts a service as [`Run::start`] says. The stage is let go while
+    /// the log's file is made; it can't change meanwhile, as whatever
+    /// changes it takes `run` first.
+    fn start(&self, path: Option<PathBuf>, plan: Option<Plan>) -> Result<ShowId, EngineError> {
         let mut run = lock(&self.run);
-        let id = run.start(None, Some(Plan::new("")))?;
+        let opening = Opening::of(lock(&self.stage).state());
+        let id = run.start(path, plan, opening)?;
         self.follow(run.walker(), &mut lock(&self.stage), false);
         Ok(id)
     }
@@ -879,12 +886,13 @@ impl Engine {
         })
     }
 
-    /// Undoes the latest take: puts back what was on stage before it,
-    /// held as it was then, at its frame, audio or video paused where it
-    /// was ([`Show::before_last_take`]). It is a take itself, from what
-    /// was shown earlier, so undoing again puts back what it took off;
-    /// but putting back an empty stage clears it, which is no take: after
-    /// any emptied stage there is nothing more to undo.
+    /// Undoes the latest take, or going back to the plan: puts back what
+    /// was on stage before it, held as it was then, at its frame, audio or
+    /// video paused where it was ([`Show::before_last_take`]). It is a
+    /// take itself, from what was shown earlier, so undoing again puts back
+    /// what it took off; but putting back an empty stage clears it, which
+    /// is no take: after any emptied stage there is nothing more to undo.
+    /// Taking what is on already, as it is, is nothing to undo either.
     /// Returns what it put back, as [`undo_take_label`](Self::undo_take_label)
     /// said; `None` with nothing taken yet, or since the stage was emptied.
     pub fn undo_take(&self) -> Option<String> {
@@ -1123,8 +1131,9 @@ impl Engine {
     /// What a renderer learned about a scene: page count, timeline,
     /// position, end, failure. Ignored, returning `false`, if the scene has
     /// left the stage or the report doesn't apply to it. A timeline found
-    /// in what is on program, or its end, goes in the show's log; a
-    /// position doesn't, as the log runs its own clock.
+    /// in what is on program, its end, or the page a count brought it back
+    /// to goes in the show's log; a position doesn't, as the log runs its
+    /// own clock.
     ///
     /// When the current step's video ends and the step goes on by itself
     /// ([`Plan::goes_on`]), the plan moves to its next step, with no

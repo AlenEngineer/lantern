@@ -201,7 +201,9 @@ what is on, to click; then Cover, Overlays, undo and **TAKE**.
   says, over black or the look's backdrop. What was on is kept beneath.
   Nothing moves on behind it, and taking something lifts it.
 - **Undo** puts back what was on before the last take, or a queued thing you
-  just removed; the button names it.
+  just removed; the button names it. After **Back to the plan** it brings back
+  the detour you left. Taking the same picture or page again changes nothing on
+  stage, so Undo skips it.
 - **Overlays** sit over whatever is on, under the Cover: a logo in a corner, an
   alert bar or lower third you type on the spot, and a clock in a corner.
 - **Spares** are things an older plan kept on its standby shelf: click one to

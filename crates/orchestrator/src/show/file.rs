@@ -14,7 +14,8 @@ use crate::plan::newer_schema;
 use crate::{Plan, PlanCommand};
 
 use super::{
-    Answer, EventKind, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent, ShowId,
+    Answer, EventKind, Opening, PlanRef, Prepared, Refused, SHOW_FORMAT_VERSION, Show, ShowEvent,
+    ShowId,
 };
 
 /// The extension of a show's file.
@@ -108,6 +109,9 @@ struct Header {
     started: SystemTime,
     #[serde(default)]
     plan: Option<PlanRef>,
+    /// Not in a log from before it was written: read as an empty stage.
+    #[serde(default)]
+    stage: Opening,
 }
 
 /// The first line of a show's file, as written.
@@ -118,6 +122,7 @@ struct HeaderOut<'a> {
     started: SystemTime,
     #[serde(skip_serializing_if = "Option::is_none")]
     plan: Option<&'a PlanRef>,
+    stage: &'a Opening,
 }
 
 impl Show {
@@ -136,6 +141,7 @@ impl Show {
             id: self.id(),
             started: self.started(),
             plan: self.plan_ref(),
+            stage: &self.opening,
         })
         .map_err(Refused::unwritable)?;
         for event in self.events() {
@@ -167,7 +173,7 @@ fn read(bytes: &[u8]) -> Result<(Show, ReadReport, usize), ShowError> {
         return Err(ShowError::NotAShow("it has no whole first line".to_owned()));
     };
     let header = parse_header(first)?;
-    let mut show = Show::with_id(header.id, header.started, header.plan);
+    let mut show = Show::with_id(header.id, header.started, header.plan, header.stage);
     for (index, line) in lines {
         if line.iter().all(u8::is_ascii_whitespace) {
             continue;

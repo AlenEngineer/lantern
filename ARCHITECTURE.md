@@ -252,7 +252,8 @@ a step; moved to that frame or point; played, paused, played to the end; the
 stage found a timeline or its length; went black, cleared; back to the plan;
 edited the plan; ended; and the operator's answer about the copy's changes,
 kept or let go, the one kind taken after the end), each with its time,
-after a header naming when it started and a snapshot of the plan it ran. What
+after a header naming when it started, a snapshot of the plan it ran and what was
+on stage then (`Opening`; a log without it started on an empty stage). What
 the run needs is a pure fold of that log: where the service is (step, frame,
 media point, and playback: audio and video go on playing, as the stage plays
 them, and change by the stage's own rules, `Timed::reported`, `play`, `pause`,
@@ -394,8 +395,9 @@ a `Took` (from the plan, a search or the history), an emptied stage
 `Cleared`, a new step `Reached`, a turned slide or a sought point `Moved`,
 play and pause, black. `Moved` also says where the stage was found to be,
 which no operator did: a playing timeline's point every `BEAT`, a playhead
-that drifted from the show's clock, and on a restart. A renderer's report
-of a timeline or of its end is recorded by `report`. Nothing is recorded
+that drifted from the show's clock, a page past the end once the pages are
+counted, and on a restart. A renderer's report of a timeline, of its end or
+of such a count is recorded by `report`. Nothing is recorded
 beside the show.
 
 #### A service
@@ -422,6 +424,16 @@ kept in memory only, so looking at things leaves no trace.
   come from the show. A file that can't be written stops being written,
   and the service goes on in memory (`show_trouble`). What the stage already
   did and the log can't hold has nobody to be returned to: `show_trouble` says it.
+- Folding a show's log gives what is on program, from its first line and after
+  every press or report, but for three cases: a `Failed` report, which the log
+  leaves out so a pick-up returns to the page it was on; between `resume_show`
+  and `pick_up`, while the stage is still empty; and a resource the log can't
+  hold (`show_trouble`). **(check)**, in part: `crates/engine/tests/show.rs`
+  compares `place()` with `stage()` after the calls it wraps in `logged`:
+  `start_show`, `next`, `show_now`, `goto_frame`, `play`, `pause`, `seek`,
+  `set_blackout`, `clear`, `back_to_plan`, `undo_take`, `pick_up` and a page
+  count's report. Any other press or report is for review. An idle show, kept
+  nowhere, starts empty.
 - `end_show` records `Ended`.
 - `unfinished_show` and `resume_show` take up a service a crash cut short;
   `unfinished_show` refuses with `ShowError::Newer` where a newer version's
@@ -459,8 +471,12 @@ for the last, which is a reading of the format:
 - **Undo a take** (`undo_take`, `undo_take_label`) puts back what was on
   before the latest take, as it was then (`Show::before_last_take`), and
   is itself a take, from the history: undoing again puts back what it
-  took off. An emptied stage (`Cleared`), put back by an undo or not,
-  has nothing before it to put back: after it there is nothing to undo.
+  took off. Before the first take that is what the show started over.
+  Going back to the plan is undone too, to the detour it left. Taking what
+  is on already, the same thing at the same frame with no timeline, leaves
+  what undo puts back as it was: the room saw no change. An emptied stage
+  (`Cleared`), put back by an undo or not, has nothing before it to put
+  back: after it there is nothing to undo.
   Put back for a step an edit removed since, it is off the plan. There is
   no second history: the show's takes are it. The plan's own undo is
   apart.
@@ -588,7 +604,8 @@ anyone with the address can drive the stage. Control stays with one operator.
   line under the `run` lock, so the log is never behind what was done.
   That is one flush to disk per press, and while something plays one per
   `BEAT` (5 s) from `report`, on the thread that calls it, with `stage`
-  held too. How long that flush takes is measured in #402.
+  held too. How long that flush takes is measured in #402. Starting a show
+  creates its file under `run` alone: what is on stage is read first.
   The lock order is `run` before `stage`; `Engine::operate` and
   `Engine::report` take both, in that order.
 - `save_plan` copies the plan under the lock and writes it after letting

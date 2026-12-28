@@ -134,6 +134,10 @@ Gone with the old app:
 
 ### Fixed
 
+- Undoing the first step of a plan opened over something already on stage puts
+  that back instead of clearing the projector. Undo take also skips the same
+  picture or page taken twice, and brings the detour back after **Back to the
+  plan**. A page count that arrives while the document is on corrects the log.
 - Autosave no longer overwrites a plan file changed outside Lantern (your plan
   goes on in a copy beside it), and saving the settings no longer overwrites a
   `config.toml` that can't be read or was edited outside Lantern.
