@@ -156,6 +156,11 @@ Gone with the old app:
   with a private runtime dir, and their phone remote takes any free port.
 - A PDF or presentation turns its pages on the projector without black between
   them.
+- When the last show can't be picked up after a crash (a newer Lantern kept it,
+  or its plan is damaged), Lantern opens the newest plan, and its log names the
+  show. When a show is picked up, the log names any lines it couldn't read. A
+  plan file marked format 0 is reported as damaged, not as one from a newer
+  version.
 - The projector never shows the mouse pointer.
 - Holding Space or PgDn no longer races through the plan, Esc closes a popover
   before it ends a detour, and a dialog takes the keyboard as it opens.

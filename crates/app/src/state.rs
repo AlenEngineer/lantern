@@ -11,10 +11,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
-    Action, Answer, Edit, Engine, Frames, Hit, Kind, Look, LookChange, Meets, Moved, Origin, Plan,
-    PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowId, ShowStore,
-    SourceId, StageEvent, StageFeed, StageState, Step, StepId, StepSound, TakenFrom, natural,
-    timing,
+    Action, Answer, BadLine, Edit, Engine, EngineError, Frames, Hit, Kind, Look, LookChange, Meets,
+    Moved, Origin, Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent,
+    SectionLoop, ShowId, ShowStore, SourceId, StageEvent, StageFeed, StageState, Step, StepId,
+    StepSound, TakenFrom, natural, timing,
 };
 use lantern_source_clock::{Clock, ClockSource};
 use lantern_source_text::TextSource;
@@ -917,25 +917,8 @@ impl AppState {
         engine.keep_shows(ShowStore::new(dirs.shows()));
         engine.set_default_look(loaded.config.stage.clone());
         let mut source_problems = sources::register_fixed(&engine);
-        let mut operator = Operator::default();
-        match engine.unfinished_show() {
-            Ok(Some(show)) => match engine.resume_show(show.id()) {
-                Ok(()) => {
-                    operator.mode = Mode::Show;
-                    // The plan it runs, or was kept as, is open once it ends.
-                    let file = show
-                        .kept_into()
-                        .or_else(|| show.plan_ref()?.path.as_deref());
-                    operator.plan_file = file.and_then(|file| open_into(&engine, file));
-                }
-                Err(err) => source_problems.push(format!("the last service: {err}")),
-            },
-            Ok(None) => {
-                operator.plan_file =
-                    newest_plan(&dirs.plans()).and_then(|file| open_into(&engine, &file));
-            }
-            Err(err) => source_problems.push(format!("the last service: {err}")),
-        }
+        let (operator, refused) = take_up(&engine, &dirs.plans());
+        source_problems.extend(refused);
         let colors = read_colors(&loaded.config);
         AppState {
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
@@ -2646,6 +2629,44 @@ fn open_into(engine: &Engine, path: &Path) -> Option<PlanFile> {
     Some(file)
 }
 
+/// Takes up the service a crash cut short, with the plan it ran open for
+/// once it ends. With none, or one that can't be taken up, which is said,
+/// the plan changed last is opened.
+fn take_up(engine: &Engine, plans: &Path) -> (Operator, Option<String>) {
+    let mut operator = Operator::default();
+    let resumed = engine
+        .unfinished_show()
+        .map_err(EngineError::from)
+        .and_then(|show| {
+            show.map(|show| Ok((engine.resume_show(show.id())?, show)))
+                .transpose()
+        });
+    let refused = match resumed {
+        Ok(Some((report, show))) => {
+            let id = show.id();
+            for BadLine { line, why } in &report.bad {
+                log(format!("show {id}: line {line} passed over: {why}"));
+            }
+            if report.torn {
+                log(format!("show {id}: last line passed over: it is cut off"));
+            }
+            operator.mode = Mode::Show;
+            let file = show
+                .kept_into()
+                .or_else(|| show.plan_ref()?.path.as_deref());
+            operator.plan_file = file.and_then(|file| open_into(engine, file));
+            return (operator, None);
+        }
+        Ok(None) => None,
+        Err(err) => Some(format!("the last service: {err}")),
+    };
+    if let Some(refused) = &refused {
+        log(refused);
+    }
+    operator.plan_file = newest_plan(plans).and_then(|file| open_into(engine, &file));
+    (operator, refused)
+}
+
 /// The plan file changed last, but not a template.
 fn newest_plan(dir: &Path) -> Option<PathBuf> {
     std::fs::read_dir(dir)
@@ -3165,7 +3186,7 @@ mod tests {
             let resumed = || {
                 let engine = on_shows();
                 let show = engine.unfinished_show().unwrap().unwrap();
-                engine.resume_show(show.id()).unwrap();
+                assert!(engine.resume_show(show.id()).unwrap().is_clean());
                 engine
             };
             let engine = resumed();
@@ -3193,6 +3214,29 @@ mod tests {
             assert_eq!(coming(&op, &engine), Some(left), "nor after a detour");
             std::fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    #[test]
+    fn a_service_that_cant_be_taken_up_is_named_and_the_newest_plan_opens() {
+        let dir = std::env::temp_dir().join(format!("lantern-refused-{}", std::process::id()));
+        let engine = Engine::new();
+        engine.keep_shows(ShowStore::new(&dir));
+        let id = engine.start_show(None).unwrap();
+        let file = engine.show_file().unwrap();
+        let log = std::fs::read_to_string(&file).unwrap();
+        let damaged = log.replacen("\"schema_version\":", "\"schema_version\":0,\"was\":", 1);
+        std::fs::write(&file, damaged).unwrap();
+        let plans = dir.join("plans");
+        PlanFile::create(&Saving::default(), &plans, &Plan::new("Sunday")).unwrap();
+
+        let engine = Engine::new();
+        engine.keep_shows(ShowStore::new(&dir));
+        let (op, refused) = take_up(&engine, &plans);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(refused.unwrap().contains(id.as_str()));
+        assert!(op.mode == Mode::Plan && engine.show_id().is_none());
+        assert_eq!(op.plan_file.unwrap().path(), plans.join("sunday.json"));
+        assert_eq!(engine.read_prepared(|plan| plan.title.clone()), "Sunday");
     }
 
     #[test]

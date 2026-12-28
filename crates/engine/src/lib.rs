@@ -41,8 +41,9 @@ pub use lantern_orchestrator::{
     StepId, StepSound, UNDO_DEPTH, write_whole,
 };
 pub use lantern_orchestrator::{
-    Answer, EventKind, Listed, Origin as TakenFrom, PlanRef, Position, ReadReport, Refused,
-    SHOW_FORMAT_VERSION, Show, ShowEntry, ShowError, ShowEvent, ShowId, ShowStore, Spot, Take,
+    Answer, BadLine, EventKind, Format, LineError, Origin as TakenFrom, PlanRef, Position,
+    ReadReport, Refused, SHOW_FORMAT_VERSION, Show, ShowError, ShowEvent, ShowId, ShowStore, Spot,
+    Take,
 };
 pub use lantern_resource::{
     Capabilities, FolderPath, Hit, Kind, Location, Query, Resource, ResourceId, Source,
@@ -555,11 +556,12 @@ impl Engine {
     }
 
     /// The newest service that never ended, as a crash leaves it, kept
-    /// where services are ([`keep_shows`](Self::keep_shows)). Refused
-    /// where their folder can't be read, and with [`ShowError::Newer`]
-    /// where the newest that may not have ended was kept by a newer
-    /// version: it can't be picked up here, and no older one is offered
-    /// in its place.
+    /// where services are ([`keep_shows`](Self::keep_shows)); what reading
+    /// it passed over, [`resume_show`](Self::resume_show) says. Refused
+    /// where their folder can't be read, and with [`ShowError::Newer`] or
+    /// [`ShowError::DamagedPlan`] where the newest that may not have ended
+    /// was kept by a newer version or ran a plan that is damaged: it can't
+    /// be picked up here, and no older one is offered in its place.
     pub fn unfinished_show(&self) -> Result<Option<Show>, ShowError> {
         let Some(store) = self.show_store() else {
             return Ok(None);
@@ -579,12 +581,13 @@ impl Engine {
     /// way back, its copy of the plan and its clock are as its log left
     /// them. Audio or video that was playing is held where it was last
     /// known to be. Nothing goes on stage until
-    /// [`pick_up`](Self::pick_up). A service running is ended first.
-    pub fn resume_show(&self, id: &ShowId) -> Result<(), EngineError> {
+    /// [`pick_up`](Self::pick_up). A service running is ended first. Says
+    /// what of its log couldn't be read, and so isn't as it was left.
+    pub fn resume_show(&self, id: &ShowId) -> Result<ReadReport, EngineError> {
         let mut run = lock(&self.run);
-        run.resume(id)?;
+        let report = run.resume(id)?;
         self.follow(run.walker(), &mut lock(&self.stage), false);
-        Ok(())
+        Ok(report)
     }
 
     /// Ends the service: `Ended` goes in its log, and the plan as
@@ -614,18 +617,9 @@ impl Engine {
         let store = run
             .store()
             .cloned()
-            .ok_or_else(|| ShowError::NotAShow("no shows are kept".to_owned()))?;
+            .ok_or_else(|| ShowError::NotKept(id.clone()))?;
         drop(run);
         Ok(store.answer(id, SystemTime::now(), answer)?)
-    }
-
-    /// The shows that ended with changes to their plan not answered yet
-    /// ([`Show::waits_for_answer`]), newest first, kept where services
-    /// are ([`keep_shows`](Self::keep_shows)).
-    pub fn shows_waiting(&self) -> Vec<Show> {
-        self.show_store()
-            .and_then(|store| store.waiting().ok())
-            .unwrap_or_default()
     }
 
     /// The service's copy of its plan, with every edit made during it.

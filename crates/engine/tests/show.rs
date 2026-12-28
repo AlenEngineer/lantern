@@ -7,8 +7,9 @@ use std::thread;
 use std::time::Duration;
 
 use lantern_engine::{
-    Action, Engine, Enter, Kind, Location, Look, MediaReport, Meets, Moved, Plan, PlanCommand,
-    Playback, Refused, Resource, ResourceId, Show, ShowStore, SourceId, Step, StepId, StepSound,
+    Action, BadLine, Engine, Enter, Kind, Location, Look, MediaReport, Meets, Moved, Plan,
+    PlanCommand, Playback, Refused, Resource, ResourceId, Show, ShowStore, SourceId, Step, StepId,
+    StepSound,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -95,7 +96,8 @@ fn near(at: Duration, to: Duration) -> bool {
 /// says what is on it: the rule in ARCHITECTURE.md.
 fn logged<R>(engine: &Engine, what: impl FnOnce(&Engine) -> R) -> R {
     let done = what(engine);
-    let (show, report) = Show::from_jsonl(&engine.show().to_jsonl().unwrap()).unwrap();
+    let show = engine.show();
+    let (show, report) = Show::from_jsonl(show.id(), &show.to_jsonl().unwrap()).unwrap();
     assert!(report.is_clean(), "{report:?}");
     let (place, stage) = (show.place(), engine.stage());
     let in_log = place
@@ -176,7 +178,7 @@ fn cut_short(engine: Engine) -> Engine {
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
+    assert!(engine.resume_show(show.id()).unwrap().is_clean());
     engine
 }
 
@@ -424,13 +426,13 @@ fn undoing_the_first_step_puts_back_what_was_on_as_the_show_started() {
     // A log from before its header said what was on reads as an empty stage.
     let log = String::from_utf8(engine.show().to_jsonl().unwrap()).unwrap();
     let older = format!("{}}}\n", log.rsplit_once(r#","stage":"#).unwrap().0);
-    let (older, report) = Show::from_jsonl(older.as_bytes()).unwrap();
+    let (older, report) = Show::from_jsonl(&id, older.as_bytes()).unwrap();
     assert!(report.is_clean(), "{report:?}");
     assert_eq!(older.place().resource, None);
     drop(engine);
     let engine = Engine::new();
     engine.keep_shows(store);
-    engine.resume_show(&id).unwrap();
+    assert!(engine.resume_show(&id).unwrap().is_clean());
     assert!(logged(&engine, Engine::pick_up));
     let (playback, at) = timed(&engine).unwrap();
     assert_eq!(playback, Playback::Paused);
@@ -632,7 +634,7 @@ fn an_edit_undone_during_a_service_reads_back_from_its_log_with_the_same_ids() {
 fn a_crash_keeps_the_page_the_detour_and_the_clock() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path().join("shows"));
-    let (notes, ran) = {
+    let (notes, ran, lost) = {
         let engine = Engine::new();
         engine.keep_shows(store.clone());
         let mut plan = Plan::new("Sunday");
@@ -650,13 +652,23 @@ fn a_crash_keeps_the_page_the_detour_and_the_clock() {
             .unwrap();
         engine.show_now(Arc::new(image("A verse")));
         thread::sleep(Duration::from_millis(200));
-        (notes, engine.elapsed())
+        // An edit whose plan is damaged, which the pick-up says it lost.
+        let file = engine.show_file().unwrap();
+        let log = std::fs::read_to_string(&file).unwrap();
+        let edit = log.lines().find(|line| line.contains("edited")).unwrap();
+        let damaged = edit.replacen("\"schema_version\":", "\"schema_version\":0,\"was\":", 1);
+        std::fs::write(&file, format!("{log}{damaged}\n")).unwrap();
+        (notes, engine.elapsed(), log.lines().count() + 1)
         // Lantern stops here: the service never ends.
     };
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().expect("left unfinished");
-    engine.resume_show(show.id()).unwrap();
+    let report = engine.resume_show(show.id()).unwrap();
+    assert!(
+        matches!(&report.bad[..], [BadLine { line, .. }] if *line == lost),
+        "{report:?}"
+    );
     assert!(engine.waits_to_pick_up());
     assert!(
         !engine.on_detour(),
@@ -688,7 +700,7 @@ fn a_service_declined_after_a_crash_is_not_offered_again() {
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
+    assert!(engine.resume_show(show.id()).unwrap().is_clean());
     engine.end_show();
     assert!(engine.unfinished_show().unwrap().is_none());
 }
@@ -771,7 +783,7 @@ fn after_a_crash_a_way_back_to_a_removed_step_goes_to_the_one_before() {
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
+    assert!(engine.resume_show(show.id()).unwrap().is_clean());
     assert_eq!(current(&engine), Some(welcome));
     assert!(engine.pick_up());
     assert_eq!(engine.back_to_plan(), Some(welcome));
@@ -813,7 +825,7 @@ fn a_way_back_whose_stand_in_is_removed_too_goes_to_the_one_before_that() {
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
+    assert!(engine.resume_show(show.id()).unwrap().is_clean());
     assert!(engine.pick_up());
     assert_eq!(
         engine.back_to_plan(),
@@ -868,7 +880,7 @@ fn a_way_back_removed_around_an_insert_goes_to_the_same_step_after_a_crash() {
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
+    assert!(engine.resume_show(show.id()).unwrap().is_clean());
     assert!(engine.pick_up());
     assert_eq!(engine.back_to_plan(), Some(hymn));
 }
@@ -940,7 +952,7 @@ fn a_video_left_playing_is_written_down_as_it_plays() {
     let engine = Engine::new();
     engine.keep_shows(store);
     let show = engine.unfinished_show().unwrap().unwrap();
-    engine.resume_show(show.id()).unwrap();
+    assert!(engine.resume_show(show.id()).unwrap().is_clean());
     assert!(engine.pick_up());
     let (playback, at) = timed(&engine).unwrap();
     assert_eq!(playback, Playback::Paused);
