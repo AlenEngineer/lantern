@@ -15,14 +15,14 @@ once it is listed here, and each release fixes at least one.
 
 The scored roots below are from #477, the
 [2026-12-14 five-whys scoring record](https://github.com/AlenEngineer/lantern/pull/589#issuecomment-7709172341),
-and the 2026-12-28 post-Tauri sweep on `483eb06` (after #592–#596, #601 and #602,
-closing #480, #488, #492, #506, #577 and #584), ranked by remaining score with ties
+and the [2026-12-28 post-Tauri sweep scoring record](https://github.com/AlenEngineer/lantern/pull/604#issuecomment-8159713669) on `483eb06`
+(closing #480, #488, #492, #506, #577 and #584), ranked by remaining score with ties
 broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
 1. #481: A fact several screens need has no query, so each reader works it out its own way (22)
 2. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (14)
-3. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes (11)
-4. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (11)
+3. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (11)
+4. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes (11)
 5. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it (8)
 6. #575: Nobody owns an isolated run's verdict, its folder's lifetime or where its binary comes from (8)
 7. #568: How code is laid out is review prose with no check, and a should-fix is filed, never fixed (7)
@@ -36,23 +36,23 @@ broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 15. #567: The stage keeps no state per picture; loading, ready, failed and memory held are read off which map holds a handle (3)
 16. #574: Each script reads a shared format its own way (3)
 17. #484: The show log is the authority, but copies kept beside it are bridged case by case (2)
-18. #493: No test or script enters through the operator's keyboard and widgets (2)
-19. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path (2)
-20. #569: What a press will do is decided once for its words and again for its act (2)
-21. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (2)
-22. #576: Repo docs and issues point at things that exist only on the owner's machine (2)
-23. #580: Which CI jobs gate a merge is written twice, by hand (2)
-24. #581: When a link a mechanism leans on breaks, it does nothing and says nothing (2)
-25. #582: The checks a review runs by hand are thrown away after the PR (2)
-26. #586: The release check prints claims it didn't check (2)
+18. #581: When a link a mechanism leans on breaks, it does nothing and says nothing (2)
+19. #586: The release check prints claims it didn't check (2)
+20. #493: No test or script enters through the operator's keyboard and widgets (2)
+21. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path (2)
+22. #569: What a press will do is decided once for its words and again for its act (2)
+23. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (2)
+24. #576: Repo docs and issues point at things that exist only on the owner's machine (2)
+25. #580: Which CI jobs gate a merge is written twice, by hand (2)
+26. #582: The checks a review runs by hand are thrown away after the PR (2)
 27. #578: Work on the UI thread has no budget, so it ships unmeasured (1)
 28. #583: Identity is read off an attribute that can change or collide (1)
 29. #587: The scripts need tool versions nobody stated or checks (1)
-30. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (0; 1 unscored box left)
-31. #573: What fits and where things scroll is guessed outside the layout (0; 1 unscored box left)
 
-Roots with no scored finding (here `cause:process`), after the scored roots:
+Roots with no scored finding (unscored remaining boxes or `cause:process`), after the scored roots:
 
+30. #486: The layer that keeps a rule is optional, so most code takes the raw path around it
+31. #573: What fits and where things scroll is guessed outside the layout
 32. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
 
 ## Stage appearance
