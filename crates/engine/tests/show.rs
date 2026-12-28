@@ -395,6 +395,7 @@ fn edits_during_a_service_go_to_its_copy_and_never_the_plan() {
     assert_eq!(engine.undo(), Ok(Some("Add step".into())), "the one made");
     assert_eq!(engine.undo(), Ok(None), "and none of those refused");
     assert_eq!(engine.show_copy().unwrap().steps(), prepared.steps());
+    assert_eq!(engine.redo(), Ok(Some("Add step".into())));
 
     // The copy, edits and all, stays in the show's log when it ends.
     engine.end_show();

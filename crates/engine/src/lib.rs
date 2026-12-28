@@ -936,8 +936,8 @@ impl Engine {
         label: impl Into<String>,
         action: Action,
     ) -> Result<StepId, Refused> {
-        let made = self.add_steps(after, vec![Step::new(label, action)])?;
-        Ok(*made.first().ok_or(PlanCommandError::Empty)?)
+        self.add_steps(after, vec![Step::new(label, action)])
+            .and_then(only)
     }
 
     /// Adds a step showing each of `resources`, titled after it, one after
@@ -966,8 +966,8 @@ impl Engine {
         after: Option<StepId>,
         resource: &Resource,
     ) -> Result<StepId, Refused> {
-        let made = self.add_resources(after, std::slice::from_ref(resource))?;
-        Ok(*made.first().ok_or(PlanCommandError::Empty)?)
+        self.add_resources(after, std::slice::from_ref(resource))
+            .and_then(only)
     }
 
     /// Puts `steps` in, in order, where [`add`](Self::add) puts one, as one
@@ -1709,6 +1709,11 @@ fn mute(session: &Session, stage: &mut Showman, playing: &Accompanying) {
 
 fn current_frame(stage: &Showman) -> usize {
     stage.state().picture().map_or(0, Scene::frame)
+}
+
+/// The step an edit that adds one made.
+fn only(made: Vec<StepId>) -> Result<StepId, Refused> {
+    Ok(*made.first().ok_or(PlanCommandError::Empty)?)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

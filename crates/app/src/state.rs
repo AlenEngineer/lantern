@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
     Action, Answer, Edit, Engine, Frames, Hit, Kind, Look, LookChange, Meets, Moved, Origin, Plan,
-    PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowStore,
+    PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowId, ShowStore,
     SourceId, StageEvent, StageFeed, StageState, Step, StepId, StepSound, TakenFrom, natural,
     timing,
 };
@@ -249,37 +249,80 @@ fn load_plan_into(
     Ok(left)
 }
 
-/// Keeps what the running show without a plan grew as a plan titled
-/// `name`, in `file` (the plan open: one with no steps yet, or the one it
-/// was kept as before) or else in a new file in `dir`, which `file` then
-/// is. The show goes on, and the plan is the one open.
-fn keep_show(engine: &Engine, dir: &Path, file: &mut Option<PathBuf>, name: &str) -> Reply {
-    let grown = engine.show_copy().filter(|_| !engine.runs_a_plan());
-    let (Some(id), Some(mut plan)) = (engine.show_id(), grown) else {
+/// What the running show without a plan grew, as a plan titled `title`, and
+/// the show.
+fn grown(engine: &Engine, title: &str) -> Reply<(ShowId, Plan)> {
+    let copy = engine.show_copy().filter(|_| !engine.runs_a_plan());
+    let (Some(id), Some(mut plan)) = (engine.show_id(), copy) else {
         return Err("no show without a plan is running".to_string());
     };
     if plan.is_empty() {
         return Err("nothing was shown yet to keep".to_string());
     }
-    let title = titled(name);
     plan.title = title.to_string();
+    Ok((id, plan))
+}
+
+/// Keeps what the running show without a plan grew as a plan titled
+/// `name`, in the file of the plan open (one with no steps yet, or the one
+/// it was kept as before) or else in a new one. The show goes on, and the
+/// plan is the one open.
+///
+/// `save` writes the plan to the file given, or picks one, and says which
+/// ([`save_in`]). The operator isn't locked meanwhile, so the phone never
+/// waits for the disk; what it shows then is saved too, in the same file.
+fn keep_show(
+    engine: &Engine,
+    operator: &Mutex<Operator>,
+    name: &str,
+    mut save: impl FnMut(Option<PathBuf>, &Plan) -> Reply<PathBuf>,
+) -> Reply {
+    let title = titled(name);
+    let (open, (id, mut plan)) = {
+        let op = lock(operator);
+        (op.plan_file.clone(), grown(engine, title)?)
+    };
+    let mut file = open.clone();
+    loop {
+        let path = save(file, &plan)?;
+        let mut op = lock(operator);
+        let now = grown(engine, title)
+            .ok()
+            .filter(|(now, _)| *now == id && op.plan_file == open);
+        let Some((_, now)) = now else {
+            let path = path.display();
+            return Err(format!(
+                "the show or the plan open changed while it was saved to {path}"
+            ));
+        };
+        if now != plan {
+            (file, plan) = (Some(path), now);
+            continue;
+        }
+        // Both before the log, which can fail: kept again, it is this file,
+        // and the plan open is the one in it, so no other is ever saved over
+        // it.
+        engine.load_plan(plan);
+        op.plan_file = Some(path.clone());
+        let title = title.to_string();
+        engine
+            .apply_command(PlanCommand::SetTitle { title })
+            .map_err(|err| err.to_string())?;
+        return engine
+            .answer_show(&id, Answer::Kept(path))
+            .map(drop)
+            .map_err(|err| err.to_string());
+    }
+}
+
+/// Saves `plan` in `file`, or else in a new file in `dir`, and says which.
+fn save_in(dir: &Path, file: Option<PathBuf>, plan: &Plan) -> Reply<PathBuf> {
     let path = match file {
-        Some(file) => file.clone(),
-        None => new_plan_file(dir, title)?,
+        Some(file) => file,
+        None => new_plan_file(dir, &plan.title)?,
     };
     plan.save(&path).map_err(|err| err.to_string())?;
-    let title = plan.title.clone();
-    // Both before the log, which can fail: kept again, it is this file, and
-    // the plan open is the one in it, so no other is ever saved over it.
-    engine.load_plan(plan);
-    *file = Some(path.clone());
-    engine
-        .apply_command(PlanCommand::SetTitle { title })
-        .map_err(|err| err.to_string())?;
-    engine
-        .answer_show(&id, Answer::Kept(path))
-        .map(drop)
-        .map_err(|err| err.to_string())
+    Ok(path)
 }
 
 /// `name` as a plan's title.
@@ -1373,8 +1416,10 @@ impl AppState {
     /// Keeps what the running show without a plan grew as a plan titled
     /// `name` ([`keep_show`]); the show goes on.
     pub fn keep_show_as_plan(&self, name: &str) -> Reply {
-        let file = &mut lock(&self.operator).plan_file;
-        keep_show(&self.engine, &self.dirs.plans(), file, name)
+        let plans = self.dirs.plans();
+        keep_show(&self.engine, &self.operator, name, |file, plan| {
+            save_in(&plans, file, plan)
+        })
     }
 
     pub fn go_frame(&self, frame: usize) -> Reply {
@@ -2853,16 +2898,20 @@ mod tests {
     fn a_show_kept_as_a_plan_goes_on_and_kept_again_is_the_same_file() {
         let dir = std::env::temp_dir().join(format!("lantern-keep-{}", std::process::id()));
         let engine = Engine::new();
-        let keep = |file: &mut _| keep_show(&engine, &dir, file, "Vigil");
-        let mut kept = None;
-        assert!(keep(&mut kept).is_err(), "no show runs");
+        let op = Mutex::new(showing());
+        let keep = || {
+            keep_show(&engine, &op, "Vigil", |file, plan| {
+                save_in(&dir, file, plan)
+            })
+        };
+        assert!(keep().is_err(), "no show runs");
         engine.start_show_without_plan().unwrap();
-        assert!(keep(&mut kept).is_err(), "nothing shown yet");
+        assert!(keep().is_err(), "nothing shown yet");
         let show = engine.show_id();
         engine.show_now(item(1));
         engine.show_now(item(2));
-        keep(&mut kept).unwrap();
-        let file = kept.clone().unwrap();
+        keep().unwrap();
+        let file = lock(&op).plan_file.clone().unwrap();
         let steps = || Plan::load(&file).unwrap().steps().len();
         assert_eq!(steps(), 2);
         assert_eq!(engine.show_id(), show, "the same show");
@@ -2870,8 +2919,8 @@ mod tests {
         assert_eq!(unkept(&engine, None), None);
         engine.show_now(item(3));
         assert!(unkept(&engine, None).is_some_and(|said| said.contains("since it was kept")));
-        keep(&mut kept).unwrap();
-        assert_eq!(kept.as_ref(), Some(&file));
+        keep().unwrap();
+        assert_eq!(lock(&op).plan_file.as_ref(), Some(&file));
         assert_eq!(steps(), 3);
         engine.end_show();
         assert_eq!(
@@ -2879,7 +2928,42 @@ mod tests {
             ("Vigil".to_string(), 3)
         );
         engine.start_show(None).unwrap();
-        assert!(keep(&mut kept).is_err(), "it runs a plan");
+        assert!(keep().is_err(), "it runs a plan");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_show_is_kept_with_the_operator_free_and_with_what_it_grew_meanwhile() {
+        let dir = std::env::temp_dir().join(format!("lantern-grew-{}", std::process::id()));
+        let engine = Engine::new();
+        let op = Mutex::new(showing());
+        engine.start_show_without_plan().unwrap();
+        engine.show_now(item(1));
+        // Keeps the show, doing `meanwhile` as its first save begins.
+        let keep = |meanwhile: &dyn Fn()| {
+            let mut first = true;
+            keep_show(&engine, &op, "Vigil", |file, plan| {
+                assert!(op.try_lock().is_ok(), "the phone would wait for the disk");
+                if std::mem::take(&mut first) {
+                    meanwhile();
+                }
+                save_in(&dir, file, plan)
+            })
+        };
+        keep(&|| engine.show_now(item(2))).unwrap();
+        let file = dir.join("vigil.json");
+        assert_eq!(lock(&op).plan_file.as_ref(), Some(&file));
+        assert_eq!(Plan::load(&file).unwrap().steps().len(), 2);
+        assert_eq!(unkept(&engine, None), None);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "one file");
+
+        let other = || {
+            let op = &mut lock(&op);
+            load_plan_into(&engine, op, Plan::new("Other"), "o.json".into(), None).unwrap();
+        };
+        assert!(keep(&other).is_err());
+        assert_eq!(lock(&op).plan_file, Some("o.json".into()));
+        assert_eq!(engine.read_prepared(|p| p.title.clone()), "Other");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2895,10 +2979,13 @@ mod tests {
         let engine = Engine::new();
         engine.start_show_without_plan().unwrap();
         engine.show_now(item(1));
-        let mut kept = None;
+        let op = Mutex::new(showing());
         for _ in 0..2 {
-            assert!(keep_show(&engine, &dir, &mut kept, "Vigil").is_err());
-            assert_eq!(kept, Some(dir.join("vigil.json")));
+            let kept = keep_show(&engine, &op, "Vigil", |file, plan| {
+                save_in(&dir, file, plan)
+            });
+            assert!(kept.is_err());
+            assert_eq!(lock(&op).plan_file, Some(dir.join("vigil.json")));
         }
         let open = engine.read_prepared(Plan::clone);
         assert_eq!(open, Plan::load(dir.join("vigil.json")).unwrap());
