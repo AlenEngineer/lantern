@@ -1,11 +1,12 @@
 ---
 name: root-causes
-description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap. Use in the Lantern repo when ten or more needs-5whys issues are open, before a release, or for "five whys" or /root-causes here. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
+description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap. Use in the Lantern repo when scripts/five-whys-check.sh reports due or overdue, before a release, or for "five whys" or /root-causes here. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
 ---
 
 # Root causes, for Lantern
 
-CONTRIBUTING.md, "Findings and root causes", says when this runs and what it leaves behind.
+CONTRIBUTING.md, "Findings and root causes", says when this runs (`scripts/five-whys-check.sh`
+reports `due` or `overdue`, or a release is next) and what it leaves behind.
 Where this and the global `root-causes` skill differ, this one holds. For the method itself (five
 whys per finding, an investigator per slice, one synthesis), use the global skill's steps 2-4
 (`~/.claude/skills/root-causes/SKILL.md`), not its own pointer back here. Where it isn't
@@ -72,8 +73,8 @@ say so.
 
   One cause label, the closest of the `cause:` labels in `scripts/labels.sh`; the areas are
   its `area:` labels.
-- **A finding whose cause is below the bar:** parked as CONTRIBUTING.md step 2 says, so it does
-  not re-trigger the ten-issue gate:
+- **A finding whose cause is below the bar:** parked as CONTRIBUTING.md step 2 says, so it no
+  longer counts toward `scripts/five-whys-check.sh`'s due signals:
 
       gh issue edit N --add-label candidate-root --remove-label needs-5whys
       gh issue comment N --body "Candidate root (<short cause>): parked until it repeats."
@@ -87,8 +88,9 @@ say so.
 - **A finding that doesn't hold on main:** `gh issue close N --reason "not planned" --comment
   "Doesn't hold on main at <sha>: <what was checked>."`, and the status label it held
   (`needs-5whys` or `candidate-root`) removed.
-- **A finding whose chain ran out of evidence:** left open with `needs-5whys`, and a comment
-  saying what is missing.
+- **A finding whose chain ran out of evidence:** parked as `candidate-root` (removing
+  `needs-5whys` so it does not keep `five-whys-check.sh` permanently due), with a comment
+  saying what evidence is missing; later passes re-read it.
 - **The ranking:** the new and reopened roots go into `docs/ROADMAP.md`'s "Root causes", ranked as
   CONTRIBUTING.md, "Findings and root causes", step 3 says, in a docs PR, and are labelled
   `scheduled` once it merges.

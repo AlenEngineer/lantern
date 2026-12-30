@@ -22,7 +22,9 @@ from a list without it):
 - **Open PRs and where each stands:** `gh pr list -L 100 --json number,title,headRefName,body,isDraft,statusCheckRollup,updatedAt`,
   and `gh pr view N --comments` for each, to see whether CI is green, which review rounds have
   run, whether a must-fix is open, and whether its last comments ask the owner something.
-- **Findings:** `gh issue list --label needs-5whys --state open -L 500 --json number,labels`,
+- **Findings:** `scripts/five-whys-check.sh` (it only reads) prints `ok`, `due` or `overdue` with
+  the score, the fullest area, the oldest severe finding's age and the count; and
+  `gh issue list --label needs-5whys --state open -L 500 --json number,labels`,
   counted by `sev:` and `reach:`, with how many have no reach yet (triage not done).
 - **Root causes & deferred singletons:** the ranked list in `docs/ROADMAP.md`,
   `gh issue list --label type:root --state open -L 500 --json number,title,labels,assignees`,
@@ -59,9 +61,10 @@ skill's own, see above) picks the recommendation; the rest still go in the list:
 1. A PR is open (red, mid-review, a must-fix open, ready to merge): finish it first. A draft,
    or one the owner put on hold, waits as CONTRIBUTING says and is only listed.
 2. A question waits on the owner: ask it.
-3. Five whys is due by CONTRIBUTING ("Findings and root causes"): its threshold is reached, or
-   a release is wanted. It is run with the `root-causes` skill, triage included. Its new roots
-   can change the ranking, so the root to fix next is picked after it.
+3. Five whys is due by CONTRIBUTING ("Findings and root causes"): `scripts/five-whys-check.sh`
+   printed `due` or `overdue`, or a release is wanted. It is run with the `root-causes` skill,
+   triage included. Its new roots can change the ranking, so the root to fix next is picked
+   after it.
 4. A finding CONTRIBUTING lets be worked directly is open: fix it.
 5. Otherwise: fix the first root cause in the roadmap that has no fix open — unless an open
    cheap prerequisite root marks `Unblocks:` covering it, in which case recommend that unblocker
@@ -74,10 +77,10 @@ printed, and there are commits to ship.
 
 Under 200 words, in this shape:
 
-- **Where things stand:** one line each for PRs, findings (count by severity and reach, and the
-  threshold), root causes (the first three in order, and any in progress), and the release
-  (last tag, commits since, roots fixed since). Every number carries the command or file it
-  came from.
+- **Where things stand:** one line each for PRs, findings (count by severity and reach, and
+  what `five-whys-check.sh` printed), root causes (the first three in order, and any in
+  progress), and the release (last tag, commits since, roots fixed since). Every number
+  carries the command or file it came from.
 - **What to do next:** two or three options in order, each with the rule that puts it there
   (quote CONTRIBUTING's words and section), the first marked as the recommendation. When
   recommending roots, also note which 2–3 top open roots have disjoint `area:` labels (safe to

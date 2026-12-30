@@ -15,10 +15,10 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   the work waits on something unmerged, stop and say so.
 - Check the diff against the size the owner agreed to: `CONTRIBUTING.md`'s Order step says when
   to stop and ask again, and what the PR's Size line holds, also when none was agreed.
-- If `CONTRIBUTING.md` sets a `needs-5whys` threshold (for example, 10 or more open issues),
-  check `gh issue list --label needs-5whys --state open -L 500 --json number --jq 'length'`.
-  If the threshold is reached, the pass is due: stop and tell the operator so `/root-causes`
-  runs before more findings pile up. Go on only when this PR is that pass's own roadmap PR, or
+- Check whether five whys is due: run `scripts/five-whys-check.sh`, which exits 1 and prints
+  `due` or `overdue` with the signals that say so (2 means it couldn't tell: fix that first).
+  If a pass is due, stop and tell the operator so `/root-causes` runs before more findings
+  pile up. Go on only when this PR is that pass's own roadmap PR, or
   the owner has waived the pass for it, quoted in Decided as `CONTRIBUTING.md` ("Findings and
   root causes", step 2) says.
 - Before opening a PR (or declaring a remediation wave done), check open `candidate-root`
@@ -162,6 +162,6 @@ any mismatch rather than eyeballing it. Don't ask first, unless the owner said t
 or only to open it.
 
 Then switch to `main`, pull, comment on the issue the work was for with what merged and what
-is left, and remove any worktree the work used. If this PR filed findings and open
-`needs-5whys` has now reached the repo's threshold, flag it to the operator so `/root-causes`
-runs next.
+is left, and remove any worktree the work used. If this PR filed findings and
+`scripts/five-whys-check.sh` now reports `due` or `overdue`, flag it to the operator so
+`/root-causes` runs next.

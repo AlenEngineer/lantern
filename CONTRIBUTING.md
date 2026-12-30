@@ -217,9 +217,20 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    (unless the owner answered "later"): one against the owner's decision is put to the owner
    with the decision quoted ("reopen it?"), and one against an agent's decision is filed naming
    it. Agents use the `file-finding` skill.
-2. **Five whys** run when ten or more `needs-5whys` issues are open, and before each release
-   (agents: the `root-causes` skill). A pass reads every open `needs-5whys` and `candidate-root`
-   issue together (the ten-issue trigger counts only `needs-5whys`). Only the owner waives a
+2. **Five whys** run whenever `scripts/five-whys-check.sh` reports `due` or `overdue`, and
+   before each release (agents: the `root-causes` skill). The script reads the open
+   `needs-5whys` issues, and any one of these is enough:
+
+   | Signal | `due` | `overdue` |
+   |---|---|---|
+   | Score: each finding's severity points times its reach weight (step 3; missing severity or reach defaults to 1), summed | 20 | 30 |
+   | Findings in one `area:` | 4 | 6 |
+   | Age of the oldest `sev:room` or `sev:operator` finding | 7 days | 14 days |
+   | Findings in all, as a backstop | 20 | 30 |
+
+   Set by the user on 2026-12-30: "hardcoding the threshold for 5whys to 10 is kinda strange,
+   I think this should be a smarter system" / "yes please". A pass reads every open
+   `needs-5whys` and `candidate-root` issue together. Only the owner waives a
    pass that is due, and the waiver, in the PR's Decided, quotes their whole sentence word for
    word and names the PRs it covers. For any other PR the pass is still due. Set by the user on
    2026-12-28: "yes to all" (cold-lava CM6 wave retro, T3 thread d155167c). First comes a
@@ -240,11 +251,12 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
      Otherwise each waits as `candidate-root`, and its comment names that closed root. Set by
      the user on 2026-12-28: "go aheadwith the 4 of em" (cold-lava five-whys pass). A reopened
      root is ranked again like a new one (step 3), and loses `scheduled` until it is.
-   - **Any other cause** below that bar moves from `needs-5whys` to `candidate-root` with a
-     comment naming the candidate cause. It no longer counts toward the ten, and each later
-     pass reads it again, so later findings with the same cause can lift it over the bar. Any
-     change to the findings pipeline's state labels moves every open finding to the new labels
-     in the same PR.
+   - **Any other cause** below that bar — or a finding whose chain ran out of evidence — moves
+     from `needs-5whys` to `candidate-root` with a comment naming the candidate cause or what
+     evidence is missing. It no longer counts toward `five-whys-check.sh`'s due
+     signals, and each later pass reads it again, so later findings with the same cause can
+     lift it over the bar. Any change to the findings pipeline's state labels moves every open
+     finding to the new labels in the same PR.
 
    Each root has an area and one `cause:` label (`scripts/labels.sh` says what each means).
    Its body holds the chain, the fix at the root, a small first step, and a checklist of the
