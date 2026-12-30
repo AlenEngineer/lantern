@@ -43,7 +43,7 @@ Show the operator the changes, each with a one-line reason, and write once they 
 
     gh issue edit N --add-label <right> --remove-label <wrong>
 
-A `reach:contrived` finding goes no further, closed as CONTRIBUTING's step 2 says:
+A `reach:contrived` finding goes no further, closed as CONTRIBUTING's step 1 says:
 
     gh issue edit N --add-label reach:contrived --remove-label needs-5whys
     gh issue close N --reason "not planned" --comment "Not reachable in use: <why>."

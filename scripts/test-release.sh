@@ -2,7 +2,7 @@
 # Tests scripts/release-check.sh, scripts/release.sh's one root fix per
 # release (scripts/release-root-check.sh), scripts/check-changelog.sh and
 # scripts/antigravity-agents.sh on small made-up changelogs, changes and
-# agents, scripts/check-labels.sh's status-label guards,
+# agents, scripts/check-labels.sh's status-label guards, scripts/check-docs.sh,
 # scripts/file-finding.sh and scripts/five-whys-check.sh on a copy of the repo,
 # and that ci.yml's check job waits for every other job. Needs jq, and bash 4.4 or later for the
 # status-label guards, skipped on an older one. Without the network, unless uv
@@ -183,6 +183,24 @@ if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)); then
 else
     echo "skip the status-label guards: check-labels.sh needs bash 4.4 or later"
 fi
+
+# check-docs.sh, in the same copy: its exit code, and the lines of docs/new.md
+# it names. The mode is a variable, or the check would find it here.
+mode=Live
+retired() { # TEXT
+    local status=0 out
+    printf '%b\n' "$1" >"$lab/docs/new.md"
+    out=$("$lab/scripts/check-docs.sh" 2>&1) || status=$?
+    { echo "$status"; sed -n 's/^docs\/new\.md:\([0-9]*\):.*/\1/p' <<<"$out"; } | paste -sd' ' -
+}
+git -C "$lab" config color.ui always
+expect "no retired phrase passes, nor a name in backticks" 0 "$(retired "Shown in \`$mode\`, or live.")"
+expect "retired phrases fail, one starting a sentence too" "1 1 2" "$(retired "Shown in $mode.\nIn $mode, no.")"
+expect "a phrase wrapped in a comment, a quote or a CRLF file fails" "1 1 3 5" \
+    "$(retired "/// in\n/// $mode\n> > or\n> > $mode\nwith\r\n$mode")"
+sed -i.bak 's/^## Glossary/## Words/' "$lab/ARCHITECTURE.md"
+expect "a left-out section that is gone fails" 1 "$(retired clean)"
+mv "$lab/ARCHITECTURE.md.bak" "$lab/ARCHITECTURE.md"
 
 # file-finding.sh, in the same copy: what it asks gh for, and its exit code.
 # The gh here prints the arguments of an issue create, and fails on any other.

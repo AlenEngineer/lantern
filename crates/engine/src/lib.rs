@@ -1314,7 +1314,12 @@ impl Engine {
     }
 
     /// Runs an action on a `run` and `stage` already locked: the one door
-    /// every action goes through.
+    /// to what is on program, and to the next, previous or a chosen step.
+    ///
+    /// What edits, loads or rewinds the plan, or starts, resumes or ends a
+    /// show, doesn't go through it: the place can move, but nothing goes on
+    /// or off stage, which only [`follow`](Self::follow)s the plan. Nor does
+    /// a renderer's report, but for the step it ends.
     ///
     /// The show's log is derived, not called. What `f` did to the stage
     /// goes in it as what `doing` says it is ([`Run::derive`]): a scene on

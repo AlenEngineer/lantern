@@ -5,7 +5,7 @@
 //! behind its bang: anywhere else, typing is a search.
 //!
 //! A text's id doesn't say its words, so fixing a typo leaves it the same
-//! thing (its usage, anything else kept by its id), and an id is short and
+//! thing to whatever is kept by its id, and an id is short and
 //! on one line. Text written in a box ([`TextSource::written`]) is given
 //! a new id each time, made of when it was written; its words changed in
 //! place keep it ([`TextSource::edited`]). Text typed after the bang,
@@ -50,12 +50,15 @@ impl TextSource {
         Some(self.resource(ResourceId::new(&self.id, &typed_key(&body)), body))
     }
 
-    /// `was`, a text step's text, with its words changed to `text`. The
-    /// operator's own text is the same text with new words: it keeps its
-    /// id, and with it its usage (an id that was a text's words, from a
-    /// plan saved before, too). Text named by its words, typed after the
-    /// bang, and a verse's or a song's words are the operator's text now:
-    /// a new one.
+    /// `was`, a text step's text, with its words changed to `text`. `None`
+    /// when nothing is written.
+    ///
+    /// The operator's own text keeps its id (one that was a text's words,
+    /// from a plan saved before, too). Text named by a hash of its words
+    /// ([`passing`](Self::passing), or typed after the bang) keeps it only
+    /// while they are the same: with other words it is a new text. A
+    /// verse's or a song's words are the operator's text now, a new one
+    /// even with the same words.
     pub fn edited(&self, was: &Resource, text: &str) -> Option<Resource> {
         let body = written_body(text)?;
         // Named by its words, it keeps the name while they are the same.

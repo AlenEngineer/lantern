@@ -17,7 +17,7 @@
 //! [`Searcher::folder_resources`] list the tree and what is in it.
 //!
 //! A query can start with a bang, `!b juan 3`, to ask only the sources
-//! whose [bang](lantern_resource::Source::bang) it is. See [`Searcher::parse`].
+//! whose [bang](lantern_resource::Source::bangs) it is. See [`Searcher::parse`].
 
 mod bang;
 mod folders;

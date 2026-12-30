@@ -17,8 +17,8 @@ agents' skills point here.
 ## Issues and labels
 
 Every issue has one type: `type:bug` (it doesn't do what the guide or the code says),
-`type:feature` (something new), `type:finding` (noticed by a review or an agent, and not a
-must-fix) or `type:root` (a root cause found by five whys). The issue forms set it. Findings
+`type:feature` (something new), `type:finding` (noticed by a review or an agent, and not fixed
+on its PR) or `type:root` (a root cause found by five whys). The issue forms set it. Findings
 and root causes also get an area, findings a severity and a reach, and root causes a cause.
 Whoever files the issue sets those labels, the same as the form's answers; the triage that
 starts the next [five-whys pass](#findings-and-root-causes) checks them, and sets any the filer
@@ -79,9 +79,11 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 3. **Check locally what you touched**: `cargo fmt --all`, then
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
    crate you changed (`--workspace` when you changed something many crates use), and
-   `bun run --cwd ui check && bun run --cwd ui build` for `ui/` changes. A change to the app's
-   screens is checked by hand in the real app, and Verification says what was looked at: the
-   scripted run, `scripts/e2e.sh`, is temporarily unavailable on Tauri, so list it as not
+   `bun run --cwd ui check && bun run --cwd ui build` for `ui/` changes. For docs and comments,
+   `scripts/check-docs.sh`, and for Rust doc comments also (once `ui/` is built)
+   `RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --workspace --no-deps --document-private-items`.
+   A change to the app's screens is checked by hand in the real app, and Verification says what
+   was looked at: the scripted run, `scripts/e2e.sh`, is temporarily unavailable on Tauri, so list it as not
    checked. The app and its tests run
    [off your desktop](#running-lantern-off-your-desktop). CI runs the
    full suite: `ui/` type-check and build, the whole Rust workspace on Linux, the app on
@@ -204,16 +206,18 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 
 ## Findings and root causes
 
-A finding fixed where it was seen tends to come back somewhere else. So the findings that
-aren't must-fixes are collected, and fixed at the cause several of them share.
+A finding fixed where it was seen tends to come back somewhere else. So the findings not
+fixed on their PR are collected, and fixed at the cause several of them share.
 
 1. **One issue per finding.** Search the open issues first: a duplicate gets a comment there.
    Otherwise file it with the finding form, or from a shell with `scripts/file-finding.sh`,
    which reads the title from a file and checks the labels against `scripts/labels.sh`:
    `type:finding`, `needs-5whys`, an area, a severity and a reach, and a body that names the PR
    it came from, where it was seen, how to see it and its scenario. A `reach:contrived`
-   finding, one only constructed inputs reach, is not filed: the PR's Findings line lists it as
-   "contrived, not filed". A finding that a recorded decision settles is not filed either
+   finding, one only constructed inputs reach, doesn't count: it is not filed, and the PR's
+   Findings line lists it as "contrived, not filed". One filed all the same is closed as not
+   planned with "Not reachable in use: <why>.", keeping its reach label and not `wontfix` (that
+   is for ideas decided against). A finding that a recorded decision settles is not filed either
    (unless the owner answered "later"): one against the owner's decision is put to the owner
    with the decision quoted ("reopen it?"), and one against an agent's decision is filed naming
    it. Agents use the `file-finding` skill.
@@ -237,8 +241,7 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    triage, done by whoever runs the pass: each `needs-5whys` issue holds one finding (a bundle
    is split into one issue each), and its area, severity and reach labels fit what
    `scripts/labels.sh` says, the wrong ones corrected and the missing ones set. A
-   `reach:contrived` one is closed as not planned with "Not reachable in use: <why>.", keeping
-   its reach label and not `wontfix` (that is for ideas decided against), and goes no further.
+   `reach:contrived` one goes no further (step 1).
    - A finding explained by an **existing open `type:root`** is always added to its checklist.
    - A **new `type:root`** built from finding issues (counting both `needs-5whys` and earlier
      `candidate-root` findings) is filed when the cause repeats: **3 or more findings**,
@@ -267,9 +270,9 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
    labelled `scheduled` once there; the first is next. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
    least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
-   `reach:unusual` and 0 for `reach:contrived`. A root's score is the sum over its open
-   (unticked) findings (a box is ticked only once its fix is on `main`), and the higher score
-   ranks first. A tie goes to the root with the most severe open finding, then to the one
+   `reach:unusual` and 0 for `reach:contrived`, until triage closes it. A root's score is the
+   sum over its open (unticked) findings (a box is ticked only once its fix is on `main`), and
+   the higher score ranks first. A tie goes to the root with the most severe open finding, then to the one
    with more open findings, then to the older issue. Roots with no scored finding
    (usually `cause:process`, found from how the work went) rank after every scored root, the
    one seen in more PRs first, then the older issue. Each release fixes at least one
@@ -299,19 +302,9 @@ in the environment you, or an agent, were given. They run through `scripts/isola
 
     scripts/isolated.sh [--display headless|none] [--keep] -- <command...>
 
-It starts the command from an empty environment and gives it a home, a runtime dir, a bus that
-isn't there, a null sink for the sound and, with `--display headless`, a headless sway with a
-stage and a dashboard output (the default, `none`, is no display at all). After the command it
-stops whatever that left running and proves the run stayed off: your own Lantern folders are
-unchanged, and no `app.log` in the run folder says the app reached a session bus (it logs the
-outcome once, when the projector is first in use). A run with a display, or one where Lantern
-ran, fails without an `app.log`. It exits 3 when the proof fails, and keeps the run folder. Its
-header says what each setting is for, and is the one place they are written.
-
-Still yours inside it: the sound server (`PULSE_SERVER`, where the null sink is), the network,
-cargo's and rustup's homes, and, when set, the variables its `yours` list names: `PATH`, the
-locale, cargo's settings and `LANTERN_CONFIG`. The phone remote binds loopback only, on any free
-port, when `ISOLATED_RUN` is set.
+It starts the command cut off from all of that, then proves the run stayed off, and fails if it
+can't. Its header (`scripts/isolated.sh --help`) is the one place that says what each setting is
+for, what stays yours inside a run, and what the proof checks and needs.
 
 `lantern --version` and `lantern --help` answer and exit without reading config or data; any
 unknown argument exits 2 before touching the host.
@@ -349,8 +342,8 @@ shares the one version in `[workspace.package]`.
 Each release fixes at least one root cause: a `type:root` issue closed as completed since the
 last release on GitHub. `scripts/release.sh` checks it with `scripts/release-root-check.sh`,
 and names those it finds in the release commit. A release that can't wait for one runs with
-`--urgent "<reason>"`, and the reason, which can't be blank, is written into the release commit
-with any root it did find.
+`--urgent "<reason>"`, and the reason is written into the release commit with any root it did
+find; the header of `scripts/release-root-check.sh` says what it refuses.
 
 `scripts/changelog-draft.sh` lists the PRs merged since the last tag. Before a release,
 check that *Unreleased* covers each of them, and give it a short paragraph on what matters,

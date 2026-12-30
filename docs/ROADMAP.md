@@ -25,30 +25,29 @@ still unticked, and a few are ticked with no fix on `main` yet.
 2. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (17)
 3. #567: The stage keeps no state per picture; loading, ready, failed and memory held are read off which map holds a handle (13)
 4. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes (13)
-5. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it (10)
-6. #575: Nobody owns an isolated run's verdict, its folder's lifetime or where its binary comes from (9)
-7. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner (6)
-8. #568: How code is laid out is review prose with no check, and a should-fix is filed, never fixed (6)
-9. #578: Work on the UI thread has no budget, so it ships unmeasured (5)
-10. #570: Messages to the operator have no owner; each feature keeps its own slot, place and lifetime (4)
-11. #585: Where Back lands across a step was never decided (4)
-12. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (4)
-13. #574: Each script reads a shared format its own way (3)
-14. #484: The show log is the authority, but copies kept beside it are bridged case by case (2)
-15. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (2)
-16. #493: No test or script enters through the operator's keyboard and widgets (2)
-17. #569: What a press will do is decided once for its words and again for its act (2)
-18. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (2)
-19. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (2)
-20. #576: Repo docs and issues point at things that exist only on the owner's machine (2)
-21. #583: Identity is read off an attribute that can change or collide (1)
+5. #575: Nobody owns an isolated run's verdict, its folder's lifetime or where its binary comes from (9)
+6. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner (6)
+7. #568: How code is laid out is review prose with no check, and a should-fix is filed, never fixed (6)
+8. #578: Work on the UI thread has no budget, so it ships unmeasured (5)
+9. #570: Messages to the operator have no owner; each feature keeps its own slot, place and lifetime (4)
+10. #585: Where Back lands across a step was never decided (4)
+11. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (4)
+12. #574: Each script reads a shared format its own way (3)
+13. #484: The show log is the authority, but copies kept beside it are bridged case by case (2)
+14. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (2)
+15. #493: No test or script enters through the operator's keyboard and widgets (2)
+16. #569: What a press will do is decided once for its words and again for its act (2)
+17. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (2)
+18. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (2)
+19. #576: Repo docs and issues point at things that exist only on the owner's machine (2)
+20. #583: Identity is read off an attribute that can change or collide (1)
 
 Roots with no scored finding (`cause:process`, or only unscored findings left), after the scored roots:
 
-22. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
-23. #582: The checks a review runs by hand are thrown away after the PR
-24. #482: Going on by itself has no operation of its own; it borrows the operator's Next
-25. #581: When a link a mechanism leans on breaks, it does nothing and says nothing
+21. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
+22. #582: The checks a review runs by hand are thrown away after the PR
+23. #482: Going on by itself has no operation of its own; it borrows the operator's Next
+24. #581: When a link a mechanism leans on breaks, it does nothing and says nothing
 
 ## Stage appearance
 

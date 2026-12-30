@@ -33,8 +33,9 @@
 #   stage output and a dashboard output, in WAYLAND_DISPLAY and SWAYSOCK.
 #   Nothing shows on your screen.
 #
-# The network stays yours; with ISOLATED_RUN set, the app's phone remote
-# listens on this machine alone, on any free port.
+# Still yours inside it, then: those names, cargo's and rustup's homes, the
+# sound server and the network. With ISOLATED_RUN set, the app's phone
+# remote listens on this machine alone, on any free port.
 #
 # After the command, the proof, which fails the run when it doesn't hold:
 #

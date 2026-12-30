@@ -13,7 +13,7 @@ pub struct Capabilities {
     /// index: YouTube, web search, online Bible APIs, pasted links.
     pub search: bool,
     /// The source is only asked when the query names it with its
-    /// [bang](Source::bang), never by a plain search. Use this for slow,
+    /// [bang](Source::bangs), never by a plain search. Use this for slow,
     /// remote or metered sources (YouTube, a paid image API), so typing
     /// doesn't start a request on every pause.
     pub on_request: bool,

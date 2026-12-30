@@ -48,6 +48,10 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
+      - name: every intra-doc link leads somewhere
+        run: cargo doc --workspace --no-deps --document-private-items
+        env:
+          RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links
 
   # The app on Windows (Tauri uses WebView2, preinstalled on windows-latest).
   windows:
@@ -122,7 +126,8 @@ jobs:
   # CHANGELOG.md its section and goes up from the last tag; merging it
   # releases (release.yml). Any other PR passes. check-labels.sh fails when
   # the issue forms' dropdowns drift from scripts/labels.sh, or a tracked file
-  # is in no area and not on its unmapped list. antigravity-agents.sh fails
+  # is in no area and not on its unmapped list. check-docs.sh fails on a phrase
+  # for something retired. antigravity-agents.sh fails
   # when .agents/agents/ no longer copies .claude/agents/. And areas.yml, which
   # GitHub starts by this workflow's name, must name it as it is: a name no
   # workflow has starts nothing and says nothing.
@@ -136,6 +141,7 @@ jobs:
           fetch-depth: 0
       - run: scripts/release-check.sh
       - run: scripts/check-labels.sh
+      - run: scripts/check-docs.sh
       - run: scripts/antigravity-agents.sh --check
       - run: shellcheck scripts/*.sh
       - name: areas.yml starts on this workflow's name

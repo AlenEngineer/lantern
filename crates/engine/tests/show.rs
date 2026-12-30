@@ -143,7 +143,7 @@ fn next_or_back_while_black_lifts_the_black_onto_the_same_picture() {
     assert_eq!(on(&engine), Some(("Sermon Notes".into(), 1)), "not page 1");
     assert!(!engine.show().is_black());
 
-    // Turning the slides of what is seen, as Live does, lifts it too.
+    // Turning the slides of what is seen, the plan left where it is, lifts it too.
     engine.set_blackout(true);
     assert!(engine.next_frame());
     assert_eq!(on(&engine), Some(("Sermon Notes".into(), 1)));
