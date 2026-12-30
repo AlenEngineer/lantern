@@ -6,8 +6,9 @@ description: File a Lantern finding that isn't a must-fix - from a review, an ag
 # File a finding
 
 One finding, one issue. `CONTRIBUTING.md` ("Findings and root causes") has the rules, and
-`scripts/labels.sh` the labels: read both first. A must-fix is never filed: it is fixed on its
-PR. For each finding:
+`scripts/labels.sh` the labels: read both first. A must-fix is dealt with on its PR, and filed
+only where CONTRIBUTING's step 6 allows it (the owner answered "later", or its exception for a
+regression first found after round 3). For each finding:
 
 1. **Say it in one line**, as someone sees it: what is wrong, and where. Then its scenario:
    who is hurt (the `sev:` label whose meaning fits) and how it is reached in use (the

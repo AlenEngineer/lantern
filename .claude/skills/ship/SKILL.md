@@ -119,9 +119,10 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
 ## 5. Merge
 
 Follow `CONTRIBUTING.md`'s merge step: re-check every finding issue filed or commented on in
-earlier rounds against the final head (closing any that later commits fixed with
-`--reason "not planned"`, removing `needs-5whys`, with the commit and what was checked, and
-updating moved line references), check Verification and Decided, and fill in the Reviews footer.
+earlier rounds against the final head (closing any that later commits fixed with `--reason
+"not planned"`, removing the status label it held, with the commit and what was checked, and
+updating moved line references), check Verification and Decided, and fill in the Reviews
+footer.
 
 When `CONTRIBUTING.md`'s merge step is met, merge with a squash and delete the branch, with the
 PR's description as the commit body unchanged:

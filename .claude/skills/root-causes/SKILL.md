@@ -54,8 +54,11 @@ The five whys then run over the findings that are left.
 Show the operator the ranked roots and the corrections first, and write to GitHub once they
 say so.
 
-- **A root already filed:** add the new findings to its checklist (`gh issue edit R
+- **An open root already filed:** add the new findings to its checklist (`gh issue edit R
   --body-file <file>`), and comment with the links its chain gained.
+- **A closed root that names the cause:** no new root. Tick its stale boxes, then reopen it or
+  park the findings, as CONTRIBUTING.md ("Findings and root causes", step 2) says; a parked
+  finding's comment names the closed root.
 - **A new root:** filed when it meets the bar in CONTRIBUTING.md ("Findings and root causes",
   step 2), or for a `cause:process` root found from how the work went. One issue each, with the
   root form's sections (the chain, the fix at the root, a first step, and the findings it
@@ -79,7 +82,8 @@ say so.
       gh issue edit N --add-label rooted --remove-label needs-5whys --remove-label candidate-root
 
 - **A finding that doesn't hold on main:** `gh issue close N --reason "not planned" --comment
-  "Doesn't hold on main at <sha>: <what was checked>."`, and `needs-5whys` removed.
+  "Doesn't hold on main at <sha>: <what was checked>."`, and the status label it held
+  (`needs-5whys` or `candidate-root`) removed.
 - **A finding whose chain ran out of evidence:** left open with `needs-5whys`, and a comment
   saying what is missing.
 - **The ranking:** the new roots go into `docs/ROADMAP.md`'s "Root causes", ranked as

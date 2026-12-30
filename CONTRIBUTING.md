@@ -191,8 +191,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    or still `open` blocks it. No one else has to approve it. The owner can say "hold" on any
    PR, and then it waits. Before merging, re-check every finding issue filed or commented on
    in earlier rounds against the final head: close any that later commits fixed (`not
-   planned`, removing `needs-5whys`, commenting `Doesn't hold on main at <sha>: <what was
-   checked>.`), and update moved file/line references to the final head. Read the description
+   planned`, removing the status label it held, commenting `Doesn't hold on main at <sha>:
+   <what was checked>.`), and update moved file/line references to the final head. Read the description
    and the PR's comments once more: neither promises anything still to come. Then whoever
    merges (for agents, the `ship` flow) fills in the end of the description's Reviews section:
    how many rounds the reviews took, the time from opened to merged, and the finding issues
@@ -241,6 +241,7 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
      pass reads it again, so later findings with the same cause can lift it over the bar. Any
      change to the findings pipeline's state labels moves every open finding to the new labels
      in the same PR.
+
    Each root has an area and one `cause:` label (`scripts/labels.sh` says what each means).
    Its body holds the chain, the fix at the root, a small first step, and a checklist of the
    findings it explains. Each rooted finding is then closed as a duplicate of its root, with
