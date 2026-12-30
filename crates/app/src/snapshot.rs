@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
-    Action, FadeTime, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets,
-    Phase, Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId,
-    Timed, Timing, fit_stanzas, slide_labels, timing,
+    Action, FadeTime, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase,
+    Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId, Timing,
+    fit_stanzas, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
@@ -183,8 +183,9 @@ pub fn scene(
 }
 
 /// A layout's second thing, with what the stage draws it from in `src`: a
-/// text's own words as a `data:` URL, a document's first page once it is
-/// rendered, and a picture's URL as ever.
+/// text's own words as a `data:` URL, the first of a document's pages it shows
+/// (its own, for a page opened out of its file) once they are rendered, and a
+/// picture's URL as ever.
 fn second_ref(second: &Resource, pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>) -> ResourceRef {
     let listed = resource_ref(second);
     let src = match &second.location {
@@ -279,9 +280,24 @@ pub fn plan_look(own: Option<&Look>, usual: &Look, home: Option<&Path>) -> Optio
     })
 }
 
+/// What `scene`'s rendered pages ([`media::pages_of`]) say of it: how many
+/// there are, where it isn't counted yet, or that a page opened out of its
+/// file is no longer in it. `None` when that is nothing new.
+pub fn pages_report(scene: &Scene, pages: &[PathBuf]) -> Option<MediaReport> {
+    scene.position()?;
+    match (NonZeroUsize::new(pages.len()), scene.resource.page_of()) {
+        (Some(count), _) => scene.uncounted().then_some(MediaReport::Frames(count)),
+        (None, Some(n)) => Some(MediaReport::Failed {
+            reason: format!("its file has no page {} any more", n + 1),
+        }),
+        (None, None) => None,
+    }
+}
+
 /// Something coming up that isn't in the engine's preview: the queue's
-/// front or the plan's next step, as it would come on, from its start. Its
-/// id is made from what it is, past any id the stage gives a scene.
+/// front or the plan's next step, as it would come on, from its start, or
+/// failed where its page is gone. Its id is made from what it is, past any id
+/// the stage gives a scene.
 pub fn upcoming(
     resource: &Resource,
     step_id: Option<StepId>,
@@ -290,13 +306,19 @@ pub fn upcoming(
 ) -> Option<ipc::Scene> {
     let mut hasher = DefaultHasher::new();
     (resource.id.as_str(), step_id.map(StepId::get), queued).hash(&mut hasher);
-    let scene = Scene {
+    let mut scene = Scene {
         id: scene_id(hasher.finish() | 1 << 63)?,
         resource: Arc::new(resource.clone()),
-        media: Timed::guessed(resource).map_or(Media::Frames(Frames::new(None)), Media::Timed),
+        media: Media::guess(resource),
         fade_in: None,
         layout: Layout::One,
     };
+    // The engine has no scene to report to until it comes on.
+    if let Some(MediaReport::Failed { reason }) =
+        pages(resource).and_then(|pages| pages_report(&scene, &pages))
+    {
+        scene.media = Media::Failed { reason };
+    }
     Some(self::scene(&scene, step_id, queued, pages))
 }
 
@@ -587,30 +609,22 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
 }
 
 /// What is on stage, for the phone.
-pub fn phone_live(scene: &ipc::Scene) -> lantern_remote::Live {
-    let (playing, slides, failed) = match &scene.media {
-        MediaState::Frames { frame, count } => (
-            None,
-            count
-                .is_none_or(|n| n > 1)
-                .then_some(lantern_remote::Slides {
-                    at: frame + 1,
-                    of: *count,
-                }),
-            None,
-        ),
-        MediaState::Timed { playback, .. } => {
-            (Some(*playback == ipc::Playback::Playing), None, None)
-        }
-        MediaState::Failed { reason } => (None, None, Some(reason.clone())),
-    };
+pub fn phone_live(scene: &Scene) -> lantern_remote::Live {
+    let listed = resource_ref(&scene.resource);
+    let several = scene.position().filter(|on| on.has_frame(1));
     lantern_remote::Live {
-        id: scene.resource.id.clone(),
-        title: scene.resource.title.clone(),
-        facts: scene.resource.facts.clone(),
-        playing,
-        slides,
-        failed,
+        id: listed.id,
+        title: listed.title,
+        facts: listed.facts,
+        playing: scene.timed().map(|on| on.playback == Playback::Playing),
+        slides: several.map(|on| lantern_remote::Slides {
+            at: on.current() + 1,
+            of: on.count().map(NonZeroUsize::get),
+        }),
+        failed: match &scene.media {
+            Media::Failed { reason } => Some(reason.clone()),
+            Media::Frames(_) | Media::Timed(_) => None,
+        },
     }
 }
 
@@ -680,14 +694,45 @@ mod tests {
     #[test]
     fn the_phone_counts_slides_from_one_and_only_where_there_are_several() {
         let deck = resource(Kind::Document, Location::File("a.pdf".into()));
-        let mut scene = upcoming(&deck, None, false, &|_| None).unwrap();
-        let mut slides = |frame, count| {
-            scene.media = MediaState::Frames { frame, count };
-            phone_live(&scene).slides.map(|s| (s.at, s.of))
-        };
-        assert_eq!(slides(1, Some(3)), Some((2, Some(3))));
-        assert_eq!(slides(0, None), Some((1, None)), "not counted yet");
-        assert_eq!(slides(0, Some(1)), None, "a single picture");
+        let engine = lantern_engine::Engine::new();
+        engine.show_now(Arc::new(deck));
+        let on = || engine.stage().program.unwrap();
+        let slides = || phone_live(&on()).slides.map(|s| (s.at, s.of));
+        let count = |n| engine.report(on().id, MediaReport::Frames(NonZeroUsize::new(n).unwrap()));
+        assert_eq!(slides(), Some((1, None)), "not counted yet");
+        count(3);
+        engine.next();
+        assert_eq!(slides(), Some((2, Some(3))));
+        count(1);
+        assert_eq!(slides(), None, "a single page");
+    }
+
+    #[test]
+    fn rendered_pages_count_a_document_and_fail_a_page_that_is_gone() {
+        let file = resource(Kind::Document, Location::File("a.pdf".into()));
+        let gone = || "its file has no page 9 any more".to_string();
+        let count = |n| MediaReport::Frames(NonZeroUsize::new(n).unwrap());
+        for (resource, pages, report) in [
+            (file.clone(), 3, Some(count(3))),
+            (file.page(1), 1, None),
+            (
+                file.page(8),
+                0,
+                Some(MediaReport::Failed { reason: gone() }),
+            ),
+        ] {
+            let scene = Scene {
+                id: scene_id(1).unwrap(),
+                media: Media::guess(&resource),
+                resource: Arc::new(resource),
+                fade_in: None,
+                layout: Layout::One,
+            };
+            let pages = vec![PathBuf::new(); pages];
+            assert_eq!(pages_report(&scene, &pages), report, "{:?}", scene.resource);
+        }
+        let next = upcoming(&file.page(8), None, false, &|_| Some(Vec::new())).unwrap();
+        assert_eq!(next.media, MediaState::Failed { reason: gone() }, "next");
     }
 
     #[test]

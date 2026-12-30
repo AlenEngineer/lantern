@@ -831,6 +831,10 @@ mod tests {
         assert!(stage.next_frame());
         assert!(stage.report(id, pages(2)));
         assert_eq!(stage.program().unwrap().frame(), 1);
+
+        stage.show(Arc::new(document().page(1)));
+        assert!(!stage.program().unwrap().uncounted());
+        assert!(!stage.next_frame(), "a page out of its file is that page");
     }
 
     #[test]

@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
-    Action, Answer, BadLine, Edit, Engine, EngineError, Frames, Hit, Kind, Look, LookChange, Meets,
-    Moved, Origin, Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent,
+    Action, Answer, BadLine, Edit, Engine, EngineError, Hit, Kind, Look, LookChange, MediaReport,
+    Meets, Moved, Origin, Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent,
     SectionLoop, ShowId, ShowStore, SourceId, StageEvent, StageFeed, StageState, Step, StepId,
     StepSound, TakenFrom, natural, timing,
 };
@@ -524,7 +524,7 @@ impl Operator {
 
     /// What the stage says of `scene`; where the step is over with it, as
     /// [`go_on_by_itself`](Self::go_on_by_itself).
-    fn report(&mut self, engine: &Engine, scene: SceneId, report: lantern_engine::MediaReport) {
+    fn report(&mut self, engine: &Engine, scene: SceneId, report: MediaReport) {
         if engine.report_over(scene, report, self.queue.front()) == Some(Moved::Queued) {
             self.front_went_on(engine);
         }
@@ -630,13 +630,9 @@ impl Operator {
             return false;
         };
         let on = stage.picture().or(stage.program.as_ref());
-        let frames = on
-            .and_then(Scene::position)
-            .and_then(Frames::count)
-            .and_then(|count| u32::try_from(count.get()).ok())
-            .unwrap_or(1);
+        let frames = on.map_or(1, |on| u32::try_from(on.timed_frames()).unwrap_or(1));
         let frame = on.map_or(0, Scene::frame);
-        let last = u32::try_from(frame + 1).is_ok_and(|shown| shown >= frames);
+        let last = on.is_none_or(Scene::on_last_timed);
         let fade = step
             .fade
             .fade_out
@@ -995,9 +991,9 @@ impl AppState {
 
     /// Pushes the dashboard, the stage and the phone what they show now.
     pub fn refresh(&self) {
-        // One at a time, so an older push never lands after a newer one.
+        // One at a time, so an older push is never sent after a newer one.
         let mut sent = lock(&self.sent);
-        let (stage, up) = {
+        let (mut stage, up) = {
             let mut op = lock(&self.operator);
             // Before the stage is read: it may empty the preview.
             op.drop_reached_cue(&self.engine);
@@ -1007,7 +1003,11 @@ impl AppState {
             let up = op.up(&self.engine, &stage);
             (stage, up)
         };
-        self.render_pages(&stage, up.upcoming());
+        if self.render_pages(&stage, up.upcoming()) {
+            // Read again, so what was reported goes out in this push: two
+            // pushes this close can reach a window the wrong way round.
+            stage = self.engine.stage();
+        }
         let (snapshot, payload, phone) = self.snapshot(&stage);
         let snapshot_json = serde_json::to_string(&snapshot).unwrap_or_default();
         if sent.snapshot != snapshot_json {
@@ -1066,11 +1066,7 @@ impl AppState {
                 setup.remote.as_ref().and_then(|r| r.qr_svg.clone()),
             )
         };
-        let pages = |r: &Resource| {
-            r.location
-                .as_path()
-                .and_then(|path| media::cached_pages(&self.dirs.cache, path))
-        };
+        let pages = |r: &Resource| media::pages_of(&self.dirs.cache, r);
         let current = engine.current_step();
         let on_detour = engine.on_detour();
         let scene = |scene: &Scene| {
@@ -1160,7 +1156,7 @@ impl AppState {
             },
             planned: engine.runs_a_plan(),
             plan: Some(snapshot::phone_plan(&plan_dto)),
-            live: program.as_ref().map(snapshot::phone_live),
+            live: stage.program.as_ref().map(snapshot::phone_live),
             next: engine.up_next().map(|step| lantern_remote::Upcoming {
                 detail: step.estimate.map(snapshot::clock).unwrap_or_default(),
                 title: step.label,
@@ -1217,8 +1213,11 @@ impl AppState {
     }
 
     /// Renders the pages of a document on program, in preview or coming
-    /// up, off the UI, and counts them for the engine once they are.
-    fn render_pages(&self, stage: &StageState, upcoming: Option<&Resource>) {
+    /// up, off the UI. Once they are, counts them for the engine, or says
+    /// that a page opened out of its file is no longer in it. Returns
+    /// whether it reported either.
+    fn render_pages(&self, stage: &StageState, upcoming: Option<&Resource>) -> bool {
+        let mut reported = false;
         let scenes = [&stage.program, &stage.preview].into_iter().flatten();
         let found = scenes
             .map(|scene| (Some(scene), &*scene.resource))
@@ -1231,13 +1230,11 @@ impl AppState {
             else {
                 continue;
             };
-            if let Some(pages) = media::cached_pages(&self.dirs.cache, path) {
+            if let Some(pages) = media::pages_of(&self.dirs.cache, resource) {
                 if let Some(scene) = scene
-                    && scene.uncounted()
-                    && let Some(count) = std::num::NonZeroUsize::new(pages.len())
+                    && let Some(report) = snapshot::pages_report(scene, &pages)
                 {
-                    self.engine
-                        .report(scene.id, lantern_engine::MediaReport::Frames(count));
+                    reported |= self.engine.report(scene.id, report);
                 }
                 continue;
             }
@@ -1252,14 +1249,13 @@ impl AppState {
                 if let Err(reason) = rendered {
                     log(format!("pages: {reason}"));
                     if let Some(id) = id {
-                        state
-                            .engine
-                            .report(id, lantern_engine::MediaReport::Failed { reason });
+                        state.engine.report(id, MediaReport::Failed { reason });
                     }
                 }
                 state.refresh();
             });
         }
+        reported
     }
 
     /// `resource` as the dashboard lists it, with its thumbnail: a URL
@@ -2690,7 +2686,7 @@ fn epoch_ms(at: SystemTime) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lantern_engine::{Fade, FadeTime, Kind, Location, MediaReport, ResourceId};
+    use lantern_engine::{Fade, FadeTime, Kind, Location, ResourceId};
 
     fn item(n: u32) -> Arc<Resource> {
         let source = SourceId::new("test").unwrap();
