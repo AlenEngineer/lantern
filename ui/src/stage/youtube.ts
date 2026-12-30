@@ -16,7 +16,7 @@ type Message = { type: 'loaded' } | { type: 'failed'; reason: string } | ({ type
 const ANSWER_MS = 10_000;
 
 /** Whether `src` is the page Rust serves YouTube's player on. */
-export const isPlayerPage = (src?: string | null) => /^http:\/\/127\.0\.0\.1:\d+\/yt\//.test(src ?? '');
+export const isPlayerPage = (src?: string | null) => /^http:\/\/localhost:\d+\/yt\//.test(src ?? '');
 
 /** Opens the player page `src` in `frame`. `heard` is told it is ready, and each new state. Neither is called after `failed`. */
 export function openYouTube(

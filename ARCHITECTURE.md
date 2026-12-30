@@ -783,20 +783,23 @@ These are short ADRs. Add new ones at the end.
     out of the stage's. So `media.rs`
     serves it one (`youtube.html`), behind the run's token like local media
     (ADR 14), and the stage frames it, under the same fades, band, overlays
-    and cover as anything else. They talk by `postMessage`
-    (`ui/src/stage/youtube.ts`), each hearing only the other's window at the
-    other's origin. It also keeps YouTube's script out of the stage's page,
+    and cover as anything else. Its URL says `localhost`, not `127.0.0.1`,
+    where YouTube refuses many labels' music videos (error 150). They talk
+    by `postMessage` (`ui/src/stage/youtube.ts`), each hearing only the
+    other's window at the other's origin. It also keeps YouTube's script out
+    of the stage's page,
     which can call every command the dashboard can, `save_config` and its
     shell hooks included, with no content security policy. On Linux
     (WebKitGTK) Tauri gives a frame neither its API nor the key a command
     needs. On Windows (WebView2) `wry` puts both into every frame, and Tauri
     refuses the frame's commands only because its loopback origin isn't the
     app's. So no capability may allow a loopback or YouTube origin under
-    `remote`. The
-    script does share an origin with the media server, and sends its page's
-    address to YouTube, so the page drops the token from the address first;
-    past that we trust YouTube not to serve a hostile one. It loads only once
-    a YouTube video is shown, over HTTPS, and no other outside script does.
+    `remote`. `localhost` is also another origin than local media's
+    `127.0.0.1`, but one server answers on both, to anyone with the token.
+    The script sends its page's address to YouTube, so the page drops the
+    token from the address first; past that we trust YouTube not to serve a
+    hostile one. It loads only once a YouTube video is shown, over HTTPS,
+    and no other outside script does.
     Any that would load in the stage's own page needs the stage narrowed to
     the commands it uses (`get_stage`, `report_media`) first.
 

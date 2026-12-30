@@ -422,11 +422,12 @@ fn loopback_url(path: &Path) -> Option<String> {
 /// `http` address (error 153), which the stage's own hasn't on Linux (ADR 15).
 const PLAYER: &str = include_str!("youtube.html");
 
-/// The loopback URL of [`PLAYER`] for the video `id`.
+/// The loopback URL of [`PLAYER`] for the video `id`. By name: YouTube
+/// refuses many labels' music videos on `127.0.0.1` (error 150).
 fn player_url(id: &str) -> Option<String> {
     let server = LOOPBACK.get_or_init(start).as_ref()?;
     Some(format!(
-        "http://127.0.0.1:{}/yt/{}/{}",
+        "http://localhost:{}/yt/{}/{}",
         server.port,
         server.token,
         encode(id, false)
@@ -969,7 +970,7 @@ mod tests {
         assert!(shown.thumb.is_some(), "a monitor's, in the player's place");
         let token = route.split('/').nth(1).unwrap();
         let player = format!("yt/{token}/jNQXAC9IVRw");
-        let whole = format!("http://127.0.0.1:{port}/{player}");
+        let whole = format!("http://localhost:{port}/{player}");
         assert_eq!(shown.src, Some(whole));
         let page = ask(&player, "");
         for part in [

@@ -3,7 +3,7 @@ import type { Scene } from '../lib/types';
 import { drawn } from './scene';
 import { openYouTube } from './youtube';
 
-const PAGE = 'http://127.0.0.1:4000/yt/token/jNQXAC9IVRw';
+const PAGE = 'http://localhost:4000/yt/token/jNQXAC9IVRw';
 
 test.each([
   [PAGE, 'youtube'],
@@ -25,10 +25,10 @@ test('only the player page is listened to, until it fails', () => {
   const frame = { contentWindow } as unknown as HTMLIFrameElement;
   openYouTube(frame, PAGE, (yt, what) => heard.push(`${what} ${yt.how.duration}`), (reason) => heard.push(reason));
   const say = (source: unknown, origin: string, data: unknown) => hearing.forEach((f) => f({ source, origin, data }));
-  say({}, 'http://127.0.0.1:4000', { type: 'failed', reason: 'another window' });
+  say({}, 'http://localhost:4000', { type: 'failed', reason: 'another window' });
   say(contentWindow, 'https://www.youtube.com', { type: 'failed', reason: 'another origin' });
-  say(contentWindow, 'http://127.0.0.1:4000', { type: 'ready', state: 5, seconds: 0, duration: 19 });
-  say(contentWindow, 'http://127.0.0.1:4000', { type: 'failed', reason: 'refused' });
-  say(contentWindow, 'http://127.0.0.1:4000', { type: 'ready', state: 5, seconds: 0, duration: 20 });
+  say(contentWindow, 'http://localhost:4000', { type: 'ready', state: 5, seconds: 0, duration: 19 });
+  say(contentWindow, 'http://localhost:4000', { type: 'failed', reason: 'refused' });
+  say(contentWindow, 'http://localhost:4000', { type: 'ready', state: 5, seconds: 0, duration: 20 });
   expect(heard).toEqual(['ready 19', 'refused']);
 });
