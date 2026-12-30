@@ -966,9 +966,11 @@ mod tests {
         let video = resource(Kind::Video, link).with_meta("youtube_id", "jNQXAC9IVRw");
         let shown = crate::snapshot::resource_ref(&video);
         assert!(shown.thumb.is_some(), "a monitor's, in the player's place");
-        let player = shown.src.unwrap();
-        let player = &player[player.find("yt/").unwrap()..];
-        let page = ask(player, "");
+        let token = route.split('/').nth(1).unwrap();
+        let player = format!("yt/{token}/jNQXAC9IVRw");
+        let whole = format!("http://127.0.0.1:{port}/{player}");
+        assert_eq!(shown.src, Some(whole));
+        let page = ask(&player, "");
         for part in [
             "HTTP/1.1 200",
             "\r\nContent-Type: text/html; charset=utf-8\r\n",

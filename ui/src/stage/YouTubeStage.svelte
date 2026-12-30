@@ -45,6 +45,7 @@
 
   function fail(reason: string) {
     failed = true;
+    yt = undefined;
     report({ type: 'failed', reason });
     onready(false);
   }

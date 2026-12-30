@@ -14,7 +14,7 @@ test.each([
   expect(drawn(scene as unknown as Scene)).toBe(want as ReturnType<typeof drawn>);
 });
 
-test('only the player page is listened to', () => {
+test('only the player page is listened to, until it fails', () => {
   const hearing = new Set<(e: unknown) => void>();
   Object.assign(globalThis, {
     window: { addEventListener: (_: string, f: () => void) => hearing.add(f), removeEventListener: (_: string, f: () => void) => hearing.delete(f) },
@@ -23,12 +23,12 @@ test('only the player page is listened to', () => {
   const contentWindow = { postMessage() {} };
   const heard: string[] = [];
   const frame = { contentWindow } as unknown as HTMLIFrameElement;
-  const yt = openYouTube(frame, PAGE, (yt, what) => heard.push(`${what} ${yt.how.duration}`), (reason) => heard.push(reason));
+  openYouTube(frame, PAGE, (yt, what) => heard.push(`${what} ${yt.how.duration}`), (reason) => heard.push(reason));
   const say = (source: unknown, origin: string, data: unknown) => hearing.forEach((f) => f({ source, origin, data }));
   say({}, 'http://127.0.0.1:4000', { type: 'failed', reason: 'another window' });
   say(contentWindow, 'https://www.youtube.com', { type: 'failed', reason: 'another origin' });
   say(contentWindow, 'http://127.0.0.1:4000', { type: 'ready', state: 5, seconds: 0, duration: 19 });
-  yt.close();
-  say(contentWindow, 'http://127.0.0.1:4000', { type: 'failed', reason: 'gone' });
-  expect(heard).toEqual(['ready 19']);
+  say(contentWindow, 'http://127.0.0.1:4000', { type: 'failed', reason: 'refused' });
+  say(contentWindow, 'http://127.0.0.1:4000', { type: 'ready', state: 5, seconds: 0, duration: 20 });
+  expect(heard).toEqual(['ready 19', 'refused']);
 });

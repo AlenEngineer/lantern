@@ -18,8 +18,9 @@ making structural changes. Update it when you make one.
   separate output with its own state.
 - **Local.** The engine is an in-process library, and the app needs no
   account and no service elsewhere. The two small HTTP servers beside the
-  engine (local media for the app's own windows, and the optional phone
-  remote) run inside the app, and the engine knows neither (ADRs 1 and 14).
+  engine (local media and YouTube's player page for the app's own windows,
+  and the optional phone remote) run inside the app, and the engine knows
+  neither (ADRs 1, 14 and 15).
 
 **Non-goals (for now)**
 
@@ -555,7 +556,7 @@ it holds the policy the engine leaves out.
 | `ipc.rs`, `commands.rs` | the types that cross to the windows, and the commands they may call (ADR 13) |
 | `snapshot.rs` | what the dashboard, the stage and the phone are shown, made from the engine's state |
 | `plans.rs` | the plans' files: opened, saved and kept, never over what something else wrote there |
-| `media.rs` | the loopback media server, PDF and deck pages, thumbnails (ADR 14) |
+| `media.rs` | the loopback server for local media and YouTube's player page, PDF and deck pages, thumbnails (ADRs 14 and 15) |
 | `sources.rs`, `config.rs` | which sources to register, and the config file |
 | `desktop.rs`, `remote.rs` | screens kept on, notifications held, Hyprland; the phone remote's life |
 
@@ -784,14 +785,17 @@ These are short ADRs. Add new ones at the end.
     (`ui/src/stage/youtube.ts`), each hearing only the other's window at the
     other's origin. It also keeps YouTube's script out of the stage's page,
     which can call every command the dashboard can, `save_config` and its
-    shell hooks included, with no content security policy: Tauri gives a
-    frame neither its API nor the key a command needs. The script does share
-    an origin with the media server, and sends its page's address to YouTube,
-    so the page drops the token from the address first; past that we trust
-    YouTube not to serve a hostile one. It loads only once a YouTube video is
-    shown, over HTTPS, and no other outside script does. Any that would load
-    in the stage's own page needs the stage narrowed to the commands it uses
-    (`get_stage`, `report_media`) first.
+    shell hooks included, with no content security policy. On Linux
+    (WebKitGTK) Tauri gives a frame neither its API nor the key a command
+    needs. On Windows (WebView2) `wry` puts both into every frame, and Tauri
+    refuses the frame's commands only because its loopback origin isn't the
+    app's. So no capability may allow a loopback origin under `remote`. The
+    script does share an origin with the media server, and sends its page's
+    address to YouTube, so the page drops the token from the address first;
+    past that we trust YouTube not to serve a hostile one. It loads only once
+    a YouTube video is shown, over HTTPS, and no other outside script does.
+    Any that would load in the stage's own page needs the stage narrowed to
+    the commands it uses (`get_stage`, `report_media`) first.
 
 ## Scripts
 

@@ -18,7 +18,7 @@ const ANSWER_MS = 10_000;
 /** Whether `src` is the page Rust serves YouTube's player on. */
 export const isPlayerPage = (src?: string | null) => /^http:\/\/127\.0\.0\.1:\d+\/yt\//.test(src ?? '');
 
-/** Opens the player page `src` in `frame`. `heard` is told it is ready, and each new state. */
+/** Opens the player page `src` in `frame`. `heard` is told it is ready, and each new state. Neither is called after `failed`. */
 export function openYouTube(
   frame: HTMLIFrameElement,
   src: string,
@@ -26,11 +26,15 @@ export function openYouTube(
   failed: (reason: string) => void,
 ): YouTube {
   const page = new URL(src).origin;
+  const fail = (reason: string) => {
+    yt.close();
+    failed(reason);
+  };
   const hear = (e: MessageEvent<Message>) => {
     if (e.source !== frame.contentWindow || e.origin !== page) return;
     clearTimeout(timer);
     const said = e.data;
-    if (said.type === 'failed') return failed(said.reason);
+    if (said.type === 'failed') return fail(said.reason);
     if (said.type === 'loaded') return;
     yt.how = said;
     if (said.type !== 'time') heard(yt, said.type);
@@ -43,7 +47,7 @@ export function openYouTube(
       window.removeEventListener('message', hear);
     },
   };
-  const timer = setTimeout(() => failed('YouTube did not answer'), ANSWER_MS);
+  const timer = setTimeout(() => fail('YouTube did not answer'), ANSWER_MS);
   window.addEventListener('message', hear);
   frame.src = `${src}#${location.origin}`;
   return yt;
