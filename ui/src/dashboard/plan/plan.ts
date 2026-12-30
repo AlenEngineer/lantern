@@ -51,7 +51,8 @@ export function dragsOurs(e: DragEvent): boolean {
 }
 
 /** A local file's path, from its `source:/abs/path` id; null for anything else.
- * Names the file to the backend: what a page loads is the resource's `src`. */
+ * Names the file to the backend and tells whether a step's media is local:
+ * what a page loads is the resource's `src`. */
 export function resourcePath(r: Pick<ResourceRef, 'id'>): string | null {
   const rest = r.id.slice(r.id.indexOf(':') + 1);
   return rest.startsWith('/') || rest.startsWith('~') ? rest : null;
