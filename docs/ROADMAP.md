@@ -14,7 +14,7 @@ fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
 The number after each root is its score, from the
-[2026-12-30 scoring record](https://github.com/AlenEngineer/lantern/pull/604#issuecomment-8224539704)
+[2026-12-30 scoring record](https://github.com/AlenEngineer/lantern/pull/629#issuecomment-8227815121)
 on `35a3b92`, with ties broken as
 [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says. It counts
 only the findings the record says still hold on `main`: the boxes on an issue
