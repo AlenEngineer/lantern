@@ -810,6 +810,21 @@ fn to_pdf(path: &Path, dir: &Path, cache: &Path) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lantern_engine::{ResourceId, SourceId};
+
+    /// A new folder for the test `name`, holding `file` with `bytes` in it.
+    fn folder_with(name: &str, file: &str, bytes: &[u8]) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("lantern-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(file);
+        std::fs::write(&path, bytes).unwrap();
+        (dir, path)
+    }
+
+    fn resource(kind: Kind, location: Location) -> Resource {
+        let id = ResourceId::new(&SourceId::new("t").unwrap(), "r");
+        Resource::new(id, "R", kind, location)
+    }
 
     #[test]
     fn file_urls_are_encoded_as_convert_file_src_does() {
@@ -824,29 +839,23 @@ mod tests {
 
     #[test]
     fn thumbnails_come_from_what_is_at_hand_and_never_wait() {
-        use lantern_engine::{ResourceId, SourceId};
-        let dir = std::env::temp_dir().join(format!("lantern-thumbs-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let clip = dir.join("clip.mp4");
-        std::fs::write(&clip, b"not a video").unwrap();
-        let source = SourceId::new("t").unwrap();
-        let at = |kind, location| Resource::new(ResourceId::new(&source, "r"), "R", kind, location);
+        let (dir, clip) = folder_with("thumbs", "clip.mp4", b"not a video");
         let url = |text: &str| Location::Url(text.into());
         let cases = [
             (
-                at(Kind::Video, url("https://youtu.be/abc")).with_meta("youtube_id", "abc"),
+                resource(Kind::Video, url("https://youtu.be/abc")).with_meta("youtube_id", "abc"),
                 Some("https://i.ytimg.com/vi/abc/mqdefault.jpg"),
             ),
             (
-                at(Kind::Image, url("https://x/big.jpg"))
+                resource(Kind::Image, url("https://x/big.jpg"))
                     .with_meta(Resource::THUMBNAIL, "https://x/small.jpg"),
                 Some("https://x/small.jpg"),
             ),
             (
-                at(Kind::Image, url("https://x/big.jpg")),
+                resource(Kind::Image, url("https://x/big.jpg")),
                 Some("https://x/big.jpg"),
             ),
-            (at(Kind::Audio, Location::File(clip.clone())), None),
+            (resource(Kind::Audio, Location::File(clip.clone())), None),
         ];
         for (resource, thumb) in cases {
             assert_eq!(
@@ -856,7 +865,7 @@ mod tests {
                 resource.kind
             );
         }
-        let video = thumb_url(&dir, &at(Kind::Video, Location::File(clip.clone()))).unwrap();
+        let video = thumb_url(&dir, &resource(Kind::Video, Location::File(clip.clone()))).unwrap();
         assert_eq!(
             video.replacen("/t/", "/m/", 1),
             file_url(&clip),
@@ -867,13 +876,8 @@ mod tests {
 
     #[test]
     fn a_page_out_of_its_file_shows_that_page_alone() {
-        use lantern_engine::{ResourceId, SourceId};
-        let cache = std::env::temp_dir().join(format!("lantern-pages-{}", std::process::id()));
-        std::fs::create_dir_all(&cache).unwrap();
-        let path = cache.join("a.pdf");
-        std::fs::write(&path, b"").unwrap();
-        let id = ResourceId::new(&SourceId::new("t").unwrap(), "a");
-        let file = Resource::new(id, "A", Kind::Document, Location::File(path.clone()));
+        let (cache, path) = folder_with("pages", "a.pdf", b"");
+        let file = resource(Kind::Document, Location::File(path.clone()));
         assert_eq!(pages_of(&cache, &file), None, "not rendered yet");
 
         let dir = folder(&cache, &path).unwrap();
@@ -882,27 +886,19 @@ mod tests {
         for made in [&one, &two, &dir.join(DONE)] {
             std::fs::write(made, b"").unwrap();
         }
-        for (resource, shown) in [
+        for (shows, shown) in [
             (&file, vec![one, two.clone()]),
             (&file.page(1), vec![two]),
             (&file.page(2), vec![]),
         ] {
-            assert_eq!(
-                pages_of(&cache, resource),
-                Some(shown),
-                "{}",
-                resource.title
-            );
+            assert_eq!(pages_of(&cache, shows), Some(shown), "{}", shows.title);
         }
         let _ = std::fs::remove_dir_all(&cache);
     }
 
     #[test]
     fn loopback_serves_byte_ranges_only_to_holders_of_the_token() {
-        let dir = std::env::temp_dir().join(format!("lantern-media-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let clip = dir.join("clip.mp4");
-        std::fs::write(&clip, b"0123456789").unwrap();
+        let (dir, clip) = folder_with("media", "clip.mp4", b"0123456789");
         let url = loopback_url(&clip).unwrap();
         let (port, route) = url["http://127.0.0.1:".len()..].split_once('/').unwrap();
         let ask = |route: &str, range: &str| {
@@ -924,13 +920,8 @@ mod tests {
         assert!(ask(&unknown, "").starts_with("HTTP/1.1 404"));
         let picture = dir.join("small.png");
         std::fs::write(&picture, b"png").unwrap();
-        let resource = Resource::new(
-            lantern_engine::ResourceId::new(&lantern_engine::SourceId::new("t").unwrap(), "p"),
-            "P",
-            Kind::Image,
-            Location::File(picture),
-        );
-        let thumb = thumb_url(&dir, &resource).unwrap();
+        let picture = resource(Kind::Image, Location::File(picture));
+        let thumb = thumb_url(&dir, &picture).unwrap();
         let thumb = ask(
             thumb.split_once(port).unwrap().1.trim_start_matches('/'),
             "",

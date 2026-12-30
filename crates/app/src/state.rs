@@ -1231,18 +1231,11 @@ impl AppState {
                 continue;
             };
             if let Some(pages) = media::pages_of(&self.dirs.cache, resource) {
-                let Some(scene) = scene.filter(|on| on.position().is_some()) else {
-                    continue;
-                };
-                let count = std::num::NonZeroUsize::new(pages.len());
-                let report = match (count, resource.page_of()) {
-                    (Some(count), _) if scene.uncounted() => MediaReport::Frames(count),
-                    (None, Some(n)) => MediaReport::Failed {
-                        reason: format!("its file has no page {} any more", n + 1),
-                    },
-                    _ => continue,
-                };
-                reported |= self.engine.report(scene.id, report);
+                if let Some(scene) = scene
+                    && let Some(report) = snapshot::pages_report(scene, &pages)
+                {
+                    reported |= self.engine.report(scene.id, report);
+                }
                 continue;
             }
             if !lock(&self.rendering).insert(path.to_path_buf()) {

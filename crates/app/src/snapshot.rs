@@ -183,8 +183,9 @@ pub fn scene(
 }
 
 /// A layout's second thing, with what the stage draws it from in `src`: a
-/// text's own words as a `data:` URL, a document's first page once it is
-/// rendered, and a picture's URL as ever.
+/// text's own words as a `data:` URL, the first of a document's pages it shows
+/// (its own, for a page opened out of its file) once they are rendered, and a
+/// picture's URL as ever.
 fn second_ref(second: &Resource, pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>) -> ResourceRef {
     let listed = resource_ref(second);
     let src = match &second.location {
@@ -279,9 +280,24 @@ pub fn plan_look(own: Option<&Look>, usual: &Look, home: Option<&Path>) -> Optio
     })
 }
 
+/// What `scene`'s rendered pages ([`media::pages_of`]) say of it: how many
+/// there are, where it isn't counted yet, or that a page opened out of its
+/// file is no longer in it. `None` when that is nothing new.
+pub fn pages_report(scene: &Scene, pages: &[PathBuf]) -> Option<MediaReport> {
+    scene.position()?;
+    match (NonZeroUsize::new(pages.len()), scene.resource.page_of()) {
+        (Some(count), _) => scene.uncounted().then_some(MediaReport::Frames(count)),
+        (None, Some(n)) => Some(MediaReport::Failed {
+            reason: format!("its file has no page {} any more", n + 1),
+        }),
+        (None, None) => None,
+    }
+}
+
 /// Something coming up that isn't in the engine's preview: the queue's
-/// front or the plan's next step, as it would come on, from its start. Its
-/// id is made from what it is, past any id the stage gives a scene.
+/// front or the plan's next step, as it would come on, from its start, or
+/// failed where its page is gone. Its id is made from what it is, past any id
+/// the stage gives a scene.
 pub fn upcoming(
     resource: &Resource,
     step_id: Option<StepId>,
@@ -290,13 +306,19 @@ pub fn upcoming(
 ) -> Option<ipc::Scene> {
     let mut hasher = DefaultHasher::new();
     (resource.id.as_str(), step_id.map(StepId::get), queued).hash(&mut hasher);
-    let scene = Scene {
+    let mut scene = Scene {
         id: scene_id(hasher.finish() | 1 << 63)?,
         resource: Arc::new(resource.clone()),
         media: Media::guess(resource),
         fade_in: None,
         layout: Layout::One,
     };
+    // The engine has no scene to report to until it comes on.
+    if let Some(MediaReport::Failed { reason }) =
+        pages(resource).and_then(|pages| pages_report(&scene, &pages))
+    {
+        scene.media = Media::Failed { reason };
+    }
     Some(self::scene(&scene, step_id, queued, pages))
 }
 
@@ -683,6 +705,34 @@ mod tests {
         assert_eq!(slides(), Some((2, Some(3))));
         count(1);
         assert_eq!(slides(), None, "a single page");
+    }
+
+    #[test]
+    fn rendered_pages_count_a_document_and_fail_a_page_that_is_gone() {
+        let file = resource(Kind::Document, Location::File("a.pdf".into()));
+        let gone = || "its file has no page 9 any more".to_string();
+        let count = |n| MediaReport::Frames(NonZeroUsize::new(n).unwrap());
+        for (resource, pages, report) in [
+            (file.clone(), 3, Some(count(3))),
+            (file.page(1), 1, None),
+            (
+                file.page(8),
+                0,
+                Some(MediaReport::Failed { reason: gone() }),
+            ),
+        ] {
+            let scene = Scene {
+                id: scene_id(1).unwrap(),
+                media: Media::guess(&resource),
+                resource: Arc::new(resource),
+                fade_in: None,
+                layout: Layout::One,
+            };
+            let pages = vec![PathBuf::new(); pages];
+            assert_eq!(pages_report(&scene, &pages), report, "{:?}", scene.resource);
+        }
+        let next = upcoming(&file.page(8), None, false, &|_| Some(Vec::new())).unwrap();
+        assert_eq!(next.media, MediaState::Failed { reason: gone() }, "next");
     }
 
     #[test]
