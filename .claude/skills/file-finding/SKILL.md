@@ -22,11 +22,11 @@ PR. For each finding:
    new (the PR it came from, where it was seen this time, how to see it), not a second issue.
    A closed issue that matches is linked from the new one: "seen again after #N".
 3. **Otherwise file it**, with the finding form's sections
-   (`.github/ISSUE_TEMPLATE/finding.yml`), so a five-whys pass can read it:
+   (`.github/ISSUE_TEMPLATE/finding.yml`), so a five-whys pass can read it.
+   `scripts/file-finding.sh` reads the title from a file, so no shell expands it, adds
+   `type:finding` and `needs-5whys`, and refuses a label `scripts/labels.sh` doesn't have:
 
-       gh issue create --title "<what's wrong, as someone sees it>" \
-           --label type:finding --label needs-5whys --label area:<one> --label sev:<one> \
-           --label reach:<one> --body-file <file>
+       scripts/file-finding.sh <title file> <body file> area:<one> sev:<one> reach:<one>
 
    with this body:
 
@@ -42,8 +42,8 @@ PR. For each finding:
        Who is hurt, and what they are doing in use when it happens.
 
    The severity and reach are step 1's; the area, the closest `area:` label in
-   `scripts/labels.sh`, by what it covers and its paths. A label gh can't find means
-   `scripts/labels.sh` hasn't been run: say so, don't make the label up.
+   `scripts/labels.sh`, by what it covers and its paths. A label in `scripts/labels.sh` that gh
+   can't find means `scripts/labels.sh` hasn't been run: say so, don't make the label up.
 4. **List the issues** filed or commented on in the PR's Findings line.
 
 Never bundle findings in one issue, handle non-must-fixes on the PR only as CONTRIBUTING's

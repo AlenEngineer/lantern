@@ -13,23 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-existing=$(gh label list --limit 1000 --json name --jq '.[].name')
-has() { grep -qxF -- "$1" <<<"$existing"; }
-
-# Each line: name|colour|description|the old name it is renamed from|paths.
-# Only area: lines have paths (scripts/areas.sh reads them).
-while IFS='|' read -r name color description old _paths; do
-    [[ -z $name || $name == '#'* ]] && continue
-    if [[ -n $old ]] && has "$old" && ! has "$name"; then
-        gh label edit "$old" --name "$name" --color "$color" --description "$description"
-        echo "renamed $old to $name"
-        continue
-    fi
-    if [[ -n $old ]] && has "$old"; then
-        echo "both $old and $name exist: move $old's issues to $name by hand" >&2
-    fi
-    gh label create "$name" --color "$color" --description "$description" --force
-done <<'LABELS'
+list=$(cat <<'LABELS'
 # The type: one per issue.
 type:bug|d73a4a|Doesn't do what the guide or the code says|bug
 type:feature|a2eeef|Something new Lantern should do|enhancement
@@ -38,7 +22,7 @@ type:root|5319e7|A root cause from a five-whys pass, with the findings it explai
 
 # Where a finding or a root cause stands.
 needs-5whys|e99695|A finding waiting for the next five-whys pass
-candidate-root|fbca04|A finding whose cause has not repeated enough for a root yet; re-checked next pass
+candidate-root|f9d0c4|A finding whose cause is below the bar for a root, read again each pass
 rooted|c5def5|A finding a type:root issue explains, closed as a duplicate of it
 scheduled|0e8a16|A root cause ranked in docs/ROADMAP.md
 
@@ -63,7 +47,7 @@ area:remote|bfd4f2|The phone remote||crates/remote/* crates/app/src/remote.rs
 area:sources|bfd4f2|Sources: folders, Bibles, links, clocks, text, YouTube and image search||sources/* crates/resource/* crates/app/src/sources.rs crates/app/src/config.rs ui/src/dashboard/SettingsModal.svelte
 area:harness|bfd4f2|scripts/e2e.sh, its scripts and the tests' helpers||scripts/e2e.sh scripts/e2e/* scripts/isolated.sh scripts/test-isolated.sh scripts/windows/shot.* .claude/skills/run-lantern/*
 area:ui|bfd4f2|The shared widgets, theme, fonts and webview shell||ui/index.html ui/package.json ui/svelte.config.js ui/tsconfig.json ui/vite.config.ts ui/src/main.ts ui/src/vite-env.d.ts ui/src/lib/* ui/src/dashboard/Icon.svelte ui/src/dashboard/Select.svelte ui/src/dashboard/util.svelte.ts crates/app/build.rs crates/app/tauri.conf.json crates/app/capabilities/* crates/app/icons/*
-area:docs|bfd4f2|The docs, the skills and the agents||README.md AGENTS.md CLAUDE.md CONTRIBUTING.md ARCHITECTURE.md docs/* .claude/* .agents/* scripts/antigravity-agents.sh .github/ISSUE_TEMPLATE/* .github/pull_request_template.md scripts/labels.sh scripts/check-labels.sh scripts/areas.sh
+area:docs|bfd4f2|The docs, the skills and the agents||README.md AGENTS.md CLAUDE.md CONTRIBUTING.md ARCHITECTURE.md docs/* .claude/* .agents/* scripts/antigravity-agents.sh .github/ISSUE_TEMPLATE/* .github/pull_request_template.md scripts/labels.sh scripts/check-labels.sh scripts/areas.sh scripts/file-finding.sh
 area:release|bfd4f2|Releasing, CI and the changelog||.github/workflows/* .github/actions/* scripts/release.sh scripts/release-check.sh scripts/release-root-check.sh scripts/test-release.sh scripts/check-changelog.sh scripts/changelog-draft.sh scripts/windows/* Cargo.toml clippy.toml
 
 # The root Cargo.toml is in release: a release PR sets the version there, and
@@ -107,9 +91,11 @@ cause:unbounded-dependency|d4c5f9|A dependency whose time or cost has no bound
 cause:harness-blind|d4c5f9|The checks can't see it
 cause:process|d4c5f9|How the work is done, not the code
 
-# Kept from before; wontfix now says how it is used.
+# How issues and PRs are closed or merged.
 wontfix|ffffff|Decided against: closed with a one-line reason
 no-changelog|cfd3d7|No changelog entry needed: nobody would notice this change (a refactor, tests)
+
+# Kept from before.
 documentation|0075ca|Improvements or additions to documentation
 accessibility|f143ab|Barrier affecting people with disabilities
 duplicate|cfd3d7|This issue or pull request already exists
@@ -118,3 +104,27 @@ help wanted|008672|Extra attention is needed
 invalid|e4e669|This doesn't seem right
 question|d876e3|Further information is requested
 LABELS
+)
+
+if grep -q '{{' <<<"$list"; then
+    echo "labels.sh still has a {{...}} slot: fill it in first" >&2
+    exit 2
+fi
+
+existing=$(gh label list --limit 1000 --json name --jq '.[].name')
+has() { grep -qxF -- "$1" <<<"$existing"; }
+
+# Each line: name|colour|description|the old name it is renamed from|paths.
+# Only area: lines have paths (scripts/areas.sh reads them).
+while IFS='|' read -r name color description old _paths; do
+    [[ -z $name || $name == '#'* ]] && continue
+    if [[ -n $old ]] && has "$old" && ! has "$name"; then
+        gh label edit "$old" --name "$name" --color "$color" --description "$description"
+        echo "renamed $old to $name"
+        continue
+    fi
+    if [[ -n $old ]] && has "$old"; then
+        echo "both $old and $name exist: move $old's issues to $name by hand" >&2
+    fi
+    gh label create "$name" --color "$color" --description "$description" --force
+done <<<"$list"
