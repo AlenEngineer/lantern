@@ -42,12 +42,12 @@ unticked.
 19. #578: Work on the UI thread has no budget, so it ships unmeasured (1)
 20. #583: Identity is read off an attribute that can change or collide (1)
 
-Roots with no scored finding (`cause:process`, or only unscored findings left), after the scored roots:
+Roots with no scored finding (`cause:process`, only unscored findings left, or nothing left and waiting to be closed), after the scored roots:
 
-21. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
-22. #582: The checks a review runs by hand are thrown away after the PR
-23. #482: Going on by itself has no operation of its own; it borrows the operator's Next
-24. #486: The layer that keeps a rule is optional, so most code takes the raw path around it
+21. #486: The layer that keeps a rule is optional, so most code takes the raw path around it
+22. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
+23. #582: The checks a review runs by hand are thrown away after the PR
+24. #482: Going on by itself has no operation of its own; it borrows the operator's Next
 25. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy
 26. #581: When a link a mechanism leans on breaks, it does nothing and says nothing
 27. #579: Triage is named, but nobody owns it and its tests aren't written
