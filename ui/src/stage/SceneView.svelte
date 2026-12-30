@@ -1,6 +1,7 @@
 <!--
   One scene as the audience sees it, in its layout: alone, beside its
-  second, or under a lower third's band. Says when its first picture is up.
+  second, or under a lower third's band. Says when its first picture is up,
+  or that it can't be.
   On a dashboard monitor it only shows: silent, it reports nothing, and a
   preview holds a video's first frame.
 -->
@@ -24,7 +25,7 @@
     soundMs?: number;
     audible?: boolean;
     report?: Report;
-    onready?: () => void;
+    onready?: (loaded: boolean) => void;
     /** A dashboard monitor's miniature: never heard, never the authority on playback. */
     monitor?: 'preview' | 'program';
   }
@@ -41,7 +42,7 @@
   const bandLook = $derived({ ...look, minSize: 24, maxSize: Math.min(look.maxSize, 90) });
 
   onMount(() => {
-    if (how !== 'picture' && how !== 'video' && how !== 'youtube') onready();
+    if (how !== 'picture' && how !== 'video' && how !== 'youtube') onready(true);
   });
 </script>
 

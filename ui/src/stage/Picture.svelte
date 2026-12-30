@@ -6,7 +6,8 @@
     src: string;
     fadeMs: number;
     background: string;
-    onready: () => void;
+    /** It is up, or, when `loaded` is false, can't be. */
+    onready: (loaded: boolean) => void;
   }
   let { src, fadeMs, background, onready }: Props = $props();
 </script>
@@ -16,8 +17,8 @@
     <img
       src={s}
       alt=""
-      onload={() => (ready(), onready())}
-      onerror={() => (ready(), onready())}
+      onload={() => (ready(), onready(true))}
+      onerror={() => (ready(), onready(false))}
     />
   {/snippet}
 </Crossfade>

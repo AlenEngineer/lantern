@@ -17,7 +17,7 @@
     audible: boolean;
     fadeMs: number;
     report: Report;
-    onready: () => void;
+    onready: (loaded: boolean) => void;
     monitor?: boolean;
   }
   let { id, scene, audible, fadeMs, report, onready, monitor = false }: Props = $props();
@@ -47,7 +47,7 @@
   function fail(reason: string) {
     failed = true;
     report({ type: 'failed', reason });
-    onready();
+    onready(false);
   }
 
   $effect(() => {
@@ -82,10 +82,10 @@
             onReady: (e) => {
               yt = e.target;
               timeline(e.target);
-              if (scene.media.type !== 'timed' || scene.media.playback !== 'playing') onready();
+              if (scene.media.type !== 'timed' || scene.media.playback !== 'playing') onready(true);
             },
             onStateChange: (e) => {
-              if (e.data === State.playing) (timeline(e.target), volume?.start(), onready());
+              if (e.data === State.playing) (timeline(e.target), volume?.start(), onready(true));
               if (e.data === State.ended) report({ type: 'ended' });
               if (e.data === State.paused)
                 report({ type: 'position', positionMs: Math.round(e.target.getCurrentTime() * 1000) });
@@ -130,7 +130,7 @@
 
 {#if monitor}
   <div class="youtube">
-    <img src={thumb} alt="" onload={onready} onerror={onready} />
+    <img src={thumb} alt="" onload={() => onready(true)} onerror={() => onready(false)} />
     <svg class="badge" viewBox="0 0 68 48" aria-hidden="true">
       <rect width="68" height="48" rx="12" />
       <path d="M27 14l17 10-17 10z" />

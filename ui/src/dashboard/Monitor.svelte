@@ -66,8 +66,19 @@
     if (m.type === 'timed') return m.durationMs != null ? fmtMs(m.durationMs) : '';
     return '';
   });
-  /** Drawn as nothing on stage (a sound, a failure): named here so the monitor is not blank. */
-  const unseen = $derived(scene && !covered && drawn(scene) === 'none' ? scene : null);
+  /** The scene's picture is up. Starts over with each scene and `src`. */
+  let loaded = $state(false);
+  const source = $derived(`${scene?.id} ${scene?.src}`);
+  $effect.pre(() => {
+    void source;
+    loaded = false;
+  });
+  /** Plan names a picture or video until it loads, and for good when it can't. */
+  const waiting = $derived(
+    role === 'stage' && !loaded && !!scene && ['picture', 'video', 'youtube'].includes(drawn(scene)),
+  );
+  /** Drawn as nothing (a sound, a failure, a picture not loaded): named here so the monitor is not blank. */
+  const unseen = $derived(scene && !covered && (waiting || drawn(scene) === 'none') ? scene : null);
 </script>
 
 <div class="mon {role === 'stage' ? 'stage-role' : role}" class:none={!scene} data-t={role === 'program' ? tally : undefined}>
@@ -86,13 +97,14 @@
         <Backdrop {look} />
         {#if scene && !covered}
           {#key scene.id}
-            <div class="layer">
+            <div class="layer" class:waiting>
               <SceneView
                 {scene}
                 {look}
                 unit={textScale}
                 {fadeMs}
                 monitor={role === 'program' ? 'program' : 'preview'}
+                onready={(ok) => (loaded = ok)}
               />
             </div>
           {/key}
@@ -222,6 +234,9 @@
     position: absolute;
     inset: 0;
     animation: fadein var(--fade) ease both;
+  }
+  .waiting {
+    visibility: hidden;
   }
   @keyframes fadein {
     from {

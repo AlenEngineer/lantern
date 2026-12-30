@@ -17,7 +17,7 @@
     audible: boolean;
     fadeMs: number;
     report: Report;
-    onready?: () => void;
+    onready?: (loaded: boolean) => void;
     monitor?: 'preview' | 'program';
   }
   let { scene, video, audible, fadeMs, report: tell, onready, monitor }: Props = $props();
@@ -80,7 +80,7 @@
 
   function failed(m: HTMLMediaElement) {
     report({ type: 'failed', reason: m.error?.message || 'the file could not be played' });
-    onready?.();
+    onready?.(false);
   }
 </script>
 
@@ -90,7 +90,7 @@
     src={poster}
     alt=""
     draggable="false"
-    onload={() => onready?.()}
+    onload={() => onready?.(true)}
     onerror={() => (thumbBroken = true)}
   />
 {:else}
@@ -106,7 +106,7 @@
       const d = (e.currentTarget as HTMLMediaElement).duration;
       report({ type: 'timeline', durationMs: Number.isFinite(d) ? Math.round(d * 1000) : null });
     }}
-    onloadeddata={() => onready?.()}
+    onloadeddata={() => onready?.(true)}
     onplaying={() => volume?.start()}
     ontimeupdate={(e: Event) => {
       if (performance.now() - lastPosition >= POSITION_EVERY_MS) position(e.currentTarget as HTMLMediaElement);
