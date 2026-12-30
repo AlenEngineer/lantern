@@ -375,8 +375,9 @@ fn asset_url(path: &Path) -> String {
     format!("{base}{}", encode(&path.to_string_lossy(), false))
 }
 
-/// The loopback server local files are loaded from: WebKitGTK won't play
-/// video and sound from the asset protocol, nor reliably show pictures.
+/// The loopback server local files and the YouTube player page are loaded
+/// from (ADRs 14 and 15): WebKitGTK won't play video and sound from the
+/// asset protocol, nor reliably show pictures.
 struct Loopback {
     port: u16,
     /// Random per run, so only this app's webviews know the URLs.
@@ -418,7 +419,7 @@ fn loopback_url(path: &Path) -> Option<String> {
 }
 
 /// The page YouTube's player is on. YouTube plays only on a page with an
-/// `http` address (error 153), which the stage's own hasn't (ADR 15).
+/// `http` address (error 153), which the stage's own hasn't on Linux (ADR 15).
 const PLAYER: &str = include_str!("youtube.html");
 
 /// The loopback URL of [`PLAYER`] for the video `id`.

@@ -778,7 +778,9 @@ These are short ADRs. Add new ones at the end.
     remote is another server, on the network, and serves no media.
 15. **YouTube plays inside the stage webview, on a page of its own.**
     YouTube's terms allow only its own player, which refuses a page that
-    isn't on `http`, as the stage's isn't (error 153, #630). So `media.rs`
+    isn't on `http`, as the stage's isn't on Linux (`tauri://localhost`;
+    error 153, #630); Windows uses the same page to keep YouTube's script
+    out of the stage's. So `media.rs`
     serves it one (`youtube.html`), behind the run's token like local media
     (ADR 14), and the stage frames it, under the same fades, band, overlays
     and cover as anything else. They talk by `postMessage`
@@ -789,7 +791,8 @@ These are short ADRs. Add new ones at the end.
     (WebKitGTK) Tauri gives a frame neither its API nor the key a command
     needs. On Windows (WebView2) `wry` puts both into every frame, and Tauri
     refuses the frame's commands only because its loopback origin isn't the
-    app's. So no capability may allow a loopback origin under `remote`. The
+    app's. So no capability may allow a loopback or YouTube origin under
+    `remote`. The
     script does share an origin with the media server, and sends its page's
     address to YouTube, so the page drops the token from the address first;
     past that we trust YouTube not to serve a hostile one. It loads only once
