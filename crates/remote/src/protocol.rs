@@ -228,19 +228,10 @@ pub struct Live {
     pub facts: String,
     /// For what has a timeline, whether it is playing; none otherwise.
     pub playing: Option<bool>,
-    /// Its slides or pages, when it has several.
-    pub slides: Option<Slides>,
+    /// Where it is in its slides or pages, "2 / 5", when it has several.
+    pub slides: Option<String>,
     /// Why the stage can't show it, if it can't.
     pub failed: Option<String>,
-}
-
-/// Where the stage is in something with several slides.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct Slides {
-    /// The slide shown, counted from 1.
-    pub at: usize,
-    /// How many there are, once known.
-    pub of: Option<usize>,
 }
 
 /// What comes next.

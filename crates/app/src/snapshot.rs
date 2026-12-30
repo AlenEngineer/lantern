@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
-    Action, FadeTime, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase,
-    Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId, Timing,
-    fit_stanzas, slide_labels, timing,
+    Action, FadeTime, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets,
+    Phase, Place, Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState,
+    Step, StepId, Timing, fit_stanzas, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
@@ -134,11 +134,17 @@ pub fn problem(r: &Resource) -> Option<String> {
     (!path.exists()).then(|| format!("{} is missing", path.display()))
 }
 
-/// A scene as the webviews draw it. `pages` gives a document's rendered
-/// pages, once they are.
+/// What `resource` is called wherever it is on or comes up: the name of the
+/// `step` it is shown for, which a rename changes, or its own title.
+pub fn title(step: Option<&Step>, resource: &Resource) -> String {
+    step.map_or(&resource.title, |step| &step.label).clone()
+}
+
+/// A scene as the webviews draw it, shown for `step`. `pages` gives a
+/// document's rendered pages, once they are.
 pub fn scene(
     scene: &Scene,
-    step_id: Option<StepId>,
+    step: Option<&Step>,
     queued: bool,
     pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
 ) -> ipc::Scene {
@@ -161,9 +167,11 @@ pub fn scene(
     };
     ipc::Scene {
         id: scene_raw(scene.id),
+        title: title(step, resource),
         resource: resource_ref(resource),
         src,
         media: media_state(&scene.media),
+        page: scene.position().and_then(Frames::label),
         frames,
         layout: match &scene.layout {
             Layout::One => LayoutDto::One,
@@ -175,7 +183,7 @@ pub fn scene(
             },
         },
         fade_in_ms: scene.fade_in.map(|fade| ms(fade.duration())),
-        step_id: step_id.map(StepId::get),
+        step_id: step.map(|step| step.id.get()),
         queued,
         text_layout: text_layout(resource),
         clock_heading: resource.meta.get(HEADING).cloned(),
@@ -295,17 +303,18 @@ pub fn pages_report(scene: &Scene, pages: &[PathBuf]) -> Option<MediaReport> {
 }
 
 /// Something coming up that isn't in the engine's preview: the queue's
-/// front or the plan's next step, as it would come on, from its start, or
-/// failed where its page is gone. Its id is made from what it is, past any id
-/// the stage gives a scene.
+/// front or the plan's next step, as it would come on, from its start, its
+/// pages counted once rendered, or failed where its page is gone. Its id is
+/// made from what it is, past any id the stage gives a scene.
 pub fn upcoming(
     resource: &Resource,
-    step_id: Option<StepId>,
+    step: Option<&Step>,
     queued: bool,
     pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
 ) -> Option<ipc::Scene> {
     let mut hasher = DefaultHasher::new();
-    (resource.id.as_str(), step_id.map(StepId::get), queued).hash(&mut hasher);
+    let step_id = step.map(|step| step.id.get());
+    (resource.id.as_str(), step_id, queued).hash(&mut hasher);
     let mut scene = Scene {
         id: scene_id(hasher.finish() | 1 << 63)?,
         resource: Arc::new(resource.clone()),
@@ -314,12 +323,12 @@ pub fn upcoming(
         layout: Layout::One,
     };
     // The engine has no scene to report to until it comes on.
-    if let Some(MediaReport::Failed { reason }) =
-        pages(resource).and_then(|pages| pages_report(&scene, &pages))
-    {
-        scene.media = Media::Failed { reason };
+    match pages(resource).and_then(|pages| pages_report(&scene, &pages)) {
+        Some(MediaReport::Failed { reason }) => scene.media = Media::Failed { reason },
+        Some(MediaReport::Frames(count)) => scene.media = Media::Frames(Frames::new(Some(count))),
+        _ => {}
     }
-    Some(self::scene(&scene, step_id, queued, pages))
+    Some(self::scene(&scene, step, queued, pages))
 }
 
 /// Inline text's slides, split only at blank lines: the stage fits each.
@@ -395,18 +404,18 @@ pub fn look(l: &Look) -> LookDto {
     }
 }
 
-/// The plan as rows under their sections, each placed against `current`,
-/// its resources as `listed` gives them.
+/// The plan as rows under their sections, each where `place` says
+/// ([`lantern_engine::Engine::place_of`]), its resources as `listed` gives
+/// them.
 pub fn plan(
     plan: &Plan,
     id: String,
-    current: Option<StepId>,
+    place: &dyn Fn(StepId) -> Place,
     timing: &Timing,
     listed: &dyn Fn(&Resource) -> ResourceRef,
     usual: &Look,
     home: Option<&Path>,
 ) -> PlanDto {
-    let at = current.and_then(|current| plan.position(current));
     let mut sections: Vec<ipc::Section> = Vec::new();
     let mut steps: Vec<ipc::Step> = Vec::new();
     for (row, step) in plan.steps().iter().enumerate() {
@@ -471,10 +480,11 @@ pub fn plan(
             kind,
             title: step.label.clone(),
             resource: resource.map(listed),
-            place: match at.map(|at| row.cmp(&at)) {
-                Some(std::cmp::Ordering::Less) => ipc::Place::Done,
-                Some(std::cmp::Ordering::Equal) => ipc::Place::Current,
-                _ => ipc::Place::Ahead,
+            place: match place(step.id) {
+                Place::Done => ipc::Place::Done,
+                Place::Skipped => ipc::Place::Skipped,
+                Place::Current => ipc::Place::Current,
+                Place::Ahead => ipc::Place::Ahead,
             },
             detail,
             duration_ms: (estimate.basis != timing::Basis::Guess).then(|| ms(estimate.length)),
@@ -593,7 +603,7 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
                 ipc::StepKind::Blank => StepKind::Blank,
             },
             place: match step.place {
-                ipc::Place::Done => Place::Done,
+                ipc::Place::Done | ipc::Place::Skipped => Place::Done,
                 ipc::Place::Current => Place::Current,
                 ipc::Place::Ahead => Place::Ahead,
             },
@@ -608,19 +618,15 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
     }
 }
 
-/// What is on stage, for the phone.
-pub fn phone_live(scene: &Scene) -> lantern_remote::Live {
+/// What is on stage for `step`, for the phone.
+pub fn phone_live(scene: &Scene, step: Option<&Step>) -> lantern_remote::Live {
     let listed = resource_ref(&scene.resource);
-    let several = scene.position().filter(|on| on.has_frame(1));
     lantern_remote::Live {
         id: listed.id,
-        title: listed.title,
+        title: title(step, &scene.resource),
         facts: listed.facts,
         playing: scene.timed().map(|on| on.playback == Playback::Playing),
-        slides: several.map(|on| lantern_remote::Slides {
-            at: on.current() + 1,
-            of: on.count().map(NonZeroUsize::get),
-        }),
+        slides: scene.position().and_then(Frames::label),
         failed: match &scene.media {
             Media::Failed { reason } => Some(reason.clone()),
             Media::Frames(_) | Media::Timed(_) => None,
@@ -697,12 +703,18 @@ mod tests {
         let engine = lantern_engine::Engine::new();
         engine.show_now(Arc::new(deck));
         let on = || engine.stage().program.unwrap();
-        let slides = || phone_live(&on()).slides.map(|s| (s.at, s.of));
+        let slides = || {
+            let on = on();
+            let page = scene(&on, None, false, &|_| None).page;
+            let phone = phone_live(&on, None).slides;
+            assert_eq!(page, phone, "the dashboard says the same");
+            phone
+        };
         let count = |n| engine.report(on().id, MediaReport::Frames(NonZeroUsize::new(n).unwrap()));
-        assert_eq!(slides(), Some((1, None)), "not counted yet");
+        assert_eq!(slides().as_deref(), Some("1 / …"), "not counted yet");
         count(3);
         engine.next();
-        assert_eq!(slides(), Some((2, Some(3))));
+        assert_eq!(slides().as_deref(), Some("2 / 3"));
         count(1);
         assert_eq!(slides(), None, "a single page");
     }
@@ -733,6 +745,28 @@ mod tests {
         }
         let next = upcoming(&file.page(8), None, false, &|_| Some(Vec::new())).unwrap();
         assert_eq!(next.media, MediaState::Failed { reason: gone() }, "next");
+        let next = upcoming(&file, None, false, &|_| Some(vec![PathBuf::new(); 3])).unwrap();
+        assert_eq!(next.page.as_deref(), Some("1 / 3"), "counted once rendered");
+    }
+
+    #[test]
+    fn a_renamed_step_is_called_by_its_name_on_every_screen() {
+        let shown = resource(Kind::Image, Location::File("portrait.png".into()));
+        let step = Step::new(
+            "Psalm",
+            Action::Show {
+                resource: shown.clone(),
+            },
+        );
+        for (step, name) in [(Some(&step), "Psalm"), (None, "Title")] {
+            let next = upcoming(&shown, step, false, &|_| None).unwrap();
+            assert_eq!(next.title, name);
+            let engine = lantern_engine::Engine::new();
+            engine.show_now(Arc::new(shown.clone()));
+            let on = engine.stage().program.unwrap();
+            assert_eq!(scene(&on, step, false, &|_| None).title, name);
+            assert_eq!(phone_live(&on, step).title, name);
+        }
     }
 
     #[test]

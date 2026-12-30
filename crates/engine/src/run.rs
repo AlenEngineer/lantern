@@ -12,7 +12,7 @@ use lantern_orchestrator::{
     StepId,
 };
 use lantern_resource::{Kind, Resource};
-use lantern_showman::{Frames, Playback, Scene, SceneId, Showman, Timed};
+use lantern_showman::{Frames, Playback, Scene, SceneId, Showman, Timed, frame_number};
 
 /// The plan as prepared, and the show being performed.
 ///
@@ -797,7 +797,7 @@ pub(crate) fn describe(spot: &Spot, now: SystemTime) -> String {
         Kind::Presentation | Kind::Text => "slide",
         _ => return title.clone(),
     };
-    format!("{unit} {} of {title}", spot.frame + 1)
+    format!("{unit} {} of {title}", frame_number(spot.frame))
 }
 
 /// A time on a timeline as a clock reads it: 3:12, or 1:03:12.

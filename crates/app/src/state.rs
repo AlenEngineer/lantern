@@ -27,7 +27,7 @@ use crate::ipc::{
     AppSnapshot, BannerOverlay, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch,
     LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem,
     QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
-    ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout,
+    ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout, UpNext,
 };
 use crate::plans::PlanFile;
 use crate::remote::Remote;
@@ -207,6 +207,33 @@ impl Up {
             Up::Step(step) => step_resource(step),
             Up::Cued(_) | Up::Lined | Up::Nothing => None,
         }
+    }
+
+    /// The step of `plan` that comes up, if it is one.
+    fn step<'a>(&'a self, plan: &'a Plan) -> Option<&'a Step> {
+        match self {
+            Up::Cued(id) => plan.get(*id),
+            Up::Step(step) => Some(step),
+            Up::Lined | Up::Queued(_) | Up::Nothing => None,
+        }
+    }
+
+    /// What there is to take, as every screen is told it: a step with
+    /// nothing to preview (a live slot, a blank one) as much as any other.
+    /// `None` when Take has nothing to put on.
+    fn up_next(&self, plan: &Plan, stage: &StageState) -> Option<UpNext> {
+        let step = self.step(plan);
+        let title = match self {
+            Up::Cued(_) | Up::Step(_) => step?.label.clone(),
+            Up::Lined => stage.preview.as_ref()?.resource.title.clone(),
+            Up::Queued(resource) => resource.title.clone(),
+            Up::Nothing => return None,
+        };
+        Some(UpNext {
+            title,
+            step_id: step.map(|step| step.id.get()),
+            queued: matches!(self, Up::Queued(_)),
+        })
     }
 }
 
@@ -1069,21 +1096,18 @@ impl AppState {
         let pages = |r: &Resource| media::pages_of(&self.dirs.cache, r);
         let current = engine.current_step();
         let on_detour = engine.on_detour();
+        let of_step = |scene: &Scene| {
+            let step = current.as_ref();
+            step.filter(|step| !on_detour && step.shows(&scene.resource))
+        };
         let scene = |scene: &Scene| {
-            let of_step = current
-                .as_ref()
-                .filter(|step| !on_detour && step.shows(&scene.resource))
-                .map(|step| step.id);
             let queued = op.queued_scene == Some(scene.id);
-            snapshot::scene(scene, of_step, queued, &pages)
+            snapshot::scene(scene, of_step(scene), queued, &pages)
         };
         let program = stage.program.as_ref().map(scene);
         let up = op.up(engine, stage);
-        let step = match &up {
-            Up::Cued(id) => Some(*id),
-            Up::Step(step) => Some(step.id),
-            Up::Lined | Up::Queued(_) | Up::Nothing => None,
-        };
+        let plan = engine.plan();
+        let step = up.step(&plan);
         let (preview, previewed) = match &up {
             Up::Cued(_) | Up::Lined => (
                 stage
@@ -1109,7 +1133,6 @@ impl AppState {
             lock(&self.companion_fades).ms(),
         );
 
-        let plan = engine.plan();
         let timing = engine.timing(&|_| None);
         let plan_id = op
             .plan_file
@@ -1121,7 +1144,7 @@ impl AppState {
         let plan_dto = snapshot::plan(
             &plan,
             plan_id,
-            current.as_ref().map(|s| s.id),
+            &|id| engine.place_of(id),
             &timing,
             &listed,
             &config.stage,
@@ -1156,7 +1179,10 @@ impl AppState {
             },
             planned: engine.runs_a_plan(),
             plan: Some(snapshot::phone_plan(&plan_dto)),
-            live: stage.program.as_ref().map(snapshot::phone_live),
+            live: stage
+                .program
+                .as_ref()
+                .map(|on| snapshot::phone_live(on, of_step(on))),
             next: engine.up_next().map(|step| lantern_remote::Upcoming {
                 detail: step.estimate.map(snapshot::clock).unwrap_or_default(),
                 title: step.label,
@@ -1185,10 +1211,12 @@ impl AppState {
             stage: StageSnapshot {
                 program,
                 preview,
+                up_next: up.up_next(&plan, stage),
                 covered: hidden,
                 cover: payload.covered,
                 muted: payload.muted,
                 look: payload.look.clone(),
+                preview_look: snapshot::look(&engine.look_with(step.map(|step| step.id))),
                 overlays: op.overlays.clone(),
             },
             timing: snapshot::timing_dto(&plan, &timing, engine.started()),
@@ -2777,6 +2805,35 @@ mod tests {
         );
         op.take(&engine).unwrap();
         assert_eq!(on_air(&engine).as_deref(), Some("Song 2"));
+    }
+
+    #[test]
+    fn a_step_with_nothing_to_preview_is_still_there_to_take() {
+        let (engine, mut op) = (Engine::new(), showing());
+        let mut plan = Plan::new("t");
+        let song = plan.show((*item(1)).clone());
+        let slot = plan.live("Requests", None);
+        let blank = plan.push("Prayer", Action::Blank);
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let up_next = |op: &Operator| {
+            let stage = engine.stage();
+            let up = op.up(&engine, &stage).up_next(&engine.plan(), &stage)?;
+            Some((up.title, up.step_id, up.queued))
+        };
+        let step = |title: &str, id: StepId| Some((title.to_string(), Some(id.get()), false));
+        assert_eq!(up_next(&op), step("Song 1", song));
+        op.queue.add(item(9));
+        assert_eq!(up_next(&op), Some(("Song 9".into(), None, true)));
+        op.queue.take();
+        op.cue_step(&engine, slot).unwrap();
+        assert!(engine.stage().preview.is_none());
+        assert_eq!(up_next(&op), step("Requests", slot), "picked");
+        op.take(&engine).unwrap();
+        assert_eq!(engine.current_step().map(|step| step.id), Some(slot));
+        assert_eq!(up_next(&op), step("Prayer", blank), "the plan's next");
+        op.take(&engine).unwrap();
+        assert_eq!(up_next(&op), None, "the plan's end");
     }
 
     #[test]

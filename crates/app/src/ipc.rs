@@ -55,6 +55,8 @@ pub enum SearchDefault {
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     Done,
+    /// Jumped over: the service went past it without reaching it.
+    Skipped,
     Current,
     #[default]
     Ahead,
@@ -371,9 +373,14 @@ pub struct Frame {
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
     pub id: u64,
+    /// What it is called: its step's name, which a rename changes, or its
+    /// resource's title.
+    pub title: String,
     pub resource: ResourceRef,
     pub src: Option<String>,
     pub media: MediaState,
+    /// Where it is in its slides or pages, "2 / 5", when it has several.
+    pub page: Option<String>,
     pub frames: Vec<Frame>,
     pub layout: LayoutDto,
     pub fade_in_ms: Option<u64>,
@@ -402,13 +409,27 @@ pub struct LookDto {
 pub struct StageSnapshot {
     pub program: Option<Scene>,
     pub preview: Option<Scene>,
+    /// What TAKE puts on, whether or not it has a picture to preview.
+    pub up_next: Option<UpNext>,
     /// Whether the picture is hidden: not by a cover of the sound alone.
     pub covered: bool,
     /// Whether the Cover is on, whatever it covers.
     pub cover: bool,
     pub muted: bool,
     pub look: LookDto,
+    /// The look the stage will have once `up_next` is on.
+    pub preview_look: LookDto,
     pub overlays: OverlaysDto,
+}
+
+/// What TAKE puts on: a step of the plan (a live slot or a blank one too),
+/// the front of the queue, or something lined up.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpNext {
+    pub title: String,
+    pub step_id: Option<u64>,
+    pub queued: bool,
 }
 
 /// A corner of the stage an overlay sits in.

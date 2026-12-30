@@ -39,6 +39,6 @@ pub use layout::Layout;
 pub use look::{Look, LookChange, Rgb};
 pub use scene::{
     Frames, Media, MediaReport, Playback, Scene, SceneId, Timed, fit_frames, fit_stanzas,
-    slide_labels, text_frames,
+    frame_number, slide_labels, text_frames,
 };
 pub use showman::{Showman, StageEvent, StageFeed, StageState};

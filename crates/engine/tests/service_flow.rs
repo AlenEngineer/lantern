@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use lantern_engine::{
-    Action, Capabilities, Engine, Frames, Kind, Location, Media, MediaReport, Moved, Plan,
+    Action, Capabilities, Engine, Frames, Kind, Location, Media, MediaReport, Moved, Place, Plan,
     Playback, Query, Resource, ResourceId, ShowStore, Source, SourceError, SourceId, StageEvent,
     StageFeed, TakenFrom,
 };
@@ -670,4 +670,21 @@ fn a_service_is_picked_up_at_its_step_and_slide() {
     // The plan goes on from there as ever.
     assert_eq!(engine.prev(), Moved::Frame(0));
     assert_eq!(engine.prev(), Moved::Step(first));
+}
+
+#[test]
+fn a_step_jumped_over_is_not_done() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let steps = ["One", "Two", "Three", "Four"].map(|title| plan.show(image(title)));
+    engine.load_plan(plan);
+    let places = || steps.map(|step| engine.place_of(step));
+    assert_eq!(places(), [Place::Ahead; 4], "not started");
+    engine.next();
+    engine.go_to(steps[2]).unwrap();
+    let jumped = [Place::Done, Place::Skipped, Place::Current, Place::Ahead];
+    assert_eq!(places(), jumped);
+    engine.go_to(steps[1]).unwrap();
+    engine.next();
+    assert_eq!(places()[1], Place::Done, "gone back to and shown");
 }

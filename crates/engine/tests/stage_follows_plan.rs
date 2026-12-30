@@ -364,6 +364,24 @@ fn the_stage_looks_as_the_step_that_is_on_says() {
 }
 
 #[test]
+fn what_comes_next_has_its_own_look_before_it_is_on() {
+    let (plan, hymn, sermon) = dressed();
+    let engine = Engine::new();
+    engine.load_plan(plan);
+    engine.next();
+    for (next, look) in [
+        (Some(hymn), "#800000"),
+        (Some(sermon), "#000080"),
+        (None, "#800000"),
+    ] {
+        assert_eq!(engine.look_with(next).background, rgb(look), "{next:?}");
+    }
+    let next = engine.look_with(Some(sermon));
+    engine.go_to(sermon).unwrap();
+    assert_eq!(engine.stage().look, next, "as the stage then has it");
+}
+
+#[test]
 fn the_look_follows_the_plan_and_the_default_as_they_are_edited() {
     let mut plan = Plan::new("Sunday");
     let hymn = plan.show(text("Hymn", "One"));

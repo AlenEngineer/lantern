@@ -42,9 +42,8 @@ function draw() {
   $("stage-chip").textContent = s.blackout ? "blackout" : live ? "● live" : "empty";
   $("stage-chip").className = "chip " + (s.blackout ? "danger" : live ? "live" : "plain");
   $("live-title").textContent = live ? live.title : "Nothing on stage";
-  const slides = live && live.slides;
   $("live-facts").textContent = live
-    ? [live.facts, slides && `${slides.at} / ${slides.of ?? "…"}`].filter(Boolean).join(" · ")
+    ? [live.facts, live.slides].filter(Boolean).join(" · ")
     : "";
   $("live-failed").textContent = live && live.failed ? "Can't show this: " + live.failed : "";
   const playing = live ? live.playing : null;

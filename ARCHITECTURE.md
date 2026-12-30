@@ -403,7 +403,10 @@ the engine is the only way to change its stage.
   and the layout is the current step's while the stage shows what that
   step puts on. Both are kept after every operator action and plan edit.
   A plan loaded while something is on leaves that look until something
-  else goes on.
+  else goes on. `look_with(step)` is the look the stage will have with that
+  step on, which the preview monitor draws with.
+- `place_of(step)` is the only answer to where the service is against a
+  step: done, skipped (jumped over, never reached), current or ahead.
 - `report(id, report)` is how a stage window tells the engine what it
   learned about a scene.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
