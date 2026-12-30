@@ -1,13 +1,13 @@
 <!-- A picture, or a document's or deck's rendered page; a new one fades in only once loaded. -->
 <script lang="ts">
   import Crossfade from './Crossfade.svelte';
-  import { asset } from './scene';
 
   interface Props {
     src: string;
     fadeMs: number;
     background: string;
-    onready: () => void;
+    /** It is up, or, when `loaded` is false, can't be. */
+    onready: (loaded: boolean) => void;
   }
   let { src, fadeMs, background, onready }: Props = $props();
 </script>
@@ -15,10 +15,10 @@
 <Crossfade item={src} key={src} {fadeMs} {background}>
   {#snippet layer(s: string, ready: () => void)}
     <img
-      src={asset(s)}
+      src={s}
       alt=""
-      onload={() => (ready(), onready())}
-      onerror={() => (ready(), onready())}
+      onload={() => (ready(), onready(true))}
+      onerror={() => (ready(), onready(false))}
     />
   {/snippet}
 </Crossfade>

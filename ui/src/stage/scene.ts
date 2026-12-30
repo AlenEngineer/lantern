@@ -1,19 +1,11 @@
 // What the stage makes of a scene: how it is drawn, which frame is up,
 // and the small facts read off its resource.
 
-import { convertFileSrc } from '@tauri-apps/api/core';
 import type { Frame, LookDto, MediaReport, ResourceRef, Scene } from '../lib/types';
 
 export type Report = (report: MediaReport) => void;
 
 export type Drawn = 'picture' | 'video' | 'youtube' | 'text' | 'clock' | 'timer' | 'countdown' | 'none';
-
-/** A URL the webview can load: asset URLs pass through, bare paths are converted. */
-export function asset(src: string): string {
-  if (src.startsWith('file://')) return convertFileSrc(decodeURI(src.slice('file://'.length)));
-  if (src.startsWith('/') || /^[A-Za-z]:[\\/]/.test(src)) return convertFileSrc(src);
-  return src;
-}
 
 const GENERIC_FONTS = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'system-ui', 'ui-monospace', 'ui-serif']);
 

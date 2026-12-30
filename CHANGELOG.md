@@ -161,6 +161,7 @@ Gone with the old app:
   show. When a show is picked up, the log names any lines it couldn't read. A
   plan file marked format 0 is reported as damaged, not as one from a newer
   version.
+- Plan's preview shows an image step's picture instead of black.
 - The projector never shows the mouse pointer.
 - Holding Space or PgDn no longer races through the plan, Esc closes a popover
   before it ends a detour, and a dialog takes the keyboard as it opens.

@@ -33,7 +33,6 @@
     searchFeed,
     translationFilter,
   } from '../util.svelte';
-  import { asset } from '../../stage/scene';
   import type { PlanFeedback, StyleScope } from './feedback.svelte';
   import { resourcePath, setDrag, showRunning } from './plan';
   import Segmented from './Segmented.svelte';
@@ -427,7 +426,7 @@
             <span class="k">Backdrop</span>
           </div>
           <div class="bd" style:background={look.background}>
-            {#if look.image}<img src={asset(look.image)} alt="" style:opacity={1 - look.dim / 100} />{/if}
+            {#if look.image}<img src={look.image} alt="" style:opacity={1 - look.dim / 100} />{/if}
           </div>
           <label class="row">
             <span class="lb">Dim</span>
