@@ -6,12 +6,11 @@
 //! ("Remove step"). Edits that run together, such as the keystrokes
 //! typed into one step's name, are kept once ([`Merge`]).
 //!
-//! Each state of the plan is known by the [`revision`](Session::revision)
+//! Each state of the plan is known by the [`revision`](crate::Session::revision)
 //! it was at, so whether the plan is saved is whether the revision now
 //! is the saved one; an undo back to what was saved is saved again.
 //!
 //! [`Session`]: crate::Session
-//! [`Session::revision`]: crate::Session::revision
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
