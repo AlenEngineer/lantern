@@ -465,6 +465,8 @@ fn served_url(path: &Path, thumb: Option<Thumb>, route: &str) -> Option<String> 
     ))
 }
 
+/// Starts the loopback server, on a thread that takes its connections for
+/// as long as the app runs.
 fn start() -> Option<Loopback> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
     let port = listener.local_addr().ok()?.port();

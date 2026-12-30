@@ -1252,16 +1252,12 @@ impl Engine {
     }
 
     /// Runs an action on a `run` and `stage` already locked: the one door
-    /// to what is on program, and to the next, previous or a chosen step. What
-    /// only changes the plan, or starts or ends its run, puts nothing on or
-    /// off stage and doesn't go through it, though the place can move with
-    /// it: [`revise`](Self::revise), [`apply_command`](Self::apply_command),
-    /// [`add_steps`](Self::add_steps), [`load_plan`](Self::load_plan),
-    /// [`rewind`](Self::rewind), [`start_show`](Self::start_show),
-    /// [`resume_show`](Self::resume_show) and [`end_show`](Self::end_show).
-    /// They only have the stage [`follow`](Self::follow) the plan. Nor does
-    /// [`report_over`](Self::report_over), what the stage says of itself,
-    /// but for a step it ends.
+    /// to what is on program, and to the next, previous or a chosen step.
+    ///
+    /// What edits, loads or rewinds the plan, or starts, resumes or ends a
+    /// show, doesn't go through it: the place can move, but nothing goes on
+    /// or off stage, which only [`follow`](Self::follow)s the plan. Nor does
+    /// a renderer's report, but for the step it ends.
     ///
     /// The show's log is derived, not called. What `f` did to the stage
     /// goes in it as what `doing` says it is ([`Run::derive`]): a scene on

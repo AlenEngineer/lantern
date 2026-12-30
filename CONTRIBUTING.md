@@ -79,9 +79,11 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 3. **Check locally what you touched**: `cargo fmt --all`, then
    `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo test -p <crate>` for each
    crate you changed (`--workspace` when you changed something many crates use), and
-   `bun run --cwd ui check && bun run --cwd ui build` for `ui/` changes. A change to the app's
-   screens is checked by hand in the real app, and Verification says what was looked at: the
-   scripted run, `scripts/e2e.sh`, is temporarily unavailable on Tauri, so list it as not
+   `bun run --cwd ui check && bun run --cwd ui build` for `ui/` changes. For docs and comments,
+   `scripts/check-docs.sh`, and for Rust doc comments also (once `ui/` is built)
+   `RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --workspace --no-deps --document-private-items`.
+   A change to the app's screens is checked by hand in the real app, and Verification says what
+   was looked at: the scripted run, `scripts/e2e.sh`, is temporarily unavailable on Tauri, so list it as not
    checked. The app and its tests run
    [off your desktop](#running-lantern-off-your-desktop). CI runs the
    full suite: `ui/` type-check and build, the whole Rust workspace on Linux, the app on
@@ -267,10 +269,10 @@ fixed on their PR are collected, and fixed at the cause several of them share.
 3. **Ranking.** Root causes are ranked in the [roadmap](docs/ROADMAP.md#root-causes), and
    labelled `scheduled` once there; the first is next. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
-   least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal` and 1 for
-   `reach:unusual`. A root's score is the sum over its open
-   (unticked) findings (a box is ticked only once its fix is on `main`), and the higher score
-   ranks first. A tie goes to the root with the most severe open finding, then to the one
+   least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
+   `reach:unusual` and 0 for `reach:contrived`, until triage closes it. A root's score is the
+   sum over its open (unticked) findings (a box is ticked only once its fix is on `main`), and
+   the higher score ranks first. A tie goes to the root with the most severe open finding, then to the one
    with more open findings, then to the older issue. Roots with no scored finding
    (usually `cause:process`, found from how the work went) rank after every scored root, the
    one seen in more PRs first, then the older issue. Each release fixes at least one

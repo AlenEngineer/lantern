@@ -410,11 +410,10 @@ the engine is the only way to change its stage.
 
 Every operator method that puts something on program, takes it off, changes
 how it plays or steps through the plan runs through one private function,
-`operate` (`operate_on` where the locks are held already). Its doc lists what
-moves the place without it, putting nothing on or off stage, such as
-`load_plan`, `rewind` and an edit. `preview`, `preview_at`
-and `clear_preview` don't: the preview is neither on stage nor in the log,
-so a show that waits to be picked up still waits. `operate`
+`operate` (`operate_on` where the locks are held already). The doc of
+`operate_on` says what can move the place without it. `preview`, `preview_at`
+and `clear_preview` don't go through it either: the preview is neither on
+stage nor in the log, so a show that waits to be picked up still waits. `operate`
 takes the locks in order, notes what the stage held, runs the action, and
 records in the show what changed (`Run::derive`): a new scene on program is
 a `Took` (from the plan, a search or the history), an emptied stage
@@ -667,7 +666,7 @@ anyone with the address can drive the stage. Control stays with one operator.
   | `AppState::watch` | while its folders are watched | `notify`'s own: `changed_on_disk` |
   | `AppState::changed_on_disk` | once per burst of changes | scans the changed sources, 1 s later |
   | `AppState::restart_remote` | at start, and once per settings save, one at a time | stops the phone remote and starts it again |
-  | `AppState::search` | one search | gathers its results as they come |
+  | `AppState::run_search` | one search, the dashboard's or the phone's | gathers its results as they come |
   | `AppState::render_pages` | one document | makes its pages; LibreOffice runs one at a time |
   | `media::start` | as long as the app | takes the loopback server's connections, each answered on a thread of its own (`MOST_ANSWERING` at most), where thumbnails are made too |
   | `desktop::bus::start` (Linux) | from the first ask on | holds the screens and notifications over the session bus |

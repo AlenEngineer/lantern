@@ -178,10 +178,9 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
 
 ## Keys and confirmation
 
-- A few buttons show their key in their label (`Cover`, Search, the stage
-  window's); the others, undo, `Back to the plan` and `TAKE` among them, don't.
-  The [guide](GUIDE.md#keys) lists every key. Typing goes to the
-  search palette while it is open, so shortcuts are keys that don't type.
+- A button may show its key in its label. The [guide](GUIDE.md#keys) lists the
+  app's shortcuts. Typing goes to the search palette while it is open, so
+  shortcuts are keys that don't type.
 - `Escape` closes the topmost open surface.
 - Acts that end or break the show (ending it, closing the stage window
   while on air) take two presses, and show that the first one landed.

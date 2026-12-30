@@ -14,13 +14,14 @@ cd "$(dirname "$0")/.."
 
 # Perl patterns, a space standing for any gap between two words. Live and Run
 # were modes until #423 made them Show; a `Live` step, in backticks, is not one.
-retired='(?:in|or|and|with|as) Live\b|\bLive mode\b|\bRun (?:mode|starts)\b'
+retired='(?i:in|or|and|with|as) Live\b|\bLive mode\b|\bRun (?:mode|starts)\b'
 
-git grep -Ilz '' -- . ':!CHANGELOG.md' ':!scripts/check-docs.sh' |
+git grep --no-color -Ilz '' -- . ':!CHANGELOG.md' ':!scripts/check-docs.sh' |
     RETIRED=$retired perl -0ne '
         BEGIN {
-            # A gap: spaces, or a line end and the next line'\''s comment mark.
-            ($re = $ENV{RETIRED}) =~ s{ }{(?:[ \\t]+|[ \\t]*\\n[ \\t]*(?://[/!]?|[#*>])?[ \\t]*)}g;
+            # A gap: spaces, or a line end and the next line'\''s comment or quote marks.
+            $gap = qr{[ \t]+|[ \t]*\r?\n[ \t]*(?:(?://[/!]?|[#*>])[ \t]*)*};
+            ($re = $ENV{RETIRED}) =~ s{ }{(?:$gap)}g;
             %history = ("ARCHITECTURE.md" => "Glossary", "docs/ROADMAP.md" => "Phone remote");
         }
         chomp(my $file = $_);
@@ -28,15 +29,18 @@ git grep -Ilz '' -- . ':!CHANGELOG.md' ':!scripts/check-docs.sh' |
         my $text = do { local $/; <$in> };
         if (my $section = $history{$file}) {
             # Blanked, not cut, so the line numbers hold.
-            $text =~ s{^## \Q$section\E\n.*?(?=^## |\z)}{$& =~ tr/\n//cdr}mse
+            $text =~ s{^## \Q$section\E\r?\n.*?(?=^## |\z)}{$& =~ tr/\n//cdr}mse
                 or die "$file has no section \"$section\" to leave out\n";
         }
         while ($text =~ /\b(?:$re)/g) {
             my $line = 1 + substr($text, 0, $-[0]) =~ tr/\n//;
-            (my $hit = $&) =~ s/\s+/ /g;
+            (my $hit = $&) =~ s/$gap/ /g;
             print STDERR "$file:$line: retired phrase: $hit\n";
             $bad = 1;
         }
-        END { $? ||= $bad ? 1 : 0 }
+        END {
+            print STDERR "Say what it is called now. A name in the code goes in backticks (`Live`), and passes.\n" if $bad;
+            $? ||= $bad ? 1 : 0;
+        }
     ' || exit 1
 echo "no retired phrase in the code or the docs"

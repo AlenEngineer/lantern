@@ -184,6 +184,7 @@ mod bus {
     use super::Ask;
     use crate::log;
 
+    /// Starts the thread that holds what is asked, if there is a session bus.
     pub fn start() -> Sender<(Ask, bool)> {
         let (to, from) = mpsc::channel::<(Ask, bool)>();
         std::thread::spawn(move || {

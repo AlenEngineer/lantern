@@ -2242,6 +2242,8 @@ impl AppState {
         Some(watcher)
     }
 
+    /// Takes up new colours at once, and scans the sources whose folders
+    /// `paths` are in, on a thread of its own a second later.
     fn changed_on_disk(&self, paths: &[PathBuf]) {
         let (colors_file, sources): (Option<PathBuf>, Vec<SourceId>) = {
             let setup = lock(&self.setup);
