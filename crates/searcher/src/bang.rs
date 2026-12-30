@@ -1,5 +1,5 @@
 //! Bangs: `!b juan 3:16` asks only the sources whose
-//! [bang](lantern_resource::Source::bang) is `b`.
+//! [bang](lantern_resource::Source::bangs) is `b`.
 
 use lantern_resource::Query;
 

@@ -14,7 +14,7 @@
 # scripts/release-root-check.sh refuses unless a type:root issue was closed
 # as completed since the last release, which it asks GitHub with gh, and this
 # names those in the commit. --urgent releases even without one, and writes
-# the reason there; a blank reason is refused.
+# the reason there; that script's header says what it refuses.
 #
 # The version is a choice: before 1.0, a minor version for anything added
 # or changed, a patch for fixes alone.

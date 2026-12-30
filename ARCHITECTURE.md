@@ -408,9 +408,11 @@ the engine is the only way to change its stage.
   learned about a scene.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
 
-Every operator method that can change what is on stage or the place in the
-plan runs through one private function, `operate` (`operate_on` where the
-locks are held already). `preview`, `preview_at`
+Every operator method that puts something on program, takes it off, changes
+how it plays or steps through the plan runs through one private function,
+`operate` (`operate_on` where the locks are held already). Its doc lists what
+moves the place without it, putting nothing on or off stage, such as
+`load_plan`, `rewind` and an edit. `preview`, `preview_at`
 and `clear_preview` don't: the preview is neither on stage nor in the log,
 so a show that waits to be picked up still waits. `operate`
 takes the locks in order, notes what the stage held, runs the action, and
@@ -647,10 +649,30 @@ anyone with the address can drive the stage. Control stays with one operator.
   show or the plan open is another by then, nothing is opened.
 - Stage events go out on std `mpsc` channels. A UI thread that can't block
   moves the feed's receiver to a small thread of its own.
-- Blocking work happens only in `Source::scan` (during reindex, on scoped
-  threads) and `Source::search` (one thread per live source per search).
+- In the engine, blocking work happens only in `Source::scan` (during reindex,
+  on scoped threads) and `Source::search` (one thread per live source per
+  search), besides the show's log above.
 - Sources are **synchronous** on purpose (see decisions below). A source that
   needs HTTP can use a blocking client. It already runs on its own thread.
+- The app's commands run on the window system's own thread, so a slow one holds
+  up the windows (#578). `pick_folder` and `pick_file` are async, and wait for
+  the picker on Tauri's blocking pool. These are all the other threads the app
+  runs on, each described where it is started:
+
+  | Started by | Lives | Does |
+  |---|---|---|
+  | `AppState::start` | as long as the app | follows the stage's feed and redraws the windows |
+  | `AppState::start` | as long as the app | `tick`, every 500 ms |
+  | `AppState::apply_sources` | at start, once per settings save and once per plan opened with other folders, one at a time | registers the sources, reindexes, watches their folders |
+  | `AppState::watch` | while its folders are watched | `notify`'s own: `changed_on_disk` |
+  | `AppState::changed_on_disk` | once per burst of changes | scans the changed sources, 1 s later |
+  | `AppState::restart_remote` | at start, and once per settings save, one at a time | stops the phone remote and starts it again |
+  | `AppState::search` | one search | gathers its results as they come |
+  | `AppState::render_pages` | one document | makes its pages; LibreOffice runs one at a time |
+  | `media::start` | as long as the app | takes the loopback server's connections, each answered on a thread of its own (`MOST_ANSWERING` at most), where thumbnails are made too |
+  | `desktop::bus::start` (Linux) | from the first ask on | holds the screens and notifications over the session bus |
+  | `desktop::run_hook` | one hook command | waits for it to end, to log a failure |
+  | `lantern-remote`'s `Server` | while the remote is on | one per address family taking connections, each answered on a thread of its own (`MAX_CONNECTIONS` at most); a phone's command runs there |
 
 ## Workflows (`.github/workflows`)
 
@@ -802,6 +824,15 @@ These are short ADRs. Add new ones at the end.
     and no other outside script does.
     Any that would load in the stage's own page needs the stage narrowed to
     the commands it uses (`get_stage`, `report_media`) first.
+
+## Docs and comments
+
+- Each rule is described once, on the unit that decides it (a function's or a
+  type's doc, a script's header, one section of a doc), and linked to from
+  everywhere else; code is explained by the doc of a named item, not by a comment's
+  position (#490). **(check)**, in part: CI's `cargo doc` fails on a broken
+  intra-doc link, and `scripts/check-docs.sh` on a phrase a change retired,
+  which that change adds to its list. That a rule isn't copied is for review.
 
 ## Scripts
 
