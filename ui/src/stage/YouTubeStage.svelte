@@ -1,5 +1,6 @@
 <!--
-  A YouTube video in YouTube's own player, kept under the stage's fades,
+  A YouTube video in YouTube's own player, framed from the page Rust serves
+  it on (a scene's `src`) and kept under the stage's fades,
   band and cover. Follows play, pause and seek like a local video, and
   reports the same way. Offline, or when YouTube refuses, it reports the
   failure and the stage shows the look's colour. A dashboard monitor shows
@@ -9,10 +10,9 @@
   import type { Scene } from '../lib/types';
   import { fader, follow, type Fader, type Player } from './playback';
   import type { Report } from './scene';
-  import { loadYouTube, State, type YTPlayer } from './youtube';
+  import { openYouTube, State, type YouTube } from './youtube';
 
   interface Props {
-    id: string;
     scene: Scene;
     audible: boolean;
     fadeMs: number;
@@ -20,86 +20,56 @@
     onready: (loaded: boolean) => void;
     monitor?: boolean;
   }
-  let { id, scene, audible, fadeMs, report, onready, monitor = false }: Props = $props();
-
-  const thumb = $derived(scene.resource.thumb || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
+  let { scene, audible, fadeMs, report, onready, monitor = false }: Props = $props();
 
   const POSITION_EVERY_MS = 1000;
-  let host = $state<HTMLDivElement>();
-  let yt = $state<YTPlayer>();
+  let frame = $state<HTMLIFrameElement>();
+  const src = $derived(scene.src);
+  let yt = $state.raw<YouTube>();
   let failed = $state(false);
 
-  const playing = (p: YTPlayer) => {
-    const s = p.getPlayerState();
-    return s === State.playing || s === State.buffering || s === State.ended;
-  };
+  const positionMs = (p: YouTube) => Math.round(p.how.seconds * 1000);
 
-  function player(p: YTPlayer): Player {
+  function player(p: YouTube): Player {
     return {
-      playing: () => playing(p),
-      play: () => p.playVideo(),
-      pause: () => p.pauseVideo(),
-      positionMs: () => p.getCurrentTime() * 1000,
-      seek: (ms) => p.seekTo(ms / 1000, true),
+      playing: () => [State.playing, State.buffering, State.ended].some((s) => s === p.how.state),
+      play: () => p.send('playVideo'),
+      pause: () => p.send('pauseVideo'),
+      positionMs: () => positionMs(p),
+      seek(ms) {
+        p.how.seconds = ms / 1000;
+        p.send('seekTo', ms / 1000, 1);
+      },
     };
   }
 
   function fail(reason: string) {
     failed = true;
+    yt = undefined;
     report({ type: 'failed', reason });
     onready(false);
   }
 
   $effect(() => {
-    const el = host;
-    if (!el) return;
-    let made: YTPlayer | undefined;
-    let gone = false;
+    if (!frame || !src) return;
     let timed = false;
-    const timeline = (p: YTPlayer) => {
-      const d = p.getDuration();
+    const timeline = (d: number) => {
       if (timed || !(d > 0)) return;
       timed = true;
       report({ type: 'timeline', durationMs: Math.round(d * 1000) });
     };
-    loadYouTube().then(
-      (api) => {
-        if (gone) return;
-        made = new api.Player(el, {
-          videoId: id,
-          width: '100%',
-          height: '100%',
-          playerVars: {
-            autoplay: 0,
-            controls: 0,
-            disablekb: 1,
-            fs: 0,
-            iv_load_policy: 3,
-            playsinline: 1,
-            rel: 0,
-          },
-          events: {
-            onReady: (e) => {
-              yt = e.target;
-              timeline(e.target);
-              if (scene.media.type !== 'timed' || scene.media.playback !== 'playing') onready(true);
-            },
-            onStateChange: (e) => {
-              if (e.data === State.playing) (timeline(e.target), volume?.start(), onready(true));
-              if (e.data === State.ended) report({ type: 'ended' });
-              if (e.data === State.paused)
-                report({ type: 'position', positionMs: Math.round(e.target.getCurrentTime() * 1000) });
-            },
-            onError: (e) => fail(`YouTube refused to play it (error ${e.data})`),
-          },
-        });
-      },
-      (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
-    );
-    return () => {
-      gone = true;
-      made?.destroy();
+    const heard = (p: YouTube, what: 'ready' | 'state') => {
+      const { state, duration } = p.how;
+      if (what === 'ready') {
+        yt = p;
+        timeline(duration);
+        if (scene.media.type !== 'timed' || scene.media.playback !== 'playing') onready(true);
+      }
+      if (state === State.playing) (timeline(duration), volume?.start(), onready(true));
+      if (state === State.ended) report({ type: 'ended' });
+      if (state === State.paused) report({ type: 'position', positionMs: positionMs(p) });
     };
+    return openYouTube(frame, src, heard, fail).close;
   });
 
   $effect(() => {
@@ -110,7 +80,7 @@
     const p = yt;
     if (!p) return;
     const timer = setInterval(() => {
-      if (p.getPlayerState() === State.playing) report({ type: 'position', positionMs: Math.round(p.getCurrentTime() * 1000) });
+      if (p.how.state === State.playing) report({ type: 'position', positionMs: positionMs(p) });
     }, POSITION_EVERY_MS);
     return () => clearInterval(timer);
   });
@@ -120,7 +90,7 @@
     const target = audible ? 1 : 0;
     const p = yt;
     if (!p) return;
-    volume ??= fader((v) => p.setVolume(Math.round(v * 100)), target, scene.fadeInMs ?? 0);
+    volume ??= fader((v) => p.send('setVolume', Math.round(v * 100)), target, scene.fadeInMs ?? 0);
     volume.to(target, fadeMs);
   });
   $effect(() => () => volume?.stop());
@@ -130,7 +100,7 @@
 
 {#if monitor}
   <div class="youtube">
-    <img src={thumb} alt="" onload={() => onready(true)} onerror={() => onready(false)} />
+    <img src={scene.resource.thumb ?? ''} alt="" onload={() => onready(true)} onerror={() => onready(false)} />
     <svg class="badge" viewBox="0 0 68 48" aria-hidden="true">
       <rect width="68" height="48" rx="12" />
       <path d="M27 14l17 10-17 10z" />
@@ -138,7 +108,7 @@
   </div>
 {:else}
   <div class="youtube" class:failed out:leave|global>
-    <div bind:this={host}></div>
+    <iframe bind:this={frame} title="YouTube" allow="autoplay; encrypted-media"></iframe>
   </div>
 {/if}
 
@@ -148,7 +118,7 @@
     inset: 0;
     pointer-events: none;
   }
-  .youtube :global(iframe) {
+  iframe {
     width: 100%;
     height: 100%;
     border: 0;

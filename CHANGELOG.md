@@ -162,6 +162,8 @@ Gone with the old app:
   plan file marked format 0 is reported as damaged, not as one from a newer
   version.
 - Plan's preview shows an image step's picture instead of black.
+- YouTube videos play on the projector again, from a pasted link or `!yt`.
+  YouTube refused every one with error 153, leaving the stage black.
 - The projector never shows the mouse pointer.
 - Holding Space or PgDn no longer races through the plan, Esc closes a popover
   before it ends a detour, and a dialog takes the keyboard as it opens.

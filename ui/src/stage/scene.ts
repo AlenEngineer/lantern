@@ -2,6 +2,7 @@
 // and the small facts read off its resource.
 
 import type { Frame, LookDto, MediaReport, ResourceRef, Scene } from '../lib/types';
+import { isPlayerPage } from './youtube';
 
 export type Report = (report: MediaReport) => void;
 
@@ -32,7 +33,7 @@ export function drawn(scene: Scene): Drawn {
   const kind = scene.resource.kind;
   if (kind === 'text') return 'text';
   if (kind === 'clock' || kind === 'timer' || kind === 'countdown') return kind as Drawn;
-  if (kind === 'video') return youtubeId(scene) ? 'youtube' : scene.src ? 'video' : 'none';
+  if (kind === 'video') return isPlayerPage(scene.src) ? 'youtube' : scene.src ? 'video' : 'none';
   if (kind === 'audio') return 'none';
   if (scene.src) return 'picture';
   return frame(scene)?.text != null ? 'text' : 'none';
@@ -71,23 +72,6 @@ export function drawnSecond(second: ResourceRef): Second {
     return { text: decodeURIComponent(src.slice(WORDS.length)), reference: cited(second, title) };
   if (src && kind !== 'video' && kind !== 'audio') return { picture: src };
   return { text: title, reference: null };
-}
-
-/** The video id of a YouTube scene, from its `youtube:<id>` resource or its link. */
-export function youtubeId(scene: Scene): string | null {
-  const [source, key] = scene.resource.id.split(/:(.*)/s);
-  if (source === 'youtube' && key) return key;
-  if (!scene.src) return null;
-  try {
-    const url = new URL(scene.src);
-    const host = url.hostname.replace(/^(www|m|music)\./, '');
-    if (host === 'youtu.be') return url.pathname.slice(1) || null;
-    if (host !== 'youtube.com' && host !== 'youtube-nocookie.com') return null;
-    const path = url.pathname.match(/^\/(embed|shorts|live)\/([^/]+)/);
-    return path ? path[2] : url.searchParams.get('v');
-  } catch {
-    return null;
-  }
 }
 
 /** `m:ss`, or `h:mm:ss` past an hour. */

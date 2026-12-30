@@ -75,7 +75,7 @@ pub fn resource_ref(r: &Resource) -> ResourceRef {
             Some(from) => format!("{from} · {}", r.kind.name()),
             None => r.kind.name().to_string(),
         },
-        thumb: None,
+        thumb: media::youtube_thumb(r),
         src: match r.kind {
             Kind::Image | Kind::Video | Kind::Audio | Kind::Web => media::src(r),
             _ => None,
