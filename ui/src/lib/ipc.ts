@@ -143,10 +143,27 @@ export function on<K extends keyof Events>(
 }
 
 /**
- * Hands on what a window is sent, pushed or asked for, except one older than
- * what it has: they can arrive in another order than they were sent.
+ * Shows all a window is sent, from what it asks for as it opens. It asks once
+ * it listens, so no change falls between the two; if it can't listen, it asks
+ * all the same.
  */
-export function newest<T>(take: (payload: T) => void): (push: Push<T>) => void {
+export function follow<K extends 'snapshot' | 'stage'>(
+  event: K,
+  ask: () => Promise<Events[K]>,
+  show: (push: Events[K]) => void,
+  failed: (e: unknown) => void,
+): Promise<UnlistenFn> {
+  const take = newest(show);
+  const listening = on(event, take);
+  void listening
+    .catch((e: unknown) => console.warn(event, e))
+    .then(ask)
+    .then(take, failed);
+  return listening;
+}
+
+/** Drops a push older than the last one taken (`Push::seq` in `ipc.rs`). */
+function newest<P extends { seq: number }>(take: (push: P) => void): (push: P) => void {
   let last = 0;
   return (push) => {
     if (push.seq <= last) return;

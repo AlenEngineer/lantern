@@ -607,7 +607,8 @@ pub struct MatugenColors {
 #[derive(Debug, Clone, Serialize)]
 pub struct Push<T> {
     /// Higher in each newer one a window is sent. They can arrive in another
-    /// order, so the window drops one older than what it has.
+    /// order, as Tauri delivers one from the main thread at once and queues
+    /// one from any other, so the window drops one older than what it has.
     pub seq: u64,
     #[serde(flatten)]
     pub payload: T,

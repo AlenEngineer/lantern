@@ -1099,9 +1099,7 @@ impl AppState {
 
     /// Pushes the dashboard, the stage and the phone what they show now.
     pub fn refresh(&self) {
-        // One at a time, so a newer push always has a higher number. They can
-        // still arrive in another order: Tauri delivers one from the main
-        // thread at once, and queues one from any other.
+        // One at a time, so a newer push always has a higher `Push::seq`.
         let mut sent = lock(&self.sent);
         let (mut stage, up) = {
             let mut op = lock(&self.operator);
@@ -2197,7 +2195,6 @@ impl AppState {
                 Some(stage) => stage,
                 None => {
                     log("stage: the window opens");
-                    lock(&self.sent).stage.json.clear();
                     let stage = tauri::WebviewWindowBuilder::new(
                         &self.app,
                         "stage",
@@ -2226,7 +2223,6 @@ impl AppState {
             stage.set_fullscreen(true).map_err(|err| err.to_string())?;
         } else {
             lock(&self.operator).stage_window_open = false;
-            lock(&self.sent).stage.json.clear();
             if let Some(stage) = self.app.get_webview_window("stage") {
                 stage.destroy().map_err(|err| err.to_string())?;
             }
@@ -2255,7 +2251,6 @@ impl AppState {
             op.stage_window_open = false;
             was
         };
-        lock(&self.sent).stage.json.clear();
         if was_open {
             self.refresh();
         }
@@ -2881,12 +2876,9 @@ mod tests {
         op.set_cover(&engine, true).unwrap();
         assert!(sent.update(&payload(&op, &engine)));
         assert_eq!(sent.seq, 2);
-        // A stage window opened again is sent the same once more.
-        sent.json.clear();
-        assert!(sent.update(&payload(&op, &engine)));
         let push = Push::new(sent.seq, payload(&op, &engine));
         let wire = serde_json::to_value(push).unwrap();
-        assert_eq!(wire["seq"], 3);
+        assert_eq!(wire["seq"], 2);
         assert_eq!(wire["covered"], true, "beside the number");
     }
 
