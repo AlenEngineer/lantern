@@ -12,12 +12,22 @@ name: Areas
 # pull_request_target: GitHub blocks that event in public repositories unless
 # an Actions policy allows it (gh.io/securely-using-pull_request_target).
 # So it never checks out or runs the PR's code. The checkout is the default
-# branch, the PR is found by its head commit among the open PRs, and its
-# changed paths come from the API, as text that areas.sh only compares.
+# branch (or the one a maintainer starts it on by hand), the PR is found by its
+# head commit among the open PRs, and its changed paths come from the API, as
+# text that areas.sh only compares.
+#
+# CI doesn't start on a PR with a merge conflict, and a run can be missed. So
+# four times a day, and by hand (gh workflow run areas.yml), it also labels the
+# open PRs that have no area: label and never had one taken off: on any other
+# it could put back a label someone took off by hand.
 on:
   workflow_run:
+    # ci.yml's name; its repo checks job fails when the two differ.
     workflows: [CI]
     types: [requested]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -30,22 +40,33 @@ concurrency:
 jobs:
   label:
     name: area labels
-    if: github.event.workflow_run.event == 'pull_request'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: label the PR with its areas
+      - name: label each PR with its areas
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           # workflow_run lists no PR for a fork's run, so find it by its head.
+          # The other events have no head: they take the PRs with no area.
           prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open" --paginate \
-            --jq '.[] | select(.head.sha == env.HEAD_SHA) | .number')
-          [[ -n $prs ]] || echo "no open PR has head $HEAD_SHA"
+            --jq '.[] | select(if env.HEAD_SHA != "" then .head.sha == env.HEAD_SHA
+              else any(.labels[].name; startswith("area:")) | not end) | .number')
+          [[ -n $prs ]] || echo "no open PR to label"
           for pr in $prs; do
+            if [[ -z $HEAD_SHA ]]; then
+              # --jq runs once per page, so list the matches, not one true or false.
+              removed=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/events" --paginate \
+                --jq '.[] | select(.event == "unlabeled" and (.label.name | startswith("area:"))) | .label.name')
+              if [[ -n $removed ]]; then
+                echo "#$pr skipped: an area label was taken off"
+                continue
+              fi
+            fi
             # A renamed file counts at its old path too.
             gh api "repos/$GITHUB_REPOSITORY/pulls/$pr/files" --paginate \
               --jq '.[] | .filename, (.previous_filename // empty)' >"$RUNNER_TEMP/paths"

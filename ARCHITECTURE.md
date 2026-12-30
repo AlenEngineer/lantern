@@ -644,6 +644,17 @@ anyone with the address can drive the stage. Control stays with one operator.
 - Sources are **synchronous** on purpose (see decisions below). A source that
   needs HTTP can use a blocking client. It already runs on its own thread.
 
+## Workflows (`.github/workflows`)
+
+- Of `ci.yml`'s jobs only `check` gates a merge, and it needs every other one
+  **(check)**: `scripts/test-release.sh`. Each of its jobs is named for all it
+  runs.
+- A workflow name that a `workflow_run` starts on is checked in CI, so a rename
+  fails there and doesn't quietly stop the work: `areas.yml` starts on
+  `ci.yml`'s name **(check)**: a step of the repo checks job. Work that
+  borrows another workflow's trigger also has a sweep for the runs that
+  trigger misses.
+
 ## Design decisions
 
 These are short ADRs. Add new ones at the end.

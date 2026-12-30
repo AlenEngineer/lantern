@@ -123,9 +123,11 @@ jobs:
   # releases (release.yml). Any other PR passes. check-labels.sh fails when
   # the issue forms' dropdowns drift from scripts/labels.sh, or a tracked file
   # is in no area and not on its unmapped list. antigravity-agents.sh fails
-  # when .agents/agents/ no longer copies .claude/agents/.
-  release-check:
-    name: release check
+  # when .agents/agents/ no longer copies .claude/agents/. And areas.yml, which
+  # GitHub starts by this workflow's name, must name it as it is: a name no
+  # workflow has starts nothing and says nothing.
+  repo-checks:
+    name: repo checks
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -136,6 +138,13 @@ jobs:
       - run: scripts/check-labels.sh
       - run: scripts/antigravity-agents.sh --check
       - run: shellcheck scripts/*.sh
+      - name: areas.yml starts on this workflow's name
+        run: |
+          name=$(sed -n 's/^name: //p' .github/workflows/ci.yml)
+          if ! grep -qxF "    workflows: [$name]" .github/workflows/areas.yml; then
+            echo "::error file=.github/workflows/areas.yml::workflow_run needs the line 'workflows: [$name]', ci.yml's name, or PRs get no area labels"
+            exit 1
+          fi
 
   # Lantern's own code calls the session bus, hyprctl and a shell only through
   # desktop.rs. Its libraries open the bus and the display themselves, so
@@ -158,7 +167,7 @@ jobs:
   check:
     name: check
     if: always()
-    needs: [ui, linux, windows, engine, binary, msrv, release-check, isolation]
+    needs: [ui, linux, windows, engine, binary, msrv, repo-checks, isolation]
     runs-on: ubuntu-latest
     steps:
       - env:

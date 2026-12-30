@@ -51,8 +51,9 @@ a directory: two areas' paths can overlap, and a change can fall in two.
   takes the one it is about. `git diff --name-only origin/main... | scripts/areas.sh` names
   the areas its paths fall in.
 - Each PR gets the `area:` labels of the paths it touches, from the same list, by
-  `.github/workflows/areas.yml`. It only adds; a wrong one is taken off by hand. No check
-  fails on an area or a scope.
+  `.github/workflows/areas.yml`, when CI starts, or within hours if CI can't (a merge
+  conflict). It only adds; a wrong one is taken off by hand. No check fails on an area or a
+  scope.
 - A new file or directory, or a moved one, goes into an area's paths in the same PR, or onto
   the unmapped list in `scripts/labels.sh` with the reason it is in no area:
   `scripts/check-labels.sh` fails on a tracked file that is in neither, and on a path that
@@ -348,8 +349,8 @@ then Added, Changed, Fixed, with anything breaking in bold.
    `scripts/release.sh X.Y.Z --urgent "<reason>"`). It checks for the root fix, sets the
    version, moves the changelog's *Unreleased* entries under `## [X.Y.Z] - date`, and commits.
 3. Open a PR from it with `gh pr create --fill`, so its description, which becomes the
-   merged commit's message, keeps the roots or the reason. CI's *release check* makes sure
-   the version goes up and has its changelog section.
+   merged commit's message, keeps the roots or the reason. CI's *repo checks* job makes
+   sure the version goes up and has its changelog section.
 4. Merge it. On `main`, `release.yml` sees the new version, runs CI, tags
    `vX.Y.Z` and publishes a GitHub release with a Linux and a Windows
    build and that version's changelog notes.
