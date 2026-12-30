@@ -58,7 +58,10 @@ say so.
   --body-file <file>`), and comment with the links its chain gained.
 - **A closed root that names the cause:** no new root. Tick its stale boxes, then reopen it or
   park the findings, as CONTRIBUTING.md ("Findings and root causes", step 2) says; a parked
-  finding's comment names the closed root.
+  finding's comment names the closed root. A reopened one is ranked again:
+
+      gh issue reopen R && gh issue edit R --remove-label scheduled
+
 - **A new root:** filed when it meets the bar in CONTRIBUTING.md ("Findings and root causes",
   step 2), or for a `cause:process` root found from how the work went. One issue each, with the
   root form's sections (the chain, the fix at the root, a first step, and the findings it
@@ -86,6 +89,6 @@ say so.
   (`needs-5whys` or `candidate-root`) removed.
 - **A finding whose chain ran out of evidence:** left open with `needs-5whys`, and a comment
   saying what is missing.
-- **The ranking:** the new roots go into `docs/ROADMAP.md`'s "Root causes", ranked as
+- **The ranking:** the new and reopened roots go into `docs/ROADMAP.md`'s "Root causes", ranked as
   CONTRIBUTING.md, "Findings and root causes", step 3 says, in a docs PR, and are labelled
   `scheduled` once it merges.

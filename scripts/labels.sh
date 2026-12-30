@@ -13,7 +13,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-list=$(cat <<'LABELS'
+existing=$(gh label list --limit 1000 --json name --jq '.[].name')
+has() { grep -qxF -- "$1" <<<"$existing"; }
+
+# Each line: name|colour|description|the old name it is renamed from|paths.
+# Only area: lines have paths (scripts/areas.sh reads them).
+while IFS='|' read -r name color description old _paths; do
+    [[ -z $name || $name == '#'* ]] && continue
+    if [[ -n $old ]] && has "$old" && ! has "$name"; then
+        gh label edit "$old" --name "$name" --color "$color" --description "$description"
+        echo "renamed $old to $name"
+        continue
+    fi
+    if [[ -n $old ]] && has "$old"; then
+        echo "both $old and $name exist: move $old's issues to $name by hand" >&2
+    fi
+    gh label create "$name" --color "$color" --description "$description" --force
+done <<'LABELS'
 # The type: one per issue.
 type:bug|d73a4a|Doesn't do what the guide or the code says|bug
 type:feature|a2eeef|Something new Lantern should do|enhancement
@@ -104,27 +120,3 @@ help wanted|008672|Extra attention is needed
 invalid|e4e669|This doesn't seem right
 question|d876e3|Further information is requested
 LABELS
-)
-
-if grep -q '{{' <<<"$list"; then
-    echo "labels.sh still has a {{...}} slot: fill it in first" >&2
-    exit 2
-fi
-
-existing=$(gh label list --limit 1000 --json name --jq '.[].name')
-has() { grep -qxF -- "$1" <<<"$existing"; }
-
-# Each line: name|colour|description|the old name it is renamed from|paths.
-# Only area: lines have paths (scripts/areas.sh reads them).
-while IFS='|' read -r name color description old _paths; do
-    [[ -z $name || $name == '#'* ]] && continue
-    if [[ -n $old ]] && has "$old" && ! has "$name"; then
-        gh label edit "$old" --name "$name" --color "$color" --description "$description"
-        echo "renamed $old to $name"
-        continue
-    fi
-    if [[ -n $old ]] && has "$old"; then
-        echo "both $old and $name exist: move $old's issues to $name by hand" >&2
-    fi
-    gh label create "$name" --color "$color" --description "$description" --force
-done <<<"$list"

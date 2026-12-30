@@ -185,7 +185,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    clone with a `merge=union` driver for `CHANGELOG.md` merges cleanly where GitHub still
    reports a conflict, so after another PR merges, check this one's mergeability on GitHub.
 7. **Merge** with a squash once CI is green, a round has no must-fix, and every finding of
-   every round has ended in the PR's finding ledger. It ends as `fixed` (a later round checked
+   every round has ended in the PR's finding ledger, one comment with a row per finding (the
+   `ship` skill has its form). It ends as `fixed` (a later round checked
    it), `shown wrong`, `owner's call` (with a link to their answer), `filed #N`, `decided` (a
    recorded decision settles it, linked), `contrived`, or `same as <ID>`. One that is missing
    or still `open` blocks it. No one else has to approve it. The owner can say "hold" on any
@@ -231,11 +232,13 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
      `candidate-root` findings) is filed when the cause repeats: **3 or more findings**,
      **2+ findings that include `sev:room` or `sev:operator`**, or **1 finding with
      `sev:room` and `reach:normal`**. The bar applies only to new roots built from finding
-     issues; a `cause:process` root, found from how the work went, is filed with none.
+     issues; a `cause:process` root, found from how the work went, is filed without meeting
+     it.
    - A cause that a **closed `type:root`** already names gets no new root: tick any stale
      boxes on the closed one, then reopen it if its new findings meet that bar by themselves.
      Otherwise each waits as `candidate-root`, and its comment names that closed root. Set by
-     the user on 2026-12-28: "go aheadwith the 4 of em" (cold-lava five-whys pass).
+     the user on 2026-12-28: "go aheadwith the 4 of em" (cold-lava five-whys pass). A reopened
+     root is ranked again like a new one (step 3), and loses `scheduled` until it is.
    - **Any other cause** below that bar moves from `needs-5whys` to `candidate-root` with a
      comment naming the candidate cause. It no longer counts toward the ten, and each later
      pass reads it again, so later findings with the same cause can lift it over the bar. Any
