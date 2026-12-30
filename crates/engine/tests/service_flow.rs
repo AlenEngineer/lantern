@@ -688,3 +688,25 @@ fn a_step_jumped_over_is_not_done() {
     engine.next();
     assert_eq!(places()[1], Place::Done, "gone back to and shown");
 }
+
+#[test]
+fn a_picture_left_on_is_still_its_steps_and_one_found_for_a_slot_is_not() {
+    let engine = Engine::new();
+    let mut plan = Plan::new("Sunday");
+    let portrait = plan.show(image("portrait"));
+    plan.get_mut(portrait).unwrap().label = "Psalm".into();
+    plan.push("Welcome", Action::Note);
+    plan.live("Requests", None);
+    engine.load_plan(plan);
+    let named = || {
+        let on = engine.stage().program.unwrap();
+        engine.step_of(&on).map(|step| step.label)
+    };
+    for current in ["Psalm", "Welcome", "Requests"] {
+        engine.next();
+        assert_eq!(engine.current_step().unwrap().label, current);
+        assert_eq!(named().as_deref(), Some("Psalm"), "at {current}");
+    }
+    engine.show_now(Arc::new(image("portrait")));
+    assert_eq!(named(), None, "the same picture, found for the slot");
+}

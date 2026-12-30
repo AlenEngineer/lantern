@@ -210,6 +210,8 @@ pub enum StepKind {
 pub enum Place {
     /// Behind it.
     Done,
+    /// Past it without having shown it: a jump went over it.
+    Skipped,
     /// At it.
     Current,
     /// Still to come.

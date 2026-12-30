@@ -5,8 +5,9 @@
 //! for anything that isn't a PDF), cached by the file's path, size and
 //! time. Thumbnails are YouTube's own, or a local file's, made when a webview first asks the
 //! loopback server for it (`/t/`): a small picture as it is, a big one or
-//! a video's frame scaled by `ffmpeg`, a PDF's first page (`pdftoppm`),
-//! a deck's own thumbnail or a document's first page once rendered.
+//! a video's frame scaled by `ffmpeg`, a page of a PDF (`pdftoppm`), a deck's
+//! own thumbnail, or a page of either once rendered. The page is the file's
+//! first, or the one opened out of it as a step of its own.
 
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -731,7 +732,7 @@ fn folder(cache: &Path, path: &Path) -> std::io::Result<PathBuf> {
 
 /// `path` with its size and time, hashed: what a cached rendering of it
 /// is kept under.
-fn file_key(path: &Path) -> std::io::Result<u64> {
+pub fn file_key(path: &Path) -> std::io::Result<u64> {
     let meta = std::fs::metadata(path)?;
     let mut key = DefaultHasher::new();
     (path, meta.len(), meta.modified().ok()).hash(&mut key);

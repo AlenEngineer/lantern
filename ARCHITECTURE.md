@@ -331,9 +331,10 @@ Showman is the model of the audience window. It doesn't draw anything.
   (`position`, `has_frame`, `uncounted`, `timed_frames`), and only this crate
   turns a frame. **(check)**, in part: Rust's visibility keeps the fields
   private and the turning here. That a reader asks `timed_frames` or
-  `has_frame`, rather than work it out from `count()`, is for review. The
-  phone's slide number is read through `position`; what comes up next isn't
-  on stage yet, so it is `Media::guess`'s.
+  `has_frame`, rather than work it out from `count()`, is for review. Every
+  screen writes the page as `Frames::label` does (`2 / 5`). What comes up
+  next isn't on stage yet, so a document is `Media::guess`'s until its pages
+  are rendered, then counted from them, or failed if they can't be.
 - **Playback**: timed media waits *paused* in the preview and plays as it
   goes on program. Only the stage can report `Ended`. From there, play
   replays from the start and a seek returns to paused.
@@ -405,6 +406,8 @@ the engine is the only way to change its stage.
   A plan loaded while something is on leaves that look until something
   else goes on. `look_with(step)` is the look the stage will have with that
   step on, which the preview monitor draws with.
+- `step_of(scene)` is the step what is on stage is shown for, still so
+  under a live slot or a note, which leave it on. The screens name it by it.
 - `place_of(step)` is the only answer to where the service is against a
   step: done, skipped (jumped over, never reached), current or ahead.
 - `report(id, report)` is how a stage window tells the engine what it
@@ -910,7 +913,9 @@ and the changelog.
 - **The play**, **the stage** and **Backstage**: Plan mode's three columns: the plan's steps, the
   picked step as the room will see it, and the library with the look.
 - **Queue**: what was lined up from a search in a show; it plays ahead of the plan's next step.
-- **TAKE**: the button that puts on program what the preview monitor shows.
+- **TAKE**: the button that puts on program what comes up: the app's `Up`, which every screen
+  is told as `stage.upNext`. The preview monitor is its picture, when it has one: a live slot
+  has none.
 - **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step with
   `goes_on` moves on when its time is up or what it plays has ended.
 - **Detour**: something shown off the plan. **Back to the plan** returns to where the plan was

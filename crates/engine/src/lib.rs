@@ -419,6 +419,27 @@ impl Engine {
         lock(&self.run).current().cloned()
     }
 
+    /// The step `scene`, on stage, is shown for: the current one, or, where
+    /// that left the stage as it was (a live slot, a note), the one it was
+    /// last put on for. `None` off the plan, and for what was found for a
+    /// live slot, which is no step's own.
+    pub fn step_of(&self, scene: &Scene) -> Option<Step> {
+        let run = lock(&self.run);
+        if Self::detours(&run, lock(&self.stage).state()) {
+            return None;
+        }
+        let shows = |step: &&Step| step.shows(&scene.resource);
+        let put_on = || {
+            let takes = run.show().takes();
+            let last = takes
+                .filter(|take| take.step.is_some() && take.resource.shows_same(&scene.resource))
+                .last()?;
+            run.plan().get(last.step?)
+        };
+        let current = run.current().filter(shows);
+        current.or_else(|| put_on().filter(shows)).cloned()
+    }
+
     /// Whether the show is off the plan: the stage shows something that
     /// isn't the current step, or, in a service, a way back to the plan is
     /// held ([`return_point`](Self::return_point)), even where what was

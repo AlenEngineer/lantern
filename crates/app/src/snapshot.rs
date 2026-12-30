@@ -135,9 +135,11 @@ pub fn problem(r: &Resource) -> Option<String> {
 }
 
 /// What `resource` is called wherever it is on or comes up: the name of the
-/// `step` it is shown for, which a rename changes, or its own title.
-pub fn title(step: Option<&Step>, resource: &Resource) -> String {
-    step.map_or(&resource.title, |step| &step.label).clone()
+/// `step` it is shown for, which a rename changes, or its own title. `None`
+/// with neither.
+pub fn title(step: Option<&Step>, resource: Option<&Resource>) -> Option<String> {
+    let own = resource.map(|resource| &resource.title);
+    step.map(|step| &step.label).or(own).cloned()
 }
 
 /// A scene as the webviews draw it, shown for `step`. `pages` gives a
@@ -167,7 +169,7 @@ pub fn scene(
     };
     ipc::Scene {
         id: scene_raw(scene.id),
-        title: title(step, resource),
+        title: title(step, Some(resource)).unwrap_or_default(),
         resource: resource_ref(resource),
         src,
         media: media_state(&scene.media),
@@ -304,12 +306,14 @@ pub fn pages_report(scene: &Scene, pages: &[PathBuf]) -> Option<MediaReport> {
 
 /// Something coming up that isn't in the engine's preview: the queue's
 /// front or the plan's next step, as it would come on, from its start, its
-/// pages counted once rendered, or failed where its page is gone. Its id is
-/// made from what it is, past any id the stage gives a scene.
+/// pages counted once rendered, or failed where its page is gone or its pages
+/// couldn't be rendered, as `failed` says. Its id is made from what it is,
+/// past any id the stage gives a scene.
 pub fn upcoming(
     resource: &Resource,
     step: Option<&Step>,
     queued: bool,
+    failed: Option<String>,
     pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
 ) -> Option<ipc::Scene> {
     let mut hasher = DefaultHasher::new();
@@ -323,7 +327,8 @@ pub fn upcoming(
         layout: Layout::One,
     };
     // The engine has no scene to report to until it comes on.
-    match pages(resource).and_then(|pages| pages_report(&scene, &pages)) {
+    let failed = failed.map(|reason| MediaReport::Failed { reason });
+    match failed.or_else(|| pages_report(&scene, &pages(resource)?)) {
         Some(MediaReport::Failed { reason }) => scene.media = Media::Failed { reason },
         Some(MediaReport::Frames(count)) => scene.media = Media::Frames(Frames::new(Some(count))),
         _ => {}
@@ -603,7 +608,8 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
                 ipc::StepKind::Blank => StepKind::Blank,
             },
             place: match step.place {
-                ipc::Place::Done | ipc::Place::Skipped => Place::Done,
+                ipc::Place::Done => Place::Done,
+                ipc::Place::Skipped => Place::Skipped,
                 ipc::Place::Current => Place::Current,
                 ipc::Place::Ahead => Place::Ahead,
             },
@@ -623,7 +629,7 @@ pub fn phone_live(scene: &Scene, step: Option<&Step>) -> lantern_remote::Live {
     let listed = resource_ref(&scene.resource);
     lantern_remote::Live {
         id: listed.id,
-        title: title(step, &scene.resource),
+        title: title(step, Some(&scene.resource)).unwrap_or_default(),
         facts: listed.facts,
         playing: scene.timed().map(|on| on.playback == Playback::Playing),
         slides: scene.position().and_then(Frames::label),
@@ -743,9 +749,9 @@ mod tests {
             let pages = vec![PathBuf::new(); pages];
             assert_eq!(pages_report(&scene, &pages), report, "{:?}", scene.resource);
         }
-        let next = upcoming(&file.page(8), None, false, &|_| Some(Vec::new())).unwrap();
+        let next = upcoming(&file.page(8), None, false, None, &|_| Some(Vec::new())).unwrap();
         assert_eq!(next.media, MediaState::Failed { reason: gone() }, "next");
-        let next = upcoming(&file, None, false, &|_| Some(vec![PathBuf::new(); 3])).unwrap();
+        let next = upcoming(&file, None, false, None, &|_| Some(vec![PathBuf::new(); 3])).unwrap();
         assert_eq!(next.page.as_deref(), Some("1 / 3"), "counted once rendered");
     }
 
@@ -759,7 +765,7 @@ mod tests {
             },
         );
         for (step, name) in [(Some(&step), "Psalm"), (None, "Title")] {
-            let next = upcoming(&shown, step, false, &|_| None).unwrap();
+            let next = upcoming(&shown, step, false, None, &|_| None).unwrap();
             assert_eq!(next.title, name);
             let engine = lantern_engine::Engine::new();
             engine.show_now(Arc::new(shown.clone()));
@@ -785,6 +791,7 @@ mod tests {
             ],
             steps: vec![ipc::Step {
                 title: "Song".into(),
+                place: ipc::Place::Skipped,
                 ..ipc::Step::default()
             }],
             ..PlanDto::default()
@@ -792,6 +799,8 @@ mod tests {
         let rows = phone_plan(&plan).steps;
         let labels: Vec<&str> = rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(labels, ["Empty", "Music", "Song", "Later", "Last"]);
+        let skipped = lantern_remote::Place::Skipped;
+        assert_eq!(rows[2].place, skipped, "jumped over, not done");
     }
 
     #[test]
