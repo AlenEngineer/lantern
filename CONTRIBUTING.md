@@ -223,7 +223,7 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
 
    | Signal | `due` | `overdue` |
    |---|---|---|
-   | Score: each finding's severity points times its reach weight (step 3), summed | 20 | 30 |
+   | Score: each finding's severity points times its reach weight (step 3; missing severity or reach defaults to 1), summed | 20 | 30 |
    | Findings in one `area:` | 4 | 6 |
    | Age of the oldest `sev:room` or `sev:operator` finding | 7 days | 14 days |
    | Findings in all, as a backstop | 20 | 30 |
@@ -251,8 +251,9 @@ aren't must-fixes are collected, and fixed at the cause several of them share.
      Otherwise each waits as `candidate-root`, and its comment names that closed root. Set by
      the user on 2026-12-28: "go aheadwith the 4 of em" (cold-lava five-whys pass). A reopened
      root is ranked again like a new one (step 3), and loses `scheduled` until it is.
-   - **Any other cause** below that bar moves from `needs-5whys` to `candidate-root` with a
-     comment naming the candidate cause. It no longer counts toward `five-whys-check.sh`'s due
+   - **Any other cause** below that bar — or a finding whose chain ran out of evidence — moves
+     from `needs-5whys` to `candidate-root` with a comment naming the candidate cause or what
+     evidence is missing. It no longer counts toward `five-whys-check.sh`'s due
      signals, and each later pass reads it again, so later findings with the same cause can
      lift it over the bar. Any change to the findings pipeline's state labels moves every open
      finding to the new labels in the same PR.

@@ -88,8 +88,9 @@ say so.
 - **A finding that doesn't hold on main:** `gh issue close N --reason "not planned" --comment
   "Doesn't hold on main at <sha>: <what was checked>."`, and the status label it held
   (`needs-5whys` or `candidate-root`) removed.
-- **A finding whose chain ran out of evidence:** left open with `needs-5whys`, and a comment
-  saying what is missing.
+- **A finding whose chain ran out of evidence:** parked as `candidate-root` (removing
+  `needs-5whys` so it does not keep `five-whys-check.sh` permanently due), with a comment
+  saying what evidence is missing; later passes re-read it.
 - **The ranking:** the new and reopened roots go into `docs/ROADMAP.md`'s "Root causes", ranked as
   CONTRIBUTING.md, "Findings and root causes", step 3 says, in a docs PR, and are labelled
   `scheduled` once it merges.
