@@ -1,6 +1,6 @@
 ---
 name: root-causes
-description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap. Use in the Lantern repo when scripts/five-whys-check.sh reports due or overdue, before a release, or for "five whys" or /root-causes here. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
+description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap - or, with --scope roots, a read-only audit of the open and closed roots themselves. Use in the Lantern repo when scripts/five-whys-check.sh reports due or overdue, before a release, or for "five whys", /root-causes or /root-causes --scope roots here. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
 ---
 
 # Root causes, for Lantern
@@ -15,6 +15,11 @@ first confirm it still holds on `main`, then ask why from what someone sees, ans
 the code, `git log -S`, blame and PR discussions, until a cause that, fixed, prevents the whole
 class; say how sure each answer is. This skill replaces the method's gathering of findings and
 its "Report and persist".
+
+**`--scope roots`** (audit or cluster the roots, not the findings): follow the global skill's
+"Scope: `roots`" section instead of the rest of this file. CONTRIBUTING.md, "Findings and root
+causes", step 3, says when it runs and how roots are scored, and `scripts/five-whys-check.sh
+--rank` computes the scores. What it changes on GitHub waits for the operator's yes, as below.
 
 ## In
 
@@ -66,7 +71,8 @@ say so.
 - **A new root:** filed when it meets the bar in CONTRIBUTING.md ("Findings and root causes",
   step 2), or for a `cause:process` root found from how the work went. One issue each, with the
   root form's sections (the chain, the fix at the root, a first step, and the findings it
-  explains as `- [ ] #N one line`):
+  explains as `- [ ] #N one line`, or, for one with no issue of its own,
+  `- [ ] one line (sev:<one>, reach:<one>)`):
 
       gh issue create --title "<the cause, in plain words>" --label type:root \
           --label cause:<one> --label area:<each> --body-file <file>
@@ -85,6 +91,10 @@ say so.
       gh issue close N --duplicate-of R --comment "Rooted in #R: <its link in the chain>."
       gh issue edit N --add-label rooted --remove-label needs-5whys --remove-label candidate-root
 
+  GitHub can tick the finding's box on R on that close. Read R's body again after it
+  (`gh issue view R --json body -q .body`), and untick any box it ticked whose fix isn't on
+  `main` (`gh issue edit R --body-file <file>`): a ticked box drops out of the root's score.
+
 - **A finding that doesn't hold on main:** `gh issue close N --reason "not planned" --comment
   "Doesn't hold on main at <sha>: <what was checked>."`, and the status label it held
   (`needs-5whys` or `candidate-root`) removed.
@@ -93,4 +103,5 @@ say so.
   saying what evidence is missing; later passes re-read it.
 - **The ranking:** the new and reopened roots go into `docs/ROADMAP.md`'s "Root causes", ranked as
   CONTRIBUTING.md, "Findings and root causes", step 3 says, in a docs PR, and are labelled
-  `scheduled` once it merges.
+  `scheduled` once it merges. `scripts/five-whys-check.sh --rank` prints the list; its header
+  says what it can't rank.

@@ -230,11 +230,15 @@ expect "a finding with reach:contrived is refused" 2 "$(filed area:show sev:room
 
 # five-whys-check.sh, in the same copy, on made-up open findings: its exit code,
 # its verdict and the signals behind it. The gh here answers only the script's
-# own query, and fails on any other call, as it does with no findings file.
+# own two queries, and fails on any other call, as it does with no findings file.
 mkdir -p "$dir/fake-whys"
 cat >"$dir/fake-whys/gh" <<'GH'
 #!/usr/bin/env bash
-[[ "$*" == "issue list --label needs-5whys --state open -L 500 --json number,labels,createdAt" ]] || exit 1
+case "$*" in
+"issue list --label needs-5whys --state open -L 500 --json number,labels,createdAt") ;;
+"issue list --state all -L 10000 --json number,title,body,state,labels") ;;
+*) exit 1 ;;
+esac
 cat "$(dirname "$0")/findings"
 GH
 chmod +x "$dir/fake-whys/gh"
@@ -267,6 +271,38 @@ overdue area|6 0 $none,area:show
 overdue oldest|1 14 sev:room,reach:contrived
 overdue count|30 0 $none
 CASES
+
+# --rank, on made-up issues, one per line: NUMBER|STATE|LABELS|BODY, titled "tN".
+# A ~ in a body ends a line, as GitHub does, with a CRLF.
+ranked() { # ARGS...: the list on one line, then the exit code
+    local status=0 out
+    out=$(cd "$lab" && PATH="$dir/fake-whys:$PATH" scripts/five-whys-check.sh "$@" 2>"$dir/unscored") || status=$?
+    echo "$(sed -n 's/^\([0-9]*\. .*\)/\1;/p' <<<"$out" | paste -sd' ' -) $status"
+}
+jq -Rn '[inputs | split("|") as [$n, $state, $labels, $body] |
+    {number: ($n | tonumber), title: "t\($n)", state: $state, body: ($body | gsub("~"; "\r\n")),
+     labels: ($labels | split(",") | map({name: .}))}]' >"$dir/fake-whys/findings" <<'ISSUES'
+1|CLOSED|sev:room,reach:normal|
+2|CLOSED|sev:room,reach:unusual|
+3|CLOSED|sev:operator,reach:normal|
+4|CLOSED|sev:dev,reach:normal|
+5|CLOSED|sev:dev,reach:unusual|
+6|OPEN|sev:room,reach:contrived|
+7|OPEN|sev:room|
+10|OPEN|type:root|- [ ] no labels, though it names #1~- [ ] #7 no reach
+11|OPEN|type:root|- [x] #1 fixed~- [ ] #6 contrived
+20|OPEN|type:root|- [ ] #4 a~- [ ] #5 b
+21|OPEN|type:root|- [ ] #4 a~- [ ] #5 b~- [ ] #6 contrived
+22|OPEN|type:root|- [ ] #5 a~- [ ] #5 b~- [ ] #5 c
+23|OPEN|type:root|- [ ] #2 a
+24|OPEN|type:root,scheduled|- [x] #1 fixed~- [ ] #3 a~- [ ] a leftover (sev:operator, reach:unusual)
+25|CLOSED|type:root|- [ ] #1 a
+ISSUES
+expect "rank: by score, then worst severity, then most findings, then oldest; unscored roots last" \
+    "1. #24: t24 (6); 2. #23: t23 (3); 3. #22: t22 (3); 4. #20: t20 (3); 5. #21: t21 (3); 6. #10: t10; 7. #11: t11; 0" \
+    "$(ranked --rank)"
+expect "rank: names the roots with boxes it can't score" "#10 (2)" "$(sed 's/.*not scored: //' "$dir/unscored")"
+expect "a mistyped --rank is refused" " 2" "$(ranked --rnk)"
 rm "$dir/fake-whys/findings"
 expect "five whys: GitHub out of reach is an error, not ok or due" 2 \
     "$(cd "$lab" && PATH="$dir/fake-whys:$PATH" scripts/five-whys-check.sh >/dev/null 2>&1; echo $?)"

@@ -275,8 +275,16 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    the higher score ranks first. A tie goes to the root with the most severe open finding, then to the one
    with more open findings, then to the older issue. Roots with no scored finding
    (usually `cause:process`, found from how the work went) rank after every scored root, the
-   one seen in more PRs first, then the older issue. Each release fixes at least one
+   one seen in more PRs first, then the older issue. `scripts/five-whys-check.sh --rank` prints
+   the roadmap's list from the open roots. Each release fixes at least one
    ([Releasing](#releasing)).
+
+   Before a minor or major release, or after a major rewrite or wave of root closures, run a
+   read-only roots audit (`root-causes --scope roots`) over all open and closed `type:root`
+   issues plus the roadmap against `main` to prune stale roots, correct ticks, spot closed+open
+   subsystem churn, and mark shared concrete levers with `Unblocks: #A, #B` (without adding a
+   meta-root issue tier). Set by the user on 2026-12-30: "yep this seems more thoughtfull,
+   please, go ahead and implement these changes".
 4. **A root's fix** is an ordinary PR. The PR that finishes it takes the root off the roadmap.
    It writes the rule that keeps the class away as one line in the design document the design
    review reads ([ARCHITECTURE.md](ARCHITECTURE.md), or [docs/DESIGN.md](docs/DESIGN.md) for

@@ -123,7 +123,8 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
 - **A must-fix's fix starts with a written list.** Before any code, post a PR comment headed
   `Fix for <finding>`: **Rule:** what must hold, in one sentence. **Paths:** every place that
   reaches it, with file:line (all writers of the state, all callers of the decision, found
-  with `rg`, not only the case the review showed). **Decisions:** any recorded decision the
+  with `rg`, not only the case the review showed), and an answer for every path the finding
+  itself named: fixed, or not affected and why. **Decisions:** any recorded decision the
   fix touches (an owner's is never reversed by a fix). **Tests:** the test per path, failing first.
   **Scope:** regressions your fix introduces are in scope. The fixer's brief is that comment.
 - **The next round checks the list.** Each lens re-checks its own earlier findings
@@ -136,6 +137,8 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
   (`gh pr view N --comments`, headed `Fix for`); if one names the same operation, this comment
   is the reshape's spec: the premise check's answer, the one function, and its callers moved to
   it.
+- **A leftover filed for an open `type:root` issue** goes on that root's checklist with its
+  `sev:` and `reach:` labels (`gh issue edit R --body-file <file>`), never only in a comment.
 - **Re-running reviews.** When a round has a must-fix, once all are dealt with, follow
   `CONTRIBUTING.md`'s Rounds rule: push, wait for CI, and run all reviews again on the
   current head, each as a new agent.
@@ -151,6 +154,12 @@ earlier rounds against the final head (closing any that later commits fixed with
 "not planned"`, removing the status label it held, with the commit and what was checked, and
 updating moved line references), check Verification and Decided, and fill in the Reviews
 footer.
+
+If the PR closes a `type:root` issue, first read that root (`gh issue view R --json
+body,comments`) and list its unticked boxes, the leftovers only a comment mentions, and any
+"before closing" check in its body. Every one is done or moved to another issue
+(`CONTRIBUTING.md`, "Findings and root causes", step 4), or the PR must not close the root:
+take the closing keyword out of its description.
 
 When `CONTRIBUTING.md`'s merge step is met, merge with a squash and delete the branch, with the
 PR's description as the commit body unchanged:
