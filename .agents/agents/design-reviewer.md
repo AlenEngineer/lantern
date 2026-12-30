@@ -59,11 +59,12 @@ how it is built. You did not write it and have no stake in it.
 ## Report
 
 Sorted as CONTRIBUTING's step 6 says, and in a later round only what it says a later round
-reviews:
+reviews. Each finding, must-fix or not, has an ID: the round, `D` and a number (`R1-D1`). An
+earlier round's finding keeps the ID it had.
 
-1. **Verdict:** meets the standard / meets it once its must-fixes are dealt with / doesn't.
-   Report an earlier must-fix again only when its failure still shows, or the showing that it
-   was wrong doesn't hold.
+1. **Verdict**, with the round and the SHA of the commit you reviewed: meets the standard /
+   meets it once its must-fixes are dealt with / doesn't. Report an earlier must-fix again only
+   when its failure still shows, or the showing that it was wrong doesn't hold.
 2. **Must-fix**, each with file and line, the question it fails, the rule it breaks and every
    path that reaches it, and the smallest change that meets the standard on all of them.
 3. **Everything else**, one line each with its place in the code, whether it is about the
@@ -72,6 +73,7 @@ reviews:
    ("Every other finding") says. Leave out what an open issue already holds, and name that
    issue instead.
 4. What you read, and what you didn't.
+5. **Unproven:** what you couldn't prove from the code, one line each with why, or "none".
 
 Every finding names its place: a file and line, or the sentence of the PR's title or
 description it is about. A finding without one is an opinion: leave it out.

@@ -2,8 +2,11 @@
 # Tests scripts/release-check.sh, scripts/release.sh's one root fix per
 # release (scripts/release-root-check.sh), scripts/check-changelog.sh and
 # scripts/antigravity-agents.sh on small made-up changelogs, changes and
-# agents, and that ci.yml's check job waits for every other job. Needs jq.
-# Without the network, unless uv has to fetch PyYAML. CI runs it.
+# agents, scripts/check-labels.sh's status-label guards and
+# scripts/file-finding.sh on a copy of the repo, and that ci.yml's check job
+# waits for every other job. Needs jq, and bash 4.4 or later for the
+# status-label guards, skipped on an older one. Without the network, unless uv
+# has to fetch PyYAML. CI runs it.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
@@ -153,6 +156,59 @@ expect "--check passes on what a write left" "0 a.md" "$(agents --check)"
 echo 'no frontmatter' >"$ag/.claude/agents/a.md"
 expect "an agent that can't be read fails" "1 a.md" "$(agents)"
 expect "and its copy stays as it was" "name: a" "$(sed -n 2p "$ag/.agents/agents/a.md")"
+
+# check-labels.sh reads the whole repo, so it runs on a copy, where docs/new.md
+# holds the lines under test: its exit code, and the lines of docs/new.md that
+# it names.
+lab=$dir/lab
+mkdir -p "$lab"
+(cd "$repo" && git ls-files -z | xargs -0 tar -cf -) | tar -xf - -C "$lab"
+git -C "$lab" init -q
+touch "$lab/docs/new.md"
+git -C "$lab" add -A
+guards() { # LINES...
+    local status=0 out
+    printf '%s\n' "$@" >"$lab/docs/new.md"
+    out=$("$lab/scripts/check-labels.sh" 2>&1) || status=$?
+    { echo "$status"; sed -n 's/^docs\/new\.md:\([0-9]*\):.*/\1/p' <<<"$out"; } | paste -sd' ' -
+}
+if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404)); then
+    expect "a status label's plain word in prose passes" 0 "$(guards 'The talk is scheduled, its label: rooted.')"
+    expect "a hyphenated status label named in a doc fails" "1 1" "$(guards 'It waits as needs-5whys.')"
+    expect "a plain status label in a flag or a query fails" "1 1 2 3 4 5 6 7" "$(guards \
+        'gh issue list --label rooted' 'gh issue list --label=type:root,scheduled' \
+        'gh issue edit 1 --add-label rooted' 'gh issue edit 1 --remove-label "scheduled"' \
+        'gh issue list -l rooted' 'gh issue list --search label:"scheduled"' \
+        'gh issue list --search "-label:\"scheduled\""')"
+else
+    echo "skip the status-label guards: check-labels.sh needs bash 4.4 or later"
+fi
+
+# file-finding.sh, in the same copy: what it asks gh for, and its exit code.
+# The gh here prints the arguments of an issue create, and fails on any other.
+mkdir -p "$dir/fake-create"
+cat >"$dir/fake-create/gh" <<'GH'
+#!/usr/bin/env bash
+[[ "$1 $2" == "issue create" ]] || exit 1
+printf '<%s>' "$@"
+GH
+chmod +x "$dir/fake-create/gh"
+# shellcheck disable=SC2016 # nothing may expand the title
+printf '%s\n' 'A `go` press costs $$5' >"$lab/title"
+echo "Seen on #1." >"$lab/body"
+filed() { # LABELS...
+    local status=0
+    (cd "$lab" && PATH="$dir/fake-create:$PATH" scripts/file-finding.sh title body "$@" 2>/dev/null) || status=$?
+    echo "$status"
+}
+# shellcheck disable=SC2016
+expect "a finding is filed with its title as written and every label" \
+    "<issue><create><--title><A \`go\` press costs \$\$5><--body-file><$(realpath "$lab/body")><--label><type:finding><--label><needs-5whys><--label><area:show><--label><sev:room><--label><reach:normal>0" \
+    "$(filed area:show sev:room reach:normal)"
+for label in candidate-root rooted scheduled type:root wontfix area:nope; do
+    expect "a finding with $label is refused" 2 "$(filed area:show sev:room reach:normal "$label")"
+done
+expect "a finding with reach:contrived is refused" 2 "$(filed area:show sev:room reach:contrived)"
 
 # A CI job blocks a merge only when ci.yml's check job needs it (#539).
 if python3 -c 'import yaml' 2>/dev/null; then
