@@ -43,7 +43,7 @@ pub use lantern_orchestrator::{
 pub use lantern_orchestrator::{
     Answer, BadLine, EventKind, Format, LineError, Origin as TakenFrom, PlanRef, Position,
     ReadReport, Refused, SHOW_FORMAT_VERSION, Show, ShowError, ShowEvent, ShowId, ShowStore, Spot,
-    Take,
+    Take, Unfinished,
 };
 pub use lantern_resource::{
     Capabilities, FolderPath, Hit, Kind, Location, Query, Resource, ResourceId, Source,
@@ -555,20 +555,20 @@ impl Engine {
         Ok(id)
     }
 
-    /// The newest service that never ended, as a crash leaves it, kept
-    /// where services are ([`keep_shows`](Self::keep_shows)); what reading
-    /// it passed over, [`resume_show`](Self::resume_show) says. Refused
-    /// where their folder can't be read, and with [`ShowError::Newer`] or
-    /// [`ShowError::DamagedPlan`] where the newest that may not have ended
-    /// was kept by a newer version or ran a plan that is damaged: it can't
-    /// be picked up here, and no older one is offered in its place.
-    pub fn unfinished_show(&self) -> Result<Option<Show>, ShowError> {
-        let Some(store) = self.show_store() else {
-            return Ok(None);
-        };
-        let running = self.show_id();
-        let found = store.latest_unfinished()?.map(|(show, _)| show);
-        Ok(found.filter(|show| Some(show.id()) != running.as_ref()))
+    /// The service a crash cut short, as the store services are kept in
+    /// ([`keep_shows`](Self::keep_shows)) decides
+    /// ([`ShowStore::latest_unfinished`]), and the files it couldn't read;
+    /// what reading the service passed over,
+    /// [`resume_show`](Self::resume_show) says. None while a service runs,
+    /// or where none are kept.
+    pub fn unfinished_show(&self) -> Unfinished {
+        match self.show_store().filter(|_| self.show_id().is_none()) {
+            Some(store) => store.latest_unfinished(),
+            None => Unfinished {
+                show: Ok(None),
+                skipped: Vec::new(),
+            },
+        }
     }
 
     /// Whether a service of a plan someone made runs: not one with no

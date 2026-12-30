@@ -225,7 +225,7 @@ is closed or crashes in the middle of one, it comes back in that show with
 nothing on the projector until **Pick up**, which puts back what was on: the
 same slide or page, a video or song paused where it was (within a few
 seconds). The show's clock goes on from when it started. **End show** instead
-ends it for good.
+ends it for good. A show nothing was done in is not brought back.
 
 ### Bangs
 

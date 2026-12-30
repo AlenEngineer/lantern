@@ -913,8 +913,8 @@ impl AppState {
         engine.keep_shows(ShowStore::new(dirs.shows()));
         engine.set_default_look(loaded.config.stage.clone());
         let mut source_problems = sources::register_fixed(&engine);
-        let (operator, refused) = take_up(&engine, &dirs.plans());
-        source_problems.extend(refused);
+        let (operator, problems) = take_up(&engine, &dirs.plans());
+        source_problems.extend(problems);
         let colors = read_colors(&loaded.config);
         AppState {
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
@@ -2626,18 +2626,21 @@ fn open_into(engine: &Engine, path: &Path) -> Option<PlanFile> {
 }
 
 /// Takes up the service a crash cut short, with the plan it ran open for
-/// once it ends. With none, or one that can't be taken up, which is said,
-/// the plan changed last is opened.
-fn take_up(engine: &Engine, plans: &Path) -> (Operator, Option<String>) {
+/// once it ends. With none, or one that can't be taken up, the plan changed
+/// last is opened. Says what couldn't be taken up or read.
+fn take_up(engine: &Engine, plans: &Path) -> (Operator, Vec<String>) {
     let mut operator = Operator::default();
-    let resumed = engine
-        .unfinished_show()
-        .map_err(EngineError::from)
-        .and_then(|show| {
-            show.map(|show| Ok((engine.resume_show(show.id())?, show)))
-                .transpose()
-        });
-    let refused = match resumed {
+    let found = engine.unfinished_show();
+    let skipped = found.skipped.iter();
+    let mut problems: Vec<String> = skipped
+        .map(|why| format!("passed over, and may be the last service: {why}"))
+        .collect();
+    problems.iter().for_each(log);
+    let resumed = found.show.map_err(EngineError::from).and_then(|show| {
+        show.map(|show| Ok((engine.resume_show(show.id())?, show)))
+            .transpose()
+    });
+    match resumed {
         Ok(Some((report, show))) => {
             let id = show.id();
             for BadLine { line, why } in &report.bad {
@@ -2651,16 +2654,17 @@ fn take_up(engine: &Engine, plans: &Path) -> (Operator, Option<String>) {
                 .kept_into()
                 .or_else(|| show.plan_ref()?.path.as_deref());
             operator.plan_file = file.and_then(|file| open_into(engine, file));
-            return (operator, None);
+            return (operator, problems);
         }
-        Ok(None) => None,
-        Err(err) => Some(format!("the last service: {err}")),
-    };
-    if let Some(refused) = &refused {
-        log(refused);
+        Ok(None) => {}
+        Err(err) => {
+            let refused = format!("the last service: {err}");
+            log(&refused);
+            problems.push(refused);
+        }
     }
     operator.plan_file = newest_plan(plans).and_then(|file| open_into(engine, &file));
-    (operator, refused)
+    (operator, problems)
 }
 
 /// The plan file changed last, but not a template.
@@ -3181,7 +3185,7 @@ mod tests {
 
             let resumed = || {
                 let engine = on_shows();
-                let show = engine.unfinished_show().unwrap().unwrap();
+                let show = engine.unfinished_show().show.unwrap().unwrap();
                 assert!(engine.resume_show(show.id()).unwrap().is_clean());
                 engine
             };
@@ -3218,18 +3222,24 @@ mod tests {
         let engine = Engine::new();
         engine.keep_shows(ShowStore::new(&dir));
         let id = engine.start_show(None).unwrap();
+        engine.show_now(item(1));
         let file = engine.show_file().unwrap();
         let log = std::fs::read_to_string(&file).unwrap();
         let damaged = log.replacen("\"schema_version\":", "\"schema_version\":0,\"was\":", 1);
         std::fs::write(&file, damaged).unwrap();
+        let garbled = "99991231-235959-000";
+        std::fs::write(dir.join(format!("{garbled}.jsonl")), "garbage").unwrap();
         let plans = dir.join("plans");
         PlanFile::create(&Saving::default(), &plans, &Plan::new("Sunday")).unwrap();
 
         let engine = Engine::new();
         engine.keep_shows(ShowStore::new(&dir));
-        let (op, refused) = take_up(&engine, &plans);
+        let (op, problems) = take_up(&engine, &plans);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(refused.unwrap().contains(id.as_str()));
+        let [skipped, refused] = &problems[..] else {
+            panic!("{problems:?}");
+        };
+        assert!(skipped.contains(garbled) && refused.contains(id.as_str()));
         assert!(op.mode == Mode::Plan && engine.show_id().is_none());
         assert_eq!(op.plan_file.unwrap().path(), plans.join("sunday.json"));
         assert_eq!(engine.read_prepared(|plan| plan.title.clone()), "Sunday");

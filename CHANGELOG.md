@@ -134,6 +134,9 @@ Gone with the old app:
 
 ### Fixed
 
+- After a crash, Lantern no longer offers a show nothing was done in instead of
+  the real one cut short before it, and it says which show files it couldn't
+  read while looking.
 - A step that goes on by itself now takes what is queued instead of skipping
   it, and its sound ending during a detour no longer moves the plan on.
 - Undoing the first step of a plan opened over something already on stage puts

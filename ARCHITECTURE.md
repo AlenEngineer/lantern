@@ -285,18 +285,19 @@ and each event is kept as its line reads back. It holds a lock on
 `<id>.lock` beside the file, so two Lanterns never record one show. The id is
 the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
-being written; `latest_unfinished` finds the newest show without an `Ended`
-to recover after a crash, and stops at a show that may not have ended and
-that a newer version wrote (`ShowError::Newer`: its log, or a plan in it, the
-header's or an edit's, is in a newer `Format`) or whose header's plan is
-damaged (`ShowError::DamagedPlan`), so it never offers an older show in its
-place. Where only a plan can't be read, the refusal holds what is read
+being written; `latest_unfinished` finds the show to recover after a crash,
+the newest without an `Ended` that something was done in, and stops at a show
+that may be the one and that a newer version wrote (`ShowError::Newer`: its
+log, or a plan in it, the header's or an edit's, is in a newer `Format`) or
+whose header's plan is damaged (`ShowError::DamagedPlan`), so it never offers
+an older show in its place. Where only a plan can't be read, the refusal holds what is read
 without it, and the `ReadReport` of what isn't: an edit whose plan is newer
 is missing, and where the header's plan can't be read, so are the plan's
 path, every edit and every answer. `Ended` and the takes are still read, so
 one that ended is passed over; a log in a newer format may not have ended,
-for all this version can read. `resume` cuts a torn last line away before
-recording on. A last line that lost only its newline, the header included,
+for all this version can read. A file that can't be read as a show at all is
+passed over and returned in `Unfinished::skipped`. `resume` cuts a torn last
+line away before recording on. A last line that lost only its newline, the header included,
 is whole: it is read, and `resume` gives it its newline back.
 `answer` appends the operator's answer about the copy's changes to a show no
 recording holds.
@@ -306,6 +307,12 @@ with the show's id, a file that can't be opened included
 (`ShowError::Unreadable`). **(check)**, in part: a `ReadReport` returned
 can't be ignored by accident (`#[must_use]`, and CI denies warnings); one
 bound to `_`, or a second reader, is for review.
+
+`ShowStore::latest_unfinished` alone decides which show is offered after a
+crash, from what each log holds: no exit path tidies up for it, no caller
+chooses again, and what it couldn't read it returns. **(check)**, in part:
+`crates/orchestrator/src/show/tests.rs` pins the choice and what is returned;
+a caller that chooses again is for review.
 
 A session counts its plan's changes (`Session::revision`, and
 `Engine::plan_revision`), so a caller can tell the plan is as it was without
@@ -459,8 +466,8 @@ kept in memory only, so looking at things leaves no trace.
   nowhere, starts empty.
 - `end_show` records `Ended`.
 - `unfinished_show` and `resume_show` take up a service a crash cut short;
-  `unfinished_show` refuses where a service that may not have ended and can't
-  be picked up here comes first (`ShowError::Newer`, `ShowError::DamagedPlan`),
+  `unfinished_show` passes on what `ShowStore::latest_unfinished` decided,
+  its refusals and the files it couldn't read included,
   and `resume_show` returns what of the log couldn't be read.
   A timeline that was playing is recorded paused where the log last knew
   it to be (the time of its last event): the time down is no play. While

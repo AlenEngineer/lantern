@@ -928,7 +928,11 @@ fn an_older_versions_plan_in_a_log_reads_as_its_file_does() {
 #[test]
 fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
     let (plan, _) = plan();
-    let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
+    let start = |secs: u64| {
+        let mut show = Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
+        show.rec(secs, took("song", None, Origin::Search, 0));
+        show
+    };
     // A show started a minute after one cut short: by a version that
     // writes a newer log, or a newer plan in a log of this format, or by
     // this version and then picked up and edited by a newer one; or one
@@ -948,7 +952,7 @@ fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
             "a plan in the show log is in format 9999,",
         ),
         (
-            plan_in(9999, &edited, 1),
+            plan_in(9999, &edited, 2),
             "a plan in the show log is in format 9999,",
         ),
         (
@@ -965,15 +969,69 @@ fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
         drop(store.create(start(0)).unwrap());
         let id = ShowId::from_time(at(60));
         std::fs::write(store.path_of(&id), &newer).unwrap();
+        let garbled = ShowId::from_time(at(120));
+        std::fs::write(store.path_of(&garbled), b"garbage").unwrap();
 
         let says = format!("show {id}: {says}");
         let why = store.open(&id).unwrap_err().to_string();
         assert!(why.starts_with(&says), "{why}");
-        let why = store.latest_unfinished().unwrap_err().to_string();
+        let found = store.latest_unfinished();
+        let why = found.show.unwrap_err().to_string();
         assert!(
             why.starts_with(&says),
             "not the show cut short before it: {why}"
         );
+        assert!(names(&found.skipped, &garbled), "{:?}", found.skipped);
+    }
+}
+
+/// Whether `skipped` is the show `id` alone, as no show's log.
+fn names(skipped: &[ShowError], id: &ShowId) -> bool {
+    matches!(skipped, [ShowError::NotAShow { id: of, .. }] if of == id)
+}
+
+#[test]
+fn a_show_nothing_was_done_in_is_never_offered_in_place_of_a_real_one() {
+    let on_stage = Opening {
+        resource: Some(resource("song")),
+        ..Opening::default()
+    };
+    let black = Some(EventKind::Black { on: true });
+    let reached = || Some(EventKind::Reached { step: plan().1[1] });
+    let header = |bytes: &[u8]| bytes.iter().position(|b| *b == b'\n').unwrap() + 1;
+    // What the newest show opened on, what happened in it, whether a crash
+    // cut its first event off, and whether it is the one offered.
+    for (opening, event, torn, offered) in [
+        (Opening::default(), None, false, false),
+        (Opening::default(), black, false, false),
+        (Opening::default(), reached(), false, true),
+        (Opening::default(), reached(), true, true),
+        (on_stage, None, false, true),
+    ] {
+        let case = format!("{opening:?}, {event:?}, torn: {torn}");
+        let dir = tempfile::tempdir().unwrap();
+        let store = ShowStore::new(dir.path());
+        let (mut real, _) = show();
+        real.rec(1, took("song", None, Origin::Search, 0));
+        drop(store.create(real.clone()).unwrap());
+        let of = PlanRef::new(None, Plan::new(""));
+        let mut newest = Show::over(at(60), Some(of), opening).unwrap();
+        if let Some(kind) = event {
+            newest.rec(61, kind);
+        }
+        let mut log = newest.to_jsonl().unwrap();
+        if torn {
+            log.truncate(header(&log) + 5);
+        }
+        std::fs::write(store.path_of(newest.id()), &log).unwrap();
+        let found = store.latest_unfinished();
+        let expected = if offered { &newest } else { &real };
+        assert_eq!(found.show.unwrap().unwrap().id(), expected.id(), "{case}");
+        assert!(found.skipped.is_empty(), "{case}");
+        // With its plan damaged, it is refused only where it would be offered.
+        let damaged = plan_in(0, &String::from_utf8(log).unwrap(), 0);
+        std::fs::write(store.path_of(newest.id()), damaged).unwrap();
+        assert_eq!(store.latest_unfinished().show.is_err(), offered, "{case}");
     }
 }
 
@@ -981,11 +1039,12 @@ fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
 fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     let dir = tempfile::tempdir().unwrap();
     let store = ShowStore::new(dir.path().join("shows"));
-    assert!(store.latest_unfinished().unwrap().is_none());
+    assert!(store.latest_unfinished().show.unwrap().is_none());
 
     let (plan, _) = plan();
     let start = |secs: u64| Show::new(at(secs), Some(PlanRef::new(None, plan.clone()))).unwrap();
-    let crashed = start(0);
+    let mut crashed = start(0);
+    crashed.rec(1, took("song", None, Origin::Search, 0));
     store.create(crashed.clone()).unwrap();
     let mut ended = start(86_400);
     ended.record(at(90_000), EventKind::Ended).unwrap();
@@ -1006,7 +1065,7 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     assert_eq!(
         ids,
         [
-            broken,
+            broken.clone(),
             latest.id().clone(),
             ended.id().clone(),
             crashed.id().clone()
@@ -1029,9 +1088,9 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
         let log = String::from_utf8(show.to_jsonl().unwrap()).unwrap();
         std::fs::write(store.path_of(show.id()), plan_in(format, &log, line)).unwrap();
     }
-    let (found, report) = store.latest_unfinished().unwrap().unwrap();
-    assert_eq!(found.id(), crashed.id());
-    assert!(report.is_clean());
+    let found = store.latest_unfinished();
+    assert_eq!(found.show.unwrap().unwrap().id(), crashed.id());
+    assert!(names(&found.skipped, &broken), "{:?}", found.skipped);
 }
 
 #[test]

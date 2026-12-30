@@ -631,36 +631,69 @@ impl ShowStore {
         Ok(recording.show)
     }
 
-    /// The newest show that hasn't ended, as after a crash, with what
-    /// reading it passed over. A file that can't be read as a show is
-    /// passed over. It may be old, or still being recorded by another
-    /// Lantern ([`resume`](Self::resume) says so): whoever offers to go on
-    /// with it decides by when it started.
+    /// The show to go on with after a crash: the newest that hasn't ended
+    /// and holds something to go on with. The one place that decides it: a
+    /// caller offers what this finds, or nothing. How old it is doesn't
+    /// matter, and one another Lantern is still recording is found all the
+    /// same ([`resume`](Self::resume) says so), so no older show is taken
+    /// for it.
+    ///
+    /// A show nothing was done in is passed over: nothing was on stage as
+    /// it started, and nothing was put on, gone to or edited since. A file
+    /// that can't be read as a show is passed over too, and said in
+    /// [`Unfinished::skipped`].
     ///
     /// Refused with [`ShowError::Newer`] or [`ShowError::DamagedPlan`]
-    /// where the newest show that may not have ended is one a newer version
+    /// where the newest that may be the one is a show a newer version
     /// wrote, or one whose own plan is damaged, so no older show is offered
     /// in its place. Either is passed over where what was read of it has
-    /// ended; one in a newer log format may not have ended, as far as this
-    /// version can read.
-    pub fn latest_unfinished(&self) -> Result<Option<(Show, ReadReport)>, ShowError> {
-        for id in self.ids()? {
-            match self.open(&id) {
-                Ok((show, report)) if !show.is_ended() => return Ok(Some((show, report))),
-                Err(
-                    ShowError::Newer {
-                        read: Some(read), ..
+    /// ended or holds nothing; one in a newer log format may be the one, as
+    /// far as this version can read.
+    pub fn latest_unfinished(&self) -> Unfinished {
+        let mut skipped = Vec::new();
+        let show = self.ids().and_then(|ids| {
+            for id in ids {
+                match self.open(&id) {
+                    Ok((show, report)) if was_cut_short(&show, &report) => return Ok(Some(show)),
+                    Ok(_) => {}
+                    Err(
+                        ShowError::Newer {
+                            read: Some(read), ..
+                        }
+                        | ShowError::DamagedPlan { read, .. },
+                    ) if !was_cut_short(&read.0, &read.1) => {}
+                    Err(refused @ (ShowError::Newer { .. } | ShowError::DamagedPlan { .. })) => {
+                        return Err(refused);
                     }
-                    | ShowError::DamagedPlan { read, .. },
-                ) if read.0.is_ended() => {}
-                Err(refused @ (ShowError::Newer { .. } | ShowError::DamagedPlan { .. })) => {
-                    return Err(refused);
+                    Err(unreadable) => skipped.push(unreadable),
                 }
-                _ => {}
             }
-        }
-        Ok(None)
+            Ok(None)
+        });
+        Unfinished { show, skipped }
     }
+}
+
+/// What [`ShowStore::latest_unfinished`] found.
+#[derive(Debug)]
+#[must_use = "it says which shows couldn't be read"]
+pub struct Unfinished {
+    /// The show to go on with, if there is one, or why it can't be.
+    pub show: Result<Option<Show>, ShowError>,
+    /// Why each file passed over on the way to it, newest first, couldn't
+    /// be read as a show: any of them may be the one cut short.
+    pub skipped: Vec<ShowError>,
+}
+
+/// Whether `show` stopped partway with something to go on with. A line of
+/// its log that couldn't be read counts as something; the stage going
+/// black with nothing on it doesn't.
+fn was_cut_short(show: &Show, report: &ReadReport) -> bool {
+    let mut events = show.events().iter();
+    let holds_something = show.opening.resource.is_some()
+        || events.any(|event| !matches!(event.kind, EventKind::Black { .. }))
+        || !report.is_clean();
+    !show.is_ended() && holds_something
 }
 
 /// Flushes a folder's list of files to the disk, so a file just made in it
