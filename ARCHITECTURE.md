@@ -763,8 +763,10 @@ These are short ADRs. Add new ones at the end.
     run and a file's id, never its path, and only a file the app itself
     handed a window is served, so another program or web page can't ask for
     the rest of the disk. The asset protocol is left as the fallback for
-    when the server can't start. The phone remote is another server, on the
-    network, and serves no media.
+    when the server can't start. Only Rust makes these URLs: a page loads a
+    file from the one it was sent (a resource's `src` or `thumb`, a look's
+    `image`), never from one it builds out of an id or a path. The phone
+    remote is another server, on the network, and serves no media.
 15. **YouTube plays inside the stage webview.** YouTube's terms allow only
     its own player, and its IFrame Player API needs a web page. The stage is
     one, so the player sits in it, under the same fades, band, overlays and

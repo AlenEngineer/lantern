@@ -8,7 +8,7 @@
 <script lang="ts">
   import type { Scene } from '../lib/types';
   import { fader, follow, type Fader, type Player } from './playback';
-  import { asset, type Report } from './scene';
+  import type { Report } from './scene';
   import { loadYouTube, State, type YTPlayer } from './youtube';
 
   interface Props {
@@ -22,7 +22,7 @@
   }
   let { id, scene, audible, fadeMs, report, onready, monitor = false }: Props = $props();
 
-  const thumb = $derived(scene.resource.thumb ? asset(scene.resource.thumb) : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
+  const thumb = $derived(scene.resource.thumb || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`);
 
   const POSITION_EVERY_MS = 1000;
   let host = $state<HTMLDivElement>();

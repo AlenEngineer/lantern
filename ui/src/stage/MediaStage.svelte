@@ -9,7 +9,7 @@
 <script lang="ts">
   import type { Scene } from '../lib/types';
   import { fader, follow, play, type Fader, type Player } from './playback';
-  import { asset, type Report } from './scene';
+  import type { Report } from './scene';
 
   interface Props {
     scene: Scene;
@@ -32,7 +32,7 @@
   let lastPosition = 0;
 
   const still = $derived(monitor === 'preview');
-  const src = $derived(scene.src ? asset(scene.src) + (still ? '#t=1' : '') : undefined);
+  const src = $derived(scene.src ? scene.src + (still ? '#t=1' : '') : undefined);
   let thumbBroken = $state(false);
   $effect(() => {
     void scene.resource.thumb;

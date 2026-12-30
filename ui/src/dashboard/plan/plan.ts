@@ -50,7 +50,8 @@ export function dragsOurs(e: DragEvent): boolean {
   return !!e.dataTransfer?.types.includes(DRAG);
 }
 
-/** A local file's path, from its `source:/abs/path` id; null for anything else. */
+/** A local file's path, from its `source:/abs/path` id; null for anything else.
+ * Names the file to the backend: what a page loads is the resource's `src`. */
 export function resourcePath(r: Pick<ResourceRef, 'id'>): string | null {
   const rest = r.id.slice(r.id.indexOf(':') + 1);
   return rest.startsWith('/') || rest.startsWith('~') ? rest : null;
@@ -117,7 +118,7 @@ export interface StepDraft {
 
 /**
  * The scene `step` would put on stage, built here so the editing monitor
- * follows every keystroke. A file is drawn from its path; what only the
+ * follows every keystroke. A file is drawn from its `src`; what only the
  * backend can read (a Bible passage's words, a document's pages) is named,
  * not drawn.
  */
@@ -162,7 +163,6 @@ export function stepScene(step: Step, draft: StepDraft = {}): Scene {
     scene.media = { type: 'frames', frame, count: scene.frames.length };
     return scene;
   }
-  const path = resourcePath(base);
-  if (path && (base.kind === 'image' || base.kind === 'video')) scene.src = path;
+  if (base.kind === 'image' || base.kind === 'video') scene.src = base.src ?? null;
   return scene;
 }

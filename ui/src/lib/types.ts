@@ -206,7 +206,7 @@ export interface Frame {
 export interface Scene {
   id: number;
   resource: ResourceRef;
-  /** An asset-protocol URL the webview can load, for files and links. */
+  /** The URL the webview loads it from, for files and links. */
   src: string | null;
   media: MediaState;
   frames: Frame[];
@@ -223,7 +223,7 @@ export interface Scene {
 /** How the stage looks. Colours are `#rrggbb`. */
 export interface LookDto {
   background: string;
-  /** An asset-protocol URL. */
+  /** The image as a URL the webview loads. */
   image: string | null;
   text: string;
   font: string | null;
