@@ -913,9 +913,9 @@ and the changelog.
 - **The play**, **the stage** and **Backstage**: Plan mode's three columns: the plan's steps, the
   picked step as the room will see it, and the library with the look.
 - **Queue**: what was lined up from a search in a show; it plays ahead of the plan's next step.
-- **TAKE**: the button that puts on program what comes up: the app's `Up`, which every screen
-  is told as `stage.upNext`. The preview monitor is its picture, when it has one: a live slot
-  has none.
+- **TAKE**: the button that puts on program what comes up: the app's `Up`, which the dashboard
+  is told as `stage.upNext` and the phone as `next`. The preview monitor is its picture, when it
+  has one: a live slot has none.
 - **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step with
   `goes_on` moves on when its time is up or what it plays has ended.
 - **Detour**: something shown off the plan. **Back to the plan** returns to where the plan was
