@@ -162,7 +162,8 @@ Gone with the old app:
   plan file marked format 0 is reported as damaged, not as one from a newer
   version.
 - Plan's preview shows an image step's picture instead of black.
-- A video found with `!yt` sends YouTube its video id and shows its still on Show's monitors, and the monitors show its still. The
+- A video found with `!yt` sends YouTube its video id, and Show's monitors show
+  its still. The
   stage gave YouTube's player the video's whole link where it wants the id.
 - The projector never shows the mouse pointer.
 - Holding Space or PgDn no longer races through the plan, Esc closes a popover
