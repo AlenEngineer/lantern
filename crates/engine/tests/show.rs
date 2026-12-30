@@ -370,6 +370,19 @@ fn undoing_a_take_puts_back_what_was_on_and_says_what() {
 }
 
 #[test]
+fn undoing_to_a_page_out_of_its_file_says_its_title_alone() {
+    for kind in [Kind::Document, Kind::Presentation] {
+        let engine = Engine::new();
+        let file = resource("Colours", kind, Location::File("/colours".into()));
+        engine.show_now(Arc::new(file.page(1)));
+        engine.show_now(Arc::new(image("Wrong verse")));
+        // Its one frame is not its file's page 1: the title says which it is.
+        let label = engine.undo_take_label();
+        assert_eq!(label.as_deref(), Some("Colours · 2"));
+    }
+}
+
+#[test]
 fn undoing_a_take_of_a_video_holds_it_where_it_was() {
     let engine = Engine::new();
     let mut plan = Plan::new("Sunday");

@@ -791,6 +791,8 @@ pub(crate) fn describe(spot: &Spot, now: SystemTime) -> String {
         return format!("{title} at {}", clock(at));
     }
     let unit = match resource.kind {
+        // A page out of its file is one frame, and its title says which page.
+        _ if resource.page_of().is_some() => return title.clone(),
         Kind::Document => "page",
         Kind::Presentation | Kind::Text => "slide",
         _ => return title.clone(),
