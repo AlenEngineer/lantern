@@ -73,21 +73,13 @@ export function drawnSecond(second: ResourceRef): Second {
   return { text: title, reference: null };
 }
 
-/** The video id of a YouTube scene, from its `youtube:<id>` resource or its link. */
+/** How `media::src` (crates/app/src/media.rs) sends a YouTube video: its player's URL, whichever
+ * source found it. */
+const YOUTUBE_PLAYER = /^https:\/\/www\.youtube-nocookie\.com\/embed\/([\w-]+)/;
+
+/** The video id of a YouTube scene; null for any other. */
 export function youtubeId(scene: Scene): string | null {
-  const [source, key] = scene.resource.id.split(/:(.*)/s);
-  if (source === 'youtube' && key) return key;
-  if (!scene.src) return null;
-  try {
-    const url = new URL(scene.src);
-    const host = url.hostname.replace(/^(www|m|music)\./, '');
-    if (host === 'youtu.be') return url.pathname.slice(1) || null;
-    if (host !== 'youtube.com' && host !== 'youtube-nocookie.com') return null;
-    const path = url.pathname.match(/^\/(embed|shorts|live)\/([^/]+)/);
-    return path ? path[2] : url.searchParams.get('v');
-  } catch {
-    return null;
-  }
+  return scene.src?.match(YOUTUBE_PLAYER)?.[1] ?? null;
 }
 
 /** `m:ss`, or `h:mm:ss` past an hour. */

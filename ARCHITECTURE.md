@@ -588,7 +588,8 @@ it holds the policy the engine leaves out.
   `media::pages_of`, and fails, saying so, if its file no longer has it.
 - **YouTube** videos play in YouTube's own player inside the stage's page
   (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
-  chose it (`YoutubeMode`).
+  chose it (`YoutubeMode`). `media::src` names the video in the player's URL,
+  and the pages take its id only from there, never from the resource's id.
 - Lantern opens in **Plan**, on the plan file changed last. Show mode always
   runs a show, of a plan or of none, kept in `<data>/lantern/shows/`; going
   back to Plan ends it. Where a show never ended, Lantern opens in Show
