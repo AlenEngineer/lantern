@@ -28,8 +28,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 pub use protocol::{
-    Bang, Colors, Command, Found, Group, Hit, Live, Mode, Place, Plan, Slides, Snapshot, Step,
-    StepKind, Upcoming,
+    Bang, Colors, Command, Found, Group, Hit, Live, Mode, Place, Plan, Snapshot, Step, StepKind,
+    Upcoming,
 };
 
 /// The page's markup; its style and script are the two files beside it.

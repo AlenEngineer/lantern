@@ -27,7 +27,7 @@ use crate::ipc::{
     AppSnapshot, BannerOverlay, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch,
     LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem,
     QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
-    ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout,
+    ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout, UpNext,
 };
 use crate::plans::PlanFile;
 use crate::remote::Remote;
@@ -188,8 +188,8 @@ struct Operator {
 
 /// What the next Take puts on air, first found first: the step picked, the
 /// thing lined up in preview, the front of the queue, the plan's next step.
-/// The preview monitor shows the same, so it never says one thing while
-/// Take does another.
+/// Every screen names it by [`Up::up_next`], and the preview monitor is its
+/// picture when it has one, so none says one thing while Take does another.
 #[derive(Debug)]
 enum Up {
     Cued(StepId),
@@ -207,6 +207,32 @@ impl Up {
             Up::Step(step) => step_resource(step),
             Up::Cued(_) | Up::Lined | Up::Nothing => None,
         }
+    }
+
+    /// The step of `plan` that comes up, if it is one.
+    fn step<'a>(&'a self, plan: &'a Plan) -> Option<&'a Step> {
+        match self {
+            Up::Cued(id) => plan.get(*id),
+            Up::Step(step) => Some(step),
+            Up::Lined | Up::Queued(_) | Up::Nothing => None,
+        }
+    }
+
+    /// What there is to take, as every screen is told it: a step with
+    /// nothing to preview (a live slot, a blank one) as much as any other.
+    /// `None` when Take has nothing to put on.
+    fn up_next(&self, plan: &Plan, stage: &StageState) -> Option<UpNext> {
+        let step = self.step(plan);
+        let resource = match self {
+            Up::Lined => stage.preview.as_ref().map(|on| &*on.resource),
+            Up::Queued(resource) => Some(&**resource),
+            Up::Cued(_) | Up::Step(_) | Up::Nothing => None,
+        };
+        Some(UpNext {
+            title: snapshot::title(step, resource)?,
+            step_id: step.map(|step| step.id.get()),
+            queued: matches!(self, Up::Queued(_)),
+        })
     }
 }
 
@@ -871,6 +897,44 @@ impl Known {
     }
 }
 
+/// The documents whose pages are being rendered, and those they couldn't be
+/// for, each with its file as it was then ([`media::file_key`]).
+#[derive(Default)]
+struct Rendering {
+    busy: HashMap<PathBuf, Option<u64>>,
+    failed: HashMap<PathBuf, (Option<u64>, String)>,
+}
+
+impl Rendering {
+    /// Whether to render `path` now, which is then under way. One that
+    /// failed is tried again once its file changes, or for something put on
+    /// or lined up anew (`on`), but never over and over while it only comes
+    /// up next.
+    fn begin(&mut self, path: &Path, on: bool) -> bool {
+        if self.busy.contains_key(path) || !on && self.failure(path).is_some() {
+            return false;
+        }
+        self.failed.remove(path);
+        let key = media::file_key(path).ok();
+        self.busy.insert(path.to_path_buf(), key);
+        true
+    }
+
+    /// The rendering of `path` ended, and why it failed, if it did.
+    fn end(&mut self, path: &Path, failed: Option<String>) {
+        let key = self.busy.remove(path).flatten();
+        if let Some(reason) = failed {
+            self.failed.insert(path.to_path_buf(), (key, reason));
+        }
+    }
+
+    /// Why `path` couldn't be rendered as its file is now, if it couldn't.
+    fn failure(&self, path: &Path) -> Option<String> {
+        let (key, reason) = self.failed.get(path)?;
+        (*key == media::file_key(path).ok()).then(|| reason.clone())
+    }
+}
+
 /// Tauri's managed state. See the [module docs](self).
 pub struct AppState {
     pub engine: Engine,
@@ -888,7 +952,7 @@ pub struct AppState {
     /// Held while a file of the user's is written ([`Saving`]). Taken before
     /// any other lock.
     saving: Mutex<Saving>,
-    rendering: Mutex<HashSet<PathBuf>>,
+    rendering: Mutex<Rendering>,
     reindexing: Mutex<HashSet<SourceId>>,
     search_seq: AtomicU64,
     phone_seq: AtomicU64,
@@ -1067,23 +1131,15 @@ impl AppState {
             )
         };
         let pages = |r: &Resource| media::pages_of(&self.dirs.cache, r);
-        let current = engine.current_step();
-        let on_detour = engine.on_detour();
         let scene = |scene: &Scene| {
-            let of_step = current
-                .as_ref()
-                .filter(|step| !on_detour && step.shows(&scene.resource))
-                .map(|step| step.id);
             let queued = op.queued_scene == Some(scene.id);
-            snapshot::scene(scene, of_step, queued, &pages)
+            snapshot::scene(scene, engine.step_of(scene).as_ref(), queued, &pages)
         };
         let program = stage.program.as_ref().map(scene);
         let up = op.up(engine, stage);
-        let step = match &up {
-            Up::Cued(id) => Some(*id),
-            Up::Step(step) => Some(step.id),
-            Up::Lined | Up::Queued(_) | Up::Nothing => None,
-        };
+        let plan = engine.plan();
+        let step = up.step(&plan);
+        let up_next = up.up_next(&plan, stage);
         let (preview, previewed) = match &up {
             Up::Cued(_) | Up::Lined => (
                 stage
@@ -1095,7 +1151,9 @@ impl AppState {
             _ => (
                 up.upcoming().and_then(|resource| {
                     let queued = matches!(up, Up::Queued(_));
-                    snapshot::upcoming(resource, step, queued, &pages)
+                    let path = resource.location.as_path();
+                    let failed = path.and_then(|path| lock(&self.rendering).failure(path));
+                    snapshot::upcoming(resource, step, queued, failed, &pages)
                 }),
                 up.upcoming(),
             ),
@@ -1109,7 +1167,6 @@ impl AppState {
             lock(&self.companion_fades).ms(),
         );
 
-        let plan = engine.plan();
         let timing = engine.timing(&|_| None);
         let plan_id = op
             .plan_file
@@ -1121,7 +1178,7 @@ impl AppState {
         let plan_dto = snapshot::plan(
             &plan,
             plan_id,
-            current.as_ref().map(|s| s.id),
+            &|id| engine.place_of(id),
             &timing,
             &listed,
             &config.stage,
@@ -1156,13 +1213,19 @@ impl AppState {
             },
             planned: engine.runs_a_plan(),
             plan: Some(snapshot::phone_plan(&plan_dto)),
-            live: stage.program.as_ref().map(snapshot::phone_live),
-            next: engine.up_next().map(|step| lantern_remote::Upcoming {
-                detail: step.estimate.map(snapshot::clock).unwrap_or_default(),
-                title: step.label,
+            live: stage
+                .program
+                .as_ref()
+                .map(|on| snapshot::phone_live(on, engine.step_of(on).as_ref())),
+            next: up_next.as_ref().map(|next| lantern_remote::Upcoming {
+                title: next.title.clone(),
+                detail: step
+                    .and_then(|step| step.estimate)
+                    .map(snapshot::clock)
+                    .unwrap_or_default(),
             }),
             blackout: payload.covered,
-            off_plan: on_detour,
+            off_plan: engine.on_detour(),
             bangs: engine
                 .searcher()
                 .bangs()
@@ -1185,10 +1248,12 @@ impl AppState {
             stage: StageSnapshot {
                 program,
                 preview,
+                up_next,
                 covered: hidden,
                 cover: payload.covered,
                 muted: payload.muted,
                 look: payload.look.clone(),
+                preview_look: snapshot::look(&engine.look_with(step.map(|step| step.id))),
                 overlays: op.overlays.clone(),
             },
             timing: snapshot::timing_dto(&plan, &timing, engine.started()),
@@ -1215,7 +1280,7 @@ impl AppState {
     /// Renders the pages of a document on program, in preview or coming
     /// up, off the UI. Once they are, counts them for the engine, or says
     /// that a page opened out of its file is no longer in it. Returns
-    /// whether it reported either.
+    /// whether it reported either. What failed on stage stays failed.
     fn render_pages(&self, stage: &StageState, upcoming: Option<&Resource>) -> bool {
         let mut reported = false;
         let scenes = [&stage.program, &stage.preview].into_iter().flatten();
@@ -1223,6 +1288,9 @@ impl AppState {
             .map(|scene| (Some(scene), &*scene.resource))
             .chain(upcoming.map(|resource| (None, resource)));
         for (scene, resource) in found {
+            if scene.is_some_and(|scene| scene.position().is_none()) {
+                continue;
+            }
             let Some(path) = resource
                 .location
                 .as_path()
@@ -1238,20 +1306,23 @@ impl AppState {
                 }
                 continue;
             }
-            if !lock(&self.rendering).insert(path.to_path_buf()) {
+            if !lock(&self.rendering).begin(path, scene.is_some()) {
                 continue;
             }
             let (app, path, id) = (self.app.clone(), path.to_path_buf(), scene.map(|s| s.id));
             std::thread::spawn(move || {
                 let state = state(&app);
                 let rendered = media::render_pages(&state.dirs.cache, &path);
-                lock(&state.rendering).remove(&path);
-                if let Err(reason) = rendered {
+                let failed = rendered.err();
+                if let Some(reason) = &failed {
                     log(format!("pages: {reason}"));
                     if let Some(id) = id {
+                        let reason = reason.clone();
                         state.engine.report(id, MediaReport::Failed { reason });
                     }
                 }
+                // Last, so no refresh meanwhile starts it again.
+                lock(&state.rendering).end(&path, failed);
                 state.refresh();
             });
         }
@@ -2747,11 +2818,8 @@ mod tests {
 
     /// The step the preview shows, and Take goes to.
     fn coming(op: &Operator, engine: &Engine) -> Option<StepId> {
-        match op.up(engine, &engine.stage()) {
-            Up::Cued(id) => Some(id),
-            Up::Step(step) => Some(step.id),
-            _ => None,
-        }
+        let up = op.up(engine, &engine.stage());
+        up.step(&engine.plan()).map(|step| step.id)
     }
 
     #[test]
@@ -2777,6 +2845,67 @@ mod tests {
         );
         op.take(&engine).unwrap();
         assert_eq!(on_air(&engine).as_deref(), Some("Song 2"));
+    }
+
+    #[test]
+    fn a_step_with_nothing_to_preview_is_still_there_to_take() {
+        let (engine, mut op) = (Engine::new(), showing());
+        let mut plan = Plan::new("t");
+        let song = plan.show((*item(1)).clone());
+        plan.get_mut(song).unwrap().label = "Psalm".into();
+        let slot = plan.live("Requests", None);
+        let blank = plan.push("Prayer", Action::Blank);
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let up_next = |op: &Operator| {
+            let stage = engine.stage();
+            let up = op.up(&engine, &stage).up_next(&engine.plan(), &stage)?;
+            Some((up.title, up.step_id, up.queued))
+        };
+        let step = |title: &str, id: StepId| Some((title.to_string(), Some(id.get()), false));
+        assert_eq!(up_next(&op), step("Psalm", song), "by its new name");
+        op.queue.add(item(9));
+        assert_eq!(up_next(&op), Some(("Song 9".into(), None, true)));
+        engine.preview(item(8));
+        assert_eq!(up_next(&op), Some(("Song 8".into(), None, false)), "lined");
+        op.queue.take();
+        op.cue_step(&engine, slot).unwrap();
+        assert!(engine.stage().preview.is_none());
+        assert_eq!(up_next(&op), step("Requests", slot), "picked");
+        op.take(&engine).unwrap();
+        assert_eq!(engine.current_step().map(|step| step.id), Some(slot));
+        assert_eq!(up_next(&op), step("Prayer", blank), "the plan's next");
+        op.take(&engine).unwrap();
+        assert_eq!(up_next(&op), None, "the plan's end");
+    }
+
+    #[test]
+    fn a_document_that_cant_be_read_says_so_and_is_tried_once_until_it_changes() {
+        let name = format!("lantern-unreadable-{}.pdf", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        std::fs::write(&path, b"not a pdf").unwrap();
+        let next = made("Notes", Kind::Document, Location::File(path.clone()));
+        let page = |rendering: &Rendering| {
+            let failed = rendering.failure(&path);
+            let scene = snapshot::upcoming(&next, None, false, failed, &|_| None).unwrap();
+            scene.page
+        };
+        let mut rendering = Rendering::default();
+        assert!(rendering.begin(&path, false));
+        assert!(!rendering.begin(&path, true), "under way");
+        assert_eq!(page(&rendering).as_deref(), Some("1 / …"));
+        rendering.end(&path, Some("couldn't read it".into()));
+        assert_eq!(page(&rendering), None, "failed, not being counted");
+        assert!(!rendering.begin(&path, false), "still only coming up");
+        assert!(rendering.begin(&path, true), "put on: once more");
+        rendering.end(&path, Some("couldn't read it".into()));
+        std::fs::write(&path, b"a longer file").unwrap();
+        assert!(rendering.begin(&path, false), "it changed");
+        rendering.end(&path, Some("couldn't read it".into()));
+        std::fs::remove_file(&path).unwrap();
+        assert!(rendering.begin(&path, false), "it went");
+        rendering.end(&path, Some("it is missing".into()));
+        assert!(!rendering.begin(&path, false), "still gone");
     }
 
     #[test]

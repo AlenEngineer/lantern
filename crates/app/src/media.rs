@@ -5,8 +5,9 @@
 //! for anything that isn't a PDF), cached by the file's path, size and
 //! time. Thumbnails are YouTube's own, or a local file's, made when a webview first asks the
 //! loopback server for it (`/t/`): a small picture as it is, a big one or
-//! a video's frame scaled by `ffmpeg`, a PDF's first page (`pdftoppm`),
-//! a deck's own thumbnail or a document's first page once rendered.
+//! a video's frame scaled by `ffmpeg`, a page of a PDF (`pdftoppm`), a deck's
+//! own thumbnail, or a page of either once rendered. The page is the file's
+//! first, or the one opened out of it as a step of its own.
 
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -93,8 +94,8 @@ pub fn thumb_url(cache: &Path, resource: &Resource) -> Option<String> {
     match (&resource.kind, &resource.location) {
         (Kind::Video, _) if youtube_id(resource).is_some() => youtube_thumb(resource),
         (Kind::Image, Location::Url(url)) => given().or_else(|| Some(url.clone())),
-        (kind, Location::File(path)) => {
-            let thumb = Thumb::of(kind)?;
+        (_, Location::File(path)) => {
+            let thumb = Thumb::of(resource)?;
             THUMB_CACHE.get_or_init(|| cache.to_path_buf());
             match served_url(path, Some(thumb), "t") {
                 Some(url) => Some(url),
@@ -102,7 +103,7 @@ pub fn thumb_url(cache: &Path, resource: &Resource) -> Option<String> {
                 None => match thumb {
                     Thumb::Image => Some(asset_url(path)),
                     Thumb::Video => None,
-                    Thumb::Pages => cached_pages(cache, path)?
+                    Thumb::Pages(page) => shown_pages(cache, path, page)?
                         .first()
                         .map(|page| asset_url(page)),
                 },
@@ -117,16 +118,26 @@ pub fn thumb_url(cache: &Path, resource: &Resource) -> Option<String> {
 enum Thumb {
     Image,
     Video,
-    Pages,
+    /// The first of its pages, or the one opened out of it
+    /// ([`Resource::page_of`]).
+    Pages(Option<usize>),
 }
 
 impl Thumb {
-    fn of(kind: &Kind) -> Option<Thumb> {
-        match kind {
+    fn of(resource: &Resource) -> Option<Thumb> {
+        match resource.kind {
             Kind::Image => Some(Thumb::Image),
             Kind::Video => Some(Thumb::Video),
-            Kind::Document | Kind::Presentation => Some(Thumb::Pages),
+            Kind::Document | Kind::Presentation => Some(Thumb::Pages(resource.page_of())),
             _ => None,
+        }
+    }
+
+    /// The page opened out of its file that it is of, if it is of one.
+    fn page(self) -> Option<usize> {
+        match self {
+            Thumb::Pages(page) => page,
+            Thumb::Image | Thumb::Video => None,
         }
     }
 }
@@ -135,14 +146,12 @@ impl Thumb {
 /// [`thumb_url`].
 static THUMB_CACHE: OnceLock<PathBuf> = OnceLock::new();
 
-/// Where the thumbnail made of `path` is kept: a file that changes gets
-/// another.
-fn frame_path(cache: &Path, path: &Path) -> Option<PathBuf> {
-    Some(
-        cache
-            .join("thumbs")
-            .join(format!("{:016x}.jpg", file_key(path).ok()?)),
-    )
+/// Where the thumbnail made of `path`, or of the page `page` of it, is
+/// kept: a file that changes gets another.
+fn frame_path(cache: &Path, path: &Path, page: Option<usize>) -> Option<PathBuf> {
+    let page = page.map_or_else(String::new, |n| format!("-page{}", n + 1));
+    let name = format!("{:016x}{page}.jpg", file_key(path).ok()?);
+    Some(cache.join("thumbs").join(name))
 }
 
 /// The file to send as the thumbnail of `path`, making it the first time:
@@ -153,12 +162,12 @@ fn thumbnail(cache: &Path, path: &Path, thumb: Thumb) -> Option<PathBuf> {
     if thumb == Thumb::Image && std::fs::metadata(path).ok()?.len() <= SMALL_PICTURE {
         return Some(path.to_path_buf());
     }
-    if thumb == Thumb::Pages
-        && let Some(page) = cached_pages(cache, path).and_then(|pages| pages.into_iter().next())
+    if let Thumb::Pages(page) = thumb
+        && let Some(pages) = shown_pages(cache, path, page)
     {
-        return Some(page);
+        return pages.into_iter().next();
     }
-    let made = frame_path(cache, path)?;
+    let made = frame_path(cache, path, thumb.page())?;
     let original = (thumb == Thumb::Image).then(|| path.to_path_buf());
     if made.is_file() {
         return Some(made);
@@ -258,9 +267,10 @@ fn make_thumbnail(path: &Path, made: &Path, thumb: Thumb) -> Result<(), String> 
             None,
             &format!("scale='min({THUMB_WIDTH},iw)':-2"),
         ),
-        (Thumb::Pages, "pdf") => first_page(path, &part),
-        (Thumb::Pages, "pptx") => deck_thumbnail(path, &part),
-        (Thumb::Pages, _) => Err("its pages aren't rendered yet".into()),
+        (Thumb::Pages(page), "pdf") => pdf_page(path, page.unwrap_or(0), &part),
+        // It keeps a picture of its first slide only.
+        (Thumb::Pages(None | Some(0)), "pptx") => deck_thumbnail(path, &part),
+        (Thumb::Pages(_), _) => Err("its pages aren't rendered yet".into()),
     };
     #[allow(clippy::disallowed_methods, reason = "the cache's, not the user's")]
     let made = wrote.and_then(|()| std::fs::rename(&part, made).map_err(|err| err.to_string()));
@@ -294,12 +304,21 @@ fn ffmpeg_frame(path: &Path, out: &Path, at: Option<&str>, scale: &str) -> Resul
     }
 }
 
-/// The first page of the PDF `path` as a JPEG into `out`.
-fn first_page(path: &Path, out: &Path) -> Result<(), String> {
+/// Page `n`, from 0, of the PDF `path` as a JPEG into `out`.
+fn pdf_page(path: &Path, n: usize, out: &Path) -> Result<(), String> {
+    let page = (n + 1).to_string();
     // It adds ".jpg" to the name it is given.
     let prefix = out.with_extension("");
     let mut pdftoppm = Command::new("pdftoppm")
-        .args(["-jpeg", "-singlefile", "-f", "1", "-l", "1", "-scale-to"])
+        .args([
+            "-jpeg",
+            "-singlefile",
+            "-f",
+            &page,
+            "-l",
+            &page,
+            "-scale-to",
+        ])
         .arg(THUMB_WIDTH.to_string())
         .arg(path)
         .arg(&prefix)
@@ -389,10 +408,11 @@ static LOOPBACK: OnceLock<Option<Loopback>> = OnceLock::new();
 /// The files the loopback server may send, by the id in their URL, with
 /// what their thumbnail is made from when one was asked for. Only files a
 /// resource points to are ever put here, and a file keeps its id all run,
-/// so its URLs are the same wherever it is shown.
+/// so its URLs are the same wherever it is shown. A page opened out of a
+/// file has an id of its own, as its thumbnail does.
 struct Served {
     files: BTreeMap<u64, (PathBuf, Option<Thumb>)>,
-    ids: BTreeMap<PathBuf, u64>,
+    ids: BTreeMap<(PathBuf, Option<usize>), u64>,
 }
 
 static SERVED: Mutex<Served> = Mutex::new(Served {
@@ -439,17 +459,18 @@ fn player_url(id: &str) -> Option<String> {
 fn served_url(path: &Path, thumb: Option<Thumb>, route: &str) -> Option<String> {
     let server = LOOPBACK.get_or_init(start).as_ref()?;
     let mut served = lock(&SERVED);
-    let id = match served.ids.get(path) {
+    let of = (path.to_path_buf(), thumb.and_then(Thumb::page));
+    let id = match served.ids.get(&of) {
         Some(&id) => id,
         None => {
-            // From the path's hash, stepping past any taken by another.
+            // From its hash, stepping past any taken by another.
             let mut key = DefaultHasher::new();
-            path.hash(&mut key);
+            of.hash(&mut key);
             let mut id = key.finish();
             while served.files.contains_key(&id) {
                 id = id.wrapping_add(1);
             }
-            served.ids.insert(path.to_path_buf(), id);
+            served.ids.insert(of, id);
             served.files.insert(id, (path.to_path_buf(), None));
             id
         }
@@ -711,7 +732,7 @@ fn folder(cache: &Path, path: &Path) -> std::io::Result<PathBuf> {
 
 /// `path` with its size and time, hashed: what a cached rendering of it
 /// is kept under.
-fn file_key(path: &Path) -> std::io::Result<u64> {
+pub fn file_key(path: &Path) -> std::io::Result<u64> {
     let meta = std::fs::metadata(path)?;
     let mut key = DefaultHasher::new();
     (path, meta.len(), meta.modified().ok()).hash(&mut key);
@@ -728,8 +749,13 @@ pub fn cached_pages(cache: &Path, path: &Path) -> Option<Vec<PathBuf>> {
 /// opened out of its file, that page alone, and none if the file no longer
 /// has it. `None` until the file's are all rendered.
 pub fn pages_of(cache: &Path, resource: &Resource) -> Option<Vec<PathBuf>> {
-    let pages = cached_pages(cache, resource.location.as_path()?)?;
-    Some(match resource.page_of() {
+    shown_pages(cache, resource.location.as_path()?, resource.page_of())
+}
+
+/// [`pages_of`] the file `path`, or of its page `page` alone.
+fn shown_pages(cache: &Path, path: &Path, page: Option<usize>) -> Option<Vec<PathBuf>> {
+    let pages = cached_pages(cache, path)?;
+    Some(match page {
         Some(n) => pages.into_iter().skip(n).take(1).collect(),
         None => pages,
     })
@@ -923,8 +949,13 @@ mod tests {
             (&file.page(1), vec![two]),
             (&file.page(2), vec![]),
         ] {
+            let thumb = thumbnail(&cache, &path, Thumb::of(shows).unwrap());
+            assert_eq!(thumb.as_ref(), shown.first(), "{}", shows.title);
             assert_eq!(pages_of(&cache, shows), Some(shown), "{}", shows.title);
         }
+        let url = |shows: &Resource| thumb_url(&cache, shows).unwrap();
+        assert_ne!(url(&file), url(&file.page(1)), "a URL is kept all run");
+        assert_ne!(url(&file.page(0)), url(&file.page(1)));
         let _ = std::fs::remove_dir_all(&cache);
     }
 

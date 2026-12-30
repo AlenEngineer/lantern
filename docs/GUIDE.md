@@ -189,7 +189,8 @@ what is on, to click; then Cover, Overlays, undo and **TAKE**.
 - **TAKE** puts on what the preview shows: a step you clicked, else the front
   of the queue, else the plan's next step. A step that goes on by itself turns
   its slides first; then the front of the queue goes on, else the plan's next
-  step. A step you clicked waits for its TAKE.
+  step. A step you clicked waits for its TAKE. A live slot or a blank step has
+  no picture to preview: the button names it, and TAKE goes to it all the same.
 - **Next** (PgDn, →, Space or a clicker) turns what is on to its next slide
   first, and takes once there is none left.
 - A video or a sound starts as it goes on. Pause it or jump in it on the
@@ -212,7 +213,8 @@ what is on, to click; then Cover, Overlays, undo and **TAKE**.
   queue it, ▶ to play it now.
 
 Sections report and never stop you: a finished one folds to one line with how
-long it took and, in amber, how far over its budget it ran.
+long it took and, in amber, how far over its budget it ran. One with a step you
+jumped over stays open, that step undimmed, so you can still go back to it.
 
 **With no plan open**, Show lists your saved plans until something is shown.
 From then on, what you show builds up on the left as a plan of its own.

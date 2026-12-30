@@ -55,16 +55,10 @@
   let width = $state(0);
   const scale = $derived(width / STAGE_W);
 
-  const frame = $derived(scene?.media.type === 'frames' ? scene.media.frame : 0);
-  const count = $derived(
-    scene?.media.type === 'frames' ? (scene.media.count ?? scene.frames.length) : 0,
-  );
   const right = $derived.by(() => {
     const m = scene?.media;
-    if (!m) return '';
-    if (m.type === 'frames') return count > 1 ? `${frame + 1}/${count}` : '';
-    if (m.type === 'timed') return m.durationMs != null ? fmtMs(m.durationMs) : '';
-    return '';
+    if (m?.type === 'timed') return m.durationMs != null ? fmtMs(m.durationMs) : '';
+    return scene?.page ?? '';
   });
   /** The scene's picture is up. Starts over with each scene and `src`. */
   let loaded = $state(false);
@@ -86,7 +80,7 @@
     <div class="lab">
       <span class="k">{role.toUpperCase()}</span>
       {#if scene}
-        <span class="tt"><Icon name={resourceIcon(scene.resource)} size={13} />{scene.resource.title}</span>
+        <span class="tt"><Icon name={resourceIcon(scene.resource)} size={13} />{scene.title}</span>
         <span class="r num">{right}</span>
       {/if}
     </div>
@@ -122,7 +116,7 @@
     {#if unseen?.media.type === 'failed'}
       <div class="card fail"><Icon name="warn" size={22} /><span>{unseen.media.reason}</span></div>
     {:else if unseen}
-      <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.resource.title}</b></div>
+      <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.title}</b></div>
     {/if}
     {#if covered}
       <div class="cov"><span class="badge">COVERED</span></div>

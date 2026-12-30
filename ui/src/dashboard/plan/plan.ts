@@ -132,9 +132,11 @@ export function stepScene(step: Step, draft: StepDraft = {}): Scene {
   };
   const scene: Scene = {
     id: step.id,
+    title: step.title,
     resource: base,
     src: null,
     media: { type: 'frames', frame: 0, count: 1 },
+    page: null,
     frames: [],
     layout: { type: 'one' },
     fadeInMs: null,

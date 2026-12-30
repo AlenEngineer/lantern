@@ -107,6 +107,20 @@ pub enum Enter {
     LineUp,
 }
 
+/// Where the service is against a step ([`Engine::place_of`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Place {
+    /// Behind it: the step was reached, and the plan went on.
+    Done,
+    /// Past it without having reached it: a jump went over it.
+    Skipped,
+    /// At it.
+    Current,
+    /// Still to come.
+    #[default]
+    Ahead,
+}
+
 /// The engine. See the [crate docs](crate).
 pub struct Engine {
     searcher: Searcher,
@@ -388,10 +402,42 @@ impl Engine {
         self.follow(run.walker(), &mut lock(&self.stage), false);
     }
 
+    /// The look the stage will have once `step` is on, or with `None`,
+    /// something off the plan, which is shown at the step the service is at.
+    pub fn look_with(&self, step: Option<StepId>) -> Look {
+        let mut run = lock(&self.run);
+        let session = run.walker();
+        let at = step
+            .and_then(|id| session.plan().position(id))
+            .or(session.current_index());
+        look_at(session.plan(), at, &lock(&self.default_look).look)
+    }
+
     /// The step the service is at: where it is on the plan, or on a
     /// detour, the step the way back goes to.
     pub fn current_step(&self) -> Option<Step> {
         lock(&self.run).current().cloned()
+    }
+
+    /// The step `scene`, on stage, is shown for: the current one, or, where
+    /// that left the stage as it was (a live slot, a note), the one it was
+    /// last put on for. `None` off the plan, and for what was found for a
+    /// live slot, which is no step's own.
+    pub fn step_of(&self, scene: &Scene) -> Option<Step> {
+        let run = lock(&self.run);
+        if Self::detours(&run, lock(&self.stage).state()) {
+            return None;
+        }
+        let shows = |step: &&Step| step.shows(&scene.resource);
+        let put_on = || {
+            let takes = run.show().takes();
+            let last = takes
+                .filter(|take| take.step.is_some() && take.resource.shows_same(&scene.resource))
+                .last()?;
+            run.plan().get(last.step?)
+        };
+        let current = run.current().filter(shows);
+        current.or_else(|| put_on().filter(shows)).cloned()
     }
 
     /// Whether the show is off the plan: the stage shows something that
@@ -468,6 +514,21 @@ impl Engine {
     /// Whether the service has reached step `id` yet.
     pub fn reached(&self, id: StepId) -> bool {
         lock(&self.run).show().entered(id).is_some()
+    }
+
+    /// Where the service is against step `id`: the only answer to whether a
+    /// step is over, so one jumped over is never taken for one shown.
+    pub fn place_of(&self, id: StepId) -> Place {
+        let run = lock(&self.run);
+        let row = |id| run.plan().position(id);
+        match (row(id), run.at().and_then(row)) {
+            (Some(row), Some(at)) if row == at => Place::Current,
+            (Some(row), Some(at)) if row < at => match run.show().entered(id) {
+                Some(_) => Place::Done,
+                None => Place::Skipped,
+            },
+            _ => Place::Ahead,
+        }
     }
 
     /// The time of day, as time since midnight: for the time of day each
@@ -1324,11 +1385,11 @@ impl Engine {
         if default.held {
             return;
         }
-        let plan = session.plan();
-        stage.set_look(match session.current_index() {
-            Some(at) => plan.look_at(at, &default.look),
-            None => plan.look.clone().unwrap_or_else(|| default.look.clone()),
-        });
+        stage.set_look(look_at(
+            session.plan(),
+            session.current_index(),
+            &default.look,
+        ));
     }
 
     /// Makes a step take effect on stage.
@@ -1443,6 +1504,15 @@ struct DefaultLook {
     /// Another plan was opened with something on stage: what is there
     /// keeps its look until something else goes on.
     held: bool,
+}
+
+/// The look of `plan` at the row `at`, or before it starts, its own:
+/// `usual` where it says none.
+fn look_at(plan: &Plan, at: Option<usize>, usual: &Look) -> Look {
+    match at {
+        Some(at) => plan.look_at(at, usual),
+        None => plan.look.clone().unwrap_or_else(|| usual.clone()),
+    }
 }
 
 /// Keeps how what is seen is laid out with the plan: as the current step

@@ -92,7 +92,7 @@
   const timed = $derived(program?.media.type === 'timed' ? program.media : null);
   let scrub = $state<number | null>(null);
   const takeWord = $derived(st === 'ready' ? 'BEGIN' : 'TAKE');
-  const canTake = $derived(st === 'ready' || !!stage.preview);
+  const canTake = $derived(st === 'ready' || !!stage.upNext);
 
   // How tall the controls are, wrapped or not: App's toasts sit just above them.
   let ctlH = $state(0);
@@ -123,8 +123,8 @@
 {#snippet queued()}
   {#if snapshot.queue.length}
     <div class="qhead"><Icon name="queue" size={13} />Up next · Queued</div>
-    {#each snapshot.queue as q (q.key)}
-      <div class="step qd" class:next={stage.preview?.queued && stage.preview.resource.id === q.resource.id}>
+    {#each snapshot.queue as q, i (q.key)}
+      <div class="step qd" class:next={i === 0 && stage.upNext?.queued}>
         <span class="rail"><span class="dot"></span></span>
         <span class="n"><span class="qt"><Thumb resource={q.resource} size="sm" /></span></span>
         <span class="t">{q.resource.title}</span>
@@ -189,7 +189,7 @@
                 class:done={s.place === 'done'}
                 class:live={live && st !== 'detour'}
                 class:paused={live && st === 'detour'}
-                class:next={stage.preview?.stepId === s.id}
+                class:next={stage.upNext?.stepId === s.id}
                 class:bad={!!s.problem}
                 title={s.problem ?? undefined}
                 onclick={() => call(ipc.cueStep(s.id))}
@@ -265,7 +265,7 @@
         <Monitor
           scene={stage.preview}
           role="preview"
-          look={stage.look}
+          look={stage.previewLook}
           textScale={snapshot.showQuickSettings.textScale}
           fadeMs={snapshot.showQuickSettings.fadeMs}
           backdrop={snapshot.showQuickSettings.backdrop}
@@ -358,7 +358,7 @@
       {/if}
       <button class="b tk" disabled={!canTake} onclick={() => call(ipc.take())}>
         {takeWord}
-        {#if stage.preview}<span>{stage.preview.resource.title}</span>{/if}
+        {#if stage.upNext}<span>{stage.upNext.title}</span>{/if}
       </button>
     </div>
   </section>
