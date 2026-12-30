@@ -143,7 +143,7 @@
       <div class="recovery" role="alert">
         <span class="ic"><Icon name="warn" size={15} /></span>
         <div class="why">
-          <b>Trouble with the last show</b>
+          <b>Trouble picking up a show</b>
           {#each snapshot.recoveryNotices as why}<p>{why}</p>{/each}
         </div>
         <button class="x" aria-label="Dismiss" onclick={() => (recoveryRead = true)}><Icon name="x" /></button>

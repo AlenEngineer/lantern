@@ -379,7 +379,7 @@ export interface AppSnapshot {
   qrSvg: string | null;
   /** What to fix before the show, such as a missing file. */
   preflightWarning: string | null;
-  /** What of the last show couldn't be picked up or read as Lantern opened. */
+  /** The shows that couldn't be picked up or read as Lantern opened, and why. */
   recoveryNotices: string[];
   configSummary: ConfigSummary;
   matugenColors: MatugenColors | null;

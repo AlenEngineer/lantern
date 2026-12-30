@@ -851,7 +851,7 @@ impl Setup {
     }
 
     /// What the dashboard is told is wrong: with the config or else its
-    /// sources, and, whatever that is, with the last service.
+    /// sources, and, whatever that is, with picking up a show.
     fn problems(&self) -> (Option<String>, Vec<String>) {
         let sources = &self.source_problems;
         let config = self.loaded.error.clone();
@@ -2679,7 +2679,7 @@ fn take_up(engine: &Engine, plans: &Path) -> (Operator, Vec<String>) {
         }
         Ok(None) => {}
         Err(err) => {
-            let refused = format!("the last show can't be picked up: {err}");
+            let refused = format!("a show cut short can't be picked up: {err}");
             log(&refused);
             problems.push(refused);
         }

@@ -228,9 +228,9 @@ seconds). The show's clock goes on from when it started. **End show** instead
 ends it for good. A show nothing was done in is not brought back: with no other
 to bring back, Lantern opens in Plan, on the plan it was started with.
 
-If the last show can't be picked up, or a show's file that may be the last one
-can't be read, a notice under the top bar says which and why, until you dismiss
-it.
+If a show cut short can't be picked up, or a show's file that may be the last
+one can't be read, a notice under the top bar says which and why, until you
+dismiss it.
 
 ### Bangs
 
