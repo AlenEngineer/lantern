@@ -184,7 +184,9 @@
   .toasts {
     position: fixed;
     left: 50%;
-    bottom: 92px;
+    /* Just above Show's controls, however many lines they take; Plan has none,
+       and keeps the place they have on one line. */
+    bottom: calc(var(--ctl-h, 85px) + 7px);
     z-index: 50;
     transform: translateX(-50%);
     display: flex;
