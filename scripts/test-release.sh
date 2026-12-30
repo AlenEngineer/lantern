@@ -2,9 +2,9 @@
 # Tests scripts/release-check.sh, scripts/release.sh's one root fix per
 # release (scripts/release-root-check.sh), scripts/check-changelog.sh and
 # scripts/antigravity-agents.sh on small made-up changelogs, changes and
-# agents, scripts/check-labels.sh's status-label guards and
-# scripts/file-finding.sh on a copy of the repo, and that ci.yml's check job
-# waits for every other job. Needs jq, and bash 4.4 or later for the
+# agents, scripts/check-labels.sh's status-label guards,
+# scripts/file-finding.sh and scripts/five-whys-check.sh on a copy of the repo,
+# and that ci.yml's check job waits for every other job. Needs jq, and bash 4.4 or later for the
 # status-label guards, skipped on an older one. Without the network, unless uv
 # has to fetch PyYAML. CI runs it.
 set -euo pipefail
@@ -209,6 +209,49 @@ for label in candidate-root rooted scheduled type:root wontfix area:nope; do
     expect "a finding with $label is refused" 2 "$(filed area:show sev:room reach:normal "$label")"
 done
 expect "a finding with reach:contrived is refused" 2 "$(filed area:show sev:room reach:contrived)"
+
+# five-whys-check.sh, in the same copy, on made-up open findings: its exit code,
+# its verdict and the signals behind it. The gh here answers only the script's
+# own query, and fails on any other call, as it does with no findings file.
+mkdir -p "$dir/fake-whys"
+cat >"$dir/fake-whys/gh" <<'GH'
+#!/usr/bin/env bash
+[[ "$*" == "issue list --label needs-5whys --state open -L 500 --json number,labels,createdAt" ]] || exit 1
+cat "$(dirname "$0")/findings"
+GH
+chmod +x "$dir/fake-whys/gh"
+whys() { # "COUNT DAYS_OLD LABEL,LABEL..."...
+    local status=0 out
+    printf '%s\n' "$@" | jq -Rn '[inputs | split(" ") as [$n, $days, $labels] | range($n | tonumber) |
+        {number: ., createdAt: (now - ($days | tonumber) * 86400 | floor | todate),
+         labels: ($labels | split(",") | map({name: .}))}]' >"$dir/fake-whys/findings"
+    out=$(cd "$lab" && PATH="$dir/fake-whys:$PATH" scripts/five-whys-check.sh) || status=$?
+    # "due | ... | triggers: score 20 (>=20), area ..." is "due score area".
+    echo "$status ${out%% *}$(sed -n 's/.*triggers: //p' <<<"$out" | tr ',' '\n' | awk '{printf " %s", $1}')"
+}
+# A contrived finding scores 0, and sev:dev has no age limit, so each case below
+# moves one signal alone; the two "just under" cases hold all four at once.
+none=sev:dev,reach:contrived
+expect "five whys: no findings is ok" "0 ok" "$(whys "0 0 $none")"
+expect "five whys: just under every due line is ok" "0 ok" \
+    "$(whys '3 6 sev:room,reach:normal,area:show' '1 0 sev:dev,reach:unusual' "15 99 $none")"
+expect "five whys: just under every overdue line is due" "1 due score area oldest count" \
+    "$(whys '4 13 sev:room,reach:normal,area:show' '1 0 sev:dev,reach:unusual,area:show' '4 0 sev:dev,reach:unusual' "20 99 $none")"
+while IFS='|' read -r want findings; do
+    expect "five whys: $findings is $want" "1 $want" "$(whys "$findings")"
+done <<CASES
+due score|5 0 sev:operator,reach:normal
+due area|4 0 $none,area:show
+due oldest|1 7 sev:operator,reach:contrived
+due count|20 0 $none
+overdue score|5 0 sev:room,reach:normal
+overdue area|6 0 $none,area:show
+overdue oldest|1 14 sev:room,reach:contrived
+overdue count|30 0 $none
+CASES
+rm "$dir/fake-whys/findings"
+expect "five whys: GitHub out of reach is an error, not ok or due" 2 \
+    "$(cd "$lab" && PATH="$dir/fake-whys:$PATH" scripts/five-whys-check.sh >/dev/null 2>&1; echo $?)"
 
 # A CI job blocks a merge only when ci.yml's check job needs it (#539).
 if python3 -c 'import yaml' 2>/dev/null; then

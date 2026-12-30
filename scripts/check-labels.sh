@@ -171,6 +171,7 @@ status_label_paths=(
     scripts/labels.sh
     scripts/check-labels.sh
     scripts/file-finding.sh
+    scripts/five-whys-check.sh
     scripts/test-release.sh
     '.github/*'
     '.claude/skills/*'
