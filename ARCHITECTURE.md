@@ -285,19 +285,22 @@ and each event is kept as its line reads back. It holds a lock on
 `<id>.lock` beside the file, so two Lanterns never record one show. The id is
 the start time in UTC, so names sort by time. Reading passes over a cut-off or
 garbled line and reports it, so a crash mid-write loses at most the event
-being written; `latest_unfinished` finds the newest show without an `Ended`
-to recover after a crash, and stops at a show that may not have ended and
-that a newer version wrote (`ShowError::Newer`: its log, or a plan in it, the
-header's or an edit's, is in a newer `Format`) or whose header's plan is
-damaged (`ShowError::DamagedPlan`), so it never offers an older show in its
-place. Where only a plan can't be read, the refusal holds what is read
-without it, and the `ReadReport` of what isn't: an edit whose plan is newer
-is missing, and where the header's plan can't be read, so are the plan's
-path, every edit and every answer. `Ended` and the takes are still read, so
-one that ended is passed over; a log in a newer format may not have ended,
-for all this version can read. `resume` cuts a torn last line away before
-recording on. A last line that lost only its newline, the header included,
-is whole: it is read, and `resume` gives it its newline back.
+being written; `latest_unfinished` finds the show to recover after a crash,
+the newest without an `Ended` that something was done in, and stops at a show
+that may be the one and that a newer version wrote (`ShowError::Newer`: its
+log, or a plan in it, the header's or an edit's, is in a newer `Format`) or
+whose header's plan is damaged (`ShowError::DamagedPlan`), so it never offers
+an older show in its place. Where a newer show ended, the search stops there
+all the same but finds none, as the one it can't read isn't the last. Where
+only a plan can't be read, the refusal holds what is read without it, and the
+`ReadReport` of what isn't: an edit whose plan is newer is missing, and where
+the header's plan can't be read, so are the plan's path, every edit and every
+answer. `Ended` and the takes are still read, so one that ended is passed over;
+a log in a newer format may not have ended, for all this version can read. A
+file that can't be read as a show at all is passed over and returned in
+`Unfinished::skipped`, unless a newer show ended. `resume` cuts a torn last
+line away before recording on. A last line that lost only its newline, the
+header included, is whole: it is read, and `resume` gives it its newline back.
 `answer` appends the operator's answer about the copy's changes to a show no
 recording holds.
 
@@ -306,6 +309,12 @@ with the show's id, a file that can't be opened included
 (`ShowError::Unreadable`). **(check)**, in part: a `ReadReport` returned
 can't be ignored by accident (`#[must_use]`, and CI denies warnings); one
 bound to `_`, or a second reader, is for review.
+
+`ShowStore::latest_unfinished` alone decides which show is offered after a
+crash, from what each log holds: no exit path tidies up for it, no caller
+chooses again, and the files it couldn't read it returns. **(check)**, in part:
+`crates/orchestrator/src/show/tests.rs` pins the choice and what is returned;
+a caller that chooses again is for review.
 
 A session counts its plan's changes (`Session::revision`, and
 `Engine::plan_revision`), so a caller can tell the plan is as it was without
@@ -331,9 +340,10 @@ Showman is the model of the audience window. It doesn't draw anything.
   (`position`, `has_frame`, `uncounted`, `timed_frames`), and only this crate
   turns a frame. **(check)**, in part: Rust's visibility keeps the fields
   private and the turning here. That a reader asks `timed_frames` or
-  `has_frame`, rather than work it out from `count()`, is for review. The
-  phone's slide number is read through `position`; what comes up next isn't
-  on stage yet, so it is `Media::guess`'s.
+  `has_frame`, rather than work it out from `count()`, is for review. Every
+  screen writes the page as `Frames::label` does (`2 / 5`). What comes up
+  next isn't on stage yet, so a document is `Media::guess`'s until its pages
+  are rendered, then counted from them, or failed if they can't be.
 - **Playback**: timed media waits *paused* in the preview and plays as it
   goes on program. Only the stage can report `Ended`. From there, play
   replays from the start and a seek returns to paused.
@@ -403,7 +413,12 @@ the engine is the only way to change its stage.
   and the layout is the current step's while the stage shows what that
   step puts on. Both are kept after every operator action and plan edit.
   A plan loaded while something is on leaves that look until something
-  else goes on.
+  else goes on. `look_with(step)` is the look the stage will have with that
+  step on, which the preview monitor draws with.
+- `step_of(scene)` is the step what is on stage is shown for, still so
+  under a live slot or a note, which leave it on. The screens name it by it.
+- `place_of(step)` is the only answer to where the service is against a
+  step: done, skipped (jumped over, never reached), current or ahead.
 - `report(id, report)` is how a stage window tells the engine what it
   learned about a scene.
 - `stage()` returns a snapshot, and `subscribe()` returns a `StageFeed`.
@@ -460,8 +475,8 @@ kept in memory only, so looking at things leaves no trace.
   nowhere, starts empty.
 - `end_show` records `Ended`.
 - `unfinished_show` and `resume_show` take up a service a crash cut short;
-  `unfinished_show` refuses where a service that may not have ended and can't
-  be picked up here comes first (`ShowError::Newer`, `ShowError::DamagedPlan`),
+  `unfinished_show` passes on what `ShowStore::latest_unfinished` decided,
+  its refusals and the files it couldn't read included,
   and `resume_show` returns what of the log couldn't be read.
   A timeline that was playing is recorded paused where the log last knew
   it to be (the time of its last event): the time down is no play. While
@@ -591,11 +606,13 @@ it holds the policy the engine leaves out.
 - **YouTube** videos play in YouTube's own player, on a loopback page framed
   in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).
-- Lantern opens in **Plan**, on the plan file changed last. Show mode always
-  runs a show, of a plan or of none, kept in `<data>/lantern/shows/`; going
-  back to Plan ends it. Where a show never ended, Lantern opens in Show
-  instead, with the newest one waiting to be picked up. Where a newer
-  version's show that may not have ended comes first, none is taken up.
+- Lantern opens in **Plan**, on the plan file changed last, or the one a show
+  nothing was done in started with since (`Unfinished::empty`). Show mode
+  always runs a show, of a plan or of none, kept in `<data>/lantern/shows/`;
+  going back to Plan ends it. Where `ShowStore::latest_unfinished` offers a
+  show, Lantern opens in Show instead, with that one waiting to be picked up.
+  What it refused or couldn't read is told in the dashboard until dismissed
+  (`AppSnapshot::recovery_notices`).
 - At a show's end the app doesn't ask about changes the plan's file doesn't
   have: it says so, and names the show's log, which holds them.
 
@@ -937,7 +954,9 @@ and the changelog.
 - **The play**, **the stage** and **Backstage**: Plan mode's three columns: the plan's steps, the
   picked step as the room will see it, and the library with the look.
 - **Queue**: what was lined up from a search in a show; it plays ahead of the plan's next step.
-- **TAKE**: the button that puts on program what the preview monitor shows.
+- **TAKE**: the button that puts on program what comes up: the app's `Up`, which the dashboard
+  is told as `stage.upNext` and the phone as `next`. The preview monitor is its picture, when it
+  has one: a live slot has none.
 - **Next press**: what PgDn, Space or a clicker does next. **Going on by itself**: a step with
   `goes_on` moves on when its time is up or what it plays has ended.
 - **Detour**: something shown off the plan. **Back to the plan** returns to where the plan was

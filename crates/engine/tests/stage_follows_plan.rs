@@ -326,7 +326,7 @@ fn dressed() -> (Plan, StepId, StepId) {
 
 #[test]
 fn the_stage_looks_as_the_step_that_is_on_says() {
-    let (plan, _, _) = dressed();
+    let (plan, hymn, sermon) = dressed();
     let engine = Engine::new();
     assert_eq!(engine.stage().look, Look::default());
     engine.load_plan(plan);
@@ -348,6 +348,12 @@ fn the_stage_looks_as_the_step_that_is_on_says() {
         .iter()
         .position(|event| matches!(event, StageEvent::Program { .. }));
     assert!(look.is_some() && look < program, "{events:?}");
+
+    // What comes next has its own look before it is on; off the plan, this.
+    let look = |step| engine.look_with(step).background;
+    assert_eq!(look(Some(hymn)), rgb("#800000"));
+    assert_eq!(look(Some(sermon)), rgb("#000080"));
+    assert_eq!(look(None), rgb("#800000"));
 
     assert!(matches!(engine.next(), Moved::Frame(1)));
     assert!(matches!(engine.next(), Moved::Step(_)));

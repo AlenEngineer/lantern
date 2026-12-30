@@ -40,6 +40,6 @@ pub use session::Session;
 pub use show::{
     Answer, BadLine, EventKind, Format, LineError, Opening, Origin, PlanRef, Position, ReadReport,
     Recording, Refused, SHOW_FORMAT_VERSION, Show, ShowError, ShowEvent, ShowId, ShowStore, Spot,
-    Take,
+    Take, Unfinished,
 };
 pub use timing::Coming;

@@ -134,6 +134,10 @@ Gone with the old app:
 
 ### Fixed
 
+- After a crash, Lantern no longer offers a show nothing was done in instead of
+  the real one cut short before it: with no other to offer, it opens the plan
+  that show was started with. A notice in the dashboard names the show files it
+  couldn't read, or says why a show cut short can't be picked up.
 - A step that goes on by itself now takes what is queued instead of skipping
   it, and its sound ending during a detour no longer moves the plan on.
 - Undoing the first step of a plan opened over something already on stage puts
@@ -162,6 +166,22 @@ Gone with the old app:
   plan file marked format 0 is reported as damaged, not as one from a newer
   version.
 - Plan's preview shows an image step's picture instead of black.
+- Show's screens agree on what is on and what comes next:
+  - The preview draws the next step with its own look, not the look of the step
+    on air.
+  - A step that is one page of a PDF or deck has that page as its thumbnail, not
+    the file's first.
+  - A renamed step goes by its new name on the monitors, **TAKE** and the phone,
+    also while a live slot or a note after it leaves it on.
+  - The phone's **Next** names what **TAKE** puts on: the step picked or what is
+    queued, not always the plan's next step.
+  - The monitors and the phone write the page the same way, `2 / 5`, and
+    `2 / …` while the pages are still being counted.
+  - **TAKE** works on a live slot or a blank step, which have nothing to preview.
+  - A section with a step you jumped over stays open in the plan instead of
+    folding away as finished, and the phone doesn't dim that step as done.
+- A PDF or presentation that can't be read says so in the preview when it comes
+  up next, and is no longer read again and again.
 - YouTube videos play on the projector again, from a pasted link or `!yt`.
   YouTube refused every one with error 153, leaving the stage black.
 - The projector never shows the mouse pointer.

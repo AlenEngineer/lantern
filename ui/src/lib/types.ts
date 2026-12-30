@@ -11,8 +11,8 @@ export type CoverScope = 'both' | 'visual' | 'audio';
 export type Backdrop = 'black' | 'image';
 export type SearchDefault = 'queue' | 'play_now';
 
-/** Where the service is against a step. */
-export type Place = 'done' | 'current' | 'ahead';
+/** Where the service is against a step; `skipped` is one jumped over, never shown. */
+export type Place = 'done' | 'skipped' | 'current' | 'ahead';
 export type StepKind = 'show' | 'live' | 'blank';
 export type Pace = 'on_track' | 'tight' | 'over';
 export type Playback = 'paused' | 'playing' | 'ended';
@@ -205,10 +205,14 @@ export interface Frame {
 
 export interface Scene {
   id: number;
+  /** What it is called: its step's name, or its resource's title. */
+  title: string;
   resource: ResourceRef;
   /** The URL the webview loads it from, for files and links. */
   src: string | null;
   media: MediaState;
+  /** Where it is in its slides or pages, "2 / 5"; null when it has only one. */
+  page: string | null;
   frames: Frame[];
   layout: LayoutDto;
   fadeInMs: number | null;
@@ -237,13 +241,24 @@ export interface LookDto {
 export interface StageSnapshot {
   program: Scene | null;
   preview: Scene | null;
+  /** What TAKE puts on, with or without a picture to preview; null when there is nothing to take. */
+  upNext: UpNext | null;
   /** The picture is hidden: not by a cover of the sound alone. */
   covered: boolean;
   /** The Cover is on, whatever it covers. */
   cover: boolean;
   muted: boolean;
   look: LookDto;
+  /** The look the stage will have once `upNext` is on. */
+  previewLook: LookDto;
   overlays: OverlaysDto;
+}
+
+/** What TAKE puts on: a plan step, the front of the queue, or something lined up. */
+export interface UpNext {
+  title: string;
+  stepId: number | null;
+  queued: boolean;
 }
 
 /** A corner of the stage an overlay sits in. */
@@ -379,6 +394,8 @@ export interface AppSnapshot {
   qrSvg: string | null;
   /** What to fix before the show, such as a missing file. */
   preflightWarning: string | null;
+  /** The shows that couldn't be picked up or read as Lantern opened, and why. */
+  recoveryNotices: string[];
   configSummary: ConfigSummary;
   matugenColors: MatugenColors | null;
 }

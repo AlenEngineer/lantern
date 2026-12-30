@@ -136,6 +136,21 @@ impl Frames {
     pub fn has_frame(self, n: usize) -> bool {
         self.count.is_none_or(|count| n < count.get())
     }
+
+    /// Where it is, as every screen writes it: "2 / 5", or "2 / …" while the
+    /// count isn't known. `None` for a single frame, which has nothing to say.
+    pub fn label(self) -> Option<String> {
+        let of = self
+            .count
+            .map_or_else(|| "…".to_owned(), |count| count.to_string());
+        self.has_frame(1)
+            .then(|| format!("{} / {of}", frame_number(self.frame)))
+    }
+}
+
+/// What people call frame `n`, counted from 0: the first is 1.
+pub fn frame_number(n: usize) -> usize {
+    n + 1
 }
 
 /// The timeline of a timed scene.
