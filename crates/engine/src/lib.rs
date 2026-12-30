@@ -567,6 +567,7 @@ impl Engine {
             None => Unfinished {
                 show: Ok(None),
                 skipped: Vec::new(),
+                empty: None,
             },
         }
     }

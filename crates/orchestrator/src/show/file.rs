@@ -641,7 +641,7 @@ impl ShowStore {
     /// A show nothing was done in is passed over: nothing was on stage as
     /// it started, and nothing was put on, gone to or edited since. A file
     /// that can't be read as a show is passed over too, and said in
-    /// [`Unfinished::skipped`].
+    /// [`Unfinished::skipped`] unless a newer show ended.
     ///
     /// Refused with [`ShowError::Newer`] or [`ShowError::DamagedPlan`]
     /// where the newest that may be the one is a show a newer version
@@ -650,27 +650,39 @@ impl ShowStore {
     /// ended or holds nothing; one in a newer log format may be the one, as
     /// far as this version can read.
     pub fn latest_unfinished(&self) -> Unfinished {
-        let mut skipped = Vec::new();
+        let (mut skipped, mut empty) = (Vec::new(), None);
+        // Whether a newer show has ended: what is older isn't the last one.
+        let mut ended = false;
         let show = self.ids().and_then(|ids| {
             for id in ids {
                 match self.open(&id) {
-                    Ok((show, report)) if was_cut_short(&show, &report) => return Ok(Some(show)),
-                    Ok(_) => {}
+                    Ok(read) if holds_nothing(&read) => {
+                        if !ended {
+                            empty.get_or_insert(read.0);
+                        }
+                    }
+                    Ok((show, _)) if !show.is_ended() => return Ok(Some(show)),
+                    Ok(_) => ended = true,
                     Err(
                         ShowError::Newer {
                             read: Some(read), ..
                         }
                         | ShowError::DamagedPlan { read, .. },
-                    ) if !was_cut_short(&read.0, &read.1) => {}
+                    ) if read.0.is_ended() || holds_nothing(&read) => ended |= read.0.is_ended(),
                     Err(refused @ (ShowError::Newer { .. } | ShowError::DamagedPlan { .. })) => {
                         return Err(refused);
                     }
-                    Err(unreadable) => skipped.push(unreadable),
+                    Err(unreadable) if !ended => skipped.push(unreadable),
+                    Err(_) => {}
                 }
             }
             Ok(None)
         });
-        Unfinished { show, skipped }
+        Unfinished {
+            show,
+            skipped,
+            empty,
+        }
     }
 }
 
@@ -681,19 +693,23 @@ pub struct Unfinished {
     /// The show to go on with, if there is one, or why it can't be.
     pub show: Result<Option<Show>, ShowError>,
     /// Why each file passed over on the way to it, newest first, couldn't
-    /// be read as a show: any of them may be the one cut short.
+    /// be read as a show. Only those newer than every show that ended: any
+    /// of them may be the one cut short.
     pub skipped: Vec<ShowError>,
+    /// The newest show passed over because nothing was done in it, where
+    /// no newer one ended. There is nothing in it to go on with, but it
+    /// names the plan that was about to run.
+    pub empty: Option<Show>,
 }
 
-/// Whether `show` stopped partway with something to go on with. A line of
-/// its log that couldn't be read counts as something; the stage going
-/// black with nothing on it doesn't.
-fn was_cut_short(show: &Show, report: &ReadReport) -> bool {
+/// Whether nothing was done in a show, which so never ended. A line of its
+/// log that couldn't be read counts as something; the stage going black
+/// with nothing on it doesn't.
+fn holds_nothing((show, report): &(Show, ReadReport)) -> bool {
     let mut events = show.events().iter();
-    let holds_something = show.opening.resource.is_some()
-        || events.any(|event| !matches!(event.kind, EventKind::Black { .. }))
-        || !report.is_clean();
-    !show.is_ended() && holds_something
+    show.opening.resource.is_none()
+        && events.all(|event| matches!(event.kind, EventKind::Black { .. }))
+        && report.is_clean()
 }
 
 /// Flushes a folder's list of files to the disk, so a file just made in it

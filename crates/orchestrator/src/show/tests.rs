@@ -997,18 +997,18 @@ fn a_show_nothing_was_done_in_is_never_offered_in_place_of_a_real_one() {
         ..Opening::default()
     };
     let black = Some(EventKind::Black { on: true });
-    let reached = || Some(EventKind::Reached { step: plan().1[1] });
-    let header = |bytes: &[u8]| bytes.iter().position(|b| *b == b'\n').unwrap() + 1;
-    // What the newest show opened on, what happened in it, whether a crash
-    // cut its first event off, and whether it is the one offered.
-    for (opening, event, torn, offered) in [
-        (Opening::default(), None, false, false),
-        (Opening::default(), black, false, false),
-        (Opening::default(), reached(), false, true),
-        (Opening::default(), reached(), true, true),
-        (on_stage, None, false, true),
+    let reached = Some(EventKind::Reached { step: plan().1[1] });
+    // What the newest show opened on, what happened in it, what else its
+    // log holds that can't be read, and whether it is the one offered.
+    for (opening, event, unread, offered) in [
+        (Opening::default(), None, None, false),
+        (Opening::default(), black, None, false),
+        (Opening::default(), reached, None, true),
+        (Opening::default(), None, Some("{\"at\""), true),
+        (Opening::default(), None, Some("garbled\n"), true),
+        (on_stage, None, None, true),
     ] {
-        let case = format!("{opening:?}, {event:?}, torn: {torn}");
+        let case = format!("{opening:?}, {event:?}, {unread:?}");
         let dir = tempfile::tempdir().unwrap();
         let store = ShowStore::new(dir.path());
         let (mut real, _) = show();
@@ -1020,14 +1020,14 @@ fn a_show_nothing_was_done_in_is_never_offered_in_place_of_a_real_one() {
             newest.rec(61, kind);
         }
         let mut log = newest.to_jsonl().unwrap();
-        if torn {
-            log.truncate(header(&log) + 5);
-        }
+        log.extend(unread.unwrap_or_default().bytes());
         std::fs::write(store.path_of(newest.id()), &log).unwrap();
         let found = store.latest_unfinished();
         let expected = if offered { &newest } else { &real };
         assert_eq!(found.show.unwrap().unwrap().id(), expected.id(), "{case}");
         assert!(found.skipped.is_empty(), "{case}");
+        let empty = found.empty.map(|show| show.id().clone());
+        assert_eq!(empty.as_ref(), (!offered).then_some(newest.id()), "{case}");
         // With its plan damaged, it is refused only where it would be offered.
         let damaged = plan_in(0, &String::from_utf8(log).unwrap(), 0);
         std::fs::write(store.path_of(newest.id()), damaged).unwrap();
@@ -1058,6 +1058,12 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     // Newest of all, but not a show; and files that aren't shows' at all.
     let broken = ShowId::from_time(at(3 * 86_400));
     std::fs::write(store.path_of(&broken), b"garbage").unwrap();
+    // Older than shows that ended, so neither can be the last: another
+    // that is no show, and one nothing was done in.
+    let old = ShowId::from_time(at(3600));
+    std::fs::write(store.path_of(&old), b"garbage").unwrap();
+    let idle = start(7200);
+    store.create(idle.clone()).unwrap();
     std::fs::write(store.dir().join("notes.jsonl"), b"{}\n").unwrap();
     std::fs::write(store.dir().join("20261209-103000-000.txt"), b"{}\n").unwrap();
 
@@ -1068,9 +1074,15 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
             broken.clone(),
             latest.id().clone(),
             ended.id().clone(),
+            idle.id().clone(),
+            old,
             crashed.id().clone()
         ]
     );
+    let found = store.latest_unfinished();
+    assert_eq!(found.show.unwrap().unwrap().id(), crashed.id());
+    assert!(names(&found.skipped, &broken), "{:?}", found.skipped);
+    assert!(found.empty.is_none());
     // Newer still, shows that ended in a log of this format: one that ran
     // a plan in a newer format, one that a newer version picked up and
     // edited, and one whose plan is damaged. The rest of each is read all
@@ -1090,7 +1102,7 @@ fn the_latest_unfinished_show_is_found_past_ended_and_broken_ones() {
     }
     let found = store.latest_unfinished();
     assert_eq!(found.show.unwrap().unwrap().id(), crashed.id());
-    assert!(names(&found.skipped, &broken), "{:?}", found.skipped);
+    assert!(found.skipped.is_empty(), "{:?}", found.skipped);
 }
 
 #[test]

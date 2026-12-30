@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ipc, on } from './lib/ipc';
   import type { AppSnapshot } from './lib/types';
+  import Icon from './dashboard/Icon.svelte';
   import PlanPicker from './dashboard/PlanPicker.svelte';
   import PlanView from './dashboard/PlanView.svelte';
   import SearchPalette from './dashboard/SearchPalette.svelte';
@@ -98,6 +99,7 @@
   let settingsOpen = $state(false);
   let menuOpen = $state(false);
   let pickerOpen = $state(false);
+  let recoveryRead = $state(false);
 
   const openSearch = (prefill = '') => (searchText = prefill);
 
@@ -137,6 +139,16 @@
       onStage={toggleStage}
       onEnd={end}
     />
+    {#if snapshot.recoveryNotices.length && !recoveryRead}
+      <div class="recovery" role="alert">
+        <span class="ic"><Icon name="warn" size={15} /></span>
+        <div class="why">
+          <b>Trouble with the last show</b>
+          {#each snapshot.recoveryNotices as why}<p>{why}</p>{/each}
+        </div>
+        <button class="x" aria-label="Dismiss" onclick={() => (recoveryRead = true)}><Icon name="x" /></button>
+      </div>
+    {/if}
     {#if snapshot.mode === 'show'}
       <ShowView {snapshot} {armed} {tell} onEnd={end} />
     {:else}
@@ -176,6 +188,45 @@
     position: fixed;
     inset: 0;
     z-index: 19;
+  }
+  .recovery {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 8px 16px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--tally-warn) 7%, var(--surface-container-low));
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tally-warn) 30%, transparent);
+  }
+  .recovery .ic {
+    padding: 4px 0;
+    color: var(--tally-warn);
+  }
+  /* Three lines or so, then it scrolls: the show's controls keep their room. */
+  .recovery .why {
+    flex: 1;
+    min-width: 0;
+    max-height: 72px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  .recovery p {
+    margin: 0;
+    color: var(--on-surface-variant);
+  }
+  .recovery .x {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    color: var(--on-surface-variant);
+  }
+  .recovery .x:hover {
+    background: color-mix(in srgb, var(--on-surface) 10%, transparent);
   }
   .error {
     margin: 24px;

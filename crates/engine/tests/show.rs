@@ -719,6 +719,8 @@ fn a_service_declined_after_a_crash_is_not_offered_again() {
     engine.keep_shows(store);
     let show = engine.unfinished_show().show.unwrap().unwrap();
     assert!(engine.resume_show(show.id()).unwrap().is_clean());
+    let running = engine.unfinished_show();
+    assert!(running.show.unwrap().is_none(), "it runs already");
     engine.end_show();
     assert!(engine.unfinished_show().show.unwrap().is_none());
 }

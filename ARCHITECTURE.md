@@ -296,7 +296,8 @@ is missing, and where the header's plan can't be read, so are the plan's
 path, every edit and every answer. `Ended` and the takes are still read, so
 one that ended is passed over; a log in a newer format may not have ended,
 for all this version can read. A file that can't be read as a show at all is
-passed over and returned in `Unfinished::skipped`. `resume` cuts a torn last
+passed over and returned in `Unfinished::skipped`, unless a newer show ended.
+`resume` cuts a torn last
 line away before recording on. A last line that lost only its newline, the header included,
 is whole: it is read, and `resume` gives it its newline back.
 `answer` appends the operator's answer about the copy's changes to a show no
@@ -310,7 +311,7 @@ bound to `_`, or a second reader, is for review.
 
 `ShowStore::latest_unfinished` alone decides which show is offered after a
 crash, from what each log holds: no exit path tidies up for it, no caller
-chooses again, and what it couldn't read it returns. **(check)**, in part:
+chooses again, and the files it couldn't read it returns. **(check)**, in part:
 `crates/orchestrator/src/show/tests.rs` pins the choice and what is returned;
 a caller that chooses again is for review.
 
@@ -597,11 +598,13 @@ it holds the policy the engine leaves out.
 - **YouTube** videos play in YouTube's own player, on a loopback page framed
   in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).
-- Lantern opens in **Plan**, on the plan file changed last. Show mode always
-  runs a show, of a plan or of none, kept in `<data>/lantern/shows/`; going
-  back to Plan ends it. Where a show never ended, Lantern opens in Show
-  instead, with the newest one waiting to be picked up. Where a newer
-  version's show that may not have ended comes first, none is taken up.
+- Lantern opens in **Plan**, on the plan file changed last, or the one a show
+  nothing was done in started with since (`Unfinished::empty`). Show mode
+  always runs a show, of a plan or of none, kept in `<data>/lantern/shows/`;
+  going back to Plan ends it. Where `ShowStore::latest_unfinished` offers a
+  show, Lantern opens in Show instead, with that one waiting to be picked up.
+  What it refused or couldn't read is told in the dashboard until dismissed
+  (`AppSnapshot::recovery_notices`).
 - At a show's end the app doesn't ask about changes the plan's file doesn't
   have: it says so, and names the show's log, which holds them.
 

@@ -225,7 +225,12 @@ is closed or crashes in the middle of one, it comes back in that show with
 nothing on the projector until **Pick up**, which puts back what was on: the
 same slide or page, a video or song paused where it was (within a few
 seconds). The show's clock goes on from when it started. **End show** instead
-ends it for good. A show nothing was done in is not brought back.
+ends it for good. A show nothing was done in is not brought back: with no other
+to bring back, Lantern opens in Plan, on the plan it was started with.
+
+If the last show can't be picked up, or a show's file that may be the last one
+can't be read, a notice under the top bar says which and why, until you dismiss
+it.
 
 ### Bangs
 
