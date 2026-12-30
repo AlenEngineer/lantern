@@ -94,7 +94,7 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
   reaches it, with file:line (all writers of the state, all callers of the decision, found
   with `rg`, not only the case the review showed). **Decisions:** any recorded decision the
   fix touches (an owner's is never reversed by a fix). **Tests:** the test per path, failing first.
-  The fixer's brief is that comment.
+  **Scope:** regressions your fix introduces are in scope. The fixer's brief is that comment.
 - **The next round checks the list.** Its review brief quotes each `Fix for` comment; a path
   that reaches the rule and isn't on the list, or a listed path with no test, is a must-fix.
 - **A second must-fix on the same operation** reshapes it through one function that holds the

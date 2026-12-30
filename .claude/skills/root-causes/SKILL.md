@@ -29,11 +29,18 @@ its "Report and persist".
 
 ## Triage, first
 
-Before any five whys, each finding with no `reach:` label gets one, from its body: how is it
-reached in use (`scripts/labels.sh` says what each level means)? Show the operator the list,
-each with a one-line reason, and write once they say so:
+You own it (CONTRIBUTING.md, "Findings and root causes", step 2): the filer set the first
+labels, and you check them before any five whys, against `scripts/labels.sh`:
 
-    gh issue edit N --add-label reach:<one>
+- Each `needs-5whys` issue holds one finding. A bundle is split with the `file-finding` skill
+  and closed as not planned, with a comment linking the issues it became.
+- Each has the `area:`, `sev:` and `reach:` labels its body supports. For the reach, apply the
+  test written above the `reach:` lines.
+- Each open `type:root` issue has one `cause:` label and its `area:` labels.
+
+Show the operator the changes, each with a one-line reason, and write once they say so:
+
+    gh issue edit N --add-label <right> --remove-label <wrong>
 
 A `reach:contrived` finding goes no further, closed as CONTRIBUTING's step 2 says:
 
