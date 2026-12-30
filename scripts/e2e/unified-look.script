@@ -1,6 +1,6 @@
 # Plan mode, Settings and a show on one screen each, for a look at the
-# labels, empty states and layout a visual change touches: the empty plan
-# and why it can't start, Settings, a plan's look box and fades, a right-click
+# labels, empty states and layout a visual change touches: the empty plan,
+# Settings, a plan's look box and fades, a right-click
 # ring, and a search in a show beside Up next. Run it with LANTERN_CONFIG on
 # a copy of scripts/e2e/config.toml: the plan's save writes it.
 # Lantern opens in Show: this one starts from Plan.
