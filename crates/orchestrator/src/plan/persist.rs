@@ -20,32 +20,11 @@ use crate::show::sync_dir;
 /// kept (nested sections, notes kept apart from the steps) is ignored.
 pub const CURRENT_SCHEMA_VERSION: u32 = 3;
 
-/// The version `saved`, a plan as its file holds it, says it is in, where
-/// that is newer than this version reads: a plan a newer version saved,
-/// whether in its own file or in a show's log.
-pub(crate) fn newer_schema(saved: &serde_json::Value) -> Option<u64> {
-    version(saved).filter(|found| *found > u64::from(CURRENT_SCHEMA_VERSION))
-}
-
 /// The version `saved` says it is in, where it says one as a number.
 fn version(saved: &serde_json::Value) -> Option<u64> {
     saved
         .get("schema_version")
         .and_then(serde_json::Value::as_u64)
-}
-
-/// Refused where `saved` is in a version this one doesn't read: a newer
-/// one ([`newer_schema`]) or 0, which no plan is in. A file that doesn't
-/// say is read as the oldest.
-fn check_version(saved: &serde_json::Value) -> Result<(), PlanError> {
-    let none = version(saved).filter(|found| *found == 0);
-    match newer_schema(saved).or(none) {
-        Some(found) => Err(PlanError::UnknownVersion {
-            found,
-            supported: CURRENT_SCHEMA_VERSION,
-        }),
-        None => Ok(()),
-    }
 }
 
 /// What a plan saved before version 3 says of how it moves, in the three
@@ -386,16 +365,27 @@ impl Plan {
 
     /// Parses a plan from JSON, in the current version whatever version it
     /// was saved in: what an older one says of how it moves is kept where
-    /// the current one can say it ([`CURRENT_SCHEMA_VERSION`]). Refused, with [`PlanError::UnknownVersion`], where the
-    /// file is in a newer one than [`CURRENT_SCHEMA_VERSION`].
+    /// the current one can say it. Refused where the file is in a newer one
+    /// than [`CURRENT_SCHEMA_VERSION`] ([`PlanError::UnknownVersion`]), or
+    /// in 0, which none is in ([`PlanError::VersionZero`]). One that
+    /// doesn't say is read as the oldest.
     pub fn from_json(json: &str) -> Result<Self, PlanError> {
-        let saved: serde_json::Value = serde_json::from_str(json)?;
-        check_version(&saved)?;
-        let old = match version(&saved) {
+        Plan::from_saved(&serde_json::from_str(json)?)
+    }
+
+    /// [`from_json`](Self::from_json), of a plan already parsed: a file's,
+    /// or one in a show's log.
+    pub(crate) fn from_saved(saved: &serde_json::Value) -> Result<Self, PlanError> {
+        let supported = CURRENT_SCHEMA_VERSION;
+        let old = match version(saved) {
+            Some(0) => return Err(PlanError::VersionZero),
+            Some(found) if found > u64::from(supported) => {
+                return Err(PlanError::UnknownVersion { found, supported });
+            }
             Some(3..) => None,
-            _ => Some(Old::deserialize(&saved)?),
+            _ => Some(Old::deserialize(saved)?),
         };
-        let mut plan: Plan = serde_json::from_value(saved)?;
+        let mut plan = Plan::deserialize(saved)?;
         // Hand-edited files may have a stale counter; never reuse an id.
         let max = plan.steps.iter().map(|s| s.id.0 + 1).max().unwrap_or(0);
         plan.next_id = plan.next_id.max(max);

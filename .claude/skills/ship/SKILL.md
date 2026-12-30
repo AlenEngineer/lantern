@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Take a finished Lantern branch to merged on main - order check, local checks, PR, CI, two independent reviews posted on the PR, fixes, squash merge without asking. Use for /ship, "ship this", "open a PR and merge it", or when a change is ready to land. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
+description: Take a finished Lantern branch to merged on main - order check, local checks, PR, CI, independent reviews (one per lens) posted on the PR, fixes, squash merge without asking. Use for /ship, "ship this", "open a PR and merge it", or when a change is ready to land. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
 ---
 
 # Ship, for Lantern
@@ -13,11 +13,14 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
 
 - Do the order check `CONTRIBUTING.md` names (a roadmap issue, a track to finish first). If
   the work waits on something unmerged, stop and say so.
+- Check the diff against the size the owner agreed to: `CONTRIBUTING.md`'s Order step says when
+  to stop and ask again, and what the PR's Size line holds, also when none was agreed.
 - If `CONTRIBUTING.md` sets a `needs-5whys` threshold (for example, 10 or more open issues),
   check `gh issue list --label needs-5whys --state open -L 500 --json number --jq 'length'`.
-  If the threshold is reached and this PR is not a root-cause fix, a direct urgent finding
-  fix, or the five-whys roadmap PR, stop and tell the operator so `/root-causes` runs before
-  more findings pile up.
+  If the threshold is reached, the pass is due: stop and tell the operator so `/root-causes`
+  runs before more findings pile up. Go on only when this PR is that pass's own roadmap PR, or
+  the owner has waived the pass for it, quoted in Decided as `CONTRIBUTING.md` ("Findings and
+  root causes", step 2) says.
 - Before opening a PR (or declaring a remediation wave done), check open `candidate-root`
   findings (`gh issue list --label candidate-root --state open -L 500`). If any worst-severity
   `candidate-root` findings remain open, list them in one line and ask the operator whether
@@ -42,18 +45,22 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   `gh run list --branch <branch>` to show the pushed SHA and run `gh run watch <id> --exit-status`.
   A failure: read its log, fix, push, wait again.
 
-## 4. Two reviews, in parallel
+## 4. Reviews, one per lens, in parallel
 
 Start them only once the description's Verification holds results, not promises, as
 `CONTRIBUTING.md` says.
 
-Spawn both in one batch, each a new agent, on the model your own instructions name for
-reviews if they name one, and wait for both. Pass both reviewers:
+Spawn every lens `CONTRIBUTING.md` (step 6) runs on this diff in one batch, each a new agent,
+on the model your own instructions name for reviews if they name one, and wait for all of
+them. Pass every reviewer:
 - The repo's **invariants / non-negotiables** (from `AGENTS.md` and `ARCHITECTURE.md`).
 - The list of **open roots and candidates** (`gh issue list --label type:root --state open -L 500`
   and `gh issue list --label candidate-root --state open -L 500`) so reviewers skip findings
   already tracked by an open root (just naming the root's issue) and never trigger an infinite
   review loop.
+- The **round**, the **commit** it reviews, and its lens's letter for its findings' IDs
+  ([the ledger](#the-ledger)). Its report names the commit, gives each finding its ID, and ends
+  with an **Unproven** list: what it couldn't prove, and why.
 
 - **Behaviour** (`general-purpose`). Its brief: the PR number and its claim (the PR's
   Problem and Change); how to get the PR's build and the base's, as `CONTRIBUTING.md` says
@@ -66,8 +73,8 @@ reviews if they name one, and wait for both. Pass both reviewers:
   or replaced request gets when the running one fails). For a refactor, any difference is a
   must-fix. When proving structured output is unchanged, compare parsed JSON (`jq -S`), not
   raw bytes, unless a consumer depends on byte order; never keep a format only to pass a byte
-  diff. A head measurably
-  slower than the base is a regression, so a must-fix, never an "other finding". Its rules: build
+  diff. A slowdown is a must-fix when `CONTRIBUTING.md`'s must-fix rule says so (measured in a
+  release build), never an "other finding" then. Its rules: build
   nothing it can download, scratch files under `~/.cache/` and deleted after, read the PR's
   description and every comment on it, read the decision record (the repo's `AGENTS.md`,
   "Where to look") for what the diff touches and follow CONTRIBUTING's rule for findings
@@ -82,7 +89,31 @@ reviews if they name one, and wait for both. Pass both reviewers:
   something a user or caller would notice, can it fail, does another test already prove it,
   would a row in an existing table do instead, and what is the net change in test lines?
 
-Post each report as a PR comment and link both in the Reviews section.
+- **Resilience, contract, and any lens in `.claude/lenses/`** (only when the diff matches, as
+  `CONTRIBUTING.md`'s step 6 says; `general-purpose`). Same parallel batch; its brief is the PR
+  number, the open roots list, the review rules pasted from `CONTRIBUTING.md`, and the lens's
+  question. A lens in `.claude/lenses/` has its own; the other two are:
+  - Resilience: when a step the diff touches fails, stalls, repeats or is cut off midway, what
+    is lost, left half-written, or left to grow or wait without a bound?
+  - Contract: does the diff do what its linked issue asked, and does every reader and writer of
+    each format, interface or config it changes, files already saved included, still agree?
+
+Save each report to a file as it comes in, post it as a PR comment, and link each in the
+Reviews section, with the finding ledger.
+
+### The ledger
+
+One PR comment headed `Finding ledger`, with a row for every finding of every round, edited as
+they end:
+
+| ID | Finding | State |
+|---|---|---|
+| R1-D1 | one line, with its file and line | open |
+
+An ID is the round, the lens's letter and a number: `R1-B1` behaviour, `R1-D1` design, `R1-T1`
+tests, `R1-R1` resilience, `R1-C1` contract; a lens in `.claude/lenses/` takes a letter not used
+here. It never changes, and a later round cites it. A finding starts `open` and ends in one of
+the states `CONTRIBUTING.md`'s merge step lists.
 
 ### Handling findings
 
@@ -94,15 +125,19 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
   reaches it, with file:line (all writers of the state, all callers of the decision, found
   with `rg`, not only the case the review showed). **Decisions:** any recorded decision the
   fix touches (an owner's is never reversed by a fix). **Tests:** the test per path, failing first.
-  The fixer's brief is that comment.
-- **The next round checks the list.** Its review brief quotes each `Fix for` comment; a path
-  that reaches the rule and isn't on the list, or a listed path with no test, is a must-fix.
-- **A second must-fix on the same operation** reshapes it through one function that holds the
-  rule (`CONTRIBUTING.md`, must-fix). Before posting a `Fix for`, list the PR's earlier ones
+  **Scope:** regressions your fix introduces are in scope. The fixer's brief is that comment.
+- **The next round checks the list.** Each lens re-checks its own earlier findings
+  (`CONTRIBUTING.md`, Rounds): its brief lists their IDs and quotes the `Fix for` comment of
+  each. A path that reaches the rule and isn't on the list, or a listed path with no test, is a
+  must-fix.
+- **A second must-fix on the same operation** is not patched: it gets the premise check and the
+  reshape of `CONTRIBUTING.md`'s must-fix rule, which also says when a further one goes to the
+  owner and when to keep moving. Before posting a `Fix for`, list the PR's earlier ones
   (`gh pr view N --comments`, headed `Fix for`); if one names the same operation, this comment
-  is the reshape's spec (the one function, its callers moved to it), not a patch.
+  is the reshape's spec: the premise check's answer, the one function, and its callers moved to
+  it.
 - **Re-running reviews.** When a round has a must-fix, once all are dealt with, follow
-  `CONTRIBUTING.md`'s Rounds rule: push, wait for CI, and run both reviews again on the
+  `CONTRIBUTING.md`'s Rounds rule: push, wait for CI, and run all reviews again on the
   current head, each as a new agent.
 - **Multi-lane / cross-file seam check:** when two or more parallel lanes merge into one branch
   or stack, run one boundary-free seam audit (a new agent) over the combined `base..HEAD` diff
@@ -112,9 +147,10 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
 ## 5. Merge
 
 Follow `CONTRIBUTING.md`'s merge step: re-check every finding issue filed or commented on in
-earlier rounds against the final head (closing any that later commits fixed with
-`--reason "not planned"`, removing `needs-5whys`, with the commit and what was checked, and
-updating moved line references), check Verification and Decided, and fill in the Reviews footer.
+earlier rounds against the final head (closing any that later commits fixed with `--reason
+"not planned"`, removing the status label it held, with the commit and what was checked, and
+updating moved line references), check Verification and Decided, and fill in the Reviews
+footer.
 
 When `CONTRIBUTING.md`'s merge step is met, merge with a squash and delete the branch, with the
 PR's description as the commit body unchanged:

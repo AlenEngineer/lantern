@@ -3,15 +3,23 @@
 # which stays the one to edit. Antigravity skips an agent whose frontmatter has
 # a key it doesn't take (Claude Code's `model:`, a one-line `tools:`), without a
 # word, so the copy keeps only the keys known to load, `name` and `description`:
-# it runs on the parent's model, with the parent's tools. With --check it writes
-# nothing, prints each copy that differs and fails; CI runs it.
+# it runs on the parent's model, with the parent's tools. A write also
+# deletes each .md in .agents/agents/ with no agent of its name in
+# .claude/agents/, one written there by hand too, and names it. With --check it
+# writes and deletes nothing, prints each copy that differs and fails; CI runs it.
+# Any other argument is refused.
 #
 #   scripts/antigravity-agents.sh [--check]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 check=0
-[[ ${1-} == --check ]] && check=1
+if [[ $# -eq 1 && $1 == --check ]]; then
+    check=1
+elif (($#)); then
+    echo "usage: $0 [--check]" >&2
+    exit 2
+fi
 
 src=.claude/agents
 dst=.agents/agents
@@ -82,6 +90,7 @@ for out in "$dst"/*.md; do
         fails=1
     else
         rm "$out"
+        echo "deleted $out: it has no source in $src"
     fi
 done
 

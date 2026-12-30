@@ -11,10 +11,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lantern_engine::{
-    Action, Answer, Edit, Engine, Frames, Hit, Kind, Look, LookChange, Meets, Moved, Origin, Plan,
-    PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent, SectionLoop, ShowId, ShowStore,
-    SourceId, StageEvent, StageFeed, StageState, Step, StepId, StepSound, TakenFrom, natural,
-    timing,
+    Action, Answer, BadLine, Edit, Engine, EngineError, Frames, Hit, Kind, Look, LookChange, Meets,
+    Moved, Origin, Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent,
+    SectionLoop, ShowId, ShowStore, SourceId, StageEvent, StageFeed, StageState, Step, StepId,
+    StepSound, TakenFrom, natural, timing,
 };
 use lantern_source_clock::{Clock, ClockSource};
 use lantern_source_text::TextSource;
@@ -485,11 +485,9 @@ impl Operator {
                 self.queue.end_undo();
                 engine.take();
             }
-            Up::Queued(_) => {
-                if let Some(next) = self.queue.take() {
-                    engine.show_now_from(next, 0, TakenFrom::Search);
-                    self.queued_scene = engine.stage().program.map(|p| p.id);
-                }
+            Up::Queued(next) => {
+                engine.show_now_from(next, 0, TakenFrom::Search);
+                self.front_went_on(engine);
             }
             Up::Step(step) => {
                 self.queue.end_undo();
@@ -508,6 +506,28 @@ impl Operator {
         }
         self.uncover(engine);
         Ok(())
+    }
+
+    /// The front of the queue is on program now, and out of the queue.
+    fn front_went_on(&mut self, engine: &Engine) {
+        self.queue.take();
+        self.queued_scene = engine.stage().program.map(|p| p.id);
+    }
+
+    /// The step's time is up: the show goes on by itself, to the front of
+    /// the queue before the plan's next step. A pick waits for its Take.
+    fn go_on_by_itself(&mut self, engine: &Engine) {
+        if engine.go_on_by_itself(self.queue.front()) == Moved::Queued {
+            self.front_went_on(engine);
+        }
+    }
+
+    /// What the stage says of `scene`; where the step is over with it, as
+    /// [`go_on_by_itself`](Self::go_on_by_itself).
+    fn report(&mut self, engine: &Engine, scene: SceneId, report: lantern_engine::MediaReport) {
+        if engine.report_over(scene, report, self.queue.front()) == Some(Moved::Queued) {
+            self.front_went_on(engine);
+        }
     }
 
     /// Picks the step `id` to take next. Picking the one on air, or the
@@ -591,18 +611,15 @@ impl Operator {
 
     /// Whether the step on goes on by itself at `now`: what is seen for it
     /// has had its share of the step's length, its slides or pages sharing
-    /// it. Counted anew from each of them, and not under a cover, on a
-    /// detour, or while the stage plays or fades something to its own end,
-    /// or a show a crash cut short waits to be picked up. The last of them
-    /// gives the step's fade out its time, so a fade never adds any (#254).
+    /// it. Counted anew from each of them, and only while the engine says it
+    /// may ([`Engine::may_go_on`]) and the stage plays or fades nothing to
+    /// its own end. The last of them gives the step's fade out its time, so
+    /// a fade never adds any (#254).
     fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
         let timed = |scene: &Scene| scene.timed().is_some();
-        let waits = engine.waits_to_pick_up()
-            || stage.blackout
+        let waits = !engine.may_go_on()
             || stage.fading_out.is_some()
-            || stage.program.as_ref().is_some_and(timed)
-            || !engine.goes_on()
-            || engine.on_detour();
+            || stage.program.as_ref().is_some_and(timed);
         let step = engine.current_step().filter(|step| {
             !waits
                 && matches!(step.action, Action::Show { .. } | Action::Blank)
@@ -900,25 +917,8 @@ impl AppState {
         engine.keep_shows(ShowStore::new(dirs.shows()));
         engine.set_default_look(loaded.config.stage.clone());
         let mut source_problems = sources::register_fixed(&engine);
-        let mut operator = Operator::default();
-        match engine.unfinished_show() {
-            Ok(Some(show)) => match engine.resume_show(show.id()) {
-                Ok(()) => {
-                    operator.mode = Mode::Show;
-                    // The plan it runs, or was kept as, is open once it ends.
-                    let file = show
-                        .kept_into()
-                        .or_else(|| show.plan_ref()?.path.as_deref());
-                    operator.plan_file = file.and_then(|file| open_into(&engine, file));
-                }
-                Err(err) => source_problems.push(format!("the last service: {err}")),
-            },
-            Ok(None) => {
-                operator.plan_file =
-                    newest_plan(&dirs.plans()).and_then(|file| open_into(&engine, &file));
-            }
-            Err(err) => source_problems.push(format!("the last service: {err}")),
-        }
+        let (operator, refused) = take_up(&engine, &dirs.plans());
+        source_problems.extend(refused);
         let colors = read_colors(&loaded.config);
         AppState {
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
@@ -1277,10 +1277,14 @@ impl AppState {
         let now = chrono::Local::now();
         let since = chrono::Timelike::num_seconds_from_midnight(&now);
         self.engine.tell_time(Duration::from_secs(u64::from(since)));
-        let stage = self.engine.stage();
+        // Every press that moves the show takes this lock, so none lands
+        // between the stage as it is read here and what moves on by it.
         let mut op = lock(&self.operator);
+        let stage = self.engine.stage();
         let faded = op.faded(&stage, Instant::now());
         let time_up = op.time_up(&self.engine, &stage, Instant::now());
+        // Refused behind the black, and offered again at the next tick.
+        let faded = faded.is_some_and(|id| self.engine.faded(id));
         let in_show = self.engine.show_id().is_some();
         let prev_sec = op.last_tick_sec;
         let clock_moved = match prev_sec {
@@ -1288,17 +1292,14 @@ impl AppState {
             Some(prev) => prev / 60 != since / 60,
             None => false,
         };
-        if faded.is_some() || time_up || clock_moved || prev_sec.is_none() {
+        if faded || time_up || clock_moved || prev_sec.is_none() {
             op.last_tick_sec = Some(since);
         }
-        drop(op);
-        if let Some(id) = faded {
-            self.engine.faded(id);
-        }
         if time_up {
-            self.engine.go_on_by_itself();
+            op.go_on_by_itself(&self.engine);
         }
-        if faded.is_some() || time_up || clock_moved {
+        drop(op);
+        if faded || time_up || clock_moved {
             self.refresh();
         }
     }
@@ -1370,8 +1371,9 @@ impl AppState {
     /// Back to the plan after a detour, or, after a crash, the service put
     /// back as it was.
     pub fn return_to_plan(&self) -> Reply {
+        let mut op = lock(&self.operator);
         let back = match self.engine.waits_to_pick_up() {
-            true => lock(&self.operator).pick_up(&self.engine),
+            true => op.pick_up(&self.engine),
             false => self.engine.back_to_plan().is_some(),
         };
         back.then_some(())
@@ -1422,6 +1424,7 @@ impl AppState {
     }
 
     pub fn go_frame(&self, frame: usize) -> Reply {
+        let _op = lock(&self.operator);
         self.engine
             .goto_frame(frame)
             .then_some(())
@@ -1429,6 +1432,7 @@ impl AppState {
     }
 
     pub fn media_control(&self, control: MediaControl) -> Reply {
+        let _op = lock(&self.operator);
         let done = match control {
             MediaControl::Play => self.engine.play(),
             MediaControl::Pause => self.engine.pause(),
@@ -1446,7 +1450,7 @@ impl AppState {
         // About the program, the bed or the track: the engine finds which.
         // One about a scene gone from the stage is ignored, as the stage may
         // send one in flight as the scene changes.
-        self.engine.report(id, report);
+        lock(&self.operator).report(&self.engine, id, report);
         Ok(())
     }
 
@@ -2349,16 +2353,20 @@ impl AppState {
         use lantern_remote::Command as C;
         log(format!("remote: {command:?}"));
         let engine = &self.engine;
-        let in_show = || lock(&self.operator).in_show();
+        // Held through the press, as every press holds it.
+        let in_show = || {
+            let op = lock(&self.operator);
+            op.in_show().map(|()| op)
+        };
         let done = match command {
             C::Next => self.next(),
             C::Prev => self.prev(),
-            C::PlayPause => in_show().map(|()| {
+            C::PlayPause => in_show().map(|_op| {
                 engine.toggle_playback();
             }),
             C::Blackout => lock(&self.operator).toggle_cover(engine),
-            C::Clear => in_show().map(|()| engine.clear()),
-            C::Resume => in_show().and_then(|()| self.return_to_plan()),
+            C::Clear => in_show().map(|_op| engine.clear()),
+            C::Resume => in_show().map(drop).and_then(|()| self.return_to_plan()),
             C::Go { step } => lock(&self.operator).go_to(engine, StepId::from_raw(step)),
             C::Search { text, enter } => {
                 self.phone_search(text, enter);
@@ -2619,6 +2627,44 @@ fn open_into(engine: &Engine, path: &Path) -> Option<PlanFile> {
     let (file, plan) = PlanFile::open(path).ok()?;
     engine.load_plan(plan);
     Some(file)
+}
+
+/// Takes up the service a crash cut short, with the plan it ran open for
+/// once it ends. With none, or one that can't be taken up, which is said,
+/// the plan changed last is opened.
+fn take_up(engine: &Engine, plans: &Path) -> (Operator, Option<String>) {
+    let mut operator = Operator::default();
+    let resumed = engine
+        .unfinished_show()
+        .map_err(EngineError::from)
+        .and_then(|show| {
+            show.map(|show| Ok((engine.resume_show(show.id())?, show)))
+                .transpose()
+        });
+    let refused = match resumed {
+        Ok(Some((report, show))) => {
+            let id = show.id();
+            for BadLine { line, why } in &report.bad {
+                log(format!("show {id}: line {line} passed over: {why}"));
+            }
+            if report.torn {
+                log(format!("show {id}: last line passed over: it is cut off"));
+            }
+            operator.mode = Mode::Show;
+            let file = show
+                .kept_into()
+                .or_else(|| show.plan_ref()?.path.as_deref());
+            operator.plan_file = file.and_then(|file| open_into(engine, file));
+            return (operator, None);
+        }
+        Ok(None) => None,
+        Err(err) => Some(format!("the last service: {err}")),
+    };
+    if let Some(refused) = &refused {
+        log(refused);
+    }
+    operator.plan_file = newest_plan(plans).and_then(|file| open_into(engine, &file));
+    (operator, refused)
 }
 
 /// The plan file changed last, but not a template.
@@ -3102,7 +3148,7 @@ mod tests {
             assert!(!op.time_up(&engine, &engine.stage(), now));
             now += page;
             assert!(op.time_up(&engine, &engine.stage(), now));
-            engine.go_on_by_itself();
+            op.go_on_by_itself(&engine);
             engine.stage().program.unwrap().frame()
         });
         assert_eq!(turned, [1, 2, 0]);
@@ -3140,7 +3186,7 @@ mod tests {
             let resumed = || {
                 let engine = on_shows();
                 let show = engine.unfinished_show().unwrap().unwrap();
-                engine.resume_show(show.id()).unwrap();
+                assert!(engine.resume_show(show.id()).unwrap().is_clean());
                 engine
             };
             let engine = resumed();
@@ -3157,7 +3203,7 @@ mod tests {
             assert_eq!(on_air(&engine).as_deref(), seen, "{way}: what is on");
             assert!(engine.stage().preview.is_none(), "{way}: not to come");
             assert_eq!(up_after_an_hour(&mut op), [false, true], "{way}: goes on");
-            engine.go_on_by_itself();
+            op.go_on_by_itself(&engine);
             assert_eq!(coming(&op, &engine), Some(after), "{way}: not back");
 
             op.play_now(&engine, item(9)).unwrap();
@@ -3168,6 +3214,29 @@ mod tests {
             assert_eq!(coming(&op, &engine), Some(left), "nor after a detour");
             std::fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    #[test]
+    fn a_service_that_cant_be_taken_up_is_named_and_the_newest_plan_opens() {
+        let dir = std::env::temp_dir().join(format!("lantern-refused-{}", std::process::id()));
+        let engine = Engine::new();
+        engine.keep_shows(ShowStore::new(&dir));
+        let id = engine.start_show(None).unwrap();
+        let file = engine.show_file().unwrap();
+        let log = std::fs::read_to_string(&file).unwrap();
+        let damaged = log.replacen("\"schema_version\":", "\"schema_version\":0,\"was\":", 1);
+        std::fs::write(&file, damaged).unwrap();
+        let plans = dir.join("plans");
+        PlanFile::create(&Saving::default(), &plans, &Plan::new("Sunday")).unwrap();
+
+        let engine = Engine::new();
+        engine.keep_shows(ShowStore::new(&dir));
+        let (op, refused) = take_up(&engine, &plans);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(refused.unwrap().contains(id.as_str()));
+        assert!(op.mode == Mode::Plan && engine.show_id().is_none());
+        assert_eq!(op.plan_file.unwrap().path(), plans.join("sunday.json"));
+        assert_eq!(engine.read_prepared(|plan| plan.title.clone()), "Sunday");
     }
 
     #[test]
@@ -3274,6 +3343,42 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_goes_on_by_itself_takes_the_queue_once_its_slides_are_through() {
+        for by_music in [false, true] {
+            let mut plan = Plan::new("t");
+            plan.push("Before", auto(SectionLoop::Once));
+            let words = if by_music { "one" } else { "one\n\ntwo" };
+            let hymn = plan.show(made("Hymn", Kind::Text, Location::Inline(words.into())));
+            plan.show((*item(1)).clone());
+            plan.get_mut(hymn).unwrap().sound = by_music.then(|| sound("song.mp3"));
+            let engine = Engine::new();
+            engine.load_plan(plan);
+            engine.start_show(None).unwrap();
+            let mut op = showing();
+            op.take(&engine).unwrap();
+            op.queue.add(item(8));
+            op.queue.add(item(9));
+
+            if by_music {
+                let (music, _) = engine.plays_apart().unwrap();
+                op.report(&engine, music, MediaReport::Ended);
+            } else {
+                op.go_on_by_itself(&engine);
+                assert_eq!(on_air(&engine).as_deref(), Some("Hymn"), "slide 2 first");
+                op.go_on_by_itself(&engine);
+            }
+            assert_eq!(on_air(&engine).as_deref(), Some("Song 8"));
+            assert_eq!(titles(&op.queue), ["Song 9"], "out of the queue, once");
+            let state = op.show_state(&engine, &engine.stage(), true);
+            assert_eq!(state, ShowState::OnAir, "as when Take puts it on");
+            assert_eq!(engine.current_step().map(|s| s.id), Some(hymn));
+            op.queue = Queue::default();
+            op.take(&engine).unwrap();
+            assert_eq!(on_air(&engine).as_deref(), Some("Song 1"), "not skipped");
+        }
+    }
+
+    #[test]
     fn a_fade_out_is_part_of_a_steps_own_time_and_counts_from_its_start() {
         let mut plan = Plan::new("t");
         plan.push("Before", auto(SectionLoop::Once));
@@ -3298,7 +3403,7 @@ mod tests {
                 engine.faded(id);
                 went.push((secs, "faded"));
             } else if op.time_up(&engine, &stage, at(secs)) {
-                engine.go_on_by_itself();
+                op.go_on_by_itself(&engine);
                 // As the refresh it brings does, before the next tick.
                 op.faded(&engine.stage(), at(secs));
                 went.push((secs, "time up"));

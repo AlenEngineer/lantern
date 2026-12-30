@@ -6,7 +6,9 @@ body:
     attributes:
       value: >-
         One finding per issue, for the next five-whys pass (CONTRIBUTING.md, "Findings and root
-        causes"). Search the open issues first: a duplicate gets a comment there instead.
+        causes"). Search the open issues first: a duplicate gets a comment there instead. Whoever
+        files it adds the severity, reach and area labels chosen below. If you can't add labels,
+        the triage that starts the next five-whys pass does.
   - type: input
     id: source
     attributes:
@@ -40,8 +42,8 @@ body:
     attributes:
       label: Scenario
       description: >-
-        Who is hurt, and how it is reached in use: what whoever the severity names (the operator,
-        or a developer) is doing when it happens. The severity and the reach below say the same
+        Who is hurt, and how it is reached in use: what the operator (for sev:dev, the
+        developer) is doing when it happens. The severity and the reach below say the same
         in one word each.
     validations:
       required: true
@@ -52,7 +54,9 @@ body:
     id: severity
     attributes:
       label: Severity
-      description: What each level means is in scripts/labels.sh. Its label is added when the issue is triaged.
+      description: >-
+        What each level means is in scripts/labels.sh. The filer adds its label; the five-whys
+        triage checks it.
       options:
         - "sev:room: can change what the room sees, or lose or misdirect a go or back press"
         - "sev:operator: misleads the operator, blocks an action, or changes the plan unasked"
@@ -64,18 +68,18 @@ body:
     attributes:
       label: Reach
       description: >-
-        What each level means is in scripts/labels.sh. Its label is added when the issue is
-        triaged.
+        What each level means, and the test between the two, is in scripts/labels.sh. The filer
+        adds its label; the five-whys triage checks it.
       options:
-        - "reach:normal: whoever the severity names (the operator; a developer for sev:dev) hits it doing their job"
-        - "reach:unusual: real but uncommon: odd media, after a crash, a slow disk or a mistyped key"
+        - "reach:normal: ordinary use (for sev:dev, ordinary dev work) reaches it with no fault or odd input first"
+        - "reach:unusual: real, but needs a fault or odd input first: a crash, a slow disk, odd media, a mistyped key"
     validations:
       required: true
   - type: dropdown
     id: area
     attributes:
       label: Area
-      description: Its label is added when the issue is triaged.
+      description: The filer adds its label; the five-whys triage checks it.
       options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, ui, docs, release]
     validations:
       required: true

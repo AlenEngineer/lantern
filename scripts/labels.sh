@@ -38,7 +38,7 @@ type:root|5319e7|A root cause from a five-whys pass, with the findings it explai
 
 # Where a finding or a root cause stands.
 needs-5whys|e99695|A finding waiting for the next five-whys pass
-candidate-root|fbca04|A finding whose cause has not repeated enough for a root yet; re-checked next pass
+candidate-root|f9d0c4|A finding whose cause is below the bar for a root, read again each pass
 rooted|c5def5|A finding a type:root issue explains, closed as a duplicate of it
 scheduled|0e8a16|A root cause ranked in docs/ROADMAP.md
 
@@ -63,7 +63,7 @@ area:remote|bfd4f2|The phone remote||crates/remote/* crates/app/src/remote.rs
 area:sources|bfd4f2|Sources: folders, Bibles, links, clocks, text, YouTube and image search||sources/* crates/resource/* crates/app/src/sources.rs crates/app/src/config.rs ui/src/dashboard/SettingsModal.svelte
 area:harness|bfd4f2|scripts/e2e.sh, its scripts and the tests' helpers||scripts/e2e.sh scripts/e2e/* scripts/isolated.sh scripts/test-isolated.sh scripts/windows/shot.* .claude/skills/run-lantern/*
 area:ui|bfd4f2|The shared widgets, theme, fonts and webview shell||ui/index.html ui/package.json ui/svelte.config.js ui/tsconfig.json ui/vite.config.ts ui/src/main.ts ui/src/vite-env.d.ts ui/src/lib/* ui/src/dashboard/Icon.svelte ui/src/dashboard/Select.svelte ui/src/dashboard/util.svelte.ts crates/app/build.rs crates/app/tauri.conf.json crates/app/capabilities/* crates/app/icons/*
-area:docs|bfd4f2|The docs, the skills and the agents||README.md AGENTS.md CLAUDE.md CONTRIBUTING.md ARCHITECTURE.md docs/* .claude/* .agents/* scripts/antigravity-agents.sh .github/ISSUE_TEMPLATE/* .github/pull_request_template.md scripts/labels.sh scripts/check-labels.sh scripts/areas.sh
+area:docs|bfd4f2|The docs, the skills and the agents||README.md AGENTS.md CLAUDE.md CONTRIBUTING.md ARCHITECTURE.md docs/* .claude/* .agents/* scripts/antigravity-agents.sh .github/ISSUE_TEMPLATE/* .github/pull_request_template.md scripts/labels.sh scripts/check-labels.sh scripts/areas.sh scripts/file-finding.sh
 area:release|bfd4f2|Releasing, CI and the changelog||.github/workflows/* .github/actions/* scripts/release.sh scripts/release-check.sh scripts/release-root-check.sh scripts/test-release.sh scripts/check-changelog.sh scripts/changelog-draft.sh scripts/windows/* Cargo.toml clippy.toml
 
 # The root Cargo.toml is in release: a release PR sets the version there, and
@@ -87,12 +87,15 @@ sev:room|b60205|Can change what the room sees, or lose or misdirect a go or back
 sev:operator|d93f0b|Misleads the operator, blocks an action, or changes the plan unasked
 sev:dev|fef2c0|Developer-facing: code shape, docs, tests, the harness
 
-# The reach: findings, how what hurts is reached in use. Each has a weight in
+# The reach: findings, how what hurts is reached in use. The test between normal
+# and unusual: must something be off first, a fault or an odd input? No is
+# normal, however seldom it happens; yes is unusual, however often. Who does the
+# reaching is the operator, or for sev:dev a developer. Each has a weight in
 # CONTRIBUTING.md ("Findings and root causes", step 3). The finding form's
 # dropdown copies these lines but reach:contrived (CONTRIBUTING.md, "Findings
 # and root causes", step 1); checked by scripts/check-labels.sh.
-reach:normal|0052cc|Whoever the severity names (the operator; a developer for sev:dev) hits it doing their job
-reach:unusual|5ebeff|Real but uncommon: odd media, after a crash, a slow disk or a mistyped key
+reach:normal|0052cc|Ordinary use (for sev:dev, ordinary dev work) reaches it with no fault or odd input first
+reach:unusual|5ebeff|Real, but needs a fault or odd input first: a crash, a slow disk, odd media, a mistyped key
 reach:contrived|ededed|Only constructed inputs reach it, like year 99999 or two shows started in the same millisecond
 
 # The kind of cause: root causes, one each. The root form's dropdown copies the
@@ -104,9 +107,11 @@ cause:unbounded-dependency|d4c5f9|A dependency whose time or cost has no bound
 cause:harness-blind|d4c5f9|The checks can't see it
 cause:process|d4c5f9|How the work is done, not the code
 
-# Kept from before; wontfix now says how it is used.
+# How issues and PRs are closed or merged.
 wontfix|ffffff|Decided against: closed with a one-line reason
 no-changelog|cfd3d7|No changelog entry needed: nobody would notice this change (a refactor, tests)
+
+# Kept from before.
 documentation|0075ca|Improvements or additions to documentation
 accessibility|f143ab|Barrier affecting people with disabilities
 duplicate|cfd3d7|This issue or pull request already exists

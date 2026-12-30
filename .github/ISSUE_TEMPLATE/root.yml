@@ -22,9 +22,9 @@ body:
       label: The fix at the root
       description: >-
         What removes the class, sized to the root's score (or the proportional intermediate fix
-        when the deepest one isn't worth it), its line for the design document, and what
-        enforces that line: a check that fails the next time the class appears, or the design
-        review where no check can (CONTRIBUTING.md, "A root's fix").
+        when the deepest one isn't worth it), its rule line, and what enforces that line: a
+        check that fails the next time the class appears, or the design review where no check
+        can (CONTRIBUTING.md, "A root's fix").
     validations:
       required: true
   - type: textarea
@@ -49,7 +49,9 @@ body:
     id: cause
     attributes:
       label: Kind of cause
-      description: What each kind means is in scripts/labels.sh. Its label is added when the issue is triaged.
+      description: >-
+        What each kind means is in scripts/labels.sh. The filer (the five-whys pass) adds its
+        label; the next pass's triage checks it.
       options:
         - cause:no-owner
         - cause:rule-duplicated
@@ -63,7 +65,7 @@ body:
     id: area
     attributes:
       label: Area
-      description: Its labels are added when the issue is triaged.
+      description: The filer (the five-whys pass) adds its labels; the next pass's triage checks them.
       multiple: true
       options: [keys, search, plan, show, stage, media, recovery, remote, sources, harness, ui, docs, release]
     validations:

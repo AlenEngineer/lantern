@@ -134,6 +134,8 @@ Gone with the old app:
 
 ### Fixed
 
+- A step that goes on by itself now takes what is queued instead of skipping
+  it, and its sound ending during a detour no longer moves the plan on.
 - Undoing the first step of a plan opened over something already on stage puts
   that back instead of clearing the projector. Undo take also skips the same
   picture or page taken twice, and brings the detour back after **Back to the
@@ -154,12 +156,19 @@ Gone with the old app:
   with a private runtime dir, and their phone remote takes any free port.
 - A PDF or presentation turns its pages on the projector without black between
   them.
+- When the last show can't be picked up after a crash (a newer Lantern kept it,
+  or its plan is damaged), Lantern opens the newest plan, and its log names the
+  show. When a show is picked up, the log names any lines it couldn't read. A
+  plan file marked format 0 is reported as damaged, not as one from a newer
+  version.
 - The projector never shows the mouse pointer.
 - Holding Space or PgDn no longer races through the plan, Esc closes a popover
   before it ends a detour, and a dialog takes the keyboard as it opens.
 - On Hyprland, the keyboard stays with the dashboard when the stage opens on
   another screen.
 - Closing the stage while it is on air takes a second press.
+- Show mode's controls now wrap in a narrow window, and stay in view while the
+  slides above them scroll, instead of clipping Take, Back and Undo off-screen.
 - A picture or page that doesn't fill the screen has plain bars beside it, not
   strips of the stage's image.
 

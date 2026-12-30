@@ -433,12 +433,11 @@ fn a_plan_saved_before_version_3_keeps_its_loops_orders_and_joins() {
 
 #[test]
 fn a_plan_in_a_version_this_one_does_not_read_is_refused() {
-    for version in [0, u64::from(CURRENT_SCHEMA_VERSION) + 1] {
+    let newer = u64::from(CURRENT_SCHEMA_VERSION) + 1;
+    for (version, says) in [(0, "the plan is damaged"), (newer, "newer version")] {
         let json = format!(r#"{{"schema_version": {version}, "title": "x", "steps": []}}"#);
-        assert!(
-            matches!(Plan::from_json(&json), Err(PlanError::UnknownVersion { found, .. }) if found == version),
-            "{version}"
-        );
+        let why = Plan::from_json(&json).unwrap_err().to_string();
+        assert!(why.contains(says), "{why}");
     }
 }
 

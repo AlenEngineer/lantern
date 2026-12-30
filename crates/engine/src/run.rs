@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 use lantern_orchestrator::{
-    Action, EventKind, Opening, Origin, Plan, PlanCommand, PlanDelta, PlanRef, Position, Recording,
-    Refused, Session, Show, ShowError, ShowId, ShowStore, Spot, Step, StepId,
+    Action, EventKind, Opening, Origin, Plan, PlanCommand, PlanDelta, PlanRef, Position,
+    ReadReport, Recording, Refused, Session, Show, ShowError, ShowId, ShowStore, Spot, Step,
+    StepId,
 };
 use lantern_resource::{Kind, Resource};
 use lantern_showman::{Frames, Playback, Scene, SceneId, Showman, Timed};
@@ -330,13 +331,14 @@ impl Run {
 
     /// Goes on recording the show `id` from the store, as after a
     /// crash. The one running is ended first. A timeline that was playing
-    /// is held where it was last known to be: the downtime is no play.
-    pub(crate) fn resume(&mut self, id: &ShowId) -> Result<ShowId, ShowError> {
+    /// is held where it was last known to be: the downtime is no play. Says
+    /// what reading the log passed over.
+    pub(crate) fn resume(&mut self, id: &ShowId) -> Result<ReadReport, ShowError> {
         let store = self
             .store
             .as_ref()
-            .ok_or_else(|| ShowError::NotAShow("no shows are kept".to_owned()))?;
-        let (recording, _) = store.resume(id)?;
+            .ok_or_else(|| ShowError::NotKept(id.clone()))?;
+        let (recording, report) = store.resume(id)?;
         self.end();
         self.begin(recording);
         self.held = true;
@@ -355,7 +357,7 @@ impl Run {
                 to: Position::Media(was),
             });
         }
-        Ok(self.show().id().clone())
+        Ok(report)
     }
 
     fn begin(&mut self, recording: Recording) {

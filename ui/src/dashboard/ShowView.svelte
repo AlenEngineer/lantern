@@ -94,6 +94,15 @@
   const takeWord = $derived(st === 'ready' ? 'BEGIN' : 'TAKE');
   const canTake = $derived(st === 'ready' || !!stage.preview);
 
+  // How tall the controls are, wrapped or not: App's toasts sit just above them.
+  let ctlH = $state(0);
+  $effect(() => {
+    if (!ctlH) return;
+    const root = document.documentElement.style;
+    root.setProperty('--ctl-h', `${ctlH}px`);
+    return () => root.removeProperty('--ctl-h');
+  });
+
   // ── Overlays on air: each a chip under the program, one click to take it down ──
   const overlays = $derived(stage.overlays);
   const onAir = $derived.by(() => {
@@ -242,97 +251,99 @@
   </aside>
 
   <section class="deck">
-    {#if st === 'crash_pickup'}
-      <div class="banner">
-        <span class="ic"><Icon name="warn" size={15} /></span>
-        <b>Closed unexpectedly</b>
-        <button class="pick" onclick={() => call(ipc.returnToPlan())}>Pick up</button>
-        <button class="end" class:arm={armed === 'end'} onclick={onEnd}>{armed === 'end' ? 'Click again to end' : 'End show'}</button>
-      </div>
-    {/if}
+    <div class="above">
+      {#if st === 'crash_pickup'}
+        <div class="banner">
+          <span class="ic"><Icon name="warn" size={15} /></span>
+          <b>Closed unexpectedly</b>
+          <button class="pick" onclick={() => call(ipc.returnToPlan())}>Pick up</button>
+          <button class="end" class:arm={armed === 'end'} onclick={onEnd}>{armed === 'end' ? 'Click again to end' : 'End show'}</button>
+        </div>
+      {/if}
 
-    <div class="mons">
-      <Monitor
-        scene={stage.preview}
-        role="preview"
-        look={stage.look}
-        textScale={snapshot.showQuickSettings.textScale}
-        fadeMs={snapshot.showQuickSettings.fadeMs}
-        backdrop={snapshot.showQuickSettings.backdrop}
-        warning={snapshot.preflightWarning}
-      />
-      <div class="flow"><Icon name="arrow" size={20} /></div>
-      <div class="pgm">
+      <div class="mons">
         <Monitor
-          scene={st === 'crash_pickup' ? null : program}
-          role="program"
-          {tally}
+          scene={stage.preview}
+          role="preview"
           look={stage.look}
           textScale={snapshot.showQuickSettings.textScale}
           fadeMs={snapshot.showQuickSettings.fadeMs}
-          covered={stage.covered}
-          muted={stage.muted}
           backdrop={snapshot.showQuickSettings.backdrop}
-          {overlays}
-        >
-          {#if timed && st !== 'crash_pickup'}
-            {@const dur = timed.durationMs ?? 0}
-            <div class="transport">
-              <button
-                aria-label={timed.playback === 'playing' ? 'Pause' : 'Play'}
-                onclick={() => call(ipc.mediaControl({ type: timed.playback === 'playing' ? 'pause' : 'play' }))}
-              >
-                <Icon name={timed.playback === 'playing' ? 'pause' : 'play'} size={12} />
-              </button>
-              <input
-                type="range"
-                min="0"
-                max={dur}
-                step="100"
-                disabled={!dur}
-                value={scrub ?? timed.positionMs}
-                oninput={(e) => (scrub = e.currentTarget.valueAsNumber)}
-                onchange={(e) => {
-                  call(ipc.mediaControl({ type: 'seek', positionMs: e.currentTarget.valueAsNumber }));
-                  scrub = null;
-                  e.currentTarget.blur();
-                }}
-              />
-              <span class="num">{dur ? `−${fmtMs(dur - timed.positionMs)}` : fmtMs(timed.positionMs)}</span>
+          warning={snapshot.preflightWarning}
+        />
+        <div class="flow"><Icon name="arrow" size={20} /></div>
+        <div class="pgm">
+          <Monitor
+            scene={st === 'crash_pickup' ? null : program}
+            role="program"
+            {tally}
+            look={stage.look}
+            textScale={snapshot.showQuickSettings.textScale}
+            fadeMs={snapshot.showQuickSettings.fadeMs}
+            covered={stage.covered}
+            muted={stage.muted}
+            backdrop={snapshot.showQuickSettings.backdrop}
+            {overlays}
+          >
+            {#if timed && st !== 'crash_pickup'}
+              {@const dur = timed.durationMs ?? 0}
+              <div class="transport">
+                <button
+                  aria-label={timed.playback === 'playing' ? 'Pause' : 'Play'}
+                  onclick={() => call(ipc.mediaControl({ type: timed.playback === 'playing' ? 'pause' : 'play' }))}
+                >
+                  <Icon name={timed.playback === 'playing' ? 'pause' : 'play'} size={12} />
+                </button>
+                <input
+                  type="range"
+                  min="0"
+                  max={dur}
+                  step="100"
+                  disabled={!dur}
+                  value={scrub ?? timed.positionMs}
+                  oninput={(e) => (scrub = e.currentTarget.valueAsNumber)}
+                  onchange={(e) => {
+                    call(ipc.mediaControl({ type: 'seek', positionMs: e.currentTarget.valueAsNumber }));
+                    scrub = null;
+                    e.currentTarget.blur();
+                  }}
+                />
+                <span class="num">{dur ? `−${fmtMs(dur - timed.positionMs)}` : fmtMs(timed.positionMs)}</span>
+              </div>
+            {/if}
+          </Monitor>
+          {#if onAir.length}
+            <div class="onair" aria-label="Overlays on air">
+              {#each onAir as o (o.key)}
+                <button class="oc" title="Take down: {o.label}" onclick={() => takeDown(o.key)}>
+                  <span class="ot">{o.label}</span><Icon name="x" size={11} />
+                </button>
+              {/each}
             </div>
           {/if}
-        </Monitor>
-        {#if onAir.length}
-          <div class="onair" aria-label="Overlays on air">
-            {#each onAir as o (o.key)}
-              <button class="oc" title="Take down: {o.label}" onclick={() => takeDown(o.key)}>
-                <span class="ot">{o.label}</span><Icon name="x" size={11} />
-              </button>
-            {/each}
-          </div>
-        {/if}
+        </div>
       </div>
+
+      {#if program && program.frames.length > 1 && st !== 'crash_pickup'}
+        <div class="strip">
+          {#each program.frames as f, i (i)}
+            <button
+              class="fr"
+              class:air={i === frameAt}
+              class:warn={i === frameAt && st === 'detour'}
+              class:shown={i < frameAt}
+              onclick={() => call(ipc.goFrame(i))}
+            >
+              <span class="fh num">{f.label || i + 1}</span>
+              {#if f.text}<p>{f.text}</p>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
 
-    {#if program && program.frames.length > 1 && st !== 'crash_pickup'}
-      <div class="strip">
-        {#each program.frames as f, i (i)}
-          <button
-            class="fr"
-            class:air={i === frameAt}
-            class:warn={i === frameAt && st === 'detour'}
-            class:shown={i < frameAt}
-            onclick={() => call(ipc.goFrame(i))}
-          >
-            <span class="fh num">{f.label || i + 1}</span>
-            {#if f.text}<p>{f.text}</p>{/if}
-          </button>
-        {/each}
-      </div>
-    {/if}
-
-    <div class="ctl">
-      <button class="b cov" class:on={stage.cover} onclick={() => call(ipc.setCover(!stage.cover))}>
+    <div class="ctl" bind:offsetHeight={ctlH}>
+      <button class="b cov" class:on={stage.cover} title="Ctrl B" onclick={() => call(ipc.setCover(!stage.cover))}>
         <Icon name="cover" size={15} />Cover<span class="kb">Ctrl B</span>
       </button>
       <OverlaysPopover {overlays} />
@@ -709,12 +720,19 @@
   }
 
   .deck {
+    --deck-top: 16px;
+    --deck-side: 28px;
+    /* How far a monitor's ring reaches past its screen, and a little more. */
+    --ring: 12px;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 16px 28px 0;
+    padding: var(--deck-top) var(--deck-side) 0;
     background: var(--surface);
     overflow-y: auto;
+  }
+  .above {
+    display: contents;
   }
   .banner {
     display: flex;
@@ -879,6 +897,15 @@
     color: var(--on-surface);
   }
   .ctl {
+    /* The parts the narrow row's widths are worked out from. */
+    --b-gap: 9px;
+    --undo-pad: 10px;
+    --undo-gap: 7px;
+    --undo-icon: 15px;
+    --undo-max: 300px;
+    --tk-pad: 22px;
+    --tk-word: 40px;
+    --tk-max: 330px;
     margin-top: auto;
     display: flex;
     align-items: center;
@@ -890,7 +917,7 @@
     height: 44px;
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: var(--b-gap);
     padding: 0 18px;
     border-radius: 10px;
     font-weight: 600;
@@ -922,9 +949,9 @@
     margin-left: auto;
     display: flex;
     align-items: center;
-    gap: 7px;
-    max-width: 300px;
-    padding: 6px 10px;
+    gap: var(--undo-gap);
+    max-width: var(--undo-max);
+    padding: 6px var(--undo-pad);
     border-radius: 8px;
     font-size: 13px;
     color: var(--on-surface-variant);
@@ -945,8 +972,8 @@
   .b.back,
   .b.tk {
     height: 52px;
-    padding: 0 22px;
-    max-width: 330px;
+    padding: 0 var(--tk-pad);
+    max-width: var(--tk-max);
     font-weight: 800;
     font-size: 14px;
     box-shadow: none;
@@ -968,5 +995,52 @@
     opacity: 0.8;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* Narrow, as in Plan mode: what is above the controls scrolls by itself, and
+     the row wraps under it instead of running off the side. Undo and Take
+     start at their least, so a line breaks only when they don't fit even cut
+     short; then they grow back to their words, Take first. */
+  @media (max-width: 1180px) {
+    .deck {
+      padding: 0;
+    }
+    .above {
+      display: block;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      /* Room around it for the monitors' rings, which a scroller would clip. */
+      padding: var(--deck-top) var(--deck-side) var(--ring);
+      scroll-padding-block: var(--ring);
+    }
+    .ctl {
+      flex: none;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      margin: 0 var(--deck-side);
+    }
+    .undo {
+      flex: 1 1 calc(2 * var(--undo-pad) + var(--undo-icon));
+      min-width: 0;
+      max-width: fit-content;
+    }
+    .undo q {
+      max-width: calc(var(--undo-max) - 2 * var(--undo-pad) - var(--undo-icon) - var(--undo-gap));
+    }
+    .b.tk {
+      flex: 1000 1 calc(2 * var(--tk-pad) + var(--tk-word) + var(--b-gap));
+      min-width: 0;
+      max-width: fit-content;
+    }
+    .b.tk span {
+      max-width: calc(var(--tk-max) - 2 * var(--tk-pad) - var(--tk-word) - var(--b-gap));
+    }
+  }
+  /* Cover, Overlays and Undo share a line; Cover's key is in its tooltip. */
+  @media (max-width: 700px) {
+    .cov .kb {
+      display: none;
+    }
   }
 </style>

@@ -23,7 +23,6 @@ use crate::timing::TimeOfDay;
 
 pub use command::{PlanCommand, PlanCommandError, PlanDelta};
 pub use lantern_showman::Layout;
-pub(crate) use persist::newer_schema;
 pub use persist::{CURRENT_SCHEMA_VERSION, FileStamp, write_whole};
 pub use step::{Action, Fade, Meets, Picture, SectionLoop, Step, StepId, StepSound};
 
@@ -38,8 +37,8 @@ pub enum PlanError {
     /// The file is not a valid plan.
     #[error("invalid plan: {0}")]
     Format(#[from] serde_json::Error),
-    /// The file was saved by a newer version of the app, or is damaged.
-    /// Nothing is read from it, so nothing in it is lost by saving over it.
+    /// The file was saved by a newer version of the app. Nothing is read
+    /// from it, so nothing in it is lost by saving over it.
     #[error(
         "the plan is saved in format version {found}, and this version reads up to {supported}: \
          open it with a newer version"
@@ -50,6 +49,10 @@ pub enum PlanError {
         /// The newest version this one reads: [`CURRENT_SCHEMA_VERSION`].
         supported: u32,
     },
+    /// The file says it is in version 0, which no version saves: it is
+    /// damaged.
+    #[error("the plan is damaged: it says it is saved in format version 0, which no version saves")]
+    VersionZero,
 }
 
 /// An ordered list of steps, prepared ahead of time. Saved as JSON.
