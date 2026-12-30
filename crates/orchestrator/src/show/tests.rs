@@ -982,6 +982,15 @@ fn no_older_show_is_offered_in_place_of_a_newer_versions_or_a_damaged_one() {
             "not the show cut short before it: {why}"
         );
         assert!(names(&found.skipped, &garbled), "{:?}", found.skipped);
+
+        // Once a newer show has ended, neither is the last one: nothing is
+        // said of them, and still no older show is offered.
+        let mut ended = start(180);
+        ended.rec(181, EventKind::Ended);
+        drop(store.create(ended).unwrap());
+        let found = store.latest_unfinished();
+        assert!(found.show.unwrap().is_none(), "{says}");
+        assert!(found.skipped.is_empty(), "{:?}", found.skipped);
     }
 }
 

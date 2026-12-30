@@ -290,16 +290,17 @@ the newest without an `Ended` that something was done in, and stops at a show
 that may be the one and that a newer version wrote (`ShowError::Newer`: its
 log, or a plan in it, the header's or an edit's, is in a newer `Format`) or
 whose header's plan is damaged (`ShowError::DamagedPlan`), so it never offers
-an older show in its place. Where only a plan can't be read, the refusal holds what is read
-without it, and the `ReadReport` of what isn't: an edit whose plan is newer
-is missing, and where the header's plan can't be read, so are the plan's
-path, every edit and every answer. `Ended` and the takes are still read, so
-one that ended is passed over; a log in a newer format may not have ended,
-for all this version can read. A file that can't be read as a show at all is
-passed over and returned in `Unfinished::skipped`, unless a newer show ended.
-`resume` cuts a torn last
-line away before recording on. A last line that lost only its newline, the header included,
-is whole: it is read, and `resume` gives it its newline back.
+an older show in its place. Where a newer show ended, the search stops there
+all the same but finds none, as the one it can't read isn't the last. Where
+only a plan can't be read, the refusal holds what is read without it, and the
+`ReadReport` of what isn't: an edit whose plan is newer is missing, and where
+the header's plan can't be read, so are the plan's path, every edit and every
+answer. `Ended` and the takes are still read, so one that ended is passed over;
+a log in a newer format may not have ended, for all this version can read. A
+file that can't be read as a show at all is passed over and returned in
+`Unfinished::skipped`, unless a newer show ended. `resume` cuts a torn last
+line away before recording on. A last line that lost only its newline, the
+header included, is whole: it is read, and `resume` gives it its newline back.
 `answer` appends the operator's answer about the copy's changes to a show no
 recording holds.
 

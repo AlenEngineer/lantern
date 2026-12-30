@@ -648,7 +648,8 @@ impl ShowStore {
     /// wrote, or one whose own plan is damaged, so no older show is offered
     /// in its place. Either is passed over where what was read of it has
     /// ended or holds nothing; one in a newer log format may be the one, as
-    /// far as this version can read.
+    /// far as this version can read. Where a newer show ended, it isn't the
+    /// last one: the search still stops there, and finds none.
     pub fn latest_unfinished(&self) -> Unfinished {
         let (mut skipped, mut empty) = (Vec::new(), None);
         // Whether a newer show has ended: what is older isn't the last one.
@@ -670,7 +671,7 @@ impl ShowStore {
                         | ShowError::DamagedPlan { read, .. },
                     ) if read.0.is_ended() || holds_nothing(&read) => ended |= read.0.is_ended(),
                     Err(refused @ (ShowError::Newer { .. } | ShowError::DamagedPlan { .. })) => {
-                        return Err(refused);
+                        return if ended { Ok(None) } else { Err(refused) };
                     }
                     Err(unreadable) if !ended => skipped.push(unreadable),
                     Err(_) => {}
