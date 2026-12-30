@@ -631,36 +631,86 @@ impl ShowStore {
         Ok(recording.show)
     }
 
-    /// The newest show that hasn't ended, as after a crash, with what
-    /// reading it passed over. A file that can't be read as a show is
-    /// passed over. It may be old, or still being recorded by another
-    /// Lantern ([`resume`](Self::resume) says so): whoever offers to go on
-    /// with it decides by when it started.
+    /// The show to go on with after a crash: the newest that hasn't ended
+    /// and holds something to go on with. The one place that decides it: a
+    /// caller offers what this finds, or nothing. How old it is doesn't
+    /// matter, and one another Lantern is still recording is found all the
+    /// same ([`resume`](Self::resume) says so), so no older show is taken
+    /// for it.
+    ///
+    /// A show nothing was done in is passed over: nothing was on stage as
+    /// it started, and nothing was put on, gone to or edited since. A file
+    /// that can't be read as a show is passed over too, and said in
+    /// [`Unfinished::skipped`] unless a newer show ended.
     ///
     /// Refused with [`ShowError::Newer`] or [`ShowError::DamagedPlan`]
-    /// where the newest show that may not have ended is one a newer version
+    /// where the newest that may be the one is a show a newer version
     /// wrote, or one whose own plan is damaged, so no older show is offered
     /// in its place. Either is passed over where what was read of it has
-    /// ended; one in a newer log format may not have ended, as far as this
-    /// version can read.
-    pub fn latest_unfinished(&self) -> Result<Option<(Show, ReadReport)>, ShowError> {
-        for id in self.ids()? {
-            match self.open(&id) {
-                Ok((show, report)) if !show.is_ended() => return Ok(Some((show, report))),
-                Err(
-                    ShowError::Newer {
-                        read: Some(read), ..
+    /// ended or holds nothing; one in a newer log format may be the one, as
+    /// far as this version can read. Where a newer show ended, it isn't the
+    /// last one: the search still stops there, and finds none.
+    pub fn latest_unfinished(&self) -> Unfinished {
+        let (mut skipped, mut empty) = (Vec::new(), None);
+        // Whether a newer show has ended: what is older isn't the last one.
+        let mut ended = false;
+        let show = self.ids().and_then(|ids| {
+            for id in ids {
+                match self.open(&id) {
+                    Ok(read) if holds_nothing(&read) => {
+                        if !ended {
+                            empty.get_or_insert(read.0);
+                        }
                     }
-                    | ShowError::DamagedPlan { read, .. },
-                ) if read.0.is_ended() => {}
-                Err(refused @ (ShowError::Newer { .. } | ShowError::DamagedPlan { .. })) => {
-                    return Err(refused);
+                    Ok((show, _)) if !show.is_ended() => return Ok(Some(show)),
+                    Ok(_) => ended = true,
+                    Err(
+                        ShowError::Newer {
+                            read: Some(read), ..
+                        }
+                        | ShowError::DamagedPlan { read, .. },
+                    ) if read.0.is_ended() || holds_nothing(&read) => ended |= read.0.is_ended(),
+                    Err(refused @ (ShowError::Newer { .. } | ShowError::DamagedPlan { .. })) => {
+                        return if ended { Ok(None) } else { Err(refused) };
+                    }
+                    Err(unreadable) if !ended => skipped.push(unreadable),
+                    Err(_) => {}
                 }
-                _ => {}
             }
+            Ok(None)
+        });
+        Unfinished {
+            show,
+            skipped,
+            empty,
         }
-        Ok(None)
     }
+}
+
+/// What [`ShowStore::latest_unfinished`] found.
+#[derive(Debug)]
+#[must_use = "it says which shows couldn't be read"]
+pub struct Unfinished {
+    /// The show to go on with, if there is one, or why it can't be.
+    pub show: Result<Option<Show>, ShowError>,
+    /// Why each file passed over on the way to it, newest first, couldn't
+    /// be read as a show. Only those newer than every show that ended: any
+    /// of them may be the one cut short.
+    pub skipped: Vec<ShowError>,
+    /// The newest show passed over because nothing was done in it, where
+    /// no newer one ended. There is nothing in it to go on with, but it
+    /// names the plan that was about to run.
+    pub empty: Option<Show>,
+}
+
+/// Whether nothing was done in a show, which so never ended. A line of its
+/// log that couldn't be read counts as something; the stage going black
+/// with nothing on it doesn't.
+fn holds_nothing((show, report): &(Show, ReadReport)) -> bool {
+    let mut events = show.events().iter();
+    show.opening.resource.is_none()
+        && events.all(|event| matches!(event.kind, EventKind::Black { .. }))
+        && report.is_clean()
 }
 
 /// Flushes a folder's list of files to the disk, so a file just made in it

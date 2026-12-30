@@ -119,6 +119,11 @@ single meaning, and only these exist:
 
 The top bar's status word is filled with its state's colour in the same way.
 
+A notice that must be read, such as a show that couldn't be picked up, is a
+pane under the top bar in both modes: a faint `--tally-warn` tint and edge,
+the warning mark, and a ✕ that dismisses it. It is no solid block, and scrolls
+rather than grow over the controls.
+
 ## The stage
 
 The stage window is fullscreen, with no cursor and nothing that scrolls.

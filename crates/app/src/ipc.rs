@@ -621,6 +621,7 @@ pub struct AppSnapshot {
     pub remote_status: RemoteStatus,
     pub qr_svg: Option<String>,
     pub preflight_warning: Option<String>,
+    pub recovery_notices: Vec<String>,
     pub config_summary: ConfigSummary,
     pub matugen_colors: Option<MatugenColors>,
 }

@@ -13,8 +13,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use lantern_engine::{
     Action, Answer, BadLine, Edit, Engine, EngineError, Hit, Kind, Look, LookChange, MediaReport,
     Meets, Moved, Origin, Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent,
-    SectionLoop, ShowId, ShowStore, SourceId, StageEvent, StageFeed, StageState, Step, StepId,
-    StepSound, TakenFrom, natural, timing,
+    SectionLoop, Show, ShowId, ShowStore, SourceId, StageEvent, StageFeed, StageState, Step,
+    StepId, StepSound, TakenFrom, natural, timing,
 };
 use lantern_source_clock::{Clock, ClockSource};
 use lantern_source_text::TextSource;
@@ -847,11 +847,43 @@ struct Setup {
     loaded: Loaded,
     colors: Option<MatugenColors>,
     source_problems: Vec<String>,
+    /// What [`take_up`] couldn't take up or read as Lantern opened.
+    recovery_notices: Vec<String>,
     remote: Option<Remote>,
     remote_status: RemoteStatus,
     desktop: Desktop,
     watcher: Option<RecommendedWatcher>,
     watched: Vec<(PathBuf, SourceId)>,
+}
+
+impl Setup {
+    fn new(
+        loaded: Loaded,
+        colors: Option<MatugenColors>,
+        source_problems: Vec<String>,
+        recovery_notices: Vec<String>,
+    ) -> Setup {
+        Setup {
+            loaded,
+            colors,
+            source_problems,
+            recovery_notices,
+            remote: None,
+            remote_status: RemoteStatus::default(),
+            desktop: Desktop::default(),
+            watcher: None,
+            watched: Vec::new(),
+        }
+    }
+
+    /// What the dashboard is told is wrong: with the config or else its
+    /// sources, and, whatever that is, with picking up a show.
+    fn problems(&self) -> (Option<String>, Vec<String>) {
+        let sources = &self.source_problems;
+        let config = self.loaded.error.clone();
+        let config = config.or_else(|| (!sources.is_empty()).then(|| sources.join("\n")));
+        (config, self.recovery_notices.clone())
+    }
 }
 
 /// The last of each push, so an unchanged one isn't sent again.
@@ -976,9 +1008,8 @@ impl AppState {
         let engine = Engine::new();
         engine.keep_shows(ShowStore::new(dirs.shows()));
         engine.set_default_look(loaded.config.stage.clone());
-        let mut source_problems = sources::register_fixed(&engine);
-        let (operator, refused) = take_up(&engine, &dirs.plans());
-        source_problems.extend(refused);
+        let source_problems = sources::register_fixed(&engine);
+        let (operator, recovery) = take_up(&engine, &dirs.plans());
         let colors = read_colors(&loaded.config);
         AppState {
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
@@ -986,16 +1017,7 @@ impl AppState {
             app,
             dirs,
             operator: Mutex::new(operator),
-            setup: Mutex::new(Setup {
-                loaded,
-                colors,
-                source_problems,
-                remote: None,
-                remote_status: RemoteStatus::default(),
-                desktop: Desktop::default(),
-                watcher: None,
-                watched: Vec::new(),
-            }),
+            setup: Mutex::new(Setup::new(loaded, colors, source_problems, recovery)),
             known: Mutex::default(),
             configured: Mutex::default(),
             applying: Mutex::default(),
@@ -1116,20 +1138,18 @@ impl AppState {
         let engine = &self.engine;
         // Copied, so that no lock is held while files are looked at below.
         let op = lock(&self.operator).clone();
-        let (config, config_path, config_error, colors, remote_status, qr_svg) = {
+        let (config, config_path, problems, colors, remote_status, qr_svg) = {
             let setup = lock(&self.setup);
-            let error = setup.loaded.error.clone().or_else(|| {
-                (!setup.source_problems.is_empty()).then(|| setup.source_problems.join("\n"))
-            });
             (
                 setup.loaded.config.clone(),
                 setup.loaded.path.display().to_string(),
-                error,
+                setup.problems(),
                 setup.colors.clone(),
                 setup.remote_status.clone(),
                 setup.remote.as_ref().and_then(|r| r.qr_svg.clone()),
             )
         };
+        let (config_error, recovery_notices) = problems;
         let pages = |r: &Resource| media::pages_of(&self.dirs.cache, r);
         let scene = |scene: &Scene| {
             let queued = op.queued_scene == Some(scene.id);
@@ -1263,6 +1283,7 @@ impl AppState {
             remote_status,
             qr_svg,
             preflight_warning,
+            recovery_notices,
             config_summary: ConfigSummary {
                 folder_count: config.folders.len(),
                 bible_count: config.bibles.len(),
@@ -2697,18 +2718,21 @@ fn open_into(engine: &Engine, path: &Path) -> Option<PlanFile> {
 }
 
 /// Takes up the service a crash cut short, with the plan it ran open for
-/// once it ends. With none, or one that can't be taken up, which is said,
-/// the plan changed last is opened.
-fn take_up(engine: &Engine, plans: &Path) -> (Operator, Option<String>) {
+/// once it ends. With none, or one that can't be taken up, the plan used
+/// last is opened ([`newest_plan`]). Says what couldn't be taken up or read.
+fn take_up(engine: &Engine, plans: &Path) -> (Operator, Vec<String>) {
     let mut operator = Operator::default();
-    let resumed = engine
-        .unfinished_show()
-        .map_err(EngineError::from)
-        .and_then(|show| {
-            show.map(|show| Ok((engine.resume_show(show.id())?, show)))
-                .transpose()
-        });
-    let refused = match resumed {
+    let found = engine.unfinished_show();
+    let skipped = found.skipped.iter();
+    let mut problems: Vec<String> = skipped
+        .map(|why| format!("this may be the last show, but can't be read: {why}"))
+        .collect();
+    problems.iter().for_each(log);
+    let resumed = found.show.map_err(EngineError::from).and_then(|show| {
+        show.map(|show| Ok((engine.resume_show(show.id())?, show)))
+            .transpose()
+    });
+    match resumed {
         Ok(Some((report, show))) => {
             let id = show.id();
             for BadLine { line, why } in &report.bad {
@@ -2722,28 +2746,34 @@ fn take_up(engine: &Engine, plans: &Path) -> (Operator, Option<String>) {
                 .kept_into()
                 .or_else(|| show.plan_ref()?.path.as_deref());
             operator.plan_file = file.and_then(|file| open_into(engine, file));
-            return (operator, None);
+            return (operator, problems);
         }
-        Ok(None) => None,
-        Err(err) => Some(format!("the last service: {err}")),
-    };
-    if let Some(refused) = &refused {
-        log(refused);
+        Ok(None) => {}
+        Err(err) => {
+            let refused = format!("a show cut short can't be picked up: {err}");
+            log(&refused);
+            problems.push(refused);
+        }
     }
-    operator.plan_file = newest_plan(plans).and_then(|file| open_into(engine, &file));
-    (operator, refused)
+    operator.plan_file =
+        newest_plan(plans, found.empty.as_ref()).and_then(|file| open_into(engine, &file));
+    (operator, problems)
 }
 
-/// The plan file changed last, but not a template.
-fn newest_plan(dir: &Path) -> Option<PathBuf> {
+/// The plan file used last, but not a template: changed last, or run by
+/// `empty`, a show nothing was done in, which used it as it started.
+fn newest_plan(dir: &Path, empty: Option<&Show>) -> Option<PathBuf> {
+    let ran = empty.and_then(|show| Some((show.started(), show.plan_ref()?.path.clone()?)));
     std::fs::read_dir(dir)
-        .ok()?
+        .into_iter()
+        .flatten()
         .filter_map(|entry| {
             let path = entry.ok()?.path();
             (path.extension()? == "json").then_some(())?;
             let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
             Some((modified, path))
         })
+        .chain(ran)
         .filter(|(_, path)| Plan::load(path).is_ok_and(|plan| !plan.template))
         .max()
         .map(|(_, path)| path)
@@ -3310,7 +3340,7 @@ mod tests {
 
             let resumed = || {
                 let engine = on_shows();
-                let show = engine.unfinished_show().unwrap().unwrap();
+                let show = engine.unfinished_show().show.unwrap().unwrap();
                 assert!(engine.resume_show(show.id()).unwrap().is_clean());
                 engine
             };
@@ -3347,21 +3377,71 @@ mod tests {
         let engine = Engine::new();
         engine.keep_shows(ShowStore::new(&dir));
         let id = engine.start_show(None).unwrap();
+        engine.show_now(item(1));
         let file = engine.show_file().unwrap();
         let log = std::fs::read_to_string(&file).unwrap();
         let damaged = log.replacen("\"schema_version\":", "\"schema_version\":0,\"was\":", 1);
         std::fs::write(&file, damaged).unwrap();
+        let garbled = "99991231-235959-000";
+        std::fs::write(dir.join(format!("{garbled}.jsonl")), "garbage").unwrap();
         let plans = dir.join("plans");
         PlanFile::create(&Saving::default(), &plans, &Plan::new("Sunday")).unwrap();
 
         let engine = Engine::new();
         engine.keep_shows(ShowStore::new(&dir));
-        let (op, refused) = take_up(&engine, &plans);
+        let (op, problems) = take_up(&engine, &plans);
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(refused.unwrap().contains(id.as_str()));
+        let [skipped, refused] = &problems[..] else {
+            panic!("{problems:?}");
+        };
+        assert!(skipped.contains(garbled) && refused.contains(id.as_str()));
         assert!(op.mode == Mode::Plan && engine.show_id().is_none());
         assert_eq!(op.plan_file.unwrap().path(), plans.join("sunday.json"));
         assert_eq!(engine.read_prepared(|plan| plan.title.clone()), "Sunday");
+
+        // The dashboard is told, whatever the config and the sources say after.
+        let loaded = Config::load(&Dirs::from_env(|_| None));
+        let mut setup = Setup::new(loaded, None, Vec::new(), problems.clone());
+        setup.source_problems = vec!["a folder is gone".to_string()];
+        assert_eq!(setup.problems().1, problems);
+        setup.loaded.error = Some("not a config".to_string());
+        assert_eq!(setup.problems().1, problems);
+    }
+
+    #[test]
+    fn the_plan_of_a_show_nothing_was_done_in_opens_again_until_another_is_changed() {
+        let dir = std::env::temp_dir().join(format!("lantern-empty-{}", std::process::id()));
+        let plans = dir.join("plans");
+        let file =
+            |title: &str| PlanFile::create(&Saving::default(), &plans, &Plan::new(title)).unwrap();
+        let (today, other) = (file("Today"), file("Other"));
+        let changed = |file: &PlanFile, at: SystemTime| {
+            let file = std::fs::File::options().write(true).open(file.path());
+            file.unwrap().set_modified(at).unwrap();
+        };
+        let now = SystemTime::now();
+        changed(&today, now - Duration::from_secs(120));
+        changed(&other, now - Duration::from_secs(60));
+        let on_shows = || {
+            let engine = Engine::new();
+            engine.keep_shows(ShowStore::new(&dir));
+            engine
+        };
+        let started = on_shows();
+        started.start_show(Some(today.path().into())).unwrap();
+        drop(started);
+
+        let opened = || {
+            let (op, problems) = take_up(&on_shows(), &plans);
+            assert!(op.mode == Mode::Plan && problems.is_empty(), "{problems:?}");
+            op.plan_file.unwrap().path().to_path_buf()
+        };
+        let after_the_crash = opened();
+        changed(&other, now + Duration::from_secs(60));
+        let after_a_change = opened();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(after_the_crash, today.path());
+        assert_eq!(after_a_change, other.path());
     }
 
     #[test]
