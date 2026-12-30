@@ -63,7 +63,8 @@ pub struct Scene {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Media {
-    /// Stanzas, pages or slides. A still image or a web page is one frame.
+    /// Stanzas, pages or slides. A still image, a web page, or a page
+    /// opened out of its file is one frame.
     Frames(Frames),
     /// Audio or video on a timeline.
     Timed(Timed),
@@ -271,6 +272,21 @@ impl Scene {
             .is_some_and(|frames| frames.count().is_none())
     }
 
+    /// How many frames it goes through by itself, on a step's time: those
+    /// counted. One not counted yet is one frame, as is one with no frames.
+    pub fn timed_frames(&self) -> usize {
+        self.position()
+            .and_then(Frames::count)
+            .map_or(1, NonZeroUsize::get)
+    }
+
+    /// Whether it is on the last of its [`timed_frames`](Self::timed_frames):
+    /// a step whose time is up goes on, rather than turn to a frame that may
+    /// not be there.
+    pub fn on_last_timed(&self) -> bool {
+        self.frame() + 1 >= self.timed_frames()
+    }
+
     /// The text of the current frame, for inline text, split only at blank
     /// lines. A stage that measures uses [`Scene::text_fitting`].
     pub fn text(&self) -> Option<String> {
@@ -299,14 +315,16 @@ impl Scene {
 impl Media {
     /// The engine's guess before any renderer has spoken. The one place that
     /// decides frames versus timeline from a resource.
-    fn guess(resource: &Resource) -> Media {
+    pub fn guess(resource: &Resource) -> Media {
+        let one = Media::Frames(Frames::new(Some(NonZeroUsize::MIN)));
         match (&resource.location, &resource.kind) {
             (Location::Inline(body), _) => {
                 let count = NonZeroUsize::new(text_frames(body).len());
                 Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))))
             }
             (_, Kind::Video | Kind::Audio) => Media::Timed(Timed::start(None)),
-            (_, Kind::Image | Kind::Web) => Media::Frames(Frames::new(Some(NonZeroUsize::MIN))),
+            (_, Kind::Image | Kind::Web) => one,
+            (_, Kind::Document | Kind::Presentation) if resource.page_of().is_some() => one,
             (_, Kind::Document | Kind::Presentation | Kind::Text | Kind::Other(_)) => {
                 Media::Frames(Frames::new(None))
             }

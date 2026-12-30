@@ -9,9 +9,9 @@ use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
-    Action, FadeTime, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets,
-    Phase, Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId,
-    Timed, Timing, fit_stanzas, slide_labels, timing,
+    Action, FadeTime, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets, Phase,
+    Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState, StepId, Timing,
+    fit_stanzas, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
@@ -293,7 +293,7 @@ pub fn upcoming(
     let scene = Scene {
         id: scene_id(hasher.finish() | 1 << 63)?,
         resource: Arc::new(resource.clone()),
-        media: Timed::guessed(resource).map_or(Media::Frames(Frames::new(None)), Media::Timed),
+        media: Media::guess(resource),
         fade_in: None,
         layout: Layout::One,
     };
@@ -587,30 +587,22 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
 }
 
 /// What is on stage, for the phone.
-pub fn phone_live(scene: &ipc::Scene) -> lantern_remote::Live {
-    let (playing, slides, failed) = match &scene.media {
-        MediaState::Frames { frame, count } => (
-            None,
-            count
-                .is_none_or(|n| n > 1)
-                .then_some(lantern_remote::Slides {
-                    at: frame + 1,
-                    of: *count,
-                }),
-            None,
-        ),
-        MediaState::Timed { playback, .. } => {
-            (Some(*playback == ipc::Playback::Playing), None, None)
-        }
-        MediaState::Failed { reason } => (None, None, Some(reason.clone())),
-    };
+pub fn phone_live(scene: &Scene) -> lantern_remote::Live {
+    let listed = resource_ref(&scene.resource);
+    let several = scene.position().filter(|on| on.has_frame(1));
     lantern_remote::Live {
-        id: scene.resource.id.clone(),
-        title: scene.resource.title.clone(),
-        facts: scene.resource.facts.clone(),
-        playing,
-        slides,
-        failed,
+        id: listed.id,
+        title: listed.title,
+        facts: listed.facts,
+        playing: scene.timed().map(|on| on.playback == Playback::Playing),
+        slides: several.map(|on| lantern_remote::Slides {
+            at: on.current() + 1,
+            of: on.count().map(NonZeroUsize::get),
+        }),
+        failed: match &scene.media {
+            Media::Failed { reason } => Some(reason.clone()),
+            Media::Frames(_) | Media::Timed(_) => None,
+        },
     }
 }
 
@@ -680,14 +672,17 @@ mod tests {
     #[test]
     fn the_phone_counts_slides_from_one_and_only_where_there_are_several() {
         let deck = resource(Kind::Document, Location::File("a.pdf".into()));
-        let mut scene = upcoming(&deck, None, false, &|_| None).unwrap();
-        let mut slides = |frame, count| {
-            scene.media = MediaState::Frames { frame, count };
-            phone_live(&scene).slides.map(|s| (s.at, s.of))
-        };
-        assert_eq!(slides(1, Some(3)), Some((2, Some(3))));
-        assert_eq!(slides(0, None), Some((1, None)), "not counted yet");
-        assert_eq!(slides(0, Some(1)), None, "a single picture");
+        let engine = lantern_engine::Engine::new();
+        engine.show_now(Arc::new(deck));
+        let on = || engine.stage().program.unwrap();
+        let slides = || phone_live(&on()).slides.map(|s| (s.at, s.of));
+        let count = |n| engine.report(on().id, MediaReport::Frames(NonZeroUsize::new(n).unwrap()));
+        assert_eq!(slides(), Some((1, None)), "not counted yet");
+        count(3);
+        engine.next();
+        assert_eq!(slides(), Some((2, Some(3))));
+        count(1);
+        assert_eq!(slides(), None, "a single page");
     }
 
     #[test]

@@ -171,6 +171,9 @@ Gone with the old app:
   slides above them scroll, instead of clipping Take, Back and Undo off-screen.
 - A picture or page that doesn't fill the screen has plain bars beside it, not
   strips of the stage's image.
+- A step that is one page of a PDF or deck, in a plan made with an earlier build
+  of `main`, shows that page alone. It showed the file's first page, and Next
+  went through the rest of the file. A page its file no longer has says so.
 
 ## [0.7.0] - 2026-11-13
 

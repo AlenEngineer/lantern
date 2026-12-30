@@ -324,10 +324,12 @@ Showman is the model of the audience window. It doesn't draw anything.
 - **Media**: one of three shapes. `Frames` has a current frame and a count
   (stanzas, pages, slides). `Timed` has a playback state, a position and a
   duration. `Failed` means the stage can't present the scene. The Showman
-  guesses the shape from the resource, and the stage window corrects it.
+  guesses the shape from the resource (`Media::guess`; a page opened out of
+  its file is one frame), and the stage window corrects it.
   Rule: `Media::Frames` state is private behind `Scene`'s queries
-  (`position`, `has_frame`, `uncounted`), and only this crate turns a frame
-  **(check)**: Rust's visibility.
+  (`position`, `has_frame`, `uncounted`, `timed_frames`), and only this crate
+  turns a frame **(check)**: Rust's visibility. The phone's slide number and
+  what comes up next are read through these too.
 - **Playback**: timed media waits *paused* in the preview and plays as it
   goes on program. Only the stage can report `Ended`. From there, play
   replays from the start and a seek returns to paused.

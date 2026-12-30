@@ -770,7 +770,7 @@ impl Engine {
         let turns = stage
             .state()
             .picture()
-            .is_some_and(|on| !on.uncounted() && on.has_next_frame());
+            .is_some_and(|on| !on.on_last_timed());
         match queued.filter(|_| !turns) {
             Some(queued) => {
                 self.operate_on(run, stage, Doing::Off(TakenFrom::Search), |_, stage| {

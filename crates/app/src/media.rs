@@ -692,6 +692,17 @@ pub fn cached_pages(cache: &Path, path: &Path) -> Option<Vec<PathBuf>> {
     dir.join(DONE).is_file().then(|| pages_in(&dir))
 }
 
+/// The rendered pages `resource` shows: all its file's, or, for a page
+/// opened out of its file, that page alone, and none if the file no longer
+/// has it. `None` until the file's are all rendered.
+pub fn pages_of(cache: &Path, resource: &Resource) -> Option<Vec<PathBuf>> {
+    let pages = cached_pages(cache, resource.location.as_path()?)?;
+    Some(match resource.page_of() {
+        Some(n) => pages.into_iter().skip(n).take(1).collect(),
+        None => pages,
+    })
+}
+
 fn pages_in(dir: &Path) -> Vec<PathBuf> {
     let mut pages: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
@@ -852,6 +863,38 @@ mod tests {
             "a file has one id wherever it is shown"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_out_of_its_file_shows_that_page_alone() {
+        use lantern_engine::{ResourceId, SourceId};
+        let cache = std::env::temp_dir().join(format!("lantern-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&cache).unwrap();
+        let path = cache.join("a.pdf");
+        std::fs::write(&path, b"").unwrap();
+        let id = ResourceId::new(&SourceId::new("t").unwrap(), "a");
+        let file = Resource::new(id, "A", Kind::Document, Location::File(path.clone()));
+        assert_eq!(pages_of(&cache, &file), None, "not rendered yet");
+
+        let dir = folder(&cache, &path).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let [one, two] = ["page-1.png", "page-2.png"].map(|name| dir.join(name));
+        for made in [&one, &two, &dir.join(DONE)] {
+            std::fs::write(made, b"").unwrap();
+        }
+        for (resource, shown) in [
+            (&file, vec![one, two.clone()]),
+            (&file.page(1), vec![two]),
+            (&file.page(2), vec![]),
+        ] {
+            assert_eq!(
+                pages_of(&cache, resource),
+                Some(shown),
+                "{}",
+                resource.title
+            );
+        }
+        let _ = std::fs::remove_dir_all(&cache);
     }
 
     #[test]
