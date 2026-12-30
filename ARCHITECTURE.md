@@ -586,8 +586,8 @@ it holds the policy the engine leaves out.
   in the cache. The app counts the pages for the engine once they are made.
   A step that is one page isn't counted: it shows its own page through
   `media::pages_of`, and fails, saying so, if its file no longer has it.
-- **YouTube** videos play in YouTube's own player inside the stage's page
-  (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
+- **YouTube** videos play in YouTube's own player, on a loopback page framed
+  in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).
 - Lantern opens in **Plan**, on the plan file changed last. Show mode always
   runs a show, of a plan or of none, kept in `<data>/lantern/shows/`; going
@@ -775,19 +775,23 @@ These are short ADRs. Add new ones at the end.
     `thumb`, the effective look's `image`, an override's `imageUrl`, the
     logo's `url`), never from one it builds out of an id or a path. The phone
     remote is another server, on the network, and serves no media.
-15. **YouTube plays inside the stage webview.** YouTube's terms allow only
-    its own player, and its IFrame Player API needs a web page. The stage is
-    one, so the player sits in it, under the same fades, band, overlays and
-    cover as anything else, with no second window to keep in place. The
-    tradeoff is the security boundary `lantern-web` gave us. The player's
-    frame is YouTube's origin and gets no IPC, but the API's script
-    (`youtube.com/iframe_api`) runs in the stage's own page, which can call
-    every command the dashboard can, `save_config` and its shell hooks
-    included, and there is no content security policy. We trust YouTube not
-    to serve a hostile script; it is loaded only once a YouTube video is
-    shown, over HTTPS, and no other outside script is loaded. Narrowing the
-    stage to the commands it needs (`get_stage`, `report_media`) would close
-    most of this; anything else that loads outside code there needs it first.
+15. **YouTube plays inside the stage webview, on a page of its own.**
+    YouTube's terms allow only its own player, which refuses a page that
+    isn't on `http`, as the stage's isn't (error 153, #630). So `media.rs`
+    serves it one (`youtube.html`), behind the run's token like local media
+    (ADR 14), and the stage frames it, under the same fades, band, overlays
+    and cover as anything else. They talk by `postMessage`
+    (`ui/src/stage/youtube.ts`), each hearing only the other's window at the
+    other's origin. It also keeps YouTube's script out of the stage's page,
+    which can call every command the dashboard can, `save_config` and its
+    shell hooks included, with no content security policy: Tauri gives a
+    frame neither its API nor the key a command needs. The script does share
+    an origin with the media server, and sends its page's address to YouTube,
+    so the page drops the token from the address first; past that we trust
+    YouTube not to serve a hostile one. It loads only once a YouTube video is
+    shown, over HTTPS, and no other outside script does. Any that would load
+    in the stage's own page needs the stage narrowed to the commands it uses
+    (`get_stage`, `report_media`) first.
 
 ## Scripts
 

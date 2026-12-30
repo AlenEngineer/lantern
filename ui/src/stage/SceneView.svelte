@@ -12,7 +12,7 @@
   import ClockStage from './ClockStage.svelte';
   import MediaStage from './MediaStage.svelte';
   import Picture from './Picture.svelte';
-  import { drawn, drawnSecond, frame, reference, youtubeId, type Report } from './scene';
+  import { drawn, drawnSecond, frame, reference, type Report } from './scene';
   import TextStage from './TextStage.svelte';
   import YouTubeStage from './YouTubeStage.svelte';
 
@@ -57,7 +57,7 @@
     {:else if how === 'video'}
       <MediaStage {scene} video {audible} fadeMs={soundMs ?? fadeMs} {report} {onready} {monitor} />
     {:else if how === 'youtube'}
-      <YouTubeStage id={youtubeId(scene) ?? ''} {scene} {audible} fadeMs={soundMs ?? fadeMs} {report} {onready} monitor={!!monitor} />
+      <YouTubeStage {scene} {audible} fadeMs={soundMs ?? fadeMs} {report} {onready} monitor={!!monitor} />
     {:else if how === 'text'}
       <TextStage
         text={frame(scene)?.text ?? ''}

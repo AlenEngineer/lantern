@@ -1,0 +1,60 @@
+<!doctype html>
+<!--
+  YouTube's player on a page of its own (ARCHITECTURE.md, ADR 15), served at
+  /yt/<token>/<video id>#<the stage's origin>. It does what the stage says and
+  tells it how the player is: the other end is ui/src/stage/youtube.ts.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>YouTube</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; }
+      iframe { display: block; border: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="player"></div>
+    <script>
+      const videoId = decodeURIComponent(location.pathname.split('/').pop());
+      const stage = location.hash.slice(1);
+      // YouTube's script sends it this page's address: not with the token in it.
+      history.replaceState(null, '', '/');
+
+      const TELL_EVERY_MS = 250;
+      const COMMANDS = ['playVideo', 'pauseVideo', 'seekTo', 'setVolume'];
+      const tell = (message) => parent.postMessage(message, stage);
+      let player;
+      const how = (type) =>
+        tell({ type, state: player.getPlayerState(), seconds: player.getCurrentTime() || 0, duration: player.getDuration() || 0 });
+
+      addEventListener('message', (e) => {
+        if (e.source !== parent || e.origin !== stage) return;
+        if (player && COMMANDS.includes(e.data.command)) player[e.data.command](...e.data.args);
+      });
+
+      function onYouTubeIframeAPIReady() {
+        tell({ type: 'loaded' });
+        new YT.Player('player', {
+          videoId,
+          width: '100%',
+          height: '100%',
+          playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, playsinline: 1, rel: 0 },
+          events: {
+            onReady: (e) => {
+              player = e.target;
+              how('ready');
+              setInterval(how, TELL_EVERY_MS, 'time');
+            },
+            onStateChange: () => player && how('state'),
+            onError: (e) => tell({ type: 'failed', reason: `YouTube refused to play it (error ${e.data})` }),
+          },
+        });
+      }
+    </script>
+    <script
+      src="https://www.youtube.com/iframe_api"
+      onerror="tell({ type: 'failed', reason: navigator.onLine ? 'YouTube could not be reached' : 'offline' })"
+    ></script>
+  </body>
+</html>

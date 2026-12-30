@@ -1,9 +1,9 @@
 //! Turning what a resource points to into something a webview can load:
 //! a loopback HTTP server for every local file (pictures, rendered pages,
-//! video and sound), YouTube's own player for YouTube, and PNG pages for
-//! PDFs and office files (`pdftoppm`, after LibreOffice for anything that
-//! isn't a PDF), cached by the file's path, size and time. Thumbnails are
-//! YouTube's own, or a local file's, made when a webview first asks the
+//! video and sound) and for the page YouTube's own player is on (`/yt/`),
+//! and PNG pages for PDFs and office files (`pdftoppm`, after LibreOffice
+//! for anything that isn't a PDF), cached by the file's path, size and
+//! time. Thumbnails are YouTube's own, or a local file's, made when a webview first asks the
 //! loopback server for it (`/t/`): a small picture as it is, a big one or
 //! a video's frame scaled by `ffmpeg`, a PDF's first page (`pdftoppm`),
 //! a deck's own thumbnail or a document's first page once rendered.
@@ -59,10 +59,9 @@ const OFFICE: [&str; 4] = [
 /// The URL the webviews load `resource` from, if they load it at all:
 /// inline text and clocks are drawn, not loaded.
 pub fn src(resource: &Resource) -> Option<String> {
-    if let Some(id) = youtube_id(resource) {
-        return Some(format!(
-            "https://www.youtube-nocookie.com/embed/{id}?enablejsapi=1&playsinline=1"
-        ));
+    // Without the server its link is left, which the stage says it can't play.
+    if let Some(page) = youtube_id(resource).and_then(player_url) {
+        return Some(page);
     }
     match &resource.location {
         Location::File(path) => Some(file_url(path)),
@@ -77,6 +76,14 @@ pub fn youtube_id(resource: &Resource) -> Option<&str> {
     resource.meta.get("youtube_id").map(String::as_str)
 }
 
+/// The picture YouTube keeps of a YouTube video, which a monitor shows in
+/// place of the player; `None` for anything else.
+pub fn youtube_thumb(resource: &Resource) -> Option<String> {
+    let id = youtube_id(resource)?;
+    let given = resource.meta.get(Resource::THUMBNAIL).cloned();
+    given.or_else(|| Some(format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg")))
+}
+
 /// A small picture of `resource` for the dashboard's lists; never waits.
 /// A local file's is a loopback URL the server makes the picture for the
 /// first time it is asked ([`thumbnail`]), the same URL for the same file
@@ -84,9 +91,7 @@ pub fn youtube_id(resource: &Resource) -> Option<&str> {
 pub fn thumb_url(cache: &Path, resource: &Resource) -> Option<String> {
     let given = || resource.meta.get(Resource::THUMBNAIL).cloned();
     match (&resource.kind, &resource.location) {
-        (Kind::Video, _) if youtube_id(resource).is_some() => given().or_else(|| {
-            youtube_id(resource).map(|id| format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"))
-        }),
+        (Kind::Video, _) if youtube_id(resource).is_some() => youtube_thumb(resource),
         (Kind::Image, Location::Url(url)) => given().or_else(|| Some(url.clone())),
         (kind, Location::File(path)) => {
             let thumb = Thumb::of(kind)?;
@@ -412,6 +417,21 @@ fn loopback_url(path: &Path) -> Option<String> {
     served_url(path, None, "m")
 }
 
+/// The page YouTube's player is on. YouTube plays only on a page with an
+/// `http` address (error 153), which the stage's own hasn't (ADR 15).
+const PLAYER: &str = include_str!("youtube.html");
+
+/// The loopback URL of [`PLAYER`] for the video `id`.
+fn player_url(id: &str) -> Option<String> {
+    let server = LOOPBACK.get_or_init(start).as_ref()?;
+    Some(format!(
+        "http://127.0.0.1:{}/yt/{}/{}",
+        server.port,
+        server.token,
+        encode(id, false)
+    ))
+}
+
 /// The loopback URL of `path` under `route`, its id given the first time
 /// and kept, and what its thumbnail is made from once known.
 fn served_url(path: &Path, thumb: Option<Thumb>, route: &str) -> Option<String> {
@@ -557,12 +577,10 @@ fn answer(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
         }
     };
     let route = target.split('?').next().unwrap_or_default();
-    let (thumbs, rest) = match (route.strip_prefix("/m/"), route.strip_prefix("/t/")) {
-        (Some(rest), _) => (false, rest),
-        (_, Some(rest)) => (true, rest),
-        _ => return refuse(&mut stream, "404 Not Found", ""),
-    };
-    let Some((given, id)) = rest.split_once('/') else {
+    let mut parts = route.splitn(4, '/').skip(1);
+    let (Some(kind @ ("m" | "t" | "yt")), Some(given), Some(id)) =
+        (parts.next(), parts.next(), parts.next())
+    else {
         return refuse(&mut stream, "404 Not Found", "");
     };
     let same = given.len() == token.len()
@@ -574,6 +592,18 @@ fn answer(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
     if !same {
         return refuse(&mut stream, "403 Forbidden", "");
     }
+    if kind == "yt" {
+        // YouTube is told the page's origin, which it asks for, and no more.
+        let page = if body { PLAYER } else { "" };
+        return stream.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nReferrer-Policy: strict-origin-when-cross-origin\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{page}",
+                PLAYER.len()
+            )
+            .as_bytes(),
+        );
+    }
+    let thumbs = kind == "t";
     let file = id
         .parse::<u64>()
         .ok()
@@ -932,6 +962,23 @@ mod tests {
             thumb.ends_with("\r\n\r\npng"),
             "a small picture is its own thumbnail"
         );
+        let link = Location::Url("https://www.youtube.com/watch?v=jNQXAC9IVRw".into());
+        let video = resource(Kind::Video, link).with_meta("youtube_id", "jNQXAC9IVRw");
+        let shown = crate::snapshot::resource_ref(&video);
+        assert!(shown.thumb.is_some(), "a monitor's, in the player's place");
+        let player = shown.src.unwrap();
+        let player = &player[player.find("yt/").unwrap()..];
+        let page = ask(player, "");
+        for part in [
+            "HTTP/1.1 200",
+            "\r\nContent-Type: text/html; charset=utf-8\r\n",
+            "\r\nReferrer-Policy: strict-origin-when-cross-origin\r\n",
+            "https://www.youtube.com/iframe_api",
+        ] {
+            assert!(page.contains(part), "no {part:?} in {page}");
+        }
+        let forged = player.replacen(&player[3..7], "zzzz", 1);
+        assert!(ask(&forged, "").starts_with("HTTP/1.1 403"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
