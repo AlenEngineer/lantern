@@ -17,6 +17,7 @@ import type {
   Mode,
   OverlaysDto,
   PlanListItem,
+  Push,
   ResourceRef,
   ShowQuickSettings,
   StagePayload,
@@ -35,8 +36,8 @@ export interface SectionExtras {
 }
 
 export const ipc = {
-  getSnapshot: () => invoke<AppSnapshot>('get_snapshot'),
-  getStage: () => invoke<StagePayload>('get_stage'),
+  getSnapshot: () => invoke<Push<AppSnapshot>>('get_snapshot'),
+  getStage: () => invoke<Push<StagePayload>>('get_stage'),
   /** Plan ends a running show; like `endShow`, it says what isn't kept. */
   setMode: (mode: Mode) => invoke<string | null>('set_mode', { mode }),
 
@@ -139,4 +140,17 @@ export function on<K extends keyof Events>(
   handler: (payload: Events[K]) => void,
 ): Promise<UnlistenFn> {
   return listen<Events[K]>(event, (e) => handler(e.payload));
+}
+
+/**
+ * Hands on what a window is sent, pushed or asked for, except one older than
+ * what it has: they can arrive in another order than they were sent.
+ */
+export function newest<T>(take: (payload: T) => void): (push: Push<T>) => void {
+  let last = 0;
+  return (push) => {
+    if (push.seq <= last) return;
+    last = push.seq;
+    take(push);
+  };
 }

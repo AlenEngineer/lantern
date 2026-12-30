@@ -9,7 +9,7 @@
   over the length the plan gives it.
 -->
 <script lang="ts">
-  import { ipc, on } from './lib/ipc';
+  import { ipc, newest, on } from './lib/ipc';
   import type { MediaReport, Scene, StagePayload } from './lib/types';
   import Backdrop from './stage/Backdrop.svelte';
   import CompanionSound from './stage/CompanionSound.svelte';
@@ -26,8 +26,9 @@
   let height = $state(STAGE_LINES);
 
   $effect(() => {
-    ipc.getStage().then((s) => (stage ??= s), (e: unknown) => console.warn('get_stage', e));
-    const unlisten = on('stage', (s) => (stage = s));
+    const show = newest<StagePayload>((s) => (stage = s));
+    ipc.getStage().then(show, (e: unknown) => console.warn('get_stage', e));
+    const unlisten = on('stage', show);
     return () => void unlisten.then((stop) => stop());
   });
 
