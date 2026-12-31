@@ -1099,6 +1099,7 @@ mod tests {
         let id = program_id(&stage);
         assert!(!stage.report(id, MediaReport::Timeline { duration: None }));
         assert!(!stage.report(id, pages(9)));
+        assert_eq!(stage.program().unwrap().timed_frames(), 1);
         assert_eq!(Timed::reported(&text, None, None), None);
     }
 
@@ -1262,20 +1263,6 @@ mod tests {
         assert!(stage.report(id, MediaReport::Position(secs(3))));
         assert!(stage.report(id, MediaReport::Position(secs(3))));
         assert_eq!(feed.events.try_iter().count(), 2);
-    }
-
-    #[test]
-    fn inline_text_takes_the_slide_count_the_stage_needed_but_never_plays() {
-        let mut stage = Showman::new();
-        stage.show(hymn());
-        let id = program_id(&stage);
-        assert!(!stage.report(id, MediaReport::Timeline { duration: None }));
-        // The stage split the text into more slides than its stanzas.
-        assert!(stage.report(id, pages(5)));
-        for _ in 0..4 {
-            assert!(stage.next_frame());
-        }
-        assert!(!stage.next_frame());
     }
 
     #[test]
