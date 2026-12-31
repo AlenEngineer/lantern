@@ -127,7 +127,7 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    list item in one of these forms, written only here; tests with the same answer can share one
    (`` Deleted `a`, `b`: ``), and it may wrap. `scripts/merge-gate.sh` looks for these before the
    merge, and its header says which tests it sees.
-   - ``- Deleted `old_name`: held by `new_name` ``
+   - ``- Deleted `old_name`: held by `new_name` ``, or by a script, named by its path
    - ``- Deleted `old_name`: gone, owner: <link>``, a link to the owner's answer
    - ``- Deleted `old_name`: gone, agent: <why>``, when it isn't the owner's call (step 6)
 

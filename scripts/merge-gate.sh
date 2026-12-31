@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks a PR just before `gh pr merge` against part of CONTRIBUTING.md's merge step, which says
-# which PRs this is for. It changes nothing on GitHub, and in the clone only adds the PR's commits,
-# with no ref and no `FETCH_HEAD`. What it checks is written only here. Each line it prints is one
-# thing in the way, starting with its kind:
+# which PRs this is for. It changes nothing on GitHub, and in the clone only adds the commits
+# of the PR and its base, with no ref and no `FETCH_HEAD`. What it checks is written only here. Each
+# line it prints is one thing in the way, starting with its kind:
 #
 #   - heading:  a report that starts with its `R<n>-<CODE>`, but not in the form the `ship` skill
 #               gives
@@ -105,8 +105,9 @@ def section(name):
 def git(*args):
     """What git prints. Whatever keeps it from doing all it was asked ends the gate."""
     try:
-        done = subprocess.run(["git", "-c", "maintenance.auto=false", *args], capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        done = subprocess.run(["git", "-c", "maintenance.auto=false", *args], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, encoding="utf-8", errors="replace", timeout=120,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     except subprocess.TimeoutExpired:
         sys.exit(f"merge-gate: git {args[0]} took over two minutes")
     # grep exits 1 when nothing matches, and also after a file it couldn't read, which it names.
@@ -137,15 +138,26 @@ if head not in commits:
 
 # The deleted tests' names, from the whole files on each side, not from the diff: GitHub gives
 # none for a PR of more than 300 files, the kind that deletes the most.
-rust = re.compile(r"^[ \t]*(?:#\[.*\] *)?#\[(?:\w+::)*test(?:\(.*\))?[(\]](?:.*\n)*?"
-                  r"[ \t]*(?:#\[.*\] *)?(?:\w+(?:\(.*?\))? +)*fn (\w+)", re.M)
-bun = re.compile(r"^[ \t]*(?:test|it)(?:\.\w+)*(?:\.\w+(?:<.*?>)?\(.*?\))?\(\s*(['\"`])((?:\\.|(?!\1).)*)\1", re.M | re.S)
+# For each language, what starts a test, and what stands between that and its name.
+rust = (r"^[ \t]*(?:#\[.*\] *)?#\[(?:\w+::)*test(?:\(.*\))?[(\]]",
+        r"(?:.*\n)*?[ \t]*(?:#\[.*\] *)?(?:\w+(?:\([^()]*\))? +)*fn (?P<name>\w+)\s*[(<]")
+bun = (r"^[ \t]*(?:test|it)(?=[.(])",
+       r"(?s)(?:\.\w+)*(?:\.\w+(?:<.*?>)?\(.*?\))?\(\s*(?P<quote>['\"`])(?P<name>(?:\\.|(?!(?P=quote)).)*)(?P=quote)")
+
+
+def named(source, start, name):
+    """The names of a source's tests. Each is looked for only from where its test starts to where the
+    next one does, so a test that can't be read hides no other."""
+    starts = list(re.finditer(start, source, re.M))
+    ends = [following.start() for following in starts[1:]] + [len(source)]
+    found = [re.compile(name).match(source, test.end(), end) for test, end in zip(starts, ends)]
+    return [match["name"] for match in found if match]
 
 
 def tests(commit):
     def text(files):
         return git("grep", "-hI", "--no-color", "--no-line-number", "--no-column", "", commit, "--", f":/{files}")
-    return Counter(rust.findall(text("*.rs")) + [title for _, title in bun.findall(text("*.test.*"))])
+    return Counter(named(text("*.rs"), *rust) + named(text("*.test.*"), *bun))
 
 
 git("fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", pr["baseRefOid"], head)

@@ -414,13 +414,14 @@ done <<'CASES'
 0~over twice, with CONTRIBUTING's ending for must-fixes, wrapped~grown($ending | sub("only, "; "only,\r\n"))
 1 size~over twice, with half the ending~grown("; must-fixes only")
 1 size~over twice, without saying that must-fixes caused it~grown("; nothing user-visible, no new field")
-1 test test~a Rust and a bun test deleted, and Verification silent~went([]) | .was = {"a.rs": "#[ignore] #[test]\n#[should_panic]\npub(crate) fn a() {}\n", "b.test.ts": "test.each<[n]>([\n  x,\n])(\n  'b: c', f)"} | .now = {"c.rs": "fn a() {}"}
-0~a test moved to another file~.was = {"a.rs": "#[test]\nfn a() {}"} | .now = {"b.rs": "  #[test]\n  fn a() {}"}
+1 test test~a Rust and a bun test deleted, and Verification silent~went([]) | .was = {"a.rs": "#[ignore] #[tokio::test(x)]\n#[should_panic]\npub(crate) async fn a() {}\n", "b.test.tsx": "it.each<[n]>([\n  x,\n])(\n  \"b: c\", f)"} | .now = {"c.rs": "fn a() {}\n#[test]\nfn y() {}\n#[test]\nfn z() {}"} | desc("- Rounds"; "- Deleted `a`: gone, agent: why\r\n- Rounds")
+1 test~a test after one that can't be read~went([]) | .was = {"b.test.ts": "test.each(x)( // c\n  'a', f)\n  test('b', f)\ntest.each(x)('c', f)"} | .now = {"b.test.ts": "test.each(x)( // c\n  'a', f)\ntest.each(x)('c', f)"}
+0~a test moved to another file, and one within its file~.was = {"a.rs": "#[test]\nfn a() {}", "b.test.ts": "test.each(x)( // c\n  'a', f)\ntest.each(x)('c', f)"} | .now = {"b.rs": "  #[test]\n  /* a\n  fn zz */\n  fn a() {}", "b.test.ts": "test.each(x)('c', f)\ntest.each(x)( // c\n  'a', f)"}
 1 test~one of two tests of the same name deleted~went(["a", "a"]) | .now = {"b.rs": "#[test]\nfn a() {}"}
-0~deleted tests, each with an answer~went(["a", "b", "c", "e", "f"]) | .now = {"b.rs": "#[test]\nfn d() {}"} | says("- Deleted `a`, `e`: held by\r\n  `d`, not `zz`\r\n- Deleted `b`: gone, owner: <https://x.y/z>\r\n- Deleted `c`: gone, agent: `C` went\r\n- Deleted `f`: held by `b.rs`")
+0~deleted tests, each with an answer~went(["a", "b", "c", "e", "f"]) | .now = {"s/b.rs": "#[test]\nfn d() {}"} | says("- Deleted `a`, `e`: held by\r\n  `d`, not `zz`\r\n- Deleted `b`: gone, owner: <https://x.y/z>\r\n- Deleted `c`: gone, agent: `C` went\r\n- Deleted `f`: held by `s/b.rs`")
 1 test~a deleted test held by one that isn't there~went(["a"]) | says("- Deleted `a`: held by `d`")
-1 test test test~a behaviour gone, and nobody named or linked, or no why~went(["a", "b", "c"]) | says("- Deleted `a`: gone\r\n- Deleted `b`: gone, owner: yes\r\n- Deleted `c`: gone, agent:")
-1 test test test~an answer outside a list, one outside Verification, and one for a longer name~went(["a", "b", "c"]) | says("Deleted `a`: gone, agent: why\r\n\r\n- Deleted `cc`: gone, agent: why") | desc("- Rounds"; "- Deleted `b`: gone, agent: why\r\n- Rounds")
+1 test test test~a behaviour gone, and nobody named or linked, or no why~went(["a", "b", "c"]) | says("- Deleted `a`: gone\r\n- Deleted `b`: gone, owner: yes\r\n- Deleted `c`: gone, agent:\r\n\r\nwhy")
+1 test test test~an answer outside a list, one outside Verification, and one for a longer name~went(["a", "b", "c"]) | says("Deleted `a`: gone, agent: why\r\n\r\n- Deleted `cc`: gone, agent: like `c`") | desc("- Rounds"; "- Deleted `b`: gone, agent: why\r\n- Rounds")
 1 report~no tests review of a deleted test~went(["a"]) | unsay("R2-T") | says("- Deleted `a`: gone, agent: why")
 2~a base git can't get is an error, not a pass~.baseRefOid = "gone"
 2~a git that is killed is an error, not a deleted test~push("d")
