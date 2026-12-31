@@ -14,7 +14,7 @@ fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
 The number after each root is its score, from the
-second 2026-12-30 five-whys pass
+[second 2026-12-30 five-whys pass](https://github.com/AlenEngineer/lantern/pull/681#issuecomment-8243412889)
 on `a4fcc30`, with ties broken as
 [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
