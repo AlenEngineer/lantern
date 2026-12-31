@@ -13,7 +13,8 @@ CONTRIBUTING.md has the steps to merge.
 contract, or rule, list the readers (`rg` and its result), each old field (moved or dropped and
 why), and each copy its findings named (deleted or kept and why). -->
 
-Size: <!-- estimated L–H (±T) lines; now +A −D (CONTRIBUTING.md, "Order", has the other forms) -->
+Size: <!-- the estimate the owner agreed to, and GitHub's count, in the form CONTRIBUTING.md gives
+("How a change gets merged", step 1) -->
 
 ## Decided
 
@@ -35,7 +36,8 @@ could not check. A UI change shows the screen before and after. -->
 
 <!-- Link each review comment, round by round, a line for each other lens that ran, and the
 finding ledger. Unproven: what no review could check. Just before the merge, the last three lines
-are filled in (CONTRIBUTING.md, "Merge"), and scripts/merge-gate.sh reads them. -->
+are filled in (CONTRIBUTING.md, "Merge"). scripts/merge-gate.sh reads Rounds and Not reviewed, and
+asks for the report of each lens with a line here; it doesn't read Findings. -->
 
 - Behaviour:
 - Design:

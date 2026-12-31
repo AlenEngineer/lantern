@@ -1,26 +1,40 @@
 #!/usr/bin/env bash
 # Checks that a PR's reviews, ledger and Size line meet CONTRIBUTING.md's merge step, just before
-# `gh pr merge` (the `ship` skill, section 5). It reads the PR from GitHub and changes nothing.
-# Each line it prints is one thing in the way, starting with its kind:
+# `gh pr merge` (the `ship` skill, section 5). That step says which PRs it is for. It reads the PR
+# from GitHub and changes nothing. Each line it prints is one thing in the way, starting with its
+# kind:
 #
 #   - heading:  a review report whose first line isn't `R<n>-<CODE> at <sha>: pass | file | must-fix`
-#   - report:   a round without the report of a lens. Behaviour (B) and design (D) report in every
-#               round, any other lens in every round from its first. The last round also needs tests
-#               (T) when a test file changed, contract (C) when the PR closes an issue, and each of
-#               Tests, Resilience and Contract that has a line in the description's Reviews.
+#   - report:   a round without the report of a lens. CONTRIBUTING's step 6 says which lens runs
+#               when, and this checks the part of it that shows: behaviour (B) and design (D) in
+#               every round, any other lens in every round from its first. The last round also
+#               needs tests (T) when a file of the tests or their harness changed, contract (C) when
+#               the PR closes an issue, and each of Tests, Resilience and Contract that has a line
+#               in the description's Reviews.
 #               Rounds the Rounds line calls void ("3 (R2 void)") are left out
 #   - commit:   reports of one round on different commits, or on one that isn't the PR's; or a
 #               commit after the last round that the Not reviewed line doesn't list with its reason
 #   - must-fix: a lens whose last report found one. A later round re-checks it, or, when only the
 #               description was wrong, a second report by that lens on the same commit
-#   - ledger:   no `Finding ledger` comment, or more than one; a row still open, or in no state the
-#               merge step names; a report that found something with no row
-#   - size:     a Size line that isn't "estimated <L–H> lines; now +<A> −<D>" (or "none agreed; now
-#               ..."), or whose count isn't GitHub's; or more added lines than twice H (without its
-#               ±), with neither "owner: <link or quote>" nor "nothing user-visible, no new field"
+#   - ledger:   a finding of any report with no row; a row that isn't `| <ID> | <finding> | <state> |`,
+#               or whose state isn't an end the merge step names, with a link for `owner's call` and
+#               `decided`; more than one `Finding ledger` comment, or none when a report found
+#               something
+#   - size:     a Size line in none of the forms CONTRIBUTING's Order step gives, or whose count
+#               isn't GitHub's; or more added lines than twice the estimate, without one of the
+#               endings Order asks for then
 #
-# It can't judge whether the resilience review, or tests beside the code they test, should have
-# run, nor whether what the PR says is true. Only the comments of people with write access count.
+# Only the comments of people with write access count. What it can't judge is left to whoever merges:
+#
+#   - whether a lens should have run that nothing above shows: resilience; contract, for a changed
+#     format, interface or config, or an issue linked and not closed; a lens in `.claude/lenses/`;
+#     tests, for tests inside a source file; any of these in a round before the last
+#   - whether a must-fix re-checked on the same commit was only in the description
+#   - whether what the PR says is true: a row's state, what a link leads to, that an estimate was
+#     agreed, that only must-fixes caused the growth, why a commit needs no review
+#   - whether a PR at twice its estimate or a little under should have asked the owner
+#   - a finding its report gives no ID, beside one that has a row
+#   - CI, Verification, Decided and the Findings line, which it doesn't read
 #
 #   scripts/merge-gate.sh <PR>
 #
@@ -79,6 +93,7 @@ if head not in commits:
 
 # The reports: round -> lens -> [(commit, verdict)], oldest first.
 rounds = {}
+ids = set()
 form = re.compile(r"[#* ]*R(\d+)-([A-Z]+) at `?([0-9a-f]{7,40})`?: \**(pass|file|must-fix)\b")
 for comment in comments:
     first = comment.split("\n")[0]
@@ -86,6 +101,8 @@ for comment in comments:
     if report:
         n, code, sha, verdict = report.groups()
         rounds.setdefault(int(n), {}).setdefault(code, []).append((sha, verdict))
+        own = set(re.findall(rf"\bR{n}-{code}\d+", comment))
+        ids |= own or ({f"R{n}-{code}"} if verdict != "pass" else set())
     elif re.match(r"\W*R\d+-[A-Z]+\b", first):
         problem("heading", f'"{first[:70]}" isn\'t R<n>-<CODE> at <sha>: pass | file | must-fix')
 
@@ -95,7 +112,7 @@ if not counted:
     problem("report", "no round of reviews is posted")
 
 names = {"B": "behaviour", "D": "design", "T": "tests", "R": "resilience", "C": "contract"}
-test_file = re.compile(r"(^|/)(tests?/|tests?\.rs$|test-[^/]*$)|\.test\.\w+$|^scripts/e2e/")
+test_file = re.compile(r"(^|/)(tests?/|tests?\.rs$|test-[^/]*$)|\.test\.\w+$|^scripts/(e2e/|(e2e|isolated)\.sh$)")
 expected = {"B", "D"}
 for n in range(1, max(rounds, default=0) + 1):
     reports = rounds.get(n, {})
@@ -134,42 +151,50 @@ for code in sorted({code for reports in rounds.values() for code in reports}):
     if rounds[n][code][-1][1] == "must-fix":
         problem("must-fix", f"R{n}-{code} found one that {names.get(code, 'its lens')} hasn't re-checked")
 
+# A link to the owner's answer or a decision: plain, or Markdown's.
+link = r"(?:https?://|\[[^\]]*\]\(\S)"
+
 # The ledger: one comment, a row per finding, each ended.
 ledgers = [c for c in comments if re.match(r"\W*finding ledger\b", c, re.I)]
-found = {f"R{n}-{code}" for n, reports in rounds.items() for code, posted in reports.items()
-         if any(verdict != "pass" for _, verdict in posted)}
-if len(ledgers) > 1 or (found and not ledgers):
+if len(ledgers) > 1 or (ids and not ledgers):
     problem("ledger", f"{len(ledgers)} comments are headed Finding ledger, not one")
-ended = re.compile(r"\W*(fixed\b|shown wrong\b|owner['’]s call\b|filed #\d|decided\b|contrived\b|same as \W*R\d)", re.I)
+ended = re.compile(r"\W*(fixed\b|shown wrong\b|filed #\d|contrived\b|same as \W*R\d"
+                   rf"|(owner['’]s call|decided)\b.*{link})", re.I)
 listed = set()
-for row in re.findall(r"^[ \t]*\|(.+)\|[ \t]*$", "\n".join(ledgers), re.M):
-    cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", row)]
-    if cells[0] == "ID" or not cells[0].strip(":- "):
+for row in "\n".join(ledgers).split("\n"):
+    # GitHub shows a row without its outer pipes too, so any line with a pipe is one.
+    cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", re.sub(r"^\||(?<!\\)\|$", "", row.strip()))]
+    if len(cells) == 1 or cells[0] == "ID" or not cells[0].strip(":-"):
         continue
-    listed |= set(re.findall(r"R\d+-[A-Z]+(?=\d)", cells[0]))
-    if not ended.match(cells[-1]):
-        problem("ledger", f'{cells[0]} is "{cells[-1]}", not an end state')
-for report in sorted(found - listed):
-    problem("ledger", f"{report} found something, and no row has its ID")
+    finding = re.fullmatch(r"\W*((R\d+-[A-Z]+)\d+)\W*", cells[0])
+    if not finding or len(cells) != 3:
+        problem("ledger", f'"{row.strip()[:70]}" isn\'t one ID, its finding and its state')
+        continue
+    listed |= set(finding.groups())
+    if not ended.match(cells[2]):
+        problem("ledger", f'{finding[1]} is "{cells[2]}", not an end the merge step names, with its link')
+for finding in sorted(ids - listed):
+    problem("ledger", f"{finding} has no row")
 
-# The Size line.
-size = re.search(r"^[*_ ]*Size:(.*?)(?=^\s*$|^[-#]|\Z)", body, re.M | re.S)
-count = size and re.search(r"\+([\d,]+)\s*[−–-]\s*([\d,]+)", size[1])
+# The Size line, up to a blank line, a list or a heading, as one line.
+order = 'CONTRIBUTING.md, "How a change gets merged", step 1'
+size = re.search(r"^[*_ ]*Size:(.*?)(?=^\s*$|^(?:[-*]|#+) |\Z)", body, re.M | re.S)
+size = " ".join(size[1].split()) if size else ""
+count = re.search(r"\+([\d,]+) ?[−–-] ?([\d,]+)", size)
 if not count:
-    problem("size", 'no "Size: estimated <L–H> lines; now +<A> −<D>" line')
+    problem("size", f"no Size line with the count, in the form of {order}")
 else:
     added, deleted = (int(number.replace(",", "")) for number in count.groups())
     if (added, deleted) != (pr["additions"], pr["deletions"]):
         problem("size", f"it says +{added} −{deleted}, and GitHub +{pr['additions']} −{pr['deletions']}")
-    before, after = size[1][:count.start()], size[1][count.end():]
-    top = re.search(r"([\d,]*\d)\s*(?:\(?±\s*[\d,]+\)?)?\s*lines", before)
-    settled = re.search(r"owner: *(\S*https?://|[\"“])|nothing user-visible, no new field", after, re.I)
-    if not top and not re.search(r"\bnone\b.*\bagreed\b", before, re.I | re.S):
-        problem("size", 'it has no estimate ("estimated <L–H> lines") and doesn\'t say none was agreed')
+    before, after = size[:count.start()], size[count.end():]
+    top = re.search(r"([\d,]*\d) ?(?:\(?± ?[\d,]+\)?)? ?lines", before)
+    settled = re.search(rf"owner: ?{link}|must-fixes only, nothing user-visible, no new field", after, re.I)
+    if not top and not re.search(r"\bnone\b.*\bagreed\b", before, re.I):
+        problem("size", f"it has no estimate, and doesn't say that none was agreed ({order})")
     elif top and pr["additions"] > 2 * int(top[1].replace(",", "")) and not settled:
-        problem("size", f"{pr['additions']} added lines are over twice the estimate's {top[1]}: if the PR adds "
-                        'something user-visible or a new field, ask the owner and add "owner: <link or quote>"; '
-                        'if not, add "nothing user-visible, no new field"')
+        problem("size", f"{pr['additions']} added lines are over twice the estimate's {top[1]}: ask the owner and "
+                        f"link their answer. {order}, has the form, and the one case that needs no answer")
 
 for text in problems:
     print(text)

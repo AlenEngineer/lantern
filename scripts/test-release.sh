@@ -325,21 +325,24 @@ cat >"$dir/gate.jq" <<'JQ'
 def oid($c): $c * 40;
 def say($text): .comments += [{authorAssociation: "OWNER", body: $text}];
 def unsay($start): .comments |= map(select(.body | startswith($start) | not));
-def row($row): (.comments[] | select(.body | startswith("## Finding ledger")).body) += "\n| \($row) |";
+def row($row): (.comments[] | select(.body | startswith("## Finding ledger")).body) += "\n| \($row)"; # with no closing pipe
 def desc($old; $new): if .body | contains($old) then .body |= (split($old) | join($new)) else error("no \($old)") end;
 def push($c): .commits += [{oid: oid($c)}] | .headRefOid = oid($c);
-def grown($size): .additions = 90 | desc("+30 −5"; "+90 −5\($size)");
-{additions: 30, deletions: 5, changedFiles: 1, files: [{path: "docs/a.md"}], closingIssuesReferences: [],
+def grown($size): .additions = 81 | desc("+80 −5"; "+81 −5\($size)");
+{additions: 80, deletions: 5, changedFiles: 1, files: [{path: "docs/a.md"}], closingIssuesReferences: [],
  commits: [], comments: [],
- body: "## Change\r\n\r\nSize: estimated ~20–40 (±10) lines; now +30 −5 across 1 file.\r\n\r\n## Reviews\r\n\r\n- Behaviour: R1, R2\r\n- Rounds: 2\r\n- Not reviewed: <!-- why -->\r\n- Findings: none\r\n"}
+ body: "## Change\r\n\r\nSize: estimated ~20–40 (±10) lines; now +80 −5 across 1 file.\r\n\r\n## Reviews\r\n\r\n- Behaviour: R1, R2\r\n- Rounds: 2\r\n- Not reviewed: <!-- why -->\r\n- Findings: none\r\n"}
 | push("a") | push("b")
 | say("# R1-B at `aaaaaaa`: must-fix\n\nIt breaks.") | say("# R1-D at `aaaaaaa`: pass")
 | say("## Finding ledger\n\n| ID | Finding | State |\n|---|---|---|\n| R1-B1 | a \\| b | fixed (R2-B) |")
 | say("Fix for R1-B1") | say("R2-B at bbbbbbb: pass") | say("R2-D at bbbbbbb: pass")
 JQ
+# The Size line's ending for must-fixes' growth, as CONTRIBUTING.md writes it.
+# shellcheck disable=SC2016 # the backticks are Markdown's
+ending=$(sed -n 's/.*`\(; must-fixes only[^`]*\)`.*/\1/p' "$repo/CONTRIBUTING.md")
 gate() { # JQ_CHANGE
     local status=0 out
-    jq -n "$(<"$dir/gate.jq") | $1" >"$dir/fake-gate/pr"
+    jq -n --arg ending "$ending" "$(<"$dir/gate.jq") | $1" >"$dir/fake-gate/pr"
     out=$(PATH="$dir/fake-gate:$PATH" "$repo/scripts/merge-gate.sh" 7 2>/dev/null) || status=$?
     { echo "$status"; sed -n 's/^\([a-z-]*\): .*/\1/p' <<<"$out"; } | paste -sd' ' -
 }
@@ -348,9 +351,11 @@ while IFS='~' read -r want name change; do
 done <<'CASES'
 0~a clean second round passes~.
 1 heading report~a report in another form~unsay("R2-D") | say("# R2-D: Design review of PR #7")
-1 report~a lens left out of a round~unsay("R2-D")
+1 report~no reviews at all~.comments = []
+1 report report report report~no behaviour or design report in any round~.comments |= map(select(.body | test("^(# )?R[12]-") | not)) | say("R1-C at aaaaaaa: pass") | say("R2-C at bbbbbbb: pass")
 1 report~a stranger's report doesn't count~(.comments[-1].authorAssociation) = "NONE"
-1 report~no tests review of a changed test~.files = [{path: "scripts/test-release.sh"}]
+1 report~no tests review of a changed test~.files = [{path: "crates/engine/tests/show.rs"}]
+1 report~no tests review of a changed harness~.files = [{path: "scripts/isolated.sh"}]
 1 report~no tests review when GitHub left files out~.changedFiles = 101
 1 report~no contract review of a PR that closes an issue~.closingIssuesReferences = [{number: 1}]
 1 report~a lens the description says ran~desc("- Rounds"; "- Resilience: R2\r\n- Rounds")
@@ -363,17 +368,23 @@ done <<'CASES'
 1 commit~a report on a commit the PR doesn't have~say("R2-D at ddddddd: pass")
 1 must-fix~a must-fix in the last round~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed")
 0~a must-fix its own lens re-checked on the same commit~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed") | say("R2-D at bbbbbbb: pass")
-1 ledger~an open row~row("R1-D1 | x | open")
-0~every other end state~row("R1-D1 | x | same as R1-B1") | row("R1-D2 | x | filed #9") | row("R1-D3 | x | owner’s call (link)") | row("R1-D4 | x | shown wrong") | row("R1-D5 | x | decided") | row("R1-D6 | x | contrived")
-1 ledger~a finding with no row~say("R2-D at bbbbbbb: file")
+1 ledger~a row in no end state~row("R1-D1 | x | later")
+1 ledger ledger~an owner's call or a decision with no link~row("R1-D1 | x | owner's call: asked") | row("R1-D2 | x | decided")
+1 ledger ledger~a row with two IDs, and one with a pipe too many~row("R1-D1/D2 | x | fixed") | row("R1-D3 | a | fixed | open")
+0~every other end state~row("R1-D1 | x | same as R1-B1") | row("R1-D2 | x | filed #9") | row("R1-D3 | x | owner’s call (https://x.y/z)") | row("R1-D4 | x | shown wrong") | row("R1-D5 | x | decided: [ADR 12](ARCHITECTURE.md)") | row("R1-D6 | x | contrived")
+1 ledger~a report that found something, with no ID and no row~say("R2-D at bbbbbbb: file")
+1 ledger~two findings of a report, and a row for one~say("R2-D at bbbbbbb: file\n\n- **R2-D1** x\n- **R2-D2** y") | row("R2-D1 | x | filed #9")
 1 ledger ledger~no ledger~unsay("## Finding ledger")
-1 size~a count that isn't GitHub's~.additions = 31
+1 size~a count that isn't GitHub's~.additions = 79
 1 size~no Size line~desc("Size:"; "Lines:")
 1 size~no estimate~desc("estimated ~20–40 (±10) lines"; "small")
 0~an estimate nobody agreed to~desc("estimated ~20–40 (±10) lines"; "none agreed") | grown("")
 1 size~over twice the estimate~grown("")
-0~over twice, with the owner's answer~grown("; owner: https://github.com/o/r/pull/7#issuecomment-1")
-0~over twice, with nothing new to see~grown("; nothing user-visible, no new field")
+0~over twice, with a link to the owner's answer~grown("; owner: https://github.com/o/r/pull/7#issuecomment-1")
+0~over twice, with a Markdown link that wraps~grown("; owner: [their\r\nanswer](https://github.com/o/r/pull/7)")
+1 size~over twice, with a quote and no link~grown("; owner: \"yes\"")
+0~over twice, with CONTRIBUTING's ending for must-fixes, wrapped~grown($ending | sub("only, "; "only,\r\n"))
+1 size~over twice, without saying that must-fixes caused it~grown("; nothing user-visible, no new field")
 CASES
 rm "$dir/fake-gate/pr"
 expect "merge gate: GitHub out of reach is an error, not blocked" 2 \

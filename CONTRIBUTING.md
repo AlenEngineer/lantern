@@ -73,11 +73,17 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    beside it. At about twice the lines, or when the work needs something the estimate didn't
    name, stop and ask again. When it is must-fixes that push a PR past twice its estimate, stop
    and ask only if they add something user-visible or a new field; otherwise go on, and report
-   it. Set by the user on 2026-12-30: "let's get all of the above fixed" (the 2026-12-30 wave's
-   retro, decision 4). The PR's Size line holds the estimate and GitHub's current count, or says that
-   none was agreed: `Size: estimated 150–220 (±60) lines; now +438 −140`, or `Size: none agreed;
-   now +438 −140`. When the added lines pass twice the range's top (the ± left out), it ends with
-   `; owner: <link to their answer>` or `; nothing user-visible, no new field`.
+   it. Set by the user on 2026-12-30: "let's get all of the above fixed" (#668, Decided).
+
+   The PR's Size line holds the estimate and GitHub's current count, or says that none was
+   agreed: `Size: estimated 150–220 (±60) lines; now +438 −140`, or
+   `Size: none agreed; now +438 −140`. When the added lines pass twice the range's top (the ±
+   left out), it ends with one of these:
+   - `; owner: <link>`, a link to the owner's answer, plain or Markdown;
+   - `; must-fixes only, nothing user-visible, no new field`, when only must-fixes pushed the PR
+     past it, and they add neither.
+
+   These forms are written only here. `scripts/merge-gate.sh` reads them, and the line may wrap.
 2. **Branch** from `main` as `feat/`, `fix/`, `docs/` or `chore/` and a topic, and keep each
    commit focused. [Areas and scopes](#areas-and-scopes) says how the topic and each commit's
    message are named.
@@ -184,12 +190,12 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      the round. The rerun is a new round: it covers the lines changed since the last
      non-voided round (or the whole PR when there is none), and findings from a voided round's
      report count as earlier-round findings. Each report is saved to a file as soon as it
-     comes in, then posted. Round 1 reviews the whole PR. When a round has must-fixes, once
-     all are dealt with, push any fixes, wait for the Linux jobs and the `lantern-linux` build,
-     and run all reviews again. One exception: when all of a round's must-fixes were only in the
-     PR's description, and nothing is pushed, each is re-checked only by the lens that raised it,
-     on the same commit, not by a full round. Set by the user on 2026-12-30:
-     "let's get all of the above fixed" (the 2026-12-30 wave's retro, decision 3). From round 2
+     comes in, then posted. A round starts once CI's Linux jobs and the `lantern-linux` build
+     have passed on its commit. Round 1 reviews the whole PR. When a round has must-fixes, once
+     all are dealt with, push any fixes and run all reviews again. One exception: when all of a
+     round's must-fixes were only in the PR's description, and nothing is pushed, each is
+     re-checked only by the lens that raised it, on the same commit, not by a full round. Set by the user on 2026-12-30:
+     "let's get all of the above fixed" (#668, Decided). From round 2
      each review checks that findings from its own earlier rounds were dealt with (each lens
      re-checks its own), reviews the lines changed since the last non-voided round (or the
      whole PR when there is none), and raises any must-fix it sees in the PR; nothing else.
@@ -200,7 +206,7 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 7. **Merge** with a squash once CI is green, a round has no must-fix (or each was in the
    description and re-checked, as Rounds says), and every finding of
    every round has ended in the PR's finding ledger, one comment with a row per finding (the
-   `ship` skill has its form). It ends as `fixed` (a later round checked
+   `ship` skill has its form). It ends as `fixed` (a later round, or that re-check, checked
    it), `shown wrong`, `owner's call` (with a link to their answer), `filed #N`, `decided` (a
    recorded decision settles it, linked), `contrived`, or `same as <ID>`. One that is missing
    or still `open` blocks it. No one else has to approve it. The owner can say "hold" on any
@@ -215,9 +221,12 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    with why no review needs to see it (a merge of `main`), and the finding issues
    filed. It also checks that Decided holds every must-fix's rule and every answer from the
    owner. Last, `scripts/merge-gate.sh <PR>` checks the reports, the ledger, the commits and the
-   Size line against these rules, and nothing merges while it fails. The description becomes the
-   merged commit's message unchanged, so a later five-whys
-   pass can measure whether rounds converge and `git blame` on a line reaches its reason.
+   Size line against these rules, and its header lists what it can't judge, which whoever merges
+   checks. It applies to every PR opened from the template, and none of those merges while it
+   fails. It doesn't apply to a release PR, whose description is its release commit's message
+   ([Releasing](#releasing), step 3). The description becomes the merged commit's message
+   unchanged, so a later five-whys pass can measure whether rounds converge and `git blame` on
+   a line reaches its reason.
 
 ## Findings and root causes
 
@@ -385,9 +394,9 @@ then Added, Changed, Fixed, with anything breaking in bold.
 3. Open a PR from it with `gh pr create --fill`, so its description, which becomes the
    merged commit's message, keeps the roots or the reason. CI's *repo checks* job makes
    sure the version goes up and has its changelog section.
-4. Merge it. On `main`, `release.yml` sees the new version, runs CI and the macOS checks, tags
-   `vX.Y.Z` and publishes a GitHub release with a Linux and a Windows
-   build and that version's changelog notes.
+4. Merge it (the merge gate doesn't apply). On `main`, `release.yml` sees the new version,
+   runs CI and the macOS checks, tags `vX.Y.Z` and publishes a GitHub release with a Linux and
+   a Windows build and that version's changelog notes.
 
 ## Code guidelines
 
