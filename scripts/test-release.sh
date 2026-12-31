@@ -335,7 +335,7 @@ def grown($size): .additions = 81 | desc("+80 −5"; "+81 −5\($size)");
 | push("a") | push("b")
 | say("# R1-B at `aaaaaaa`: must-fix\n\nIt breaks.") | say("# R1-D at `aaaaaaa`: pass")
 | say("## Finding ledger\n\n| ID | Finding | State |\n|---|---|---|\n| R1-B1 | a \\| b | fixed (R2-B) |")
-| say("Fix for R1-B1") | say("R2-B at bbbbbbb: pass") | say("R2-D at bbbbbbb: pass")
+| say("Fix for R1-B1") | say("R2-B at bbbbbbb: pass\n\n| R1-B1 | must-fix | dealt with |") | say("R2-D at bbbbbbb: pass")
 JQ
 # The Size line's ending for must-fixes' growth, as CONTRIBUTING.md writes it.
 # shellcheck disable=SC2016 # the backticks are Markdown's
