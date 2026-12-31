@@ -5,8 +5,8 @@
 # line it prints is one thing in the way, starting with its kind:
 #
 #   - heading:  a report that starts with its `R<n>-<CODE>`, but not in the form the `ship` skill
-#               gives a lens or the check (`R<n>-S`); or a check's that says must-fix, and no row of
-#               it blocks
+#               gives a lens or the check (`R<n>-S`); or a check's row that starts with an ID and
+#               isn't six cells; or a check that says must-fix, and no row of it blocks
 #   - report:   a finding of a round that no `R<n>-S` of the round has a row for; or a round without
 #               the report of a lens. CONTRIBUTING's step 6 says which lens runs
 #               when, and this checks the part of it that shows: behaviour (B) and design (D) in
@@ -18,9 +18,10 @@
 #               Rounds the Rounds line calls void ("3 (R2 void)") are left out
 #   - commit:   reports of one round on different commits, or on one that isn't the PR's; or a
 #               commit after the last round that the Not reviewed line doesn't list with its reason
-#   - must-fix: the last `R<n>-S` says one blocks, by its heading or by a row, and no later round has
-#               re-checked it. When only the description was wrong, a second `R<n>-S` on the same
-#               commit ends it, once the lens that raised it has reported again
+#   - must-fix: a finding that a row of the check says blocks, in the last round whose check has a
+#               row for it, until a later report of the reviewer who re-checks it says it is `dealt
+#               with`: the lens its ID names, or behaviour for one seen outside a review (`X`). That
+#               report is of a later round, or of the same one when only the description was wrong
 #   - ledger:   a finding of any report with no row; a row not in the `ship` skill's form, or whose
 #               state isn't an end the merge step names, with a link for `owner's call` and
 #               `decided`; more than one `Finding ledger` comment, or none when a report found
@@ -170,8 +171,8 @@ def tests(commit):
 git("fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", pr["baseRefOid"], head)
 gone = tests(git("merge-base", pr["baseRefOid"], head).strip()) - tests(head)
 
-# The reports: round -> code -> [(place among the comments, commit, verdict, findings)], oldest first.
-# A lens's findings are those that stand. The check's (S) are its rows', each with whether it blocks.
+# The reports: round -> code -> [(place among the comments, commit, findings)], oldest first. A lens's
+# findings are those it lists, each with whether it stands. The check's (S), each with whether it blocks.
 rounds = {}
 ids = set()
 form = re.compile(r"[#* ]*R(\d+)-([A-Z]+) at `?([0-9a-f]{7,40})`?: \**(none|\d+ findings?|pass|file|must-fix)\b")
@@ -181,22 +182,27 @@ for place, comment in enumerate(comments):
     if report and (report[2] == "S") == (report[4] in ("pass", "file", "must-fix")):
         n, code, sha, verdict = report.groups()
         if code == "S":
-            rows = [row for row in map(split_row, comment.split("\n")) if len(row) == 6]
-            found = {finding[1]: bool(re.match(r"\W*(?!no(?:ne)?\b)\w", row[4], re.I)) for row in rows
-                     for finding in [re.fullmatch(r"\W*(R\d+-[A-Z]+\d+)\W*", row[0])] if finding}
-            if any(found.values()):
-                verdict = "must-fix"
-            elif verdict == "must-fix":
+            found = {}
+            for row in comment.split("\n"):
+                cells = split_row(row)
+                finding = re.match(r"\W*(R\d+-[A-Z]+\d+)(\W*$)?", cells[0])
+                if len(cells) == 1 or not finding:
+                    continue
+                if len(cells) != 6 or finding[2] is None:
+                    problem("heading", f'"{row.strip()[:70]}" in R{n}-S isn\'t one ID and its five cells')
+                    cells = [""] * 6
+                # On two rows, it blocks if one says so.
+                found[finding[1]] = found.get(finding[1]) or bool(re.match(r"\W*(?!no(?:ne)?\b)\w", cells[4], re.I))
+            if verdict == "must-fix" and not any(found.values()):
                 problem("heading", f"R{n}-S says must-fix, and no row of it blocks")
-            ids |= found.keys()
         else:
-            # Each on its own line, whatever round first raised it.
+            # Each on its own line, whatever round first raised it. On two lines, it stands if one says so.
             listed = re.findall(r"^[-*] \W*(R\d+-[A-Z]+\d+)\W*\|\W*(dealt with\b)?", comment, re.M)
-            found = {finding for finding, ended in listed if not ended}
-            if verdict != "none" and not found:
-                found = {f"R{n}-{code}"}
-            ids |= found | {finding for finding, _ in listed}
-        rounds.setdefault(int(n), {}).setdefault(code, []).append((place, sha, verdict, found))
+            found = {finding: (finding, "") in listed for finding, _ in listed}
+            if verdict != "none" and not any(found.values()):
+                found[f"R{n}-{code}"] = True
+        ids |= found.keys()
+        rounds.setdefault(int(n), {}).setdefault(code, []).append((place, sha, found))
     elif re.match(r"\W*R\d+-[A-Z]+\b", first):
         problem("heading", f'"{first[:70]}" isn\'t R<n>-<CODE> at <sha>: none | <k> findings, or '
                            "R<n>-S at <sha>: pass | file | must-fix")
@@ -225,13 +231,14 @@ for n in range(1, max(rounds, default=0) + 1):
         problem("report", f"R{n} has no {names.get(code, 'lens ' + code)} report (R{n}-{code} at <sha>: ...)")
 
     checked = {name for *_, rows in reports.get("S", []) for row in rows for name in (row, row.rstrip("0123456789"))}
-    standing = {finding for code in reports.keys() - {"S"} for *_, found in reports[code] for finding in found}
+    standing = {finding for code in reports.keys() - {"S"} for *_, found in reports[code]
+                for finding, stands in found.items() if stands}
     for finding in sorted(standing - checked):
         problem("report", f"no check has a row for {finding} (R{n}-S at <sha>: ...)")
 
     reviewed = set()
     for code, posted in sorted(reports.items()):
-        for _, sha, _, _ in posted:
+        for _, sha, _ in posted:
             full = next((oid for oid in commits if oid.startswith(sha)), None)
             if full:
                 reviewed.add(full)
@@ -246,18 +253,33 @@ for n in range(1, max(rounds, default=0) + 1):
             if not re.search(rf"{oid[:7]}[0-9a-f]*\W+[^\W\d_]", line("Not reviewed")):
                 problem("commit", f"{oid[:7]} came after R{n}: review it, or list it with why on the Not reviewed line")
 
-# What the last check says blocks, unless a round after it has re-checked that.
-n = max((n for n, reports in rounds.items() if "S" in reports), default=0)
-if n and not any(later > n for later in counted):
-    checks = rounds[n]["S"]
-    if checks[-1][2] == "must-fix":
-        problem("must-fix", f"R{n}-S says one blocks, and nothing has re-checked it")
-    else:
-        for place, _, _, rows in checks:
-            for code in sorted({finding.strip("R0123456789-") for finding, blocks in rows.items() if blocks}):
-                if rounds[n].get(code, [(-1,)])[-1][0] < place:
-                    problem("must-fix", f"R{n}-S said one of {names.get(code, 'lens ' + code)}'s blocks, which hasn't "
-                                        "re-checked it")
+
+
+def rechecker(finding):
+    """The lens that re-checks a finding: the one its ID names, or behaviour for one seen outside a review."""
+    code = finding.split("-")[1].rstrip("0123456789")
+    return "B" if code == "X" else code
+
+
+def ended(finding, since):
+    """Whether the last its re-checker says of a finding, after the check at `since`, is `dealt with`."""
+    said = [found[finding] for n in counted for place, _, found in rounds.get(n, {}).get(rechecker(finding), [])
+            if place > since and finding in found]
+    return said[-1:] == [False]
+
+
+# What blocks: finding -> the place of the check that says so, in the last round whose check has a row for it.
+blocking = {}
+for n in counted:
+    checks = [(finding, place, blocks) for place, _, found in rounds.get(n, {}).get("S", [])
+              for finding, blocks in found.items()]
+    for finding, *_ in checks:
+        blocking.pop(finding, None)
+    blocking.update({finding: place for finding, place, blocks in checks if blocks})
+for finding, since in sorted(blocking.items()):
+    if not ended(finding, since):
+        lens = names.get(rechecker(finding), "lens " + rechecker(finding))
+        problem("must-fix", f"{finding} blocks, and {lens} hasn't said since that it is dealt with")
 
 # A link to the owner's answer or a decision: plain, or Markdown's, and not empty.
 link = r"(?:<?https?://|\[[^\]]*\]\([^)\s])"
