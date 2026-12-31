@@ -604,12 +604,14 @@ it holds the policy the engine leaves out.
   A step that is one page isn't counted: it shows its own page through
   `media::pages_of`, and fails, saying so, if its file no longer has it.
 - **Pictures** are tried, never refused by kind: a link with no extension we
-  know is a `Web` one, and may still be a picture. One that doesn't load is not
-  drawn, and the stage that tried reports the scene as `Failed`. Two are not
-  reported: one page of several, as the others may be fine, and a layout's
-  second item, which is named instead. A monitor tries for itself and shows its
-  own reason. It never reports, so with no stage open the engine and the phone
-  aren't told.
+  know is a `Web` one, and may still be a picture. One whose load fails, or
+  that was cut short and can't be decoded, is not drawn, and the stage that
+  tried reports the scene as `Failed`. Three are not reported: one page of
+  several, as the others may be fine; a layout's second item, which is named
+  instead; and one whose server never answers, as nothing has failed yet. A
+  monitor tries for itself and shows its own reason, which can differ from what
+  the stage got. It never reports, so with no stage open the engine and the
+  phone aren't told.
 - **YouTube** videos play in YouTube's own player, on a loopback page framed
   in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).

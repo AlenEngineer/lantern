@@ -3,7 +3,7 @@ import type { ResourceRef, Scene } from '../lib/types';
 import { drawnSecond, pictureFailed } from './scene';
 
 test.each([
-  ['web', 0, /web pages can't be shown/],
+  ['web', 0, /^not a picture, or it didn't load$/],
   ['image', 0, /^couldn't load the picture$/],
   ['document', 1, /^couldn't load the page$/],
   ['document', 3, null],

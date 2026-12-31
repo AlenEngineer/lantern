@@ -39,10 +39,10 @@ export function drawn(scene: Scene): Drawn {
   return frame(scene)?.text != null ? 'text' : 'none';
 }
 
-/** Why a picture that didn't load isn't drawn, for the operator. A link's kind is guessed from its
- * name, so a web page is one only as far as trying it as a picture tells. */
+/** Why a picture that didn't load isn't drawn, for the operator. A `web` link is one with no picture's
+ * extension: it may be a web page, or a picture that is gone, and trying it doesn't tell which. */
 export function unloaded(kind: ResourceKind): string {
-  if (kind === 'web') return "couldn't load it as a picture, and web pages can't be shown on the stage yet";
+  if (kind === 'web') return "not a picture, or it didn't load";
   return `couldn't load the ${kind === 'image' ? 'picture' : 'page'}`;
 }
 
