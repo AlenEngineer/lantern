@@ -66,9 +66,8 @@ earlier round's finding keeps the ID it had.
 
 1. The first line is the heading the `ship` skill gives every report
    (`.claude/skills/ship/SKILL.md`, "The report heading"), with nothing before it:
-   `R2-D at 5327bb4: 2 findings`, for example. Then how the design stands, in a sentence. An
-   earlier finding is `dealt with`, unless its failure still shows, or the showing that it was
-   wrong doesn't hold.
+   `R2-D at 5327bb4: 2 findings`, for example. Then how the design stands, in a sentence. That
+   section says when an earlier finding still stands, and when it is `dealt with`.
 2. **The findings**, each with its file and line, its `area:`, whether it is about the PR, the
    question it fails, the rule it breaks and every path that reaches it, and the smallest
    change that meets the standard on all of them. Then its scenario, as CONTRIBUTING's step 6

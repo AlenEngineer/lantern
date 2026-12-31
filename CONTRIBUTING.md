@@ -178,8 +178,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 
      One exception: a `reach:unusual` regression first found after round 3 that can't lose or
      miswrite data may be filed, as every other finding is, instead of blocking the merge (set
-     by the user on 2026-12-28: "yes to all", cold-lava CM6 wave retro, T3 thread d155167c). A
-     must-fix is dealt with in one of three ways:
+     by the user on 2026-12-28: "yes to all", cold-lava CM6 wave retro, T3 thread d155167c).
+     The check may then say that it doesn't block (agent). A must-fix is dealt with in one of
+     three ways:
      - Fixed on the PR as new commits, at its cause: the rule it breaks, on every path that
        reaches it, not only the case the review saw. A second must-fix on the same operation
        isn't patched again. It gets the one premise check the operation is allowed, which
@@ -248,14 +249,20 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      2026-12-31: "yes, update the draft with the wider version." / "yes to one decider, go
      ahead and make the edits".
 
+     From agents (#686): a void round needs no check, since its rerun covers its findings. A
+     finding seen outside a review gets the letter `X` in its ID and no report of its own. It
+     belongs to the last round whose reports are in: its check is one more `R<n>-S` of that
+     round, on that round's commit. One seen while a round runs waits for that round's check.
+     One seen before round 1 needs none, since round 1 reviews the whole PR. The behaviour
+     review re-checks it, as if it were its own.
+
      A round starts once CI's Linux jobs and the `lantern-linux` build
      have passed on its commit. Round 1 reviews the whole PR. When a round has must-fixes, once
      all are dealt with, push any fixes and run all reviews again. One exception: when all of a
      round's must-fixes were only in the PR's description, and nothing is pushed, each is
      re-checked only by the lens that raised it, on the same commit, not by a full round. Set by the user on 2026-12-30:
-     "let's get all of the above fixed" (#668, Decided). The check then reports again, as a
-     second `R<n>-S` on that commit (agent). From round 2
-     each review checks that findings from its own earlier rounds were dealt with (each lens
+     "let's get all of the above fixed" (#668, Decided). From round 2 each review checks
+     that findings from its own earlier rounds were dealt with (each lens
      re-checks its own), reviews the lines changed since the last non-voided round (or the
      whole PR when there is none), and raises anything in the PR it believes the must-fix rule
      would block; nothing else.
