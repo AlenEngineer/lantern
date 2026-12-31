@@ -306,9 +306,9 @@ pub fn pages_report(scene: &Scene, pages: &[PathBuf]) -> Option<MediaReport> {
 
 /// Something coming up that isn't in the engine's preview: the queue's
 /// front or the plan's next step, as it would come on, from its start, its
-/// pages counted once rendered, or failed where its page is gone, its pages
-/// couldn't be rendered, as `failed` says, or it is [`media::unshowable`]. Its
-/// id is made from what it is, past any id the stage gives a scene.
+/// pages counted once rendered, or failed where its page is gone or its pages
+/// couldn't be rendered, as `failed` says. Its id is made from what it is,
+/// past any id the stage gives a scene.
 pub fn upcoming(
     resource: &Resource,
     step: Option<&Step>,
@@ -327,9 +327,7 @@ pub fn upcoming(
         layout: Layout::One,
     };
     // The engine has no scene to report to until it comes on.
-    let failed = failed
-        .or_else(|| media::unshowable(resource))
-        .map(|reason| MediaReport::Failed { reason });
+    let failed = failed.map(|reason| MediaReport::Failed { reason });
     match failed.or_else(|| pages_report(&scene, &pages(resource)?)) {
         Some(MediaReport::Failed { reason }) => scene.media = Media::Failed { reason },
         Some(MediaReport::Frames(count)) => scene.media = Media::Frames(Frames::new(Some(count))),
@@ -821,11 +819,6 @@ mod tests {
             src(Kind::Document, Location::File("a.pdf".into())),
             None,
             "its pages aren't rendered yet"
-        );
-        assert_eq!(
-            src(Kind::Web, Location::Url("https://example.org/".into())),
-            None,
-            "named, not loaded as a picture"
         );
     }
 }

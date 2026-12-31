@@ -53,9 +53,9 @@
   const bed = $derived(stage?.bed ?? null);
   const track = $derived(stage?.track ?? null);
 
-  /** Only what is on speaks for its media; one fading out has been replaced. */
+  /** Only what is on, or seen under a sound, speaks for its media; one fading out has been replaced. */
   const report = (sceneId: number) => (r: MediaReport) => {
-    if (![program?.id, bed?.sceneId, track?.sceneId].includes(sceneId)) return;
+    if (![program?.id, visual?.id, bed?.sceneId, track?.sceneId].includes(sceneId)) return;
     ipc.reportMedia(sceneId, r).catch((e: unknown) => console.warn('report_media', e));
   };
 </script>

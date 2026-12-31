@@ -1,7 +1,7 @@
 // What the stage makes of a scene: how it is drawn, which frame is up,
 // and the small facts read off its resource.
 
-import type { Frame, LookDto, MediaReport, ResourceRef, Scene } from '../lib/types';
+import type { Frame, LookDto, MediaReport, ResourceKind, ResourceRef, Scene } from '../lib/types';
 import { isPlayerPage } from './youtube';
 
 export type Report = (report: MediaReport) => void;
@@ -39,6 +39,25 @@ export function drawn(scene: Scene): Drawn {
   return frame(scene)?.text != null ? 'text' : 'none';
 }
 
+/** Why a picture that didn't load isn't drawn, for the operator. A link's kind is guessed from its
+ * name, so a web page is one only as far as trying it as a picture tells. */
+export function unloaded(kind: ResourceKind): string {
+  if (kind === 'web') return "couldn't load it as a picture, and web pages can't be shown on the stage yet";
+  return `couldn't load the ${kind === 'image' ? 'picture' : 'page'}`;
+}
+
+/** What the stage reports when `scene`'s picture didn't load: that it failed. Nothing for one page of
+ * several, as the others may still be shown. */
+export function pictureFailed(scene: Scene): MediaReport | null {
+  return scene.frames.length > 1 ? null : { type: 'failed', reason: unloaded(scene.resource.kind) };
+}
+
+/** The URLs of a scene's own picture and its layout's second that didn't load where they were tried. */
+export interface Broken {
+  main: string | null;
+  second: string | null;
+}
+
 export function frame(scene: Scene): Frame | undefined {
   const at = scene.media.type === 'frames' ? scene.media.frame : 0;
   return scene.frames[at];
@@ -65,12 +84,12 @@ const WORDS = 'data:text/plain;charset=utf-8,';
 export type Second = { text: string; reference: string | null } | { picture: string };
 
 /** What a layout's second is drawn from: its words, or its picture. One with neither, such as
- * a document not rendered yet, is named. */
-export function drawnSecond(second: ResourceRef): Second {
+ * a document not rendered yet, or whose picture is `broken`, is named. */
+export function drawnSecond(second: ResourceRef, broken: string | null): Second {
   const { src, kind, title } = second;
   if (src?.startsWith(WORDS))
     return { text: decodeURIComponent(src.slice(WORDS.length)), reference: cited(second, title) };
-  if (src && kind !== 'video' && kind !== 'audio') return { picture: src };
+  if (src && src !== broken && kind !== 'video' && kind !== 'audio') return { picture: src };
   return { text: title, reference: null };
 }
 

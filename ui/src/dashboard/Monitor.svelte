@@ -11,7 +11,7 @@
   import type { Backdrop as BackdropKind, LookDto, OverlaysDto, Scene } from '../lib/types';
   import Backdrop from '../stage/Backdrop.svelte';
   import OverlaysLayer from '../stage/OverlaysLayer.svelte';
-  import { drawn } from '../stage/scene';
+  import { drawn, unloaded, type Broken } from '../stage/scene';
   import SceneView from '../stage/SceneView.svelte';
   import Icon from './Icon.svelte';
   import { fmtMs, resourceIcon } from './util.svelte';
@@ -71,6 +71,18 @@
   const waiting = $derived(
     role === 'stage' && !loaded && !!scene && ['picture', 'video', 'youtube'].includes(drawn(scene)),
   );
+  /** What didn't load here: the stage reports its own tries, and with no stage open nobody else says. */
+  let broken = $state.raw<Broken>({ main: null, second: null });
+  const why = $derived.by(() => {
+    if (!scene || covered) return null;
+    if (scene.media.type === 'failed') return scene.media.reason;
+    return scene.src && scene.src === broken.main ? unloaded(scene.resource.kind) : null;
+  });
+  const secondWhy = $derived.by(() => {
+    if (!scene || covered || scene.layout.type === 'one') return null;
+    const { src, kind } = scene.layout.second;
+    return src && src === broken.second ? `The second item: ${unloaded(kind)}` : null;
+  });
   /** Drawn as nothing (a sound, a failure, a picture not loaded): named here so the monitor is not blank. */
   const unseen = $derived(scene && !covered && (waiting || drawn(scene) === 'none') ? scene : null);
 </script>
@@ -99,6 +111,7 @@
                 {fadeMs}
                 monitor={role === 'program' ? 'program' : 'preview'}
                 onready={(ok) => (loaded = ok)}
+                onbroken={(b) => (broken = b)}
               />
             </div>
           {/key}
@@ -113,8 +126,8 @@
         {/if}
       </div>
     {/if}
-    {#if unseen?.media.type === 'failed'}
-      <div class="card fail"><Icon name="warn" size={22} /><span>{unseen.media.reason}</span></div>
+    {#if why}
+      <div class="card fail {scene?.layout.type}"><Icon name="warn" size={22} /><span>{why}</span></div>
     {:else if unseen}
       <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.title}</b></div>
     {/if}
@@ -125,6 +138,9 @@
     {/if}
     {#if warning}
       <div class="pre" title={warning}><Icon name="warn" size={12} />{warning}</div>
+    {/if}
+    {#if secondWhy}
+      <div class="pre top" title={secondWhy}><Icon name="warn" size={12} />{secondWhy}</div>
     {/if}
     {@render children?.()}
   </div>
@@ -256,6 +272,13 @@
   .fail {
     color: var(--tally-warn);
   }
+  /* Over the scene's own part, clear of its second. */
+  .fail.beside {
+    right: 50%;
+  }
+  .fail.lower_third {
+    bottom: 26%;
+  }
   .cov {
     position: absolute;
     inset: 0;
@@ -301,5 +324,10 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Clear of a lower third and the transport, and under the badge. */
+  .top {
+    bottom: auto;
+    top: calc(8px + 16px + 6px);
   }
 </style>

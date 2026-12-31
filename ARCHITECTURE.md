@@ -603,9 +603,13 @@ it holds the policy the engine leaves out.
   in the cache. The app counts the pages for the engine once they are made.
   A step that is one page isn't counted: it shows its own page through
   `media::pages_of`, and fails, saying so, if its file no longer has it.
-- **Web pages** can't be shown on the stage yet. `media::unshowable` says so,
-  and is the only place that does: the app reports it to the engine as a stage
-  reports a failure, before any window draws the scene.
+- **Pictures** are tried, never refused by kind: a link with no extension we
+  know is a `Web` one, and may still be a picture. One that doesn't load is not
+  drawn, and the stage that tried reports the scene as `Failed`. Two are not
+  reported: one page of several, as the others may be fine, and a layout's
+  second item, which is named instead. A monitor tries for itself and shows its
+  own reason. It never reports, so with no stage open the engine and the phone
+  aren't told.
 - **YouTube** videos play in YouTube's own player, on a loopback page framed
   in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).
