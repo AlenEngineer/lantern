@@ -13,38 +13,43 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-The number after each root is its score, from the
-[2026-12-30 five-whys pass](https://github.com/AlenEngineer/lantern/pull/659#issuecomment-8238895036)
-on `11828f8`, with ties broken as
-[CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
+The number after each root is its score on 2026-12-30, as
+`scripts/five-whys-check.sh --rank` prints it: the
+[second five-whys pass](https://github.com/AlenEngineer/lantern/pull/681#issuecomment-8243412889)
+of that day, on `a4fcc30`, and the findings added to the roots since. Ties are
+broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
-1. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (17)
-2. #582: The checks a review runs by hand are thrown away after the PR (14)
-3. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes (13)
-4. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (12)
-5. #567: The stage keeps no state per picture; loading, ready, failed and memory held are read off which map holds a handle (11)
-6. #578: Work on the UI thread has no budget, so it ships unmeasured (9)
-7. #575: Nobody owns an isolated run's verdict, its folder's lifetime or where its binary comes from (9)
-8. #481: A fact several screens need has no query, so each reader works it out its own way (8)
-9. #568: How code is laid out is review prose with no check, and a should-fix is filed, never fixed (8)
-10. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner (6)
-11. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it (6)
-12. #569: What a press will do is decided once for its words and again for its act (5)
-13. #581: When a link a mechanism leans on breaks, it does nothing and says nothing (5)
-14. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (4)
-15. #570: Messages to the operator have no owner; each feature keeps its own slot, place and lifetime (4)
-16. #585: Where Back lands across a step was never decided (4)
-17. #574: Each script reads a shared format its own way (4)
-18. #576: Repo docs and issues point at things that exist only on the owner's machine (4)
-19. #484: The show log is the authority, but copies kept beside it are bridged case by case (2)
-20. #493: No test or script enters through the operator's keyboard and widgets (2)
-21. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (2)
-22. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (1)
+1. #678: The Tauri rewrite dropped promised behaviour along with the tests that held it, and nothing compared the two apps (27)
+2. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (26)
+3. #481: A fact several screens need has no query, so each reader works it out its own way (19)
+4. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (19)
+5. #582: The checks a review runs by hand are thrown away after the PR (19)
+6. #567: The stage keeps no state per picture; loading, ready, failed and memory held are read off which map holds a handle (14)
+7. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it (14)
+8. #578: Work on the UI thread has no budget, so it ships unmeasured (13)
+9. #487: The e2e harness acts on timers and checks nothing, so a run that tested nothing still passes (13)
+10. #585: Where Back lands across a step was never decided (12)
+11. #568: How code is laid out is review prose with no check, and a should-fix is filed, never fixed (10)
+12. #679: Nothing draws the stage's page before the projector does, so words that break or don't fit go unnoticed (9)
+13. #575: Nobody owns an isolated run's verdict, its folder's lifetime or where its binary comes from (9)
+14. #570: Messages to the operator have no owner; each feature keeps its own slot, place and lifetime (8)
+15. #665: A dashboard snapshot mixes reads from different moments because each engine query locks separately (8)
+16. #680: The stage window is shown before its page has drawn, because nothing says when it is ready (6)
+17. #489: The desktop switch is replayed from one process's memory on a 5 s guess, with no session-wide owner (6)
+18. #569: What a press will do is decided once for its words and again for its act (5)
+19. #581: When a link a mechanism leans on breaks, it does nothing and says nothing (5)
+20. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (4)
+21. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path (4)
+22. #574: Each script reads a shared format its own way (4)
+23. #576: Repo docs and issues point at things that exist only on the owner's machine (4)
+24. #484: The show log is the authority, but copies kept beside it are bridged case by case (2)
+25. #493: No test or script enters through the operator's keyboard and widgets (2)
+26. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (2)
+27. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (1)
 
 Roots with no scored finding (`cause:process`), after the scored roots:
 
-23. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path
-24. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
+28. #505: Every PR writes to one spot in CHANGELOG.md, and a local-only union merge hides the conflict until GitHub reports it
 
 ## Stage appearance
 
