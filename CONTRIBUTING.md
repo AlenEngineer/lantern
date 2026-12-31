@@ -209,9 +209,11 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 A finding fixed where it was seen tends to come back somewhere else. So the findings not
 fixed on their PR are collected, and fixed at the cause several of them share.
 
-1. **One issue per finding.** Search the open issues first: a duplicate gets a comment there.
-   Otherwise file it with the finding form, or from a shell with `scripts/file-finding.sh`,
-   which reads the title from a file and checks the labels against `scripts/labels.sh`:
+1. **One issue per finding.** Search the open issues first: a duplicate gets a comment there,
+   and one that an open `type:root` already explains goes on that root's checklist with its
+   severity and reach labels, never only in a comment. Otherwise file it with the finding form,
+   or from a shell with `scripts/file-finding.sh`, which reads the title from a file and checks
+   the labels against `scripts/labels.sh`:
    `type:finding`, `needs-5whys`, an area, a severity and a reach, and a body that names the PR
    it came from, where it was seen, how to see it and its scenario. A `reach:contrived`
    finding, one only constructed inputs reach, doesn't count: it is not filed, and the PR's
@@ -296,7 +298,9 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    any finding filed on that PR with the root's cause. Before its issue is closed, the fixer
    checks each finding on its checklist against `main`, and a root closes only when every box
    is ticked or moved to another issue. Set by the user on 2026-12-28: "go aheadwith the 4 of
-   em" (cold-lava five-whys pass).
+   em" (cold-lava five-whys pass). The same holds for each leftover that only a comment on the
+   root mentions and each "before closing" check in its body: done, or moved to another issue.
+   Added on 2026-12-30 from the review of #659.
 5. **Working a finding on its own.** Nobody fixes a finding issue directly unless it has the
    worst severity, `sev:room`, and `reach:normal`. Every other finding waits for its root.
 
@@ -357,7 +361,8 @@ find; the header of `scripts/release-root-check.sh` says what it refuses.
 check that *Unreleased* covers each of them, and give it a short paragraph on what matters,
 then Added, Changed, Fixed, with anything breaking in bold.
 
-1. Run the [five whys](#findings-and-root-causes) over the open findings first.
+1. Run the [five whys](#findings-and-root-causes) over the open findings first, and, for a
+   minor or major release, the roots audit (step 3 there).
 2. On a new branch from an up-to-date `main`, run `scripts/release.sh X.Y.Z` (or
    `scripts/release.sh X.Y.Z --urgent "<reason>"`). It checks for the root fix, sets the
    version, moves the changelog's *Unreleased* entries under `## [X.Y.Z] - date`, and commits.

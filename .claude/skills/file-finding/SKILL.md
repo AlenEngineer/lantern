@@ -21,6 +21,9 @@ regression first found after round 3). For each finding:
 
    Read the likely ones. A finding already filed gets a comment on that issue with what is
    new (the PR it came from, where it was seen this time, how to see it), not a second issue.
+   When the match is an open `type:root`, the finding goes on that root's checklist instead of
+   only in a comment (CONTRIBUTING's step 1), as `- [ ] one line (sev:<one>, reach:<one>)`:
+   `gh issue edit R --body-file <file>`, with the root's whole body in the file.
    A closed issue that matches is linked from the new one: "seen again after #N".
 3. **Otherwise file it**, with the finding form's sections
    (`.github/ISSUE_TEMPLATE/finding.yml`), so a five-whys pass can read it.
@@ -45,7 +48,7 @@ regression first found after round 3). For each finding:
    The severity and reach are step 1's; the area, the closest `area:` label in
    `scripts/labels.sh`, by what it covers and its paths. A label in `scripts/labels.sh` that gh
    can't find means `scripts/labels.sh` hasn't been run: say so, don't make the label up.
-4. **List the issues** filed or commented on in the PR's Findings line.
+4. **List the issues** filed, commented on or added to in the PR's Findings line.
 
 Never bundle findings in one issue, handle non-must-fixes on the PR only as CONTRIBUTING's
 step 6 ("Every other finding") allows, and never file one without its place (a file and line,

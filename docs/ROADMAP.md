@@ -13,12 +13,10 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-The number after each root is its score, from the 2026-12-30 audit on
-`11828f8`, with ties broken as
-[CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says. A finding
-with no issue of its own keeps its points from the
-[earlier record that day](https://github.com/AlenEngineer/lantern/pull/629#issuecomment-8227815121)
-on `35a3b92`.
+The number after each root is its score, from the
+[2026-12-30 five-whys pass](https://github.com/AlenEngineer/lantern/pull/659#issuecomment-8238895036)
+on `11828f8`, with ties broken as
+[CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
 1. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (17)
 2. #582: The checks a review runs by hand are thrown away after the PR (14)

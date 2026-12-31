@@ -19,7 +19,10 @@ its "Report and persist".
 **`--scope roots`** (audit or cluster the roots, not the findings): follow the global skill's
 "Scope: `roots`" section instead of the rest of this file. CONTRIBUTING.md, "Findings and root
 causes", step 3, says when it runs and how roots are scored, and `scripts/five-whys-check.sh
---rank` computes the scores. What it changes on GitHub waits for the operator's yes, as below.
+--rank` computes the scores. Where the global skill isn't installed: check each open and closed
+root's boxes against `main`, and report stale roots, wrong ticks, closed+open subsystem churn,
+and shared concrete fixes. What the audit changes on GitHub waits for the operator's yes, as
+below.
 
 ## In
 

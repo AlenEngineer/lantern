@@ -137,8 +137,8 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
   (`gh pr view N --comments`, headed `Fix for`); if one names the same operation, this comment
   is the reshape's spec: the premise check's answer, the one function, and its callers moved to
   it.
-- **A leftover filed for an open `type:root` issue** goes on that root's checklist with its
-  `sev:` and `reach:` labels (`gh issue edit R --body-file <file>`), never only in a comment.
+- **A leftover that an open `type:root` issue explains** is recorded as `CONTRIBUTING.md`
+  ("Findings and root causes", step 1) says, with `gh issue edit R --body-file <file>`.
 - **Re-running reviews.** When a round has a must-fix, once all are dealt with, follow
   `CONTRIBUTING.md`'s Rounds rule: push, wait for CI, and run all reviews again on the
   current head, each as a new agent.
@@ -155,11 +155,10 @@ earlier rounds against the final head (closing any that later commits fixed with
 updating moved line references), check Verification and Decided, and fill in the Reviews
 footer.
 
-If the PR closes a `type:root` issue, first read that root (`gh issue view R --json
-body,comments`) and list its unticked boxes, the leftovers only a comment mentions, and any
-"before closing" check in its body. Every one is done or moved to another issue
-(`CONTRIBUTING.md`, "Findings and root causes", step 4), or the PR must not close the root:
-take the closing keyword out of its description.
+If the PR closes a `type:root` issue, first read that root with its comments (`gh issue view R
+--json body,comments`) and check it against `CONTRIBUTING.md` ("Findings and root causes",
+step 4), which says what must be done or moved before a root closes. If anything is left, take
+the closing keyword out of the PR's description.
 
 When `CONTRIBUTING.md`'s merge step is met, merge with a squash and delete the branch, with the
 PR's description as the commit body unchanged:
