@@ -128,6 +128,9 @@ Gone with the old app:
 - Redo (Ctrl+Shift+Z), and Ctrl+S: there is nothing left to save by hand.
 - Renaming, copying and deleting a plan from the app, and adding live slots,
   notes, black screens or standby items. Older plans keep theirs.
+- Giving a step a second item, for now: a picture or text beside what it shows,
+  or in a band across its foot. A plan that already has one still shows it on
+  the projector, but the app can't change it or take it off.
 - Choosing the stage's screen in Settings: `stage_output` in the config names it.
 - The scripted run of the app (`scripts/e2e.sh`), until a follow-up brings a
   driver for Tauri.
