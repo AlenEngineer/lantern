@@ -77,7 +77,7 @@ pub fn resource_ref(r: &Resource) -> ResourceRef {
         },
         thumb: media::youtube_thumb(r),
         src: match r.kind {
-            Kind::Image | Kind::Video | Kind::Audio => media::src(r),
+            Kind::Image | Kind::Video | Kind::Audio | Kind::Web => media::src(r),
             _ => None,
         },
     }
@@ -306,9 +306,9 @@ pub fn pages_report(scene: &Scene, pages: &[PathBuf]) -> Option<MediaReport> {
 
 /// Something coming up that isn't in the engine's preview: the queue's
 /// front or the plan's next step, as it would come on, from its start, its
-/// pages counted once rendered, or failed where its page is gone or its pages
-/// couldn't be rendered, as `failed` says. Its id is made from what it is,
-/// past any id the stage gives a scene.
+/// pages counted once rendered, or failed where its page is gone, its pages
+/// couldn't be rendered, as `failed` says, or it is [`media::unshowable`]. Its
+/// id is made from what it is, past any id the stage gives a scene.
 pub fn upcoming(
     resource: &Resource,
     step: Option<&Step>,
@@ -327,7 +327,9 @@ pub fn upcoming(
         layout: Layout::One,
     };
     // The engine has no scene to report to until it comes on.
-    let failed = failed.map(|reason| MediaReport::Failed { reason });
+    let failed = failed
+        .or_else(|| media::unshowable(resource))
+        .map(|reason| MediaReport::Failed { reason });
     match failed.or_else(|| pages_report(&scene, &pages(resource)?)) {
         Some(MediaReport::Failed { reason }) => scene.media = Media::Failed { reason },
         Some(MediaReport::Frames(count)) => scene.media = Media::Frames(Frames::new(Some(count))),
@@ -753,19 +755,6 @@ mod tests {
         assert_eq!(next.media, MediaState::Failed { reason: gone() }, "next");
         let next = upcoming(&file, None, false, None, &|_| Some(vec![PathBuf::new(); 3])).unwrap();
         assert_eq!(next.page.as_deref(), Some("1 / 3"), "counted once rendered");
-    }
-
-    #[test]
-    fn a_web_page_says_it_cant_be_shown_on_every_screen() {
-        let page = resource(Kind::Web, Location::Url("https://example.org/".into()));
-        let next = upcoming(&page, None, false, None, &|_| None).unwrap();
-        let engine = lantern_engine::Engine::new();
-        engine.show_now(Arc::new(page));
-        let on = engine.stage().program.unwrap();
-        for shown in [next, scene(&on, None, false, &|_| None)] {
-            assert!(matches!(shown.media, MediaState::Failed { .. }));
-        }
-        assert!(phone_live(&on, None).failed.is_some());
     }
 
     #[test]

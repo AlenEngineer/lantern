@@ -989,6 +989,23 @@ impl Rendering {
     }
 }
 
+/// Fails the scenes no stage can show ([`media::unshowable`]), as a stage
+/// window reports a failure of its own, but with no window needed. Returns
+/// whether any was.
+fn report_unshowable(engine: &Engine, stage: &StageState) -> bool {
+    let mut reported = false;
+    let scenes = [&stage.program, &stage.preview, &stage.under];
+    for scene in scenes.into_iter().flatten() {
+        // One that failed is at no frame, and isn't told again.
+        if scene.position().is_some()
+            && let Some(reason) = media::unshowable(&scene.resource)
+        {
+            reported |= engine.report(scene.id, MediaReport::Failed { reason });
+        }
+    }
+    reported
+}
+
 /// Tauri's managed state. See the [module docs](self).
 pub struct AppState {
     pub engine: Engine,
@@ -1111,7 +1128,8 @@ impl AppState {
             let up = op.up(&self.engine, &stage);
             (stage, up)
         };
-        if self.render_pages(&stage, up.upcoming()) {
+        let unshowable = report_unshowable(&self.engine, &stage);
+        if self.render_pages(&stage, up.upcoming()) || unshowable {
             // Read again, so what was reported goes out in this push.
             stage = self.engine.stage();
         }
@@ -2947,6 +2965,37 @@ mod tests {
         assert_eq!(up_next(&op), step("Prayer", blank), "the plan's next");
         op.take(&engine).unwrap();
         assert_eq!(up_next(&op), None, "the plan's end");
+    }
+
+    #[test]
+    fn a_web_page_says_it_cant_be_shown_on_every_screen() {
+        let link = Location::Url("https://example.org/".into());
+        let page = Arc::new(made("Page", Kind::Web, link));
+        let engine = Engine::new();
+        let draw = |scene: Option<Scene>| {
+            let scene = snapshot::scene(&scene.unwrap(), None, false, &|_| None);
+            assert_eq!(scene.src, None, "never loaded as a picture");
+            matches!(scene.media, crate::ipc::MediaState::Failed { .. })
+        };
+        let next = snapshot::upcoming(&page, None, false, None, &|_| None).unwrap();
+        assert!(
+            matches!(next.media, crate::ipc::MediaState::Failed { .. }),
+            "next"
+        );
+        engine.show_now(page.clone());
+        engine.preview(page.clone());
+        assert!(!draw(engine.stage().program), "not said yet");
+        assert!(report_unshowable(&engine, &engine.stage()));
+        let stage = engine.stage();
+        assert!(!report_unshowable(&engine, &stage), "said once");
+        let phone = snapshot::phone_live(stage.program.as_ref().unwrap(), None);
+        assert!(phone.failed.is_some());
+        assert!(draw(stage.program) && draw(stage.preview));
+        // A sound put on before it was said: the page is still seen under it.
+        engine.show_now(page);
+        engine.show_now(Arc::new(sound("Song").resource));
+        assert!(report_unshowable(&engine, &engine.stage()));
+        assert!(draw(engine.stage().under));
     }
 
     #[test]

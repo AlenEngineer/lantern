@@ -63,16 +63,16 @@ pub struct Scene {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Media {
-    /// Stanzas, pages or slides. A still image, or a page opened out of its
-    /// file, is one frame.
+    /// Stanzas, pages or slides. A still image, a web page, or a page
+    /// opened out of its file is one frame.
     Frames(Frames),
     /// Audio or video on a timeline.
     Timed(Timed),
-    /// The stage can't present the scene: it reported so, or no stage can (a
-    /// web page). There are no frames to step through and nothing to play. A
+    /// The stage, or the app for it, reported that it can't present the
+    /// scene. There are no frames to step through and nothing to play. A
     /// later `Frames` or `Timeline` report (a retry that worked) replaces it.
     Failed {
-        /// Why, for the operator.
+        /// What was reported, for the operator.
         reason: String,
     },
 }
@@ -217,7 +217,8 @@ pub enum MediaReport {
     Position(#[serde(with = "millis")] Duration),
     /// Playback reached the end.
     Ended,
-    /// The stage can't present the scene. Its stage window shows black, and
+    /// The stage can't present the scene. It draws the look's backdrop in the
+    /// scene's place (a sound that failed leaves the picture under it), and
     /// the reason goes to the operator. Play, pause and seek are refused
     /// from then on.
     Failed {
@@ -338,10 +339,7 @@ impl Media {
                 Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))))
             }
             (_, Kind::Video | Kind::Audio) => Media::Timed(Timed::start(None)),
-            (_, Kind::Image) => one,
-            (_, Kind::Web) => Media::Failed {
-                reason: "web pages can't be shown on the stage yet".into(),
-            },
+            (_, Kind::Image | Kind::Web) => one,
             (_, Kind::Document | Kind::Presentation) if resource.page_of().is_some() => one,
             (_, Kind::Document | Kind::Presentation | Kind::Text | Kind::Other(_)) => {
                 Media::Frames(Frames::new(None))

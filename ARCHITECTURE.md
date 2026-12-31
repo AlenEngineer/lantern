@@ -333,10 +333,9 @@ Showman is the model of the audience window. It doesn't draw anything.
   as it moves from preview to program.
 - **Media**: one of three shapes. `Frames` has a current frame and a count
   (stanzas, pages, slides). `Timed` has a playback state, a position and a
-  duration. `Failed` means the stage can't present the scene, which a web
-  page is from the start. The Showman guesses the shape from the resource
-  (`Media::guess`; a page opened out of its file is one frame), and the stage
-  window corrects it.
+  duration. `Failed` means the stage can't present the scene. The Showman
+  guesses the shape from the resource (`Media::guess`; a page opened out of
+  its file is one frame), and the stage window corrects it.
   Rule: `Media::Frames` state is private behind `Scene`'s queries
   (`position`, `has_frame`, `uncounted`, `timed_frames`), and only this crate
   turns a frame. **(check)**, in part: Rust's visibility keeps the fields
@@ -604,6 +603,9 @@ it holds the policy the engine leaves out.
   in the cache. The app counts the pages for the engine once they are made.
   A step that is one page isn't counted: it shows its own page through
   `media::pages_of`, and fails, saying so, if its file no longer has it.
+- **Web pages** can't be shown on the stage yet. `media::unshowable` says so,
+  and is the only place that does: the app reports it to the engine as a stage
+  reports a failure, before any window draws the scene.
 - **YouTube** videos play in YouTube's own player, on a loopback page framed
   in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).

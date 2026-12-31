@@ -57,9 +57,19 @@ const OFFICE: [&str; 4] = [
     r"C:\Program Files\LibreOffice\program\soffice.exe",
 ];
 
+/// Why the stage can't show `resource`, whatever it loads, if it can't. The
+/// one place that says so: the engine doesn't know what a stage can show.
+pub fn unshowable(resource: &Resource) -> Option<String> {
+    (resource.kind == Kind::Web).then(|| "web pages can't be shown on the stage yet".to_string())
+}
+
 /// The URL the webviews load `resource` from, if they load it at all:
-/// inline text and clocks are drawn, not loaded.
+/// inline text and clocks are drawn, not loaded, and what is
+/// [`unshowable`] is neither.
 pub fn src(resource: &Resource) -> Option<String> {
+    if unshowable(resource).is_some() {
+        return None;
+    }
     // Without the server its link is left, which the stage says it can't play.
     if let Some(page) = youtube_id(resource).and_then(player_url) {
         return Some(page);
