@@ -28,8 +28,26 @@ your doubt, it still blocks, unless it needs something on the list of what the a
 today); edit code or issues; run the app unless reading can't settle a step, and then only as
 the repo says to run it; read the developer's own app folders.
 
+## Filling in the report
+
+From agents (#686), after a trial of this skill:
+
+- Read the `ship` skill's "The report heading" first too: it holds the form.
+- **A duplicate** says `no` under Blocks. Keep the ID with the sharpest proof: its row carries
+  the answer, and only its lens is asked to re-check.
+- **Two causes in one finding** stay one row. It blocks if either does, and the last cell names
+  both.
+- **The last cell** holds the steps when the finding blocks, and otherwise the reason it doesn't,
+  after any steps asked for above. The must-fix clause that blocks, and any doubt, go there too.
+  Write a `|` inside a cell as `\|`.
+- **About the PR:** you may disagree with the reviewer. Say so in the last cell.
+- **A finding about a sentence** may have no code to read: check the sentence against what it
+  describes.
+- **An open root that explains a finding:** give its number in the last cell.
+
 ## In Lantern
 
+- For `sev:dev`, "controls" means commands, the docs and the state of a PR.
 - **The report.** After a review round it is the round's `R<n>-S`, in the form the `ship`
   skill gives (`.claude/skills/ship/SKILL.md`, "The report heading"), which
   `scripts/merge-gate.sh` reads. Return it to whoever started you, who posts it.

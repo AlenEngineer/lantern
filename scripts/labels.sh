@@ -94,7 +94,8 @@ sev:dev|fef2c0|Developer-facing: code shape, docs, tests, the harness
 # 2. Does it need something the app can't make today (CONTRIBUTING.md, "What
 #    the app can't make today")? Yes is unusual at most, and never a must-fix.
 # 3. Must something be off first, a fault or an odd input? No is normal,
-#    however seldom it happens; yes is unusual, however often.
+#    however seldom it happens; yes is unusual, however often. For sev:dev,
+#    someone breaking a written rule or making a slip first is something off.
 # A reach other than contrived comes with its steps: what the person does,
 # control by control, from a state the app can be in. A finding nobody can
 # write steps for is contrived.
