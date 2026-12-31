@@ -21,8 +21,8 @@ from a list without it):
 
 - **Open PRs and where each stands:** `gh pr list -L 100 --json number,title,headRefName,body,isDraft,statusCheckRollup,updatedAt`,
   and `gh pr view N --comments` for each, to see whether CI is green, which review rounds have
-  run, whether a must-fix is open (the last `R<n>-S` says), and whether its last comments ask the
-  owner something.
+  run, whether a must-fix is open (an `R<n>-S` says a finding blocks, and no later report says it
+  is `dealt with`), and whether its last comments ask the owner something.
 - **Findings:** `scripts/five-whys-check.sh` (it only reads) prints `ok`, `due` or `overdue` with
   the score, the fullest area, the oldest severe finding's age and the count; and
   `gh issue list --label needs-5whys --state open -L 500 --json number,labels`,
