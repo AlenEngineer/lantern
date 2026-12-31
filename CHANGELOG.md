@@ -184,6 +184,8 @@ Gone with the old app:
   up next, and is no longer read again and again.
 - YouTube videos play on the projector again, from a pasted link or `!yt`.
   YouTube refused every one with error 153, leaving the stage black.
+- Two changes close together no longer leave the projector or the dashboard on
+  the older one.
 - The projector never shows the mouse pointer.
 - Holding Space or PgDn no longer races through the plan, Esc closes a popover
   before it ends a detour, and a dialog takes the keyboard as it opens.

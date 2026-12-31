@@ -603,6 +603,23 @@ pub struct MatugenColors {
     pub on_primary_container: String,
 }
 
+/// All a window shows, as it is sent: pushed, or asked for as it opens.
+#[derive(Debug, Clone, Serialize)]
+pub struct Push<T> {
+    /// Higher in each newer one a window is sent. They can arrive in another
+    /// order, as Tauri delivers one from the main thread at once and queues
+    /// one from any other, so the window drops one older than what it has.
+    pub seq: u64,
+    #[serde(flatten)]
+    pub payload: T,
+}
+
+impl<T> Push<T> {
+    pub fn new(seq: u64, payload: T) -> Push<T> {
+        Push { seq, payload }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {

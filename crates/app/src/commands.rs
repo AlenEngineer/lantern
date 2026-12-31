@@ -10,8 +10,8 @@ use crate::config;
 
 use crate::ipc::{
     AppSnapshot, ClockDto, ConfigDto, FolderTreeNode, LookPatch, LookTarget, MediaControl,
-    MediaReport, Mode, OverlaysDto, PlanListItem, ResourceRef, ShowQuickSettings, StagePayload,
-    StepSoundInput, TextLayout,
+    MediaReport, Mode, OverlaysDto, PlanListItem, Push, ResourceRef, ShowQuickSettings,
+    StagePayload, StepSoundInput, TextLayout,
 };
 use crate::state::{AppState, SectionSettings};
 
@@ -24,12 +24,12 @@ fn pushed<T>(state: &AppState, done: Reply<T>) -> Reply<T> {
 }
 
 #[tauri::command]
-pub fn get_snapshot(state: State<'_, AppState>) -> AppSnapshot {
+pub fn get_snapshot(state: State<'_, AppState>) -> Push<AppSnapshot> {
     state.snapshot_now()
 }
 
 #[tauri::command]
-pub fn get_stage(state: State<'_, AppState>) -> StagePayload {
+pub fn get_stage(state: State<'_, AppState>) -> Push<StagePayload> {
     state.stage_now()
 }
 

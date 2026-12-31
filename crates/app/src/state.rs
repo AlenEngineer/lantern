@@ -25,7 +25,7 @@ use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
 use crate::desktop::{self, Desktop};
 use crate::ipc::{
     AppSnapshot, BannerOverlay, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch,
-    LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem,
+    LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem, Push,
     QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
     ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout, UpNext,
 };
@@ -886,11 +886,33 @@ impl Setup {
     }
 }
 
-/// The last of each push, so an unchanged one isn't sent again.
+/// What each window was last sent.
 #[derive(Default)]
 struct Sent {
-    snapshot: String,
-    stage: String,
+    snapshot: LastSent,
+    stage: LastSent,
+}
+
+/// The last payload a window was sent, so an unchanged one isn't sent again,
+/// and its number ([`Push::seq`]).
+#[derive(Default)]
+struct LastSent {
+    seq: u64,
+    json: String,
+}
+
+impl LastSent {
+    /// Takes `payload` as the last one sent, under a new number if it differs
+    /// from the one before. Returns whether it does.
+    fn update(&mut self, payload: &impl serde::Serialize) -> bool {
+        let json = serde_json::to_string(payload).unwrap_or_default();
+        let changed = self.json != json;
+        if changed {
+            self.json = json;
+            self.seq += 1;
+        }
+        changed
+    }
 }
 
 /// The most resources kept in [`AppState::known`]: enough for every open
@@ -1077,7 +1099,7 @@ impl AppState {
 
     /// Pushes the dashboard, the stage and the phone what they show now.
     pub fn refresh(&self) {
-        // One at a time, so an older push is never sent after a newer one.
+        // One at a time, so a newer push always has a higher `Push::seq`.
         let mut sent = lock(&self.sent);
         let (mut stage, up) = {
             let mut op = lock(&self.operator);
@@ -1090,22 +1112,17 @@ impl AppState {
             (stage, up)
         };
         if self.render_pages(&stage, up.upcoming()) {
-            // Read again, so what was reported goes out in this push: two
-            // pushes this close can reach a window the wrong way round.
+            // Read again, so what was reported goes out in this push.
             stage = self.engine.stage();
         }
         let (snapshot, payload, phone) = self.snapshot(&stage);
-        let snapshot_json = serde_json::to_string(&snapshot).unwrap_or_default();
-        if sent.snapshot != snapshot_json {
-            let _ = self.app.emit_to("dashboard", "snapshot", &snapshot);
-            sent.snapshot = snapshot_json;
+        if sent.snapshot.update(&snapshot) {
+            let push = Push::new(sent.snapshot.seq, &snapshot);
+            let _ = self.app.emit_to("dashboard", "snapshot", push);
         }
-        if self.app.get_webview_window("stage").is_some() {
-            let stage_json = serde_json::to_string(&payload).unwrap_or_default();
-            if sent.stage != stage_json {
-                let _ = self.app.emit_to("stage", "stage", &payload);
-                sent.stage = stage_json;
-            }
+        if self.app.get_webview_window("stage").is_some() && sent.stage.update(&payload) {
+            let push = Push::new(sent.stage.seq, &payload);
+            let _ = self.app.emit_to("stage", "stage", push);
         }
         let showing = self.engine.show_id().is_some() && self.engine.runs_a_plan()
             || snapshot.stage_window_open;
@@ -1123,12 +1140,20 @@ impl AppState {
         drop(sent);
     }
 
-    pub fn snapshot_now(&self) -> AppSnapshot {
-        self.snapshot(&self.engine.stage()).0
+    /// What the dashboard asks for as it opens, numbered among its pushes.
+    pub fn snapshot_now(&self) -> Push<AppSnapshot> {
+        let mut sent = lock(&self.sent);
+        let snapshot = self.snapshot(&self.engine.stage()).0;
+        sent.snapshot.update(&snapshot);
+        Push::new(sent.snapshot.seq, snapshot)
     }
 
-    pub fn stage_now(&self) -> StagePayload {
-        self.snapshot(&self.engine.stage()).1
+    /// The same, for the stage.
+    pub fn stage_now(&self) -> Push<StagePayload> {
+        let mut sent = lock(&self.sent);
+        let payload = self.snapshot(&self.engine.stage()).1;
+        sent.stage.update(&payload);
+        Push::new(sent.stage.seq, payload)
     }
 
     fn snapshot(
@@ -2170,7 +2195,6 @@ impl AppState {
                 Some(stage) => stage,
                 None => {
                     log("stage: the window opens");
-                    lock(&self.sent).stage.clear();
                     let stage = tauri::WebviewWindowBuilder::new(
                         &self.app,
                         "stage",
@@ -2199,7 +2223,6 @@ impl AppState {
             stage.set_fullscreen(true).map_err(|err| err.to_string())?;
         } else {
             lock(&self.operator).stage_window_open = false;
-            lock(&self.sent).stage.clear();
             if let Some(stage) = self.app.get_webview_window("stage") {
                 stage.destroy().map_err(|err| err.to_string())?;
             }
@@ -2228,7 +2251,6 @@ impl AppState {
             op.stage_window_open = false;
             was
         };
-        lock(&self.sent).stage.clear();
         if was_open {
             self.refresh();
         }
@@ -2842,6 +2864,22 @@ mod tests {
 
     fn payload(op: &Operator, engine: &Engine) -> StagePayload {
         op.payload(engine, &engine.stage(), None, None, [0; 2])
+    }
+
+    #[test]
+    fn a_changed_push_gets_a_higher_number_and_an_unchanged_one_is_not_sent() {
+        let (engine, mut op, ..) = running();
+        let mut sent = LastSent::default();
+        assert!(sent.update(&payload(&op, &engine)));
+        assert!(!sent.update(&payload(&op, &engine)), "nothing changed");
+        assert_eq!(sent.seq, 1);
+        op.set_cover(&engine, true).unwrap();
+        assert!(sent.update(&payload(&op, &engine)));
+        assert_eq!(sent.seq, 2);
+        let push = Push::new(sent.seq, payload(&op, &engine));
+        let wire = serde_json::to_value(push).unwrap();
+        assert_eq!(wire["seq"], 2);
+        assert_eq!(wire["covered"], true, "beside the number");
     }
 
     fn on_air(engine: &Engine) -> Option<String> {

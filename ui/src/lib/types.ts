@@ -371,6 +371,9 @@ export interface MatugenColors {
   onPrimaryContainer: string;
 }
 
+/** All a window shows, as it is sent. `seq` is higher in each newer one. */
+export type Push<T> = T & { seq: number };
+
 /** Everything the dashboard draws. Pushed as the `snapshot` event. */
 export interface AppSnapshot {
   mode: Mode;
@@ -551,9 +554,9 @@ export interface MediaTick {
 }
 
 export interface Events {
-  snapshot: AppSnapshot;
+  snapshot: Push<AppSnapshot>;
   'media-tick': MediaTick;
-  stage: StagePayload;
+  stage: Push<StagePayload>;
   search: SearchResponse;
   /** Something the app says by itself, for a moment. */
   notice: string;

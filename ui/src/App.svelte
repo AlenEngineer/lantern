@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ipc, on } from './lib/ipc';
+  import { follow, ipc, on } from './lib/ipc';
   import type { AppSnapshot } from './lib/types';
   import Icon from './dashboard/Icon.svelte';
   import PlanPicker from './dashboard/PlanPicker.svelte';
@@ -15,8 +15,12 @@
   let error = $state<string | null>(null);
 
   $effect(() => {
-    ipc.getSnapshot().then((s) => (snapshot = s), (e) => (error = String(e)));
-    const unlisten = on('snapshot', (s) => (snapshot = s));
+    const unlisten = follow(
+      'snapshot',
+      ipc.getSnapshot,
+      (s) => (snapshot = s),
+      (e) => (error = String(e)),
+    );
     // The program's timeline moving on comes alone, between snapshots.
     const unlistenTick = on('media-tick', (t) => {
       const p = snapshot?.stage.program;

@@ -17,6 +17,7 @@ import type {
   Mode,
   OverlaysDto,
   PlanListItem,
+  Push,
   ResourceRef,
   ShowQuickSettings,
   StagePayload,
@@ -35,8 +36,8 @@ export interface SectionExtras {
 }
 
 export const ipc = {
-  getSnapshot: () => invoke<AppSnapshot>('get_snapshot'),
-  getStage: () => invoke<StagePayload>('get_stage'),
+  getSnapshot: () => invoke<Push<AppSnapshot>>('get_snapshot'),
+  getStage: () => invoke<Push<StagePayload>>('get_stage'),
   /** Plan ends a running show; like `endShow`, it says what isn't kept. */
   setMode: (mode: Mode) => invoke<string | null>('set_mode', { mode }),
 
@@ -139,4 +140,34 @@ export function on<K extends keyof Events>(
   handler: (payload: Events[K]) => void,
 ): Promise<UnlistenFn> {
   return listen<Events[K]>(event, (e) => handler(e.payload));
+}
+
+/**
+ * Shows all a window is sent, from what it asks for as it opens. It asks once
+ * it listens, so no change falls between the two; if it can't listen, it asks
+ * all the same.
+ */
+export function follow<K extends 'snapshot' | 'stage'>(
+  event: K,
+  ask: () => Promise<Events[K]>,
+  show: (push: Events[K]) => void,
+  failed: (e: unknown) => void,
+): Promise<UnlistenFn> {
+  const take = newest(show);
+  const listening = on(event, take);
+  void listening
+    .catch((e: unknown) => console.warn(event, e))
+    .then(ask)
+    .then(take, failed);
+  return listening;
+}
+
+/** Drops a push older than the last one taken (`Push::seq` in `ipc.rs`). */
+function newest<P extends { seq: number }>(take: (push: P) => void): (push: P) => void {
+  let last = 0;
+  return (push) => {
+    if (push.seq <= last) return;
+    last = push.seq;
+    take(push);
+  };
 }

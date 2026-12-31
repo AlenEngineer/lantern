@@ -800,8 +800,11 @@ These are short ADRs. Add new ones at the end.
     being typed) and never works out a fact Rust knows. Whole snapshots
     rather than changes, so a window that missed one, or opened late, is
     right again at the next; a playing timeline is the exception
-    (`media-tick`). `ipc.rs` and `ui/src/lib/types.ts` are the same contract
-    written twice, by hand, and change together: nothing checks it yet.
+    (`media-tick`). Each whole snapshot (`AppSnapshot` and `StagePayload`)
+    has a number, and a page drops one older than what it has (`Push::seq`
+    says why). `media-tick` has none: the next position report corrects it.
+    `ipc.rs` and `ui/src/lib/types.ts` are the same contract written twice,
+    by hand, and change together: nothing checks it yet.
 14. **Local media goes over a loopback HTTP server.** WebKitGTK won't play
     video and sound from Tauri's asset protocol, nor show pictures from it
     reliably. So `media.rs` serves them on `127.0.0.1`, on a port the system
