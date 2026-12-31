@@ -812,7 +812,7 @@ mod tests {
         );
         let picture = "https://example.org/a.jpg";
         for kind in [Kind::Image, Kind::Web] {
-            let src = src(kind, Location::Url(picture.into()));
+            let src = src(kind.clone(), Location::Url(picture.into()));
             assert_eq!(src.as_deref(), Some(picture), "{kind:?}");
         }
         assert_eq!(
