@@ -164,8 +164,7 @@ jobs:
   # only when every other job passed or was skipped (the PR-only jobs, on a
   # push to main). Any other result fails it, naming the job: failure,
   # cancelled, abandoned (a job that never got a runner) or anything GitHub
-  # adds later. scripts/test-release.sh fails when needs leaves a job out,
-  # or a job has no timeout.
+  # adds later. scripts/test-release.sh fails when needs leaves a job out.
   check:
     name: check
     if: always()

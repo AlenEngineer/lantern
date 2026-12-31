@@ -5,8 +5,8 @@
 # agents, scripts/check-labels.sh's status-label guards, scripts/check-docs.sh,
 # scripts/file-finding.sh and scripts/five-whys-check.sh on a copy of the repo,
 # scripts/merge-gate.sh on made-up PRs, and that ci.yml's check job waits for
-# every other job, each of its jobs has a timeout, and every workflow_run names a
-# workflow there is. Needs jq, and bash 4.4 or later for the status-label guards,
+# every other job, every workflow's jobs have a timeout, and every workflow_run
+# names a workflow there is. Needs jq, and bash 4.4 or later for the status-label guards,
 # skipped on an older one. Without the network, unless uv has to fetch PyYAML.
 # CI runs it.
 set -euo pipefail
@@ -400,7 +400,8 @@ started = {name for flow in flows.values() if "workflow_run" in flow[True] for n
 bad = 0
 for name, wrong in {
     "the check job of ci.yml needs every other job": set(jobs["check"]["needs"]) ^ (jobs.keys() - {"check"}),
-    "every job of ci.yml has a timeout": {job for job in jobs if "timeout-minutes" not in jobs[job]},
+    "every job on a runner has a timeout": {f"{file}: {job}" for file, flow in flows.items()
+        for job, does in flow["jobs"].items() if "runs-on" in does and "timeout-minutes" not in does},
     "every workflow_run names a workflow there is": started - names,
 }.items():
     print(f"FAIL {name}: {sorted(wrong)}" if wrong else f"ok   {name}")

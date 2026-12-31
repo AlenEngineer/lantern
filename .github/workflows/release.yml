@@ -24,6 +24,7 @@ env:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       release: ${{ steps.check.outputs.release }}
       version: ${{ steps.check.outputs.version }}
@@ -51,6 +52,7 @@ jobs:
   windows:
     needs: [plan, ci, macos]
     runs-on: windows-latest
+    timeout-minutes: 45
     env:
       VERSION: v${{ needs.plan.outputs.version }}
     steps:
@@ -73,6 +75,7 @@ jobs:
   release:
     needs: [plan, ci, windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       VERSION: v${{ needs.plan.outputs.version }}
     steps:
