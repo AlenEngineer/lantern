@@ -554,6 +554,8 @@ enum Cut {
     Lines,
     Sentences,
     Words,
+    /// Only a run with no space in it that is longer than a whole slide.
+    Letters,
 }
 
 impl Cut {
@@ -561,7 +563,8 @@ impl Cut {
         match self {
             Cut::Lines => Some(Cut::Sentences),
             Cut::Sentences => Some(Cut::Words),
-            Cut::Words => None,
+            Cut::Words => Some(Cut::Letters),
+            Cut::Letters => None,
         }
     }
 
@@ -577,6 +580,7 @@ impl Cut {
             ),
             Cut::Sentences => (sentences(text), " "),
             Cut::Words => (text.split_whitespace().collect(), " "),
+            Cut::Letters => (text.split_inclusive(|_| true).collect(), ""),
         }
     }
 }
@@ -839,9 +843,9 @@ mod tests {
             ["uno dos", "tres", "cuatro"]
         );
         assert_eq!(
-            fit_frames("larguísima", fits(3, 1)),
-            ["larguísima"],
-            "a word that doesn't fit"
+            fit_frames("sí larguísima", fits(5, 1)),
+            ["sí", "largu", "ísima"],
+            "a word longer than a slide goes on, none of it lost"
         );
     }
 

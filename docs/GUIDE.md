@@ -358,9 +358,9 @@ fit even at the smallest size is split into more slides, at its lines, then
 sentences, then words, about even in length; PgDn and the arrows step through
 them like verses. A slide of a long text is never cut. Where one still
 doesn't fit, it is set under the smallest size: on a projector narrower than
-16:9, in a very wide font, or with a long word that has no place to break,
-such as a web address. The dashboard's monitors are true miniatures of the
-stage.
+16:9, or in a very wide font. A word too long for the slide even at the
+smallest size, such as a web address, is broken at the slide's edge. The
+dashboard's monitors are true miniatures of the stage.
 
 ```toml
 [stage]

@@ -6,7 +6,7 @@
 //! Widths are estimated from a table instead: over the real ones for ordinary
 //! lines, so a slide may be split a line or so early, but no table holds for
 //! every font and text. The page has the last word: a slide that still
-//! doesn't fit at the smallest size it sets smaller, and never cuts. The boxes
+//! doesn't fit at the smallest size it sets smaller, down to half. The boxes
 //! are those `ui/src/stage/TextStage.svelte` sets text in; the two change
 //! together.
 

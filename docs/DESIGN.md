@@ -136,11 +136,12 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
   show's `fadeMs` (0, 200, 500 or 1000 ms).
 - **Text** is set as large as fits inside a safe margin, between the
   look's smallest and largest size times the show's text scale, and
-  never wraps inside a word. Text that doesn't fit at the smallest size is
+  wraps inside a word only when the word alone is wider than the slide at the
+  smallest size. Text that doesn't fit at the smallest size is
   more slides, split by an estimate for a 16:9 stage at a text scale of
   100%. The smallest size is what slides are split for, not a limit: where a
-  slide still doesn't fit (a narrower projector, a very wide font, a long
-  word with no place to break) it is set below that size, never cut. A text
+  slide still doesn't fit (a narrower projector, a very wide font) it is set
+  below that size, down to half of it, rather than cut. A text
   scale above 100% enlarges text with room to grow, and leaves a full slide
   about as it is. Text has a soft dark halo so it reads over any picture. A
   Bible passage shows its reference small in the lower right ("Juan 3:16 ·
