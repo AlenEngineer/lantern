@@ -92,7 +92,8 @@ them. Pass every reviewer:
   or a `test-reviewer` agent if you have one: the repo doesn't carry it). Same parallel batch; its
   brief is the PR number, the open roots list and these questions: does each test assert
   something a user or caller would notice, can it fail, does another test already prove it,
-  would a row in an existing table do instead, what is the net change in test lines, and what is
+  would a row in an existing table do instead, is what Verification says of each deleted test
+  true (`CONTRIBUTING.md`'s step 5), what is the net change in test lines, and what is
   the ratio of the PR's added test lines to its added production lines, against the limit in
   `CONTRIBUTING.md`'s step 5?
 

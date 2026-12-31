@@ -121,6 +121,16 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    for each production line, it says what it pruned, or why nothing could go. Set by the user on
    2026-12-30: "let's get all of the above fixed" (#668, Decided).
 
+   For each test a PR deletes, Verification names the test that holds its behaviour now, or says
+   the behaviour is gone and who decided. Set by the user on 2026-12-30: "yes to all your
+   five-whys recommendations" (#682, Decided). A renamed test counts as deleted (agent). Each is a
+   list item in one of these forms, written only here; tests with the same answer can share one
+   (`` Deleted `a`, `b`: ``), and it may wrap. `scripts/merge-gate.sh` looks for these before the
+   merge, and its header says which tests it sees.
+   - ``- Deleted `old_name`: held by `new_name` ``, or by a script, named by its path
+   - ``- Deleted `old_name`: gone, owner: <link>``, a link to the owner's answer
+   - ``- Deleted `old_name`: gone, agent: <why>``, when it isn't the owner's call (step 6)
+
    Whoever wants a heavy build or run (a second release build, a benchmark), author or
    reviewer, first says what it would settle and about how long it takes, and skips it when a
    build or result already there settles that.
@@ -130,7 +140,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    `design-reviewer` agent, `.claude/agents/design-reviewer.md`, against
    [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for the app's
    look). Others run when the diff matches: tests (test files and the test harness:
-   `scripts/e2e.sh`, `scripts/e2e/`, `scripts/isolated.sh`), resilience (async, I/O,
+   `scripts/e2e.sh`, `scripts/e2e/`, `scripts/isolated.sh`; also when the PR deletes a test,
+   wherever it sits: an agent's decision, #682), resilience (async, I/O,
    queues, saved state), contract (formats, interfaces, configs, a linked issue), and any in
    `.claude/lenses/`. Each report shows what it checked and the proof, what it tried beyond
    that, and what it couldn't prove. Each reviewer reads the PR's description and every

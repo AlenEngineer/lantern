@@ -314,13 +314,22 @@ expect "five whys: GitHub out of reach is an error, not ok or due" 2 \
 # merge-gate.sh, on one made-up PR that nothing stands in the way of, and one jq
 # change to it per case: its exit code, and the kinds of what is in the way. The
 # gh here answers only the script's own query, and fails while the PR is missing.
+# The git is the real one, in a repo with the case's .was where the PR left main, .now at
+# its head, and a test main gained since. The content of lost.rs is missing, and reading a
+# head pushed as "d" kills it.
 mkdir -p "$dir/fake-gate"
 cat >"$dir/fake-gate/gh" <<'GH'
 #!/usr/bin/env bash
-[[ "$*" == "pr view 7 --json body,additions,deletions,changedFiles,headRefOid,commits,comments,files,closingIssuesReferences" ]] || exit 1
+[[ "$*" == "pr view 7 --json body,additions,deletions,changedFiles,baseRefOid,headRefOid,commits,comments,files,closingIssuesReferences" ]] || exit 1
 cat "$(dirname "$0")/pr"
 GH
-chmod +x "$dir/fake-gate/gh"
+cat >"$dir/fake-gate/git" <<GIT
+#!/usr/bin/env bash
+[[ "\$*" != *grep*dddddddd* ]] || kill -9 \$\$
+exec "$(command -v git)" -C "$dir/gated" -c remote.origin.url=. -c grep.lineNumber=true "\${@/#[a-e][a-e][a-e][a-e][a-e][a-e][a-e][a-e]*/head}"
+GIT
+chmod +x "$dir/fake-gate/gh" "$dir/fake-gate/git"
+git init -q --bare "$dir/gated"
 cat >"$dir/gate.jq" <<'JQ'
 def oid($c): $c * 40;
 def say($text): .comments += [{authorAssociation: "OWNER", body: $text}];
@@ -329,7 +338,9 @@ def row($row): (.comments[] | select(.body | startswith("## Finding ledger")).bo
 def desc($old; $new): if .body | contains($old) then .body |= (split($old) | join($new)) else error("no \($old)") end;
 def push($c): .commits += [{oid: oid($c)}] | .headRefOid = oid($c);
 def grown($size): .additions = 81 | desc("+80 −5"; "+81 −5\($size)");
-{additions: 80, deletions: 5, changedFiles: 1, files: [{path: "docs/a.md"}], closingIssuesReferences: [],
+def went($names): .was["a.rs"] = ($names | map("#[test]\nfn \(.)() {}\n") | add) | say("R2-T at bbbbbbb: pass");
+def says($line): desc("## Reviews"; "## Verification\r\n\r\n\($line)\r\n\r\n## Reviews");
+{additions: 80, deletions: 5, changedFiles: 1, baseRefOid: "base", was: {}, now: {}, files: [{path: "docs/a.md"}], closingIssuesReferences: [],
  commits: [], comments: [],
  body: "## Change\r\n\r\nSize: estimated ~20–40 (±10) lines; now +80 −5 across 1 file.\r\n\r\n## Reviews\r\n\r\n- Behaviour: R1, R2\r\n- Rounds: 2\r\n- Not reviewed: <!-- why -->\r\n- Findings: none\r\n"}
 | push("a") | push("b")
@@ -343,6 +354,12 @@ ending=$(sed -n 's/.*`\(; must-fixes only[^`]*\)`.*/\1/p' "$repo/CONTRIBUTING.md
 gate() { # JQ_CHANGE
     local status=0 out
     jq -n --arg ending "$ending" "$(<"$dir/gate.jq") | $1" >"$dir/fake-gate/pr"
+    jq -r '(["base", .was, ""], ["head", .now, "from refs/heads/base\n"],
+        ["base", .was + {"main.rs": "#[test]\nfn m() {}"}, ""]) as [$ref, $files, $from] |
+        "commit refs/heads/\($ref)\ncommitter t <t@t> 0 +0000\ndata 0\n\($from)deleteall", ($files | to_entries[] |
+        "M 644 inline \(.key)\ndata \(.value | utf8bytelength)\n\(.value)")' "$dir/fake-gate/pr" |
+        git -C "$dir/gated" fast-import --quiet --force
+    ! lost=$(git -C "$dir/gated" rev-parse -q --verify base:lost.rs) || rm "$dir/gated/objects/${lost:0:2}/${lost:2}"
     out=$(PATH="$dir/fake-gate:$PATH" "$repo/scripts/merge-gate.sh" 7 2>/dev/null) || status=$?
     { echo "$status"; sed -n 's/^\([a-z-]*\): .*/\1/p' <<<"$out"; } | paste -sd' ' -
 }
@@ -397,6 +414,18 @@ done <<'CASES'
 0~over twice, with CONTRIBUTING's ending for must-fixes, wrapped~grown($ending | sub("only, "; "only,\r\n"))
 1 size~over twice, with half the ending~grown("; must-fixes only")
 1 size~over twice, without saying that must-fixes caused it~grown("; nothing user-visible, no new field")
+1 test test~a Rust and a bun test deleted, and Verification silent~went([]) | .was = {"a.rs": "#[ignore] #[tokio::test(x)]\n#[should_panic]\npub(crate) async fn a() {}\n", "b.test.tsx": "it.each<[n]>([\n  x,\n])(\n  \"b: c\", f)"} | .now = {"c.rs": "fn a() {}\n#[test]\nfn y() {}\n#[test]\nfn z() {}"} | desc("- Rounds"; "- Deleted `a`: gone, agent: why\r\n- Rounds")
+1 test~a test after one that can't be read~went([]) | .was = {"b.test.ts": "test.each(x)( // c\n  'a', f)\n  test('b', f)\ntest.each(x)('c', f)"} | .now = {"b.test.ts": "test.each(x)( // c\n  'a', f)\ntest.each(x)('c', f)"}
+0~a test moved to another file, and one within its file~.was = {"a.rs": "#[test]\nfn a() {}", "b.test.ts": "test.each(x)( // c\n  'a', f)\ntest.each(x)('c', f)"} | .now = {"b.rs": "  #[test]\n  /* a\n  fn zz */\n  fn a() {}", "b.test.ts": "test.each(x)('c', f)\ntest.each(x)( // c\n  'a', f)"}
+1 test~one of two tests of the same name deleted~went(["a", "a"]) | .now = {"b.rs": "#[test]\nfn a() {}"}
+0~deleted tests, each with an answer~went(["a", "b", "c", "e", "f"]) | .now = {"s/b.rs": "#[test]\nfn d() {}"} | says("- Deleted `a`, `e`: held by\r\n  `d`, not `zz`\r\n- Deleted `b`: gone, owner: <https://x.y/z>\r\n- Deleted `c`: gone, agent: `C` went\r\n- Deleted `f`: held by `s/b.rs`")
+1 test~a deleted test held by one that isn't there~went(["a"]) | says("- Deleted `a`: held by `d`")
+1 test test test~a behaviour gone, and nobody named or linked, or no why~went(["a", "b", "c"]) | says("- Deleted `a`: gone\r\n- Deleted `b`: gone, owner: yes\r\n- Deleted `c`: gone, agent:\r\n\r\nwhy")
+1 test test test~an answer outside a list, one outside Verification, and one for a longer name~went(["a", "b", "c"]) | says("Deleted `a`: gone, agent: why\r\n\r\n- Deleted `cc`: gone, agent: like `c`") | desc("- Rounds"; "- Deleted `b`: gone, agent: why\r\n- Rounds")
+1 report~no tests review of a deleted test~went(["a"]) | unsay("R2-T") | says("- Deleted `a`: gone, agent: why")
+2~a base git can't get is an error, not a pass~.baseRefOid = "gone"
+2~a git that is killed is an error, not a deleted test~push("d")
+2~a file git can't read is an error, not a pass~.was = {"lost.rs": "#[test]\nfn a() {}"}
 CASES
 # What the gate checks is written only in its header, so the kinds there, in its
 # code and in what the cases printed are the same.
@@ -407,6 +436,8 @@ expect "merge gate: a case prints every kind in its header" "$kinds" "$(grep -o 
 rm "$dir/fake-gate/pr"
 expect "merge gate: GitHub out of reach is an error, not blocked" 2 \
     "$(PATH="$dir/fake-gate:$PATH" "$repo/scripts/merge-gate.sh" 7 >/dev/null 2>&1; echo $?)"
+printf '#!/bin/sh\necho git version 2.28.1\n' >"$dir/fake-gate/git"
+expect "merge gate: a git older than it needs is refused" 2 "$(gate .)"
 
 # A CI job blocks a merge only when ci.yml's check job needs it (#539). A job
 # with no timeout waits six hours on a stalled step. A workflow_run on a name no
