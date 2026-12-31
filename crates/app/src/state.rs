@@ -1178,19 +1178,26 @@ impl AppState {
         let pages = |r: &Resource| media::pages_of(&self.dirs.cache, r);
         let scene = |scene: &Scene| {
             let queued = op.queued_scene == Some(scene.id);
-            snapshot::scene(scene, engine.step_of(scene).as_ref(), queued, &pages)
+            snapshot::scene(
+                scene,
+                engine.step_of(scene).as_ref(),
+                queued,
+                &stage.look,
+                &pages,
+            )
         };
         let program = stage.program.as_ref().map(scene);
         let up = op.up(engine, stage);
         let plan = engine.plan();
         let step = up.step(&plan);
         let up_next = up.up_next(&plan, stage);
+        let preview_look = engine.look_with(step.map(|step| step.id));
         let (preview, previewed) = match &up {
             Up::Cued(_) | Up::Lined => (
                 stage
                     .preview
                     .as_ref()
-                    .map(|on| snapshot::scene(on, step, false, &pages)),
+                    .map(|on| snapshot::scene(on, step, false, &preview_look, &pages)),
                 stage.preview.as_ref().map(|on| &*on.resource),
             ),
             _ => (
@@ -1198,7 +1205,7 @@ impl AppState {
                     let queued = matches!(up, Up::Queued(_));
                     let path = resource.location.as_path();
                     let failed = path.and_then(|path| lock(&self.rendering).failure(path));
-                    snapshot::upcoming(resource, step, queued, failed, &pages)
+                    snapshot::upcoming(resource, step, queued, &preview_look, failed, &pages)
                 }),
                 up.upcoming(),
             ),
@@ -1298,7 +1305,7 @@ impl AppState {
                 cover: payload.covered,
                 muted: payload.muted,
                 look: payload.look.clone(),
-                preview_look: snapshot::look(&engine.look_with(step.map(|step| step.id))),
+                preview_look: snapshot::look(&preview_look),
                 overlays: op.overlays.clone(),
             },
             timing: snapshot::timing_dto(&plan, &timing, engine.started()),
@@ -2957,7 +2964,8 @@ mod tests {
         let next = made("Notes", Kind::Document, Location::File(path.clone()));
         let page = |rendering: &Rendering| {
             let failed = rendering.failure(&path);
-            let scene = snapshot::upcoming(&next, None, false, failed, &|_| None).unwrap();
+            let scene = snapshot::upcoming(&next, None, false, &Look::default(), failed, &|_| None)
+                .unwrap();
             scene.page
         };
         let mut rendering = Rendering::default();

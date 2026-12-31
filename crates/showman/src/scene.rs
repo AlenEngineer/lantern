@@ -7,7 +7,9 @@ use lantern_resource::{Kind, Location, Resource};
 use serde::{Deserialize, Serialize};
 
 use crate::fade::FadeTime;
+use crate::fit::text_slides;
 use crate::layout::Layout;
+use crate::look::Look;
 
 /// Names one scene for its whole life.
 ///
@@ -195,11 +197,11 @@ pub enum Playback {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaReport {
-    /// The stage presents the scene as this many frames: the pages of a PDF,
-    /// the slides of a deck, or the slides inline text needed once split
-    /// with [`fit_frames`]. The current frame is clamped to the count.
-    /// Ignored for timed scenes (a stage that can't play one reports
-    /// `Failed`).
+    /// The stage presents the scene as this many frames: the pages of a PDF
+    /// or the slides of a deck. The current frame is clamped to the count.
+    /// Ignored for inline text, whose slides are counted by
+    /// [`text_slides`], and for timed scenes (a stage that can't play one
+    /// reports `Failed`).
     Frames(NonZeroUsize),
     /// The stage plays the scene on a timeline of this length. A frames
     /// scene becomes timed and starts paused, so the stage must hold it
@@ -238,15 +240,38 @@ impl Scene {
         }
     }
 
-    /// A scene that starts at `frame`, for a resource shown in frames: one
-    /// gone back to where it was left. Past its last frame is its last, as
-    /// soon as the count is known.
-    pub(crate) fn new_at(id: SceneId, resource: Arc<Resource>, frame: usize) -> Self {
-        let mut scene = Self::new(id, resource);
+    /// A scene laid out as `layout` says on a stage that looks as `look`
+    /// does, starting at `frame`, for a resource shown in frames: one gone
+    /// back to where it was left. Past its last frame is its last, as soon
+    /// as the count is known.
+    pub(crate) fn new_at(
+        id: SceneId,
+        resource: Arc<Resource>,
+        frame: usize,
+        layout: Layout,
+        look: &Look,
+    ) -> Self {
+        let mut scene = Self {
+            layout,
+            ..Self::new(id, resource)
+        };
+        scene.media = scene.fitted(look);
         if let Media::Frames(frames) = &mut scene.media {
             *frames = frames.at(frame);
         }
         scene
+    }
+
+    /// Its media on a stage that looks as `look` does: inline text's slides
+    /// counted anew by [`text_slides`], anything else as it is.
+    pub fn fitted(&self, look: &Look) -> Media {
+        match (&self.media, text_slides(&self.resource, &self.layout, look)) {
+            (Media::Frames(frames), Some(stanzas)) => {
+                let count = NonZeroUsize::new(stanzas.iter().map(Vec::len).sum());
+                Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))).at(frames.current()))
+            }
+            (media, _) => media.clone(),
+        }
     }
 
     /// Whether it is a sound: something heard, with nothing to show.
@@ -302,20 +327,11 @@ impl Scene {
         self.frame() + 1 >= self.timed_frames()
     }
 
-    /// The text of the current frame, for inline text, split only at blank
-    /// lines. A stage that measures uses [`Scene::text_fitting`].
-    pub fn text(&self) -> Option<String> {
-        self.text_fitting(|_| true)
-    }
-
-    /// The text of the current frame, for inline text, split with
-    /// [`fit_frames`] by what `fits` on the stage.
-    pub fn text_fitting(&self, fits: impl Fn(&str) -> bool) -> Option<String> {
-        let body = self.resource.location.as_text()?;
-        let frames = fit_frames(body, fits);
-        let count = NonZeroUsize::new(frames.len())?;
-        let shown = Frames::new(Some(count)).at(self.frame());
-        frames.into_iter().nth(shown.current())
+    /// The text of the current frame, for inline text, on a stage that looks
+    /// as `look` does.
+    pub fn text(&self, look: &Look) -> Option<String> {
+        let stanzas = text_slides(&self.resource, &self.layout, look)?;
+        stanzas.into_iter().flatten().nth(self.frame())
     }
 
     /// The timeline, for timed scenes.
@@ -352,6 +368,7 @@ impl Media {
     pub(crate) fn after(&self, resource: &Resource, report: &MediaReport) -> Option<Media> {
         use MediaReport as R;
         match (self, report) {
+            (_, R::Frames(_)) if resource.location.as_text().is_some() => None,
             (Media::Frames(frames), R::Frames(count)) => Some(Media::Frames(
                 Frames::new(Some(*count)).at(frames.current()),
             )),
@@ -411,8 +428,8 @@ impl Timed {
     /// The timeline of `resource` after the stage reports one `duration`
     /// long, as [`MediaReport::Timeline`] does: `was`, with that length and
     /// its playhead within it, or, where there was none, a new one paused
-    /// at the start. `None` for inline text, which is slides: the stage
-    /// may say how many it needed, but never that it plays.
+    /// at the start. `None` for inline text, which is slides and never
+    /// plays.
     pub fn reported(
         resource: &Resource,
         was: Option<Timed>,
@@ -856,27 +873,5 @@ mod tests {
         };
         assert_eq!(frame_9_of("3"), 2, "past the last is the last");
         assert_eq!(frame_9_of("null"), 9, "kept while the count isn't known");
-    }
-
-    #[test]
-    fn a_stage_can_say_how_many_slides_a_text_needed() {
-        use lantern_resource::{ResourceId, SourceId};
-        let source = SourceId::new("test").unwrap();
-        let resource = Resource::new(
-            ResourceId::new(&source, "t"),
-            "T",
-            Kind::Text,
-            Location::Inline("a b c d".into()),
-        );
-        let media = Media::guess(&resource);
-        let three = NonZeroUsize::new(3).unwrap();
-        assert_eq!(
-            media.after(&resource, &MediaReport::Frames(three)),
-            Some(Media::Frames(Frames::new(Some(three))))
-        );
-        assert_eq!(
-            media.after(&resource, &MediaReport::Timeline { duration: None }),
-            None
-        );
     }
 }

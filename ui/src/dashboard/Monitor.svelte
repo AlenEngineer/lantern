@@ -96,6 +96,7 @@
                 {scene}
                 {look}
                 unit={textScale}
+                floor={Math.min(1, textScale)}
                 {fadeMs}
                 monitor={role === 'program' ? 'program' : 'preview'}
                 onready={(ok) => (loaded = ok)}

@@ -18,23 +18,26 @@
     look: LookDto;
     /** Pixels per point: sizes are points on a stage 1080 lines tall, times the text scale. */
     unit: number;
+    /** Pixels per point of the look's smallest size: what each slide was split to fit at. */
+    floor: number;
     fadeMs: number;
     layout?: TextLayout;
   }
-  let { text, reference = null, look, unit, fadeMs, layout = 'centered' }: Props = $props();
+  let { text, reference = null, look, unit, floor, fadeMs, layout = 'centered' }: Props = $props();
 
   const REFERENCE_PT = 28;
   /** A lower third is a caption: it never grows past this share of the look's largest size. */
   const LOWER_THIRD_MAX = 0.6;
 
-  const lo = $derived(Math.max(1, Math.min(look.minSize, look.maxSize)) * unit);
+  const lo = $derived(Math.max(1, Math.min(look.minSize, look.maxSize)) * floor);
   const hi = $derived(
     Math.max(look.minSize, look.maxSize, 1) * unit * (layout === 'lower_third' ? LOWER_THIRD_MAX : 1),
   );
   const title = $derived(text.split('\n', 1)[0]);
   const rest = $derived(text.slice(title.length).trim());
 
-  /** Binary-searches the largest whole pixel size that fits; never below `lo`, even when it then overflows. */
+  /** Binary-searches the largest whole pixel size that fits; never below `lo`, where the slides
+   * `crates/showman/src/fit.rs` split the text into fit. Its boxes are the ones styled here: change them together. */
   function fit(el: HTMLElement, min: number, max: number) {
     const fits = (px: number) => {
       el.style.fontSize = `${px}px`;

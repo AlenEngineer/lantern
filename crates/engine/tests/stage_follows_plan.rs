@@ -52,6 +52,30 @@ fn off_plan(engine: &Engine) -> Option<StepId> {
 }
 
 #[test]
+fn a_text_too_long_for_one_slide_is_turned_through_before_the_plan_goes_on() {
+    let reading = "Porque de tal manera amó Dios al mundo, que ha dado á su Hijo unigénito, \
+                   para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.";
+    let long = [reading; 20].join(" ");
+    let mut plan = Plan::new("Sunday");
+    plan.show(text("Reading", &long));
+    plan.show(image("Offering"));
+    let engine = Engine::new();
+    engine.load_plan(plan);
+    engine.next();
+    let mut slides = Vec::new();
+    loop {
+        let stage = engine.stage();
+        slides.extend(stage.program.unwrap().text(&stage.look));
+        if !matches!(engine.next(), Moved::Frame(_)) {
+            break;
+        }
+    }
+    assert!(slides.len() > 1, "{slides:?}");
+    assert_eq!(slides.join(" "), long, "every word is seen, in order");
+    assert_eq!(on_stage(&engine).as_deref(), Some("Offering"));
+}
+
+#[test]
 fn slides_turn_without_the_plan_moving() {
     let mut plan = Plan::new("Sunday");
     let hymn = plan.show(text("Hymn", "One\n\nTwo\n\nThree"));

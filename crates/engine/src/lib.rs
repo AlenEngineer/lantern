@@ -56,7 +56,7 @@ pub use lantern_searcher::{
 use lantern_showman::Showman;
 pub use lantern_showman::{
     FadeOut, FadeTime, Frames, Look, LookChange, Media, MediaReport, Playback, Rgb, Scene, SceneId,
-    StageEvent, StageFeed, StageState, Timed, fit_frames, fit_stanzas, slide_labels,
+    StageEvent, StageFeed, StageState, TextLayout, Timed, slide_labels, text_slides,
 };
 
 /// Errors from the engine.

@@ -368,10 +368,10 @@ impl Showman {
         fade_in: Option<FadeTime>,
         layout: Layout,
     ) {
+        let id = self.next_id();
         let scene = Scene {
             fade_in,
-            layout,
-            ..Scene::new_at(self.next_id(), resource, frame)
+            ..Scene::new_at(id, resource, frame, layout, &self.state.look)
         };
         self.emit(StageEvent::Program { scene: Some(scene) });
         self.start_timed();
@@ -390,10 +390,10 @@ impl Showman {
         fade_in: Option<FadeTime>,
         layout: Layout,
     ) {
+        let id = self.next_id();
         let scene = Scene {
             fade_in,
-            layout,
-            ..Scene::new_at(self.next_id(), resource, frame)
+            ..Scene::new_at(id, resource, frame, layout, &self.state.look)
         };
         self.emit(StageEvent::Program { scene: Some(scene) });
         if let Some(timed) = self.program_timed() {
@@ -410,12 +410,28 @@ impl Showman {
             return false;
         }
         self.emit(StageEvent::Layout { scene, layout });
+        self.refit();
         true
     }
 
     /// Has the stage look another way.
     pub fn set_look(&mut self, look: Look) {
         self.emit(StageEvent::Look { look });
+        self.refit();
+    }
+
+    /// Counts the slides of what is seen and lined up again, after the look
+    /// or a layout changed what fits on one.
+    fn refit(&mut self) {
+        let state = &self.state;
+        let fitted: Vec<_> = [&state.program, &state.preview, &state.under]
+            .into_iter()
+            .flatten()
+            .map(|scene| (scene.id, scene.fitted(&state.look)))
+            .collect();
+        for (scene, media) in fitted {
+            self.emit(StageEvent::Media { scene, media });
+        }
     }
 
     /// Starts what is on fading out. Returns `false` with nothing on.
@@ -429,14 +445,14 @@ impl Showman {
 
     /// Lines a resource up in preview as a new scene.
     pub fn preview(&mut self, resource: Arc<Resource>) {
-        let scene = Scene::new(self.next_id(), resource);
-        self.emit(StageEvent::Preview { scene: Some(scene) });
+        self.preview_at(resource, 0);
     }
 
     /// [`preview`](Self::preview), at `frame`: a slide of a deck looked
     /// at before it is shown.
     pub fn preview_at(&mut self, resource: Arc<Resource>, frame: usize) {
-        let scene = Scene::new_at(self.next_id(), resource, frame);
+        let id = self.next_id();
+        let scene = Scene::new_at(id, resource, frame, Layout::One, &self.state.look);
         self.emit(StageEvent::Preview { scene: Some(scene) });
     }
 
@@ -780,14 +796,51 @@ mod tests {
     fn frames_stop_at_the_edges() {
         let mut stage = Showman::new();
         stage.show(hymn());
-        assert_eq!(stage.program().unwrap().text().as_deref(), Some("Stanza 1"));
+        assert_eq!(
+            stage.program().unwrap().text(&Look::default()).as_deref(),
+            Some("Stanza 1")
+        );
         assert!(!stage.prev_frame());
         assert!(stage.next_frame());
         assert!(stage.next_frame());
-        assert_eq!(stage.program().unwrap().text().as_deref(), Some("Stanza 2"));
+        assert_eq!(
+            stage.program().unwrap().text(&Look::default()).as_deref(),
+            Some("Stanza 2")
+        );
         assert!(!stage.next_frame());
         assert!(!stage.goto_frame(3));
         assert!(stage.goto_frame(0));
+    }
+
+    #[test]
+    fn slides_are_counted_again_when_less_fits_on_one() {
+        let long = resource(
+            Kind::Text,
+            Location::Inline("Tu palabra es lámpara. ".repeat(100)),
+        );
+        let mut stage = Showman::new();
+        let mut mirror = stage.subscribe();
+        stage.preview(long);
+        stage.take();
+        let count = |stage: &Showman| stage.program().unwrap().timed_frames();
+        let alone = count(&stage);
+        assert!(alone > 1, "{alone}");
+        stage.set_layout(program_id(&stage), Layout::Beside((*hymn()).clone()));
+        let beside = count(&stage);
+        assert!(beside > alone, "half the width: {beside}, {alone}");
+        stage.set_look(Look {
+            min_size: 60,
+            ..Look::default()
+        });
+        let larger = count(&stage);
+        assert!(
+            larger > beside,
+            "a larger smallest size: {larger}, {beside}"
+        );
+        for event in mirror.events.try_iter() {
+            mirror.state.apply(&event);
+        }
+        assert_eq!(mirror.state, *stage.state());
     }
 
     #[test]
@@ -1040,11 +1093,12 @@ mod tests {
         );
         assert_eq!(timed(&stage).position, secs(5));
 
-        // Inline text never plays.
+        // Inline text never plays, and its slides are counted here.
         let text = resource(Kind::Text, Location::Inline("Amen".into()));
         stage.show(text.clone());
         let id = program_id(&stage);
         assert!(!stage.report(id, MediaReport::Timeline { duration: None }));
+        assert!(!stage.report(id, pages(9)));
         assert_eq!(Timed::reported(&text, None, None), None);
     }
 

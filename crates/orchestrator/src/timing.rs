@@ -16,6 +16,7 @@ use std::fmt;
 use std::time::{Duration, SystemTime};
 
 use lantern_resource::{Kind, Resource};
+use lantern_showman::{Layout, Look, text_slides};
 use serde::{Deserialize, Serialize};
 
 use crate::{Action, Plan, Step, StepId};
@@ -91,9 +92,8 @@ fn source_length(resource: &Resource) -> Option<Duration> {
 fn guess_for(resource: &Resource) -> Duration {
     match resource.kind {
         Kind::Text => {
-            let slides = resource.location.as_text().map_or(1, |text| {
-                text.split("\n\n").filter(|s| !s.trim().is_empty()).count()
-            });
+            let slides: usize = text_slides(resource, &Layout::One, &Look::default())
+                .map_or(1, |stanzas| stanzas.iter().map(Vec::len).sum());
             PER_SLIDE * slides.max(1) as u32
         }
         Kind::Video | Kind::Audio => MEDIA,

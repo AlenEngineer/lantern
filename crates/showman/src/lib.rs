@@ -29,13 +29,15 @@
 //! copy with [`StageState::apply`], the same function the `Showman` uses.
 
 mod fade;
+mod fit;
 mod layout;
 mod look;
 mod scene;
 mod showman;
 
 pub use fade::{FadeOut, FadeTime};
-pub use layout::Layout;
+pub use fit::text_slides;
+pub use layout::{Layout, TextLayout};
 pub use look::{Look, LookChange, Rgb};
 pub use scene::{
     Frames, Media, MediaReport, Playback, Scene, SceneId, Timed, fit_frames, fit_stanzas,

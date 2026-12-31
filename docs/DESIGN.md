@@ -136,7 +136,10 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
   show's `fadeMs` (0, 200, 500 or 1000 ms).
 - **Text** is set as large as fits inside a safe margin, between the
   look's smallest and largest size times the show's text scale, and
-  never wraps inside a word. It has a soft dark halo so it reads over any
+  never wraps inside a word. Text that doesn't fit at the smallest size is
+  more slides, so a text scale above 100%, or a projector narrower than
+  16:9, doesn't raise the smallest size past what each slide was split to
+  fit. It has a soft dark halo so it reads over any
   picture. A Bible passage shows its reference small in the lower right
   ("Juan 3:16 · RVG") unless the look turns it off.
 - **Clocks, timers and countdowns** are large tabular figures.

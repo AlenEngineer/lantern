@@ -19,11 +19,13 @@
   import OverlaysLayer from './stage/OverlaysLayer.svelte';
   import SceneView from './stage/SceneView.svelte';
 
-  /** The height, in lines, that look sizes are given for. */
+  /** The stage, in lines, that look sizes are given for and slides are split to fit. */
   const STAGE_LINES = 1080;
+  const STAGE_WIDTH = 1920;
 
   let stage = $state<StagePayload | null>(null);
   let height = $state(STAGE_LINES);
+  let width = $state(STAGE_WIDTH);
 
   $effect(() => {
     const unlisten = follow(
@@ -39,6 +41,8 @@
   const sound = $derived(program?.resource.kind === 'audio' ? program : null);
   const visual = $derived(sound ? (stage?.under ?? null) : program);
   const unit = $derived((height / STAGE_LINES) * (stage?.textScale ?? 1));
+  /** A larger text size or a narrower projector never raises the smallest size past what fits. */
+  const floor = $derived(Math.min(height / STAGE_LINES, width / STAGE_WIDTH) * Math.min(1, stage?.textScale ?? 1));
   const coverSees = $derived(!!stage?.covered && stage.coverScope !== 'audio');
   const coverHears = $derived(!!stage?.covered && stage.coverScope !== 'visual');
 
@@ -60,7 +64,7 @@
   };
 </script>
 
-<svelte:window bind:innerHeight={height} />
+<svelte:window bind:innerHeight={height} bind:innerWidth={width} />
 
 {#if stage}
   {@const s = stage}
@@ -77,6 +81,7 @@
             {scene}
             look={s.look}
             {unit}
+            {floor}
             fadeMs={s.fadeMs}
             {soundMs}
             audible={audible(scene)}

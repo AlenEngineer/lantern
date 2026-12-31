@@ -31,3 +31,44 @@ impl Layout {
         }
     }
 }
+
+/// How a text's own words are set. The text carries it, under
+/// [`META`](Self::META).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextLayout {
+    /// Centred, every line the same size.
+    #[default]
+    Centered,
+    /// The first line a title, the rest smaller under it.
+    TitleSubtitle,
+    /// A card in the lower left, its first line a title.
+    LowerThird,
+    /// Set left beside an accent bar, its first line a title.
+    Split,
+}
+
+impl TextLayout {
+    /// The meta key a text resource keeps its layout under.
+    pub const META: &'static str = "layout";
+
+    /// How `resource`'s text is laid out; centred unless it says.
+    pub fn of(resource: &Resource) -> TextLayout {
+        match resource.meta.get(Self::META).map(String::as_str) {
+            Some("title_subtitle") => TextLayout::TitleSubtitle,
+            Some("lower_third") => TextLayout::LowerThird,
+            Some("split") => TextLayout::Split,
+            _ => TextLayout::Centered,
+        }
+    }
+
+    /// Its name, as [`META`](Self::META) keeps it.
+    pub fn name(self) -> &'static str {
+        match self {
+            TextLayout::Centered => "centered",
+            TextLayout::TitleSubtitle => "title_subtitle",
+            TextLayout::LowerThird => "lower_third",
+            TextLayout::Split => "split",
+        }
+    }
+}

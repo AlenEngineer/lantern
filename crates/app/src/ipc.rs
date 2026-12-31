@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+pub use lantern_engine::TextLayout;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,40 +155,6 @@ pub enum LoopMode {
     Once,
     Forever,
     Count,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TextLayout {
-    #[default]
-    Centered,
-    TitleSubtitle,
-    LowerThird,
-    Split,
-}
-
-impl TextLayout {
-    /// The meta key a text resource keeps its layout under.
-    pub const META: &'static str = "layout";
-
-    /// The layout `value` names; anything else is centered.
-    pub fn named(value: Option<&str>) -> TextLayout {
-        match value {
-            Some("title_subtitle") => TextLayout::TitleSubtitle,
-            Some("lower_third") => TextLayout::LowerThird,
-            Some("split") => TextLayout::Split,
-            _ => TextLayout::Centered,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            TextLayout::Centered => "centered",
-            TextLayout::TitleSubtitle => "title_subtitle",
-            TextLayout::LowerThird => "lower_third",
-            TextLayout::Split => "split",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

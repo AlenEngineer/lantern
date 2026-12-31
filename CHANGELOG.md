@@ -134,6 +134,8 @@ Gone with the old app:
 
 ### Fixed
 
+- Text too long for one slide is split into more slides again instead of being
+  cut off on the projector.
 - After a crash, Lantern no longer offers a show nothing was done in instead of
   the real one cut short before it: with no other to offer, it opens the plan
   that show was started with. A notice in the dashboard names the show files it

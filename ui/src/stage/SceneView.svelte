@@ -20,6 +20,8 @@
     scene: Scene;
     look: LookDto;
     unit: number;
+    /** Pixels per point of the smallest text (`TextStage`). */
+    floor: number;
     fadeMs: number;
     /** How long its sound takes to come or go, where that isn't `fadeMs`. */
     soundMs?: number;
@@ -29,7 +31,7 @@
     /** A dashboard monitor's miniature: never heard, never the authority on playback. */
     monitor?: 'preview' | 'program';
   }
-  let { scene, look, unit, fadeMs, soundMs, audible: stageAudible = false, report: stageReport, onready = () => {}, monitor }: Props = $props();
+  let { scene, look, unit, floor, fadeMs, soundMs, audible: stageAudible = false, report: stageReport, onready = () => {}, monitor }: Props = $props();
 
   const audible = $derived(!monitor && stageAudible);
   const report: Report = (r) => {
@@ -65,6 +67,7 @@
         layout={scene.textLayout}
         {look}
         {unit}
+        {floor}
         {fadeMs}
       />
     {:else if how === 'clock' || how === 'timer' || how === 'countdown'}
@@ -76,7 +79,7 @@
       {#if 'picture' in second}
         <Picture src={second.picture} {fadeMs} background={look.background} onready={() => {}} />
       {:else}
-        <TextStage text={second.text} reference={second.reference} {look} {unit} {fadeMs} />
+        <TextStage text={second.text} reference={second.reference} {look} {unit} {floor} {fadeMs} />
       {/if}
     </div>
   {:else if second}
@@ -88,7 +91,7 @@
         <Picture src={second.picture} {fadeMs} background="transparent" onready={() => {}} />
       {:else}
         {@const cite = look.noReference ? null : second.reference}
-        <TextStage text={cite ? `${cite}\n${second.text}` : second.text} look={bandLook} {unit} {fadeMs} />
+        <TextStage text={cite ? `${cite}\n${second.text}` : second.text} look={bandLook} {unit} {floor} {fadeMs} />
       {/if}
     </div>
   {/if}
