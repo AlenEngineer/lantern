@@ -4,9 +4,11 @@
 # scripts/antigravity-agents.sh on small made-up changelogs, changes and
 # agents, scripts/check-labels.sh's status-label guards, scripts/check-docs.sh,
 # scripts/file-finding.sh and scripts/five-whys-check.sh on a copy of the repo,
-# and that ci.yml's check job waits for every other job. Needs jq, and bash 4.4 or later for the
-# status-label guards, skipped on an older one. Without the network, unless uv
-# has to fetch PyYAML. CI runs it.
+# scripts/merge-gate.sh on made-up PRs, and that ci.yml's check job waits for
+# every other job, every workflow's jobs have a timeout, and every workflow_run
+# names a workflow there is. Needs jq, and bash 4.4 or later for the status-label guards,
+# skipped on an older one. Without the network, unless uv has to fetch PyYAML.
+# CI runs it.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 dir=$(mktemp -d)
@@ -309,24 +311,132 @@ rm "$dir/fake-whys/findings"
 expect "five whys: GitHub out of reach is an error, not ok or due" 2 \
     "$(cd "$lab" && PATH="$dir/fake-whys:$PATH" scripts/five-whys-check.sh >/dev/null 2>&1; echo $?)"
 
-# A CI job blocks a merge only when ci.yml's check job needs it (#539).
+# merge-gate.sh, on one made-up PR that nothing stands in the way of, and one jq
+# change to it per case: its exit code, and the kinds of what is in the way. The
+# gh here answers only the script's own query, and fails while the PR is missing.
+mkdir -p "$dir/fake-gate"
+cat >"$dir/fake-gate/gh" <<'GH'
+#!/usr/bin/env bash
+[[ "$*" == "pr view 7 --json body,additions,deletions,changedFiles,headRefOid,commits,comments,files,closingIssuesReferences" ]] || exit 1
+cat "$(dirname "$0")/pr"
+GH
+chmod +x "$dir/fake-gate/gh"
+cat >"$dir/gate.jq" <<'JQ'
+def oid($c): $c * 40;
+def say($text): .comments += [{authorAssociation: "OWNER", body: $text}];
+def unsay($start): .comments |= map(select(.body | startswith($start) | not));
+def row($row): (.comments[] | select(.body | startswith("## Finding ledger")).body) += "\n| \($row)"; # with no closing pipe
+def desc($old; $new): if .body | contains($old) then .body |= (split($old) | join($new)) else error("no \($old)") end;
+def push($c): .commits += [{oid: oid($c)}] | .headRefOid = oid($c);
+def grown($size): .additions = 81 | desc("+80 −5"; "+81 −5\($size)");
+{additions: 80, deletions: 5, changedFiles: 1, files: [{path: "docs/a.md"}], closingIssuesReferences: [],
+ commits: [], comments: [],
+ body: "## Change\r\n\r\nSize: estimated ~20–40 (±10) lines; now +80 −5 across 1 file.\r\n\r\n## Reviews\r\n\r\n- Behaviour: R1, R2\r\n- Rounds: 2\r\n- Not reviewed: <!-- why -->\r\n- Findings: none\r\n"}
+| push("a") | push("b")
+| say("# R1-B at `aaaaaaa`: must-fix\n\nIt breaks.") | say("# R1-D at `aaaaaaa`: pass")
+| say("## Finding ledger\n\n| ID | Finding | State |\n|---|---|---|\n| R1-B1 | a \\| b | fixed (R2-B) |")
+| say("Fix for R1-B1") | say("R2-B at bbbbbbb: pass\n\n| R1-B1 | must-fix | dealt with |") | say("R2-D at bbbbbbb: pass")
+JQ
+# The Size line's ending for must-fixes' growth, as CONTRIBUTING.md writes it.
+# shellcheck disable=SC2016 # the backticks are Markdown's
+ending=$(sed -n 's/.*`\(; must-fixes only[^`]*\)`.*/\1/p' "$repo/CONTRIBUTING.md")
+gate() { # JQ_CHANGE
+    local status=0 out
+    jq -n --arg ending "$ending" "$(<"$dir/gate.jq") | $1" >"$dir/fake-gate/pr"
+    out=$(PATH="$dir/fake-gate:$PATH" "$repo/scripts/merge-gate.sh" 7 2>/dev/null) || status=$?
+    { echo "$status"; sed -n 's/^\([a-z-]*\): .*/\1/p' <<<"$out"; } | paste -sd' ' -
+}
+printed=""
+while IFS='~' read -r want name change; do
+    got=$(gate "$change")
+    expect "merge gate: $name" "$want" "$got"
+    printed+=" $got"
+done <<'CASES'
+0~a clean second round passes~.
+1 heading report~a report in another form~unsay("R2-D") | say("# R2-D: Design review of PR #7")
+1 report~no reviews at all~.comments = []
+1 report report report report~no behaviour or design report in any round~.comments |= map(select(.body | test("^(# )?R[12]-") | not)) | say("R1-C at aaaaaaa: pass") | say("R2-C at bbbbbbb: pass")
+1 report report~no first round~.comments |= map(select(.body | test("^# R1-") | not))
+1 report report~a round nobody posted~push("c") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass")
+1 report~a stranger's report doesn't count~(.comments[-1].authorAssociation) = "NONE"
+1 report~no tests review of a changed test~.files = [{path: "crates/engine/tests/show.rs"}]
+1 report~no tests review of a changed test script~.files = [{path: "scripts/test-release.sh"}]
+1 report~no tests review of a changed harness~.files = [{path: "scripts/isolated.sh"}]
+1 report~no tests review when GitHub left files out~.changedFiles = 101
+1 report~no contract review of a PR that closes an issue~.closingIssuesReferences = [{number: 1}]
+1 report report report~every lens the description says ran~desc("- Rounds"; "- Tests: R2\r\n- Resilience: R2\r\n- Contract: R2\r\n- Rounds")
+1 report~a lens that ran once and not again~say("R1-R at aaaaaaa: pass")
+0~a round called void needs no full set~push("c") | say("R3-D at ccccccc: pass") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass") | desc("Rounds: 2"; "Rounds: 4 (R3 void)")
+1 commit~a fix pushed and re-checked by one lens in the same round~push("c") | say("R2-D at ccccccc: pass")
+1 commit commit~two commits after the last round~push("c") | push("e")
+0~a commit after the last round, listed with why~push("c") | desc("Not reviewed:"; "Not reviewed: `ccccccc`: merges main")
+1 commit~a commit after the last round, listed without why~push("c") | desc("Not reviewed:"; "Not reviewed: `bbbbbbb`: merges main, `ccccccc`")
+1 commit~a report on a commit the PR doesn't have~say("R2-D at ddddddd: pass")
+1 must-fix~a must-fix in the last round~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed")
+1 must-fix~a must-fix under a heading that says file~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `must-fix` | x\n- **R2-D1** | `file` | y") | row("R2-D1 | x | fixed")
+1 must-fix~an earlier must-fix that still stands, under its own ID~say("R2-B at bbbbbbb: must-fix\n\n- **R1-B1** | `must-fix` | x")
+0~an earlier must-fix that stood, then dealt with~say("R2-B at bbbbbbb: must-fix\n\n- **R1-B1** | `must-fix` | x") | say("R2-B at bbbbbbb: pass\n\n- **R1-B1** | `dealt with` | x")
+0~a must-fix its own lens re-checked on the same commit~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed") | say("R2-D at bbbbbbb: pass")
+1 ledger ledger ledger~a row in no end state~row("R1-D1 | x | open: fixed in aaaaaaa") | row("R1-D2 | x | filed") | row("R1-D3 | x | same as before")
+1 ledger ledger ledger~an owner's call or a decision with no link, or an empty one~row("R1-D1 | x | owner's call: asked") | row("R1-D2 | x | decided") | row("R1-D3 | x | decided: [ADR 12]()")
+1 ledger ledger~a row with two IDs, and one with a pipe too many~row("R1-D1/D2 | x | fixed") | row("R1-D3 | a | fixed | open")
+0~every other end state~row("R1-D1 | x | same as R1-B1") | row("R1-D2 | x | filed #9") | row("R1-D3 | x | owner’s call (https://x.y/z)") | row("R1-D4 | x | shown wrong") | row("R1-D5 | x | decided: [ADR 12](ARCHITECTURE.md)") | row("R1-D6 | x | contrived") | row("R1-D7 | x | owner's call: https://x.y/z")
+1 ledger~a report that found something, with no ID and no row~say("R2-D at bbbbbbb: file")
+1 ledger ledger~a new and two earlier findings of a report, and a row for one~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `file` | x\n- **R1-D1** | `file` | y\n- **R1-D2** | `contrived` | z") | row("R1-D1 | y | filed #9")
+1 ledger~two ledgers~say("## Finding ledger")
+1 ledger ledger~no ledger~unsay("## Finding ledger")
+1 size~a count that isn't GitHub's~.additions = 79
+1 size~a deleted count that isn't GitHub's~.deletions = 6
+1 size~no Size line~desc("Size:"; "Lines:")
+1 size~no estimate~desc("estimated ~20–40 (±10) lines"; "small")
+0~an estimate nobody agreed to~desc("estimated ~20–40 (±10) lines"; "none agreed") | grown("")
+1 size~over twice the estimate~grown("")
+0~over twice, with a link to the owner's answer~grown("; owner: <https://github.com/o/r/pull/7#issuecomment-1>")
+0~over twice, with a Markdown link that wraps~grown("; owner: [their\r\n#7 answer](https://github.com/o/r/pull/7)")
+1 size~over twice, with a quote and no link~grown("; owner: \"yes\"")
+0~over twice, with CONTRIBUTING's ending for must-fixes, wrapped~grown($ending | sub("only, "; "only,\r\n"))
+1 size~over twice, with half the ending~grown("; must-fixes only")
+1 size~over twice, without saying that must-fixes caused it~grown("; nothing user-visible, no new field")
+CASES
+# What the gate checks is written only in its header, so the kinds there, in its
+# code and in what the cases printed are the same.
+words() { sort -u | paste -sd' ' -; }
+kinds=$(sed -n 's/^#   - \([a-z-]*\): .*/\1/p' "$repo/scripts/merge-gate.sh" | words)
+expect "merge gate: its header has every kind its code prints" "$(sed -n 's/.*problem("\([^"]*\).*/\1/p' "$repo/scripts/merge-gate.sh" | words)" "$kinds"
+expect "merge gate: a case prints every kind in its header" "$kinds" "$(grep -o '[a-z-]*' <<<"$printed" | words)"
+rm "$dir/fake-gate/pr"
+expect "merge gate: GitHub out of reach is an error, not blocked" 2 \
+    "$(PATH="$dir/fake-gate:$PATH" "$repo/scripts/merge-gate.sh" 7 >/dev/null 2>&1; echo $?)"
+
+# A CI job blocks a merge only when ci.yml's check job needs it (#539). A job
+# with no timeout waits six hours on a stalled step. A workflow_run on a name no
+# workflow has starts nothing and says nothing.
 if python3 -c 'import yaml' 2>/dev/null; then
     python=(python3)
 elif command -v uv >/dev/null; then
     python=(uv run -q --with pyyaml python)
 else
-    echo "checking ci.yml's jobs needs python3 with PyYAML, or uv: install one" >&2
+    echo "checking the workflows needs python3 with PyYAML, or uv: install one" >&2
     exit 1
 fi
 "${python[@]}" -c '
 import sys, yaml
-jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
-needs, others = set(jobs["check"]["needs"]), jobs.keys() - {"check"}
-name = "the check job of ci.yml needs every other job"
-if needs != others:
-    sys.exit(f"FAIL {name}: missing {sorted(others - needs)}, unknown {sorted(needs - others)}")
-print(f"ok   {name}")
-' "$repo/.github/workflows/ci.yml" || fails=1
+flows = {path.rsplit("/", 1)[1]: yaml.safe_load(open(path, encoding="utf-8")) for path in sys.argv[1:]}
+jobs = flows["ci.yml"]["jobs"]
+names = {flow["name"] for flow in flows.values()}
+# YAML reads the key "on" as true.
+started = {name for flow in flows.values() if "workflow_run" in flow[True] for name in flow[True]["workflow_run"]["workflows"]}
+bad = 0
+for name, wrong in {
+    "the check job of ci.yml needs every other job": set(jobs["check"]["needs"]) ^ (jobs.keys() - {"check"}),
+    "every job on a runner has a timeout": {f"{file}: {job}" for file, flow in flows.items()
+        for job, does in flow["jobs"].items() if "runs-on" in does and "timeout-minutes" not in does},
+    "every workflow_run names a workflow there is": started - names,
+}.items():
+    print(f"FAIL {name}: {sorted(wrong)}" if wrong else f"ok   {name}")
+    bad |= bool(wrong)
+sys.exit(bad)
+' "$repo"/.github/workflows/*.yml || fails=1
 
 # The workflows that run all this, when actionlint is installed (it also
 # runs shellcheck on their scripts when that is).

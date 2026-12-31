@@ -41,7 +41,8 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   a reviewer needs them to grep, and speak in user and operator outcomes. A user-visible change
   updates the README in this PR. Link the PR in the issue the work is for. If the host has PR
   tools (`pull_request_create`, `watch_pull_request`), use them instead of `gh`.
-- Wait for the required CI checks: the host's PR watch, or wait for
+- Before the reviews, wait for the CI jobs `CONTRIBUTING.md`'s Rounds names; before the merge,
+  for every required check. Use the host's PR watch, or wait for
   `gh run list --branch <branch>` to show the pushed SHA and run `gh run watch <id> --exit-status`.
   A failure: read its log, fix, push, wait again.
 
@@ -59,8 +60,11 @@ them. Pass every reviewer:
   already tracked by an open root (just naming the root's issue) and never trigger an infinite
   review loop.
 - The **round**, the **commit** it reviews, and its lens's letter for its findings' IDs
-  ([the ledger](#the-ledger)). Its report names the commit, gives each finding its ID, and ends
+  ([the ledger](#the-ledger)). Its report starts with the fixed heading
+  ([below](#the-report-heading)), gives each finding its ID, and ends
   with an **Unproven** list: what it couldn't prove, and why.
+- One question to answer in each finding before choosing its reach: does this need a fault first?
+  `scripts/labels.sh`, above its `reach:` lines, says which reach that is.
 
 - **Behaviour** (`general-purpose`). Its brief: the PR number and its claim (the PR's
   Problem and Change); how to get the PR's build and the base's, as `CONTRIBUTING.md` says
@@ -81,13 +85,16 @@ them. Pass every reviewer:
   against a decision, and sort its findings as `CONTRIBUTING.md` says, each with the command
   that shows it and its scenario (the repo's `sev:` and `reach:` labels, where it has them).
   Paste the review rules from the repo's `CONTRIBUTING.md` into the brief, since the reviewer
-  can't read this file, and say which round this is.
+  can't read this file, and say which round this is. For a UI change, it looks at the changed
+  screen before and after, and attaches both screenshots, or gives their paths.
 - **Design** (`design-reviewer`). The brief is the PR number; the agent file has the rest.
-- **Tests** (**only when the diff adds or changes test files**; `general-purpose`, or a
-  `test-reviewer` agent if you have one: the repo doesn't carry it). Same parallel batch; its
+- **Tests** (only when the diff matches, as `CONTRIBUTING.md`'s step 6 says; `general-purpose`,
+  or a `test-reviewer` agent if you have one: the repo doesn't carry it). Same parallel batch; its
   brief is the PR number, the open roots list and these questions: does each test assert
   something a user or caller would notice, can it fail, does another test already prove it,
-  would a row in an existing table do instead, and what is the net change in test lines?
+  would a row in an existing table do instead, what is the net change in test lines, and what is
+  the ratio of the PR's added test lines to its added production lines, against the limit in
+  `CONTRIBUTING.md`'s step 5?
 
 - **Resilience, contract, and any lens in `.claude/lenses/`** (only when the diff matches, as
   `CONTRIBUTING.md`'s step 6 says; `general-purpose`). Same parallel batch; its brief is the PR
@@ -98,8 +105,21 @@ them. Pass every reviewer:
   - Contract: does the diff do what its linked issue asked, and does every reader and writer of
     each format, interface or config it changes, files already saved included, still agree?
 
-Save each report to a file as it comes in, post it as a PR comment, and link each in the
-Reviews section, with the finding ledger.
+Save each report to a file as it comes in, post it as a PR comment of its own, and link each in
+the Reviews section, with the finding ledger.
+
+### The report heading
+
+A report's first line:
+
+    R<n>-<CODE> at <sha>: pass | file | must-fix
+
+`R2-B at 5327bb4: must-fix` is round 2's behaviour review of that commit. The code is the lens's
+letter (below), and the verdict is the worst finding in it: `pass` for none, `file` for only
+findings to file, `must-fix`. A finding's own line starts ``- **R2-B1** | `must-fix` |``, with
+`file` or `contrived` for one that isn't, and `dealt with` for an earlier one that no longer
+stands. When only the description was wrong, the lens that raised it posts a second report for
+the same round and commit.
 
 ### The ledger
 
@@ -126,6 +146,8 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
   with `rg`, not only the case the review showed), and an answer for every path the finding
   itself named: fixed, or not affected and why. **Decisions:** any recorded decision the
   fix touches (an owner's is never reversed by a fix). **Tests:** the test per path, failing first.
+  **Docs:** for each new sentence the fix writes in a doc, a comment or the description, the
+  code line (file:line) that makes it true.
   **Scope:** regressions your fix introduces are in scope. The fixer's brief is that comment.
 - **The next round checks the list.** Each lens re-checks its own earlier findings
   (`CONTRIBUTING.md`, Rounds): its brief lists their IDs and quotes the `Fix for` comment of
@@ -140,8 +162,9 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
 - **A leftover that an open `type:root` issue explains** is recorded as `CONTRIBUTING.md`
   ("Findings and root causes", step 1) says, with `gh issue edit R --body-file <file>`.
 - **Re-running reviews.** When a round has a must-fix, once all are dealt with, follow
-  `CONTRIBUTING.md`'s Rounds rule: push, wait for CI, and run all reviews again on the
-  current head, each as a new agent.
+  `CONTRIBUTING.md`'s Rounds rule: push, wait for the CI jobs it names, and run all reviews
+  again on the current head, each as a new agent; or, when only the description was wrong, only
+  the lens that raised it, as Rounds says.
 - **Multi-lane / cross-file seam check:** when two or more parallel lanes merge into one branch
   or stack, run one boundary-free seam audit (a new agent) over the combined `base..HEAD` diff
   before landing, checking each new rule against files outside the lane that wrote it
@@ -160,7 +183,10 @@ If the PR closes a `type:root` issue, first read that root with its comments (`g
 step 4), which says what must be done or moved before a root closes. If anything is left, take
 the closing keyword out of the PR's description.
 
-When `CONTRIBUTING.md`'s merge step is met, merge with a squash and delete the branch, with the
+Then run `scripts/merge-gate.sh PR`, whose header says what it checks and what stays yours. Fix
+what it names, never the wording alone to get past it, and run it again until it exits 0.
+
+When `CONTRIBUTING.md`'s merge step is met and the gate passes, merge with a squash and delete the branch, with the
 PR's description as the commit body unchanged:
 `gh pr view PR --json body -q .body > <file>`, then
 `gh pr merge PR --squash --delete-branch --body-file <file>` (the owner's choice on 2026-12-20:
@@ -170,6 +196,8 @@ any mismatch rather than eyeballing it. Don't ask first, unless the owner said t
 or only to open it.
 
 Then switch to `main`, pull, comment on the issue the work was for with what merged and what
-is left, and remove any worktree the work used. If this PR filed findings and
+is left, and remove any worktree the work used. For each `type:root` checklist box this PR fixed,
+check that its fix is on `main` and tick that box (`gh issue edit R --body-file <file>`): after
+the merge, one by one, never all of a root's boxes with one replacement. If this PR filed findings and
 `scripts/five-whys-check.sh` now reports `due` or `overdue`, flag it to the operator so
 `/root-causes` runs next.

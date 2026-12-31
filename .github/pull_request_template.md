@@ -13,7 +13,8 @@ CONTRIBUTING.md has the steps to merge.
 contract, or rule, list the readers (`rg` and its result), each old field (moved or dropped and
 why), and each copy its findings named (deleted or kept and why). -->
 
-Size: <!-- the estimate the owner agreed to, and the lines now (CONTRIBUTING.md, "Order") -->
+Size: <!-- the estimate the owner agreed to, and GitHub's count, in the form CONTRIBUTING.md gives
+("How a change gets merged", step 1) -->
 
 ## Decided
 
@@ -41,8 +42,8 @@ are filled in (CONTRIBUTING.md, "Merge"). -->
 - Design:
 - Ledger:
 - Unproven:
-- Rounds:
-- Opened → merged:
+- Rounds: <!-- how many, and any that a push voided: "3 (R2 void)" -->
+- Not reviewed: <!-- each commit after the last round, with why: "`abc1234`: merges main"; or "none" -->
 - Findings: <!-- the issues filed, commented on or added to a root's checklist from the
   reviews, one per finding, or "none"; and the findings not filed (CONTRIBUTING.md,
   "Findings and root causes", step 1). -->

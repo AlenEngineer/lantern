@@ -1,0 +1,24 @@
+name: apt packages
+description: Installs apt packages, starting over when the mirror stalls or fails.
+inputs:
+  packages:
+    description: The packages, separated by spaces.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        read -ra packages <<<"$PACKAGES"
+        for try in 1 2 3; do
+          # A stopped install can leave packages unpacked and not configured.
+          if sudo dpkg --configure -a &&
+            sudo timeout -k 10 60 apt-get update &&
+            sudo timeout -k 10 240 apt-get install -y --no-install-recommends "${packages[@]}"; then
+            exit 0
+          fi
+          echo "::warning::apt-get failed or stalled, try $try of 3"
+        done
+        exit 1

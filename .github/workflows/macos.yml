@@ -1,0 +1,33 @@
+name: macOS
+
+# The engine on macOS: nightly, before a release (release.yml calls it) and by
+# hand (gh workflow run macos.yml). Not on a PR: GitHub often has no macOS
+# runner, cancels the job after 15 minutes, and so failed the PR's check. So a
+# break here shows the next night, not before the merge.
+#
+# macos-retry.yml starts it once more when no runner came.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  engine:
+    name: clippy, test engine, parse labels.sh (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --exclude lantern-app --all-targets
+      - run: cargo test --workspace --exclude lantern-app
+      - name: labels.sh parses on macOS's own bash
+        run: /bin/bash -n scripts/labels.sh
