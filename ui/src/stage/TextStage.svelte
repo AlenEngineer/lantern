@@ -1,10 +1,10 @@
 <!--
   A frame of text set as large as fits inside the safe margin, between the
-  look's smallest and largest size, and a Bible passage's quiet reference in
-  the lower right. A new frame crossfades over the last one. Laid out
-  centred, as a title over its subtitle, on a lower-third card, or set left
-  beside an accent bar: in all but the first, a frame's first line is its
-  title and the rest sits under it, smaller.
+  look's smallest and largest size (a split slide, smaller if it must), and a
+  Bible passage's quiet reference in the lower right. A new frame crossfades
+  over the last one. Laid out centred, as a title over its subtitle, on a
+  lower-third card, or set left beside an accent bar: in all but the first, a
+  frame's first line is its title and the rest sits under it, smaller.
 -->
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
@@ -20,52 +20,81 @@
     unit: number;
     fadeMs: number;
     layout?: TextLayout;
+    /** The text is a slide `crates/showman/src/fit.rs` split to fit at about the smallest size of the look it
+     * went on in, on a stage this many points wide: where that estimate falls short, or the stage is another shape, or
+     * the look has changed since, it is set smaller. */
+    split?: number;
   }
-  let { text, reference = null, look, unit, fadeMs, layout = 'centered' }: Props = $props();
+  let { text, reference = null, look, unit, fadeMs, layout = 'centered', split }: Props = $props();
 
   const REFERENCE_PT = 28;
   /** A lower third is a caption: it never grows past this share of the look's largest size. */
   const LOWER_THIRD_MAX = 0.6;
 
-  const lo = $derived(Math.max(1, Math.min(look.minSize, look.maxSize)) * unit);
-  const hi = $derived(
-    Math.max(look.minSize, look.maxSize, 1) * unit * (layout === 'lower_third' ? LOWER_THIRD_MAX : 1),
-  );
+  // A fit depends on these, the box (the observer below), and the words and style (`#key` mounts a new slide). Each is a
+  // value of its own, so a prop that comes again with the same value, as with every snapshot, fits nothing again.
+  const font = $derived(textFont(look));
+  const scale = $derived(unit);
+  const across = $derived(split);
+  const biggest = $derived(Math.max(look.minSize, look.maxSize, 1) * (layout === 'lower_third' ? LOWER_THIRD_MAX : 1));
+  const smallest = $derived(Math.max(1, Math.min(look.minSize, look.maxSize, biggest)));
   const title = $derived(text.split('\n', 1)[0]);
   const rest = $derived(text.slice(title.length).trim());
 
-  /** Binary-searches the largest whole pixel size that fits; never below `lo`, even when it then overflows. */
-  function fit(el: HTMLElement, min: number, max: number) {
+  /** Sets the largest whole pixel size from `min` to `max` that fits, or `min` where none does, and says if it fits.
+   * The height is the words' own box's: what overflows at the top, `scrollHeight` leaves out. */
+  function largest(el: HTMLElement, min: number, max: number): boolean {
+    const words = el.firstElementChild as HTMLElement;
     const fits = (px: number) => {
       el.style.fontSize = `${px}px`;
-      return el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
+      return words.offsetHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
     };
     let low = Math.floor(min);
     let high = Math.ceil(max);
-    if (fits(high)) return;
+    if (fits(high)) return true;
+    if (!fits(low)) return false;
     while (high - low > 1) {
       const mid = (low + high) >> 1;
       if (fits(mid)) low = mid;
       else high = mid;
     }
     el.style.fontSize = `${low}px`;
+    return true;
   }
 
-  const fitted =
-    (min: number, max: number): Attachment<HTMLElement> =>
-    (el) => {
-      fit(el, min, max);
-      const refit = () => fit(el, min, max);
-      const watch = new ResizeObserver(refit);
-      watch.observe(el);
-      void document.fonts.ready.then(refit);
-      return () => watch.disconnect();
-    };
+  /** A slide goes under the size it was split for when it must, its words whole down to there and then, as `fit.rs`
+   * counts them, one too long for the box broken. Never under half of it: the room couldn't read that. */
+  function fit(el: HTMLElement) {
+    const hi = biggest * scale;
+    const area = el.parentElement;
+    if (!area) return; // Gone before its font came.
+    if (!across) return void largest(el, smallest * scale, hi);
+    const target = smallest * Math.min(scale, area.clientHeight / 1080, area.clientWidth / across);
+    el.style.overflowWrap = 'normal';
+    if (largest(el, target, hi)) return;
+    el.style.overflowWrap = 'anywhere';
+    largest(el, Math.max(1, target / 2), hi);
+  }
+
+  const fitted: Attachment<HTMLElement> = (el) => {
+    void font;
+    fit(el);
+    let size = `${el.clientWidth} ${el.clientHeight}`;
+    const watch = new ResizeObserver(() => {
+      const now = `${el.clientWidth} ${el.clientHeight}`;
+      if (now === size) return;
+      size = now;
+      fit(el);
+    });
+    watch.observe(el);
+    if (document.fonts.status === 'loading') void document.fonts.ready.then(() => fit(el));
+    return () => watch.disconnect();
+  };
 </script>
 
-<div class="text {layout}" style:color={look.text} style:font-family={textFont(look)}>
+<div class="text {layout}" style:color={look.text} style:font-family={font}>
   {#key `${layout}\n${text}`}
-    <p {@attach fitted(Math.min(lo, hi), hi)} transition:fade={{ duration: fadeMs }}>
+    <p {@attach fitted} transition:fade={{ duration: fadeMs }}>
       {#if layout === 'centered'}
         <span>{text}</span>
       {:else}
@@ -81,6 +110,7 @@
   {/if}
 </div>
 
+<!-- `crates/showman/src/fit.rs` splits slides to fit the boxes below: change the two together. -->
 <style>
   .text {
     position: absolute;
@@ -102,8 +132,11 @@
   span,
   b {
     white-space: pre-line;
-    overflow-wrap: normal;
     text-wrap: balance;
+  }
+  /* Wrapped at the edges of the slide. In a box shrunk to its words the widest line has no room to spare, and wraps. */
+  p > span {
+    width: 100%;
   }
   .box {
     display: flex;
@@ -120,11 +153,6 @@
     opacity: 0.8;
   }
 
-  /* Title + subtitle: centred, the title bold over a softer subtitle. */
-  .title_subtitle .box {
-    align-items: center;
-  }
-
   /* Lower third: a frosted dark card in the lower left, sized to its words. */
   .lower_third p {
     inset: auto auto 7.8% 4.6%;
@@ -135,6 +163,7 @@
     text-align: left;
   }
   .lower_third .box {
+    width: auto;
     gap: 0.22em;
     padding: 0.5em 0.8em 0.56em;
     border-radius: 0.22em;
@@ -143,6 +172,10 @@
     backdrop-filter: blur(18px);
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
     text-shadow: none;
+  }
+  /* The card is as wide as its words; into its padding a little, so the widest line still has room. */
+  .lower_third .box > * {
+    width: calc(100% + 0.2em);
   }
   .lower_third .sub {
     font-size: 0.7em;

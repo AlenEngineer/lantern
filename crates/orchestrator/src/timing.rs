@@ -12,10 +12,14 @@
 //! so what the plan comes to, when each section ends and when each step
 //! comes can't disagree.
 
+use std::collections::HashMap;
 use std::fmt;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use lantern_resource::{Kind, Resource};
+use lantern_showman::{Layout, Look, TextLayout, text_slides};
 use serde::{Deserialize, Serialize};
 
 use crate::{Action, Plan, Step, StepId};
@@ -90,16 +94,29 @@ fn source_length(resource: &Resource) -> Option<Duration> {
 
 fn guess_for(resource: &Resource) -> Duration {
     match resource.kind {
-        Kind::Text => {
-            let slides = resource.location.as_text().map_or(1, |text| {
-                text.split("\n\n").filter(|s| !s.trim().is_empty()).count()
-            });
-            PER_SLIDE * slides.max(1) as u32
-        }
+        Kind::Text => PER_SLIDE * slides(resource),
         Kind::Video | Kind::Audio => MEDIA,
         Kind::Document | Kind::Presentation => DOCUMENT,
         _ => STILL,
     }
+}
+
+/// How many slides a text takes in the usual look. Counted once for its
+/// words: every snapshot asks for each text of the plan several times over,
+/// and to split a page of text takes a quarter of a millisecond.
+fn slides(resource: &Resource) -> u32 {
+    static COUNTED: LazyLock<Mutex<HashMap<u64, u32>>> = LazyLock::new(Mutex::default);
+    let mut words = DefaultHasher::new();
+    (resource.location.as_text(), TextLayout::of(resource).name()).hash(&mut words);
+    let mut counted = COUNTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if counted.len() >= 10_000 {
+        counted.clear();
+    }
+    *counted.entry(words.finish()).or_insert_with(|| {
+        let split = text_slides(resource, &Layout::One, &Look::default());
+        let count: usize = split.iter().flatten().map(Vec::len).sum();
+        count.max(1) as u32
+    })
 }
 
 /// A time of day to the minute, such as the 10:30 a service starts at.
@@ -660,19 +677,19 @@ mod tests {
         let known = plan.show(video("A", Some(240)));
         let unknown = plan.show(video("D", None));
         let source = SourceId::new("test").unwrap();
-        let verses = Resource::new(
-            ResourceId::new(&source, "v"),
-            "v",
-            Kind::Text,
-            Location::Inline("one\n\ntwo\n\nthree".into()),
-        );
-        let text = plan.show(verses);
+        let mut text = |name: &str, body: String| {
+            let id = ResourceId::new(&source, name);
+            plan.show(Resource::new(id, name, Kind::Text, Location::Inline(body)))
+        };
+        let verses = text("v", "one\n\ntwo\n\nthree".into());
+        let long = text("long", "Tu palabra es lámpara. ".repeat(90));
         let step = |id| plan.get(id).unwrap().clone();
         let cases = [
             (step(known), None, 4 * MIN, Basis::Known),
             (step(unknown), None, MEDIA, Basis::Guess),
             (step(unknown), Some(MIN), MIN, Basis::Known),
-            (step(text), None, 3 * PER_SLIDE, Basis::Guess),
+            (step(verses), None, 3 * PER_SLIDE, Basis::Guess),
+            (step(long), None, 2 * PER_SLIDE, Basis::Guess),
         ];
         for (step, loaded, length, basis) in cases {
             assert_eq!(

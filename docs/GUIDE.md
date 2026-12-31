@@ -149,7 +149,9 @@ itself, ♪ a step with a sound of its own, and a line down the side the
 steps that sound goes on under.
 
 **The stage**, in the middle, is the picked step as the audience will see it,
-drawn as you type, and under it what can be changed:
+drawn as you type, and under it what can be changed. A long text differs: here
+it is small on one slide, and the show splits it into more. So does a PDF or a
+slide deck, which here is only its name.
 
 - **Text**: its words; a blank line starts a new slide. **Insert verse**
   finds a Bible passage and adds it as a step of its own right after.
@@ -222,13 +224,16 @@ From then on, what you show builds up on the left as a plan of its own.
 the show goes on. The button then says **Keep in** and that name: press it
 again to save what was shown since.
 
-Lantern keeps each show as it goes, in `~/.local/share/lantern/shows`. If it
-is closed or crashes in the middle of one, it comes back in that show with
-nothing on the projector until **Pick up**, which puts back what was on: the
-same slide or page, a video or song paused where it was (within a few
-seconds). The show's clock goes on from when it started. **End show** instead
-ends it for good. A show nothing was done in is not brought back: with no other
-to bring back, Lantern opens in Plan, on the plan it was started with.
+Lantern keeps each show as it goes, in `~/.local/share/lantern/shows`. If it is
+closed or crashes in the middle of one, it comes back in that show with nothing
+on the projector until **Pick up**, which puts back what was on: the same slide
+or page, a video or song paused where it was (within a few seconds). A long
+text can come back on another of its slides if `[stage]` in `config.toml` was
+changed in between, or if a plan with no steps and a look of its own had left
+it on; Next or Back turns to the right one. The show's clock goes on from when
+it started. **End show** instead ends it for good. A show nothing was done in
+is not brought back: with no other to bring back, Lantern opens in Plan, on the
+plan it was started with.
 
 If a show cut short can't be picked up, or a show's file that may be the last
 one can't be read, a notice under the top bar says which and why, until you
@@ -351,12 +356,19 @@ passage's text, in the stage's font and colours.
 **Stage look.** The look of every plan is the `[stage]` table of
 `config.toml`; a plan, a section or a slide can set its own over it (Plan
 mode, Backstage → Style). It has a background colour and image (covering the
-screen, also shown when the stage is empty), the text colour, the font, and a
-size range. Text is set as large as fits between the two sizes, so a short
+screen, also shown when the stage is empty), the text colour, the font, and
+a size range. Text is set as large as fits between the two sizes, so a short
 line is big and a long passage shrinks to fill the screen. Text that doesn't
 fit even at the smallest size is split into more slides, at its lines, then
-sentences, then words, about even in length; PgDn and the arrows step through
-them like verses. The dashboard's monitors are true miniatures of the stage.
+sentences, then words, about even in length; PgDn and the arrows step
+through them like verses. The split is worked out before the text is drawn,
+so it can come a little early, more so in a font other than Inter. A slide
+of a long text is never cut. Where one still doesn't fit, it is set under
+the smallest size: on a projector narrower than 16:9, in a very wide font,
+or where it stays up while a step with another font comes on. A word too
+long for the slide even at the smallest size, such as a web address, is
+broken at the slide's edge. In Show, the dashboard's monitors are true
+miniatures of the stage.
 
 ```toml
 [stage]
@@ -372,6 +384,9 @@ band = "#16306b" # a lower third's band; empty follows the theme
 
 Where text is set over the image, the image is dimmed toward the background
 colour so the words read; an empty stage shows it as it is.
+
+The status menu's text size, set above 100%, enlarges text that has room to
+grow. A slide that is already full stays about as it is.
 
 **Time.** While a show runs, the top of the dashboard says how the running
 section keeps to its budget: "on track", or how far behind. It warns, it

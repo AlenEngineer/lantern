@@ -7,7 +7,9 @@ use lantern_resource::{Kind, Location, Resource};
 use serde::{Deserialize, Serialize};
 
 use crate::fade::FadeTime;
+use crate::fit::text_slides;
 use crate::layout::Layout;
+use crate::look::Look;
 
 /// Names one scene for its whole life.
 ///
@@ -53,6 +55,12 @@ pub struct Scene {
     /// audience sees.
     #[serde(default, skip_serializing_if = "Layout::is_one")]
     pub layout: Layout,
+    /// Inline text's slides, a list for each stanza ([`text_slides`]): split
+    /// as it goes on stage, for the look and layout it goes on in, and kept
+    /// while it is there. So its frame's number stays a place in its words,
+    /// however the stage comes to look. Empty for anything else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slides: Vec<Vec<String>>,
 }
 
 /// How a scene is presented. Exactly one shape at a time, so "playing, on
@@ -195,11 +203,11 @@ pub enum Playback {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MediaReport {
-    /// The stage presents the scene as this many frames: the pages of a PDF,
-    /// the slides of a deck, or the slides inline text needed once split
-    /// with [`fit_frames`]. The current frame is clamped to the count.
-    /// Ignored for timed scenes (a stage that can't play one reports
-    /// `Failed`).
+    /// The stage presents the scene as this many frames: the pages of a PDF
+    /// or the slides of a deck. The current frame is clamped to the count.
+    /// Ignored for inline text, whose slides are counted by
+    /// [`text_slides`], and for timed scenes (a stage that can't play one
+    /// reports `Failed`).
     Frames(NonZeroUsize),
     /// The stage plays the scene on a timeline of this length. A frames
     /// scene becomes timed and starts paused, so the stage must hold it
@@ -236,18 +244,44 @@ impl Scene {
             media,
             fade_in: None,
             layout: Layout::One,
+            slides: Vec::new(),
         }
     }
 
-    /// A scene that starts at `frame`, for a resource shown in frames: one
-    /// gone back to where it was left. Past its last frame is its last, as
-    /// soon as the count is known.
-    pub(crate) fn new_at(id: SceneId, resource: Arc<Resource>, frame: usize) -> Self {
-        let mut scene = Self::new(id, resource);
+    /// A scene laid out as `layout` says on a stage that looks as `look`
+    /// does, starting at `frame`, for a resource shown in frames: one gone
+    /// back to where it was left. Past its last frame is its last, as soon
+    /// as the count is known.
+    pub(crate) fn new_at(
+        id: SceneId,
+        resource: Arc<Resource>,
+        frame: usize,
+        layout: Layout,
+        look: &Look,
+    ) -> Self {
+        let mut scene = Self {
+            layout,
+            ..Self::new(id, resource)
+        }
+        .split_for(look);
         if let Media::Frames(frames) = &mut scene.media {
             *frames = frames.at(frame);
         }
         scene
+    }
+
+    /// The scene as it goes on a stage that looks as `look` does: inline
+    /// text split into its slides; anything else as it is.
+    pub fn split_for(self, look: &Look) -> Self {
+        let Some(slides) = text_slides(&self.resource, &self.layout, look) else {
+            return self;
+        };
+        let count = NonZeroUsize::new(slides.iter().map(Vec::len).sum());
+        Self {
+            media: Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))).at(self.frame())),
+            slides,
+            ..self
+        }
     }
 
     /// Whether it is a sound: something heard, with nothing to show.
@@ -303,20 +337,10 @@ impl Scene {
         self.frame() + 1 >= self.timed_frames()
     }
 
-    /// The text of the current frame, for inline text, split only at blank
-    /// lines. A stage that measures uses [`Scene::text_fitting`].
-    pub fn text(&self) -> Option<String> {
-        self.text_fitting(|_| true)
-    }
-
-    /// The text of the current frame, for inline text, split with
-    /// [`fit_frames`] by what `fits` on the stage.
-    pub fn text_fitting(&self, fits: impl Fn(&str) -> bool) -> Option<String> {
-        let body = self.resource.location.as_text()?;
-        let frames = fit_frames(body, fits);
-        let count = NonZeroUsize::new(frames.len())?;
-        let shown = Frames::new(Some(count)).at(self.frame());
-        frames.into_iter().nth(shown.current())
+    /// The text of the current frame, for inline text.
+    pub fn text(&self) -> Option<&str> {
+        let slide = self.slides.iter().flatten().nth(self.frame())?;
+        Some(slide)
     }
 
     /// The timeline, for timed scenes.
@@ -334,10 +358,8 @@ impl Media {
     pub fn guess(resource: &Resource) -> Media {
         let one = Media::Frames(Frames::new(Some(NonZeroUsize::MIN)));
         match (&resource.location, &resource.kind) {
-            (Location::Inline(body), _) => {
-                let count = NonZeroUsize::new(text_frames(body).len());
-                Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))))
-            }
+            // Its slides take a look to count ([`Scene::split_for`]).
+            (Location::Inline(_), _) => one,
             (_, Kind::Video | Kind::Audio) => Media::Timed(Timed::start(None)),
             (_, Kind::Image | Kind::Web) => one,
             (_, Kind::Document | Kind::Presentation) if resource.page_of().is_some() => one,
@@ -353,6 +375,7 @@ impl Media {
     pub(crate) fn after(&self, resource: &Resource, report: &MediaReport) -> Option<Media> {
         use MediaReport as R;
         match (self, report) {
+            (_, R::Frames(_)) if resource.location.as_text().is_some() => None,
             (Media::Frames(frames), R::Frames(count)) => Some(Media::Frames(
                 Frames::new(Some(*count)).at(frames.current()),
             )),
@@ -412,8 +435,8 @@ impl Timed {
     /// The timeline of `resource` after the stage reports one `duration`
     /// long, as [`MediaReport::Timeline`] does: `was`, with that length and
     /// its playhead within it, or, where there was none, a new one paused
-    /// at the start. `None` for inline text, which is slides: the stage
-    /// may say how many it needed, but never that it plays.
+    /// at the start. `None` for inline text, which is slides and never
+    /// plays.
     pub fn reported(
         resource: &Resource,
         was: Option<Timed>,
@@ -479,7 +502,7 @@ impl Timed {
 /// lines (stanzas, verses), then a stanza that doesn't fit at its lines,
 /// a line that doesn't at its sentences, and a sentence that doesn't at
 /// its words. Each slide takes as many pieces as fit, in order. A single
-/// word that doesn't fit is a slide of its own.
+/// word that doesn't fit goes on on the next slide.
 ///
 /// `fits` must say yes to every piece of something it says yes to.
 pub fn fit_frames(body: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
@@ -538,6 +561,8 @@ enum Cut {
     Lines,
     Sentences,
     Words,
+    /// Only a run with no space in it that is longer than a whole slide.
+    Letters,
 }
 
 impl Cut {
@@ -545,7 +570,8 @@ impl Cut {
         match self {
             Cut::Lines => Some(Cut::Sentences),
             Cut::Sentences => Some(Cut::Words),
-            Cut::Words => None,
+            Cut::Words => Some(Cut::Letters),
+            Cut::Letters => None,
         }
     }
 
@@ -561,6 +587,7 @@ impl Cut {
             ),
             Cut::Sentences => (sentences(text), " "),
             Cut::Words => (text.split_whitespace().collect(), " "),
+            Cut::Letters => (text.split_inclusive(|_| true).collect(), ""),
         }
     }
 }
@@ -673,10 +700,21 @@ fn sentences(text: &str) -> Vec<&str> {
 
 /// Splits text into slides at blank lines. Lines within a slide are kept;
 /// surrounding whitespace is trimmed.
+///
+/// A line ends wherever Unicode says one must (UAX #14), and with `\n` alone
+/// in the slides, so the page breaks a slide at no character that wasn't
+/// counted as a line's end here.
 pub fn text_frames(body: &str) -> Vec<String> {
+    let ends = |c| {
+        matches!(
+            c,
+            '\n' | '\u{b}' | '\u{c}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    let body = body.replace("\r\n", "\n");
     let mut frames = Vec::new();
     let mut current: Vec<&str> = Vec::new();
-    for line in body.lines() {
+    for line in body.split(ends) {
         if line.trim().is_empty() {
             if !current.is_empty() {
                 frames.push(current.join("\n"));
@@ -777,6 +815,12 @@ mod tests {
         let body = "Line 1\nLine 2\r\n\r\n   \nChorus\n\n";
         assert_eq!(text_frames(body), ["Line 1\nLine 2", "Chorus"]);
         assert!(text_frames("\n \n").is_empty());
+        let body = "z\r\na\u{2028}b\rc\u{b}d\u{c}e\u{85}f\u{2029} \u{2029}g";
+        assert_eq!(
+            text_frames(body),
+            ["z\na\nb\nc\nd\ne\nf", "g"],
+            "any line end"
+        );
     }
 
     /// Fits when no line is longer than `width` and there are at most
@@ -823,9 +867,9 @@ mod tests {
             ["uno dos", "tres", "cuatro"]
         );
         assert_eq!(
-            fit_frames("larguísima", fits(3, 1)),
-            ["larguísima"],
-            "a word that doesn't fit"
+            fit_frames("sí larguísima", fits(5, 1)),
+            ["sí", "largu", "ísima"],
+            "a word longer than a slide goes on, none of it lost"
         );
     }
 
@@ -857,27 +901,5 @@ mod tests {
         };
         assert_eq!(frame_9_of("3"), 2, "past the last is the last");
         assert_eq!(frame_9_of("null"), 9, "kept while the count isn't known");
-    }
-
-    #[test]
-    fn a_stage_can_say_how_many_slides_a_text_needed() {
-        use lantern_resource::{ResourceId, SourceId};
-        let source = SourceId::new("test").unwrap();
-        let resource = Resource::new(
-            ResourceId::new(&source, "t"),
-            "T",
-            Kind::Text,
-            Location::Inline("a b c d".into()),
-        );
-        let media = Media::guess(&resource);
-        let three = NonZeroUsize::new(3).unwrap();
-        assert_eq!(
-            media.after(&resource, &MediaReport::Frames(three)),
-            Some(Media::Frames(Frames::new(Some(three))))
-        );
-        assert_eq!(
-            media.after(&resource, &MediaReport::Timeline { duration: None }),
-            None
-        );
     }
 }

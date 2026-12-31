@@ -62,6 +62,7 @@
   --hair: color-mix(in srgb, var(--outline-variant) 75%, transparent);
   --popup-bg: color-mix(in srgb, var(--surface-container) 68%, transparent);
   --popup-blur: blur(22px);
+  /* The stage's text too: `crates/showman/src/fit.rs` splits it by this face's name and widths, so change both. */
   --ui: 'Inter', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --serif: 'Source Serif 4', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;

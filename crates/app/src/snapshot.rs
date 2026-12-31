@@ -11,13 +11,13 @@ use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
     Action, FadeTime, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets,
     Phase, Place, Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState,
-    Step, StepId, Timing, fit_stanzas, slide_labels, timing,
+    Step, StepId, TextLayout, Timing, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
 use crate::ipc::{
     self, ClockDto, ClockMode, CompanionSoundDto, FadeOutDto, LayoutDto, LookDto, LookOverrideDto,
-    MediaState, MediaTick, PlanDto, ResourceRef, StepSoundDto, TextLayout,
+    MediaState, MediaTick, PlanDto, ResourceRef, StepSoundDto,
 };
 use crate::{config, media};
 
@@ -152,7 +152,7 @@ pub fn scene(
 ) -> ipc::Scene {
     let resource = &scene.resource;
     let (src, frames) = match &resource.location {
-        Location::Inline(body) => (None, text_frames(body, resource)),
+        Location::Inline(_) => (None, text_frames(scene)),
         _ if media::is_paged(resource) => match pages(resource) {
             Some(pages) => (
                 pages.get(scene.frame()).map(|page| media::file_url(page)),
@@ -187,7 +187,7 @@ pub fn scene(
         fade_in_ms: scene.fade_in.map(|fade| ms(fade.duration())),
         step_id: step.map(|step| step.id.get()),
         queued,
-        text_layout: text_layout(resource),
+        text_layout: TextLayout::of(resource),
         clock_heading: resource.meta.get(HEADING).cloned(),
     }
 }
@@ -218,11 +218,6 @@ fn text_url(words: &str) -> String {
         }
     }
     url
-}
-
-/// How a text resource is laid out on stage.
-pub fn text_layout(resource: &Resource) -> TextLayout {
-    TextLayout::named(resource.meta.get(TextLayout::META).map(String::as_str))
 }
 
 /// What a clock resource counts, and its heading; `None` for any other.
@@ -313,6 +308,7 @@ pub fn upcoming(
     resource: &Resource,
     step: Option<&Step>,
     queued: bool,
+    look: &Look,
     failed: Option<String>,
     pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
 ) -> Option<ipc::Scene> {
@@ -325,7 +321,9 @@ pub fn upcoming(
         media: Media::guess(resource),
         fade_in: None,
         layout: Layout::One,
-    };
+        slides: Vec::new(),
+    }
+    .split_for(look);
     // The engine has no scene to report to until it comes on.
     let failed = failed.map(|reason| MediaReport::Failed { reason });
     match failed.or_else(|| pages_report(&scene, &pages(resource)?)) {
@@ -336,24 +334,24 @@ pub fn upcoming(
     Some(self::scene(&scene, step, queued, pages))
 }
 
-/// Inline text's slides, split only at blank lines: the stage fits each.
-/// A Bible passage's slides are named after its verses.
-fn text_frames(body: &str, resource: &Resource) -> Vec<ipc::Frame> {
-    let stanzas = fit_stanzas(body, |_| true);
-    let pieces: Vec<usize> = stanzas.iter().map(Vec::len).collect();
-    let verses: Vec<String> = resource
+/// Inline text's slides. A Bible passage's are named after its verses.
+fn text_frames(scene: &Scene) -> Vec<ipc::Frame> {
+    let pieces: Vec<usize> = scene.slides.iter().map(Vec::len).collect();
+    let verses: Vec<String> = scene
+        .resource
         .meta
         .get("verses")
         .map(|verses| verses.split(',').map(|v| v.trim().to_string()).collect())
         .unwrap_or_default();
     let labels = slide_labels(&pieces, &verses);
-    stanzas
-        .into_iter()
+    scene
+        .slides
+        .iter()
         .flatten()
         .zip(labels)
         .map(|(text, label)| ipc::Frame {
             label,
-            text: Some(text),
+            text: Some(text.clone()),
         })
         .collect()
 }
@@ -497,7 +495,7 @@ pub fn plan(
             own_auto: step.goes_on,
             problem: resource.and_then(problem),
             text_body: resource.and_then(text_body),
-            text_layout: resource.map(text_layout).unwrap_or_default(),
+            text_layout: resource.map(TextLayout::of).unwrap_or_default(),
             clock: resource.and_then(clock_dto),
             sound: step.sound.as_ref().map(|sound| StepSoundDto {
                 resource: listed(&sound.resource),
@@ -723,6 +721,18 @@ mod tests {
         assert_eq!(slides().as_deref(), Some("2 / 3"));
         count(1);
         assert_eq!(slides(), None, "a single page");
+
+        // A text too long for one slide: as many as the monitors draw.
+        let long = Location::Inline("Tu palabra es lámpara. ".repeat(100));
+        let long = resource(Kind::Text, long);
+        engine.show_now(Arc::new(long.clone()));
+        let drawn = scene(&on(), None, false, &|_| None).frames;
+        assert!(drawn.len() > 1, "{}", drawn.len());
+        let of = format!("1 / {}", drawn.len());
+        assert_eq!(slides().as_ref(), Some(&of));
+        let look = Look::default();
+        let next = upcoming(&long, None, false, &look, None, &|_| Some(vec![])).unwrap();
+        assert_eq!(next.page, Some(of), "coming up");
     }
 
     #[test]
@@ -745,13 +755,16 @@ mod tests {
                 resource: Arc::new(resource),
                 fade_in: None,
                 layout: Layout::One,
+                slides: Vec::new(),
             };
             let pages = vec![PathBuf::new(); pages];
             assert_eq!(pages_report(&scene, &pages), report, "{:?}", scene.resource);
         }
-        let next = upcoming(&file.page(8), None, false, None, &|_| Some(Vec::new())).unwrap();
+        let look = Look::default();
+        let next = upcoming(&file.page(8), None, false, &look, None, &|_| Some(vec![])).unwrap();
         assert_eq!(next.media, MediaState::Failed { reason: gone() }, "next");
-        let next = upcoming(&file, None, false, None, &|_| Some(vec![PathBuf::new(); 3])).unwrap();
+        let three = vec![PathBuf::new(); 3];
+        let next = upcoming(&file, None, false, &look, None, &|_| Some(three.clone())).unwrap();
         assert_eq!(next.page.as_deref(), Some("1 / 3"), "counted once rendered");
     }
 
@@ -765,7 +778,7 @@ mod tests {
             },
         );
         for (step, name) in [(Some(&step), "Psalm"), (None, "Title")] {
-            let next = upcoming(&shown, step, false, None, &|_| None).unwrap();
+            let next = upcoming(&shown, step, false, &Look::default(), None, &|_| None).unwrap();
             assert_eq!(next.title, name);
             let engine = lantern_engine::Engine::new();
             engine.show_now(Arc::new(shown.clone()));

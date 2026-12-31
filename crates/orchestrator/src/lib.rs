@@ -38,8 +38,8 @@ pub use plan::{
 };
 pub use session::Session;
 pub use show::{
-    Answer, BadLine, EventKind, Format, LineError, Opening, Origin, PlanRef, Position, ReadReport,
-    Recording, Refused, SHOW_FORMAT_VERSION, Show, ShowError, ShowEvent, ShowId, ShowStore, Spot,
-    Take, Unfinished,
+    Answer, BadLine, EventKind, Format, LineError, LookOf, Opening, Origin, PlanRef, Position,
+    ReadReport, Recording, Refused, SHOW_FORMAT_VERSION, Show, ShowError, ShowEvent, ShowId,
+    ShowStore, Spot, Take, Unfinished,
 };
 pub use timing::Coming;

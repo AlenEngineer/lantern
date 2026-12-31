@@ -41,7 +41,7 @@ pub use lantern_orchestrator::{
     StepId, StepSound, UNDO_DEPTH, write_whole,
 };
 pub use lantern_orchestrator::{
-    Answer, BadLine, EventKind, Format, LineError, Origin as TakenFrom, PlanRef, Position,
+    Answer, BadLine, EventKind, Format, LineError, LookOf, Origin as TakenFrom, PlanRef, Position,
     ReadReport, Refused, SHOW_FORMAT_VERSION, Show, ShowError, ShowEvent, ShowId, ShowStore, Spot,
     Take, Unfinished,
 };
@@ -56,7 +56,7 @@ pub use lantern_searcher::{
 use lantern_showman::Showman;
 pub use lantern_showman::{
     FadeOut, FadeTime, Frames, Look, LookChange, Media, MediaReport, Playback, Rgb, Scene, SceneId,
-    StageEvent, StageFeed, StageState, Timed, fit_frames, fit_stanzas, slide_labels,
+    StageEvent, StageFeed, StageState, TextLayout, Timed, slide_labels, text_slides,
 };
 
 /// Errors from the engine.
@@ -398,7 +398,9 @@ impl Engine {
     /// it kept an earlier plan's look ([`load_plan`](Self::load_plan)).
     pub fn set_default_look(&self, look: Look) {
         let mut run = lock(&self.run);
-        *lock(&self.default_look) = DefaultLook { look, held: false };
+        let mut default = lock(&self.default_look);
+        (default.look, default.held) = (look, false);
+        drop(default);
         self.follow(run.walker(), &mut lock(&self.stage), false);
     }
 
@@ -612,7 +614,9 @@ impl Engine {
         let mut run = lock(&self.run);
         let opening = Opening::of(lock(&self.stage).state());
         let id = run.start(path, plan, opening)?;
-        self.follow(run.walker(), &mut lock(&self.stage), false);
+        let mut stage = lock(&self.stage);
+        lock(&self.default_look).left = Some(stage.state().look.clone());
+        self.follow(run.walker(), &mut stage, false);
         Ok(id)
     }
 
@@ -835,8 +839,8 @@ impl Engine {
             .is_some_and(|on| !on.on_last_timed());
         match queued.filter(|_| !turns) {
             Some(queued) => {
-                self.operate_on(run, stage, Doing::Off(TakenFrom::Search), |_, stage| {
-                    stage.show_at(queued, 0);
+                self.operate_on(run, stage, Doing::Off(TakenFrom::Search), |act, stage| {
+                    self.show_off_plan(act.session, stage, queued, 0);
                     Moved::Queued
                 })
             }
@@ -951,14 +955,7 @@ impl Engine {
                 return Some(step.id);
             };
             let step = back.step?;
-            let at = back.media_at(SystemTime::now()).unwrap_or_default();
-            match &back.resource {
-                Some(resource) => {
-                    let of = act.session.plan().get(step).cloned();
-                    self.show_held(act.session, stage, of.as_ref(), resource, back.frame, at);
-                }
-                None => stage.clear(),
-            }
+            self.put_back(act.session, stage, &back);
             Some(step)
         })
     }
@@ -976,17 +973,12 @@ impl Engine {
             }
             let place = act.show.place().clone();
             let black = act.show.is_black();
-            let Some(resource) = &place.resource else {
-                stage.set_blackout(black);
-                return false;
-            };
-            let at = place.media_at(SystemTime::now()).unwrap_or_default();
-            let of = place
-                .step
-                .and_then(|step| act.session.plan().get(step).cloned());
-            self.show_held(act.session, stage, of.as_ref(), resource, place.frame, at);
+            let on = place.resource.is_some();
+            if on {
+                self.put_back(act.session, stage, &place);
+            }
             stage.set_blackout(black);
-            true
+            on
         })
     }
 
@@ -1003,16 +995,7 @@ impl Engine {
         self.operate(Doing::Undo, |act, stage| {
             let before = act.show.before_last_take()?.clone();
             let label = run::describe(&before, SystemTime::now());
-            match &before.resource {
-                Some(resource) => {
-                    let at = before.media_at(SystemTime::now()).unwrap_or_default();
-                    let of = before
-                        .step
-                        .and_then(|step| act.session.plan().get(step).cloned());
-                    self.show_held(act.session, stage, of.as_ref(), resource, before.frame, at);
-                }
-                None => stage.clear(),
-            }
+            self.put_back(act.session, stage, &before);
             Some(label)
         })
     }
@@ -1129,7 +1112,12 @@ impl Engine {
     /// Puts the preview on stage, taken from `from`. Returns `false` if
     /// the preview was empty.
     pub fn take_from(&self, from: TakenFrom) -> bool {
-        self.operate(Doing::Off(from), |_, stage| stage.take())
+        self.operate(Doing::Off(from), |act, stage| {
+            if stage.state().preview.is_some() {
+                self.dress(act.session, stage, true);
+            }
+            stage.take()
+        })
     }
 
     /// Puts a resource on stage right away, off-plan. Your place in the
@@ -1147,7 +1135,9 @@ impl Engine {
 
     /// [`show_now_at`](Self::show_now_at), taken from `from`.
     pub fn show_now_from(&self, resource: Arc<Resource>, frame: usize, from: TakenFrom) {
-        self.operate(Doing::Off(from), |_, stage| stage.show_at(resource, frame));
+        self.operate(Doing::Off(from), |act, stage| {
+            self.show_off_plan(act.session, stage, resource, frame);
+        });
     }
 
     /// Empties the stage. The plan cursor doesn't move.
@@ -1435,23 +1425,46 @@ impl Engine {
         );
     }
 
-    /// Puts `resource` back on stage held still, at `frame`, its
-    /// timeline paused `at`: laid out, and coming up, as `step` says
-    /// where it is the step's own, else alone and at once.
-    fn show_held(
+    /// Puts `resource` on stage at `frame`, off the plan: in the look of the
+    /// step the show is at, which goes first as in [`put_on`](Self::put_on).
+    fn show_off_plan(
         &self,
         session: &Session,
         stage: &mut Showman,
-        step: Option<&Step>,
-        resource: &Resource,
+        resource: Arc<Resource>,
         frame: usize,
-        at: Duration,
     ) {
         self.dress(session, stage, true);
-        let own = step.filter(|step| step.shows(resource));
-        let layout = own.map_or(Layout::One, |step| step.layout.clone());
-        let fade_in = own.and_then(|step| step.fade.fade_in);
-        stage.show_held(Arc::new(resource.clone()), frame, at, fade_in, layout);
+        stage.show_at(resource, frame);
+    }
+
+    /// Puts back on stage what was on at `spot`, held still where it was:
+    /// laid out, and coming up, as its step says where it is the step's
+    /// own, else alone and at once. An empty spot clears the stage. The look
+    /// it went on in goes first, so that a text is split into the slides it
+    /// had, and `spot`'s frame is the one that was on.
+    fn put_back(&self, session: &Session, stage: &mut Showman, spot: &Spot) {
+        let Some(resource) = &spot.resource else {
+            stage.clear();
+            return;
+        };
+        let plan = session.plan();
+        let default = lock(&self.default_look);
+        stage.set_look(match spot.look {
+            LookOf::Left => default.left.as_ref().unwrap_or(&default.look).clone(),
+            LookOf::Plan => look_at(plan, None, &default.look),
+            LookOf::Step(step) => look_at(plan, plan.position(step), &default.look),
+        });
+        drop(default);
+        let own = spot.step.and_then(|step| plan.get(step));
+        let own = own.filter(|step| step.shows(resource));
+        stage.show_held(
+            Arc::new(resource.clone()),
+            spot.frame,
+            spot.media_at(SystemTime::now()).unwrap_or_default(),
+            own.and_then(|step| step.fade.fade_in),
+            own.map_or(Layout::One, |step| step.layout.clone()),
+        );
     }
 
     /// Moves the session to its next step and performs it. What was fading
@@ -1510,6 +1523,9 @@ struct DefaultLook {
     /// Another plan was opened with something on stage: what is there
     /// keeps its look until something else goes on.
     held: bool,
+    /// The look on stage as the show started: that of what was left on.
+    /// The log doesn't have it, so after a restart the usual one stands in.
+    left: Option<Look>,
 }
 
 /// The look of `plan` at the row `at`, or before it starts, its own:

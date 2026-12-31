@@ -89,6 +89,7 @@
         {look}
         {unit}
         {fadeMs}
+        split={layout.type === 'beside' ? 960 : 1920}
       />
     {:else if how === 'clock' || how === 'timer' || how === 'countdown'}
       <ClockStage kind={how} {scene} {look} {unit} heading={scene.clockHeading?.trim() || null} />

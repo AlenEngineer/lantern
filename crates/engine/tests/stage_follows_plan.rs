@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lantern_engine::{
     Action, Engine, Kind, Layout, Location, Look, LookChange, Moved, Picture, Plan, Resource,
-    ResourceId, Rgb, SourceId, StageEvent, StepId,
+    ResourceId, Rgb, ShowStore, SourceId, StageEvent, StepId,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -45,10 +45,110 @@ fn on_stage(engine: &Engine) -> Option<String> {
     engine.stage().program.map(|s| s.resource.title.clone())
 }
 
-/// The step left by a detour. No test here starts a show, so only what the stage shows counts.
+/// The step left by a detour. No test that uses this starts a show, so only what the stage shows counts.
 fn off_plan(engine: &Engine) -> Option<StepId> {
     let step = engine.current_step().filter(|_| engine.on_detour())?;
     Some(step.id)
+}
+
+#[test]
+fn a_text_too_long_for_one_slide_is_turned_through_before_the_plan_goes_on() {
+    let reading = "Porque de tal manera amó Dios al mundo, que ha dado á su Hijo unigénito, \
+                   para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.";
+    let verses: Vec<_> = (1..=20).map(|n| format!("{n} {reading}")).collect();
+    let long = verses.join(" ");
+    let mut plan = Plan::new("Sunday");
+    let step = plan.show(text("Reading", &long));
+    // More slides than the plan's own look gives it.
+    plan.get_mut(step).unwrap().look = Some(LookChange {
+        min_size: Some(60),
+        ..LookChange::default()
+    });
+    // Leaves the text on, in a look of its own, as older plans do.
+    let note = plan.push("Prayer", Action::Note);
+    plan.get_mut(note).unwrap().look = Some(LookChange {
+        min_size: Some(50),
+        ..LookChange::default()
+    });
+    plan.show(sound("Song"));
+    let engine = Engine::new();
+    engine.load_plan(plan);
+    engine.start_show(None).unwrap();
+    let words = |engine: &Engine| {
+        let stage = engine.stage();
+        stage.picture().unwrap().text().map(str::to_string)
+    };
+    let seen = || words(&engine);
+    // Lantern closed or crashed here, opened again, and Pick up.
+    let reopened = || {
+        let (dir, show) = (tempfile::tempdir().unwrap(), engine.show());
+        let log = dir.path().join(format!("{}.jsonl", show.id()));
+        std::fs::write(log, show.to_jsonl().unwrap()).unwrap();
+        let engine = Engine::new();
+        engine.keep_shows(ShowStore::new(dir.path()));
+        assert!(engine.resume_show(show.id()).unwrap().is_clean());
+        engine.pick_up();
+        engine
+    };
+    // As the step's own, then shown off the plan while at that step.
+    for off_plan in [false, true] {
+        engine.go_to(step).unwrap();
+        if off_plan {
+            engine.show_now(Arc::new(text("Pasted", &long)));
+        }
+        let mut slides = Vec::new();
+        loop {
+            slides.extend(seen());
+            if !matches!(engine.next(), Moved::Frame(_)) {
+                break;
+            }
+        }
+        assert!(slides.len() > 1, "{slides:?}");
+        assert_eq!(slides.join(" "), long, "every word is seen, in order");
+        let last = slides.pop();
+        assert_eq!(seen(), last, "under the note, off plan: {off_plan}");
+        assert_eq!(words(&reopened()), last, "reopened, off plan: {off_plan}");
+        engine.next();
+        assert_eq!(on_stage(&engine).as_deref(), Some("Song"));
+        assert_eq!(seen(), last, "under the song, off plan: {off_plan}");
+        for time in ["once", "twice"] {
+            engine.undo_take();
+            assert_eq!(seen(), last, "undone {time}, off plan: {off_plan}");
+            assert_eq!(words(&reopened()), last, "undone {time}, reopened");
+            engine.show_now(Arc::new(image("Notice")));
+        }
+    }
+    // Left on by a show with no plan, then shown before the first step of one with its own look.
+    let paste = || {
+        engine.show_now(Arc::new(text("Pasted", &long)));
+        while engine.next_frame() {}
+        seen()
+    };
+    let look = |min_size| {
+        let usual = Look::default();
+        Some(Look { min_size, ..usual })
+    };
+    let mut evening = Plan::new("Evening");
+    evening.look = look(60);
+    evening.show(sound("Organ"));
+    engine.start_show_without_plan().unwrap();
+    let last = paste();
+    engine.load_plan(evening.clone());
+    engine.start_show(None).unwrap();
+    assert_eq!(words(&reopened()), last, "left on, reopened");
+    let last = paste();
+    assert_eq!(words(&reopened()), last, "before the first step, reopened");
+    // Left on by a plan with no steps yet, in a look of its own.
+    let mut new = Plan::new("New");
+    new.look = look(50);
+    engine.load_plan(new);
+    engine.start_show(None).unwrap();
+    let last = paste();
+    engine.load_plan(evening);
+    engine.start_show(None).unwrap();
+    engine.next();
+    engine.undo_take();
+    assert_eq!(seen(), last, "left on by a plan with no steps, undone");
 }
 
 #[test]
@@ -442,6 +542,7 @@ fn a_look_kept_for_what_is_on_goes_with_it_or_when_the_default_is_set() {
         let mut plan = Plan::new("Evening");
         plan.look = Some(Look {
             background: rgb("#008000"),
+            min_size: 60,
             ..Look::default()
         });
         plan
@@ -460,6 +561,13 @@ fn a_look_kept_for_what_is_on_goes_with_it_or_when_the_default_is_set() {
     engine.clear();
     assert_eq!(engine.stage().look.background, rgb("#008000"), "it went");
 
+    let slides = |engine: Engine| {
+        engine.show_now(Arc::new(text("Notice", &"Tu palabra. ".repeat(200))));
+        engine.stage().program.unwrap().slides
+    };
+    let fresh = Engine::new();
+    fresh.load_plan(evening());
+    assert_eq!(slides(held()), slides(fresh), "split for the look it is in");
     let engine = held();
     engine.show_now(Arc::new(image("Notice")));
     assert_eq!(
