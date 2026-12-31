@@ -42,10 +42,10 @@ Ties are broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes
 20. #485: Reading a show log is all or nothing, and errors lose their type and context at each boundary (4)
 21. #504: A fix brief names the case a review saw, not the rule that must hold, so a fix breaks the next path (4)
 22. #574: Each script reads a shared format its own way (4)
-23. #576: Repo docs and issues point at things that exist only on the owner's machine (4)
-24. #679: Nothing draws the stage's page before the projector does, so words that break or don't fit go unnoticed (3)
-25. #493: No test or script enters through the operator's keyboard and widgets (2)
-26. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (2)
+23. #571: What the workflow needs to know is recorded nowhere, so each reader guesses from a proxy (4)
+24. #576: Repo docs and issues point at things that exist only on the owner's machine (4)
+25. #679: Nothing draws the stage's page before the projector does, so words that break or don't fit go unnoticed (3)
+26. #493: No test or script enters through the operator's keyboard and widgets (2)
 27. #572: When a loop, a join or a drawn order ends is decided separately on each path that edits a plan (1)
 
 Roots with no scored finding (`cause:process`, or only unscored findings left), after the scored roots:
