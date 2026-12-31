@@ -356,7 +356,9 @@ size range. Text is set as large as fits between the two sizes, so a short
 line is big and a long passage shrinks to fill the screen. Text that doesn't
 fit even at the smallest size is split into more slides, at its lines, then
 sentences, then words, about even in length; PgDn and the arrows step through
-them like verses. The dashboard's monitors are true miniatures of the stage.
+them like verses. A full slide is set a little under the smallest size, never
+cut, on a projector narrower than 16:9 or in a very wide font. The
+dashboard's monitors are true miniatures of the stage.
 
 ```toml
 [stage]

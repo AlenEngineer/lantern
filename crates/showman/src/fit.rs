@@ -3,9 +3,12 @@
 //! slide, come from [`text_slides`].
 //!
 //! The stage is a web page, so nothing here can measure with its fonts.
-//! Widths are estimated from a table instead, on the wide side: text said to
-//! fit does, and a slide may be cut a line or so early. The boxes are those
-//! `ui/src/stage/TextStage.svelte` sets text in; the two change together.
+//! Widths are estimated from a table instead: over the real ones for ordinary
+//! lines, so a slide may be split a line or so early, but no table holds for
+//! every font and text. The page has the last word: a slide that still
+//! doesn't fit at the smallest size it sets smaller, and never cuts. The boxes
+//! are those `ui/src/stage/TextStage.svelte` sets text in; the two change
+//! together.
 
 use lantern_resource::Resource;
 
@@ -14,7 +17,7 @@ use crate::look::Look;
 use crate::scene::fit_stanzas;
 
 /// The width, in lines, of the 1080-line stage sizes are given for. A stage
-/// of another shape sets text smaller, so what fits here fits there.
+/// of another shape sets a full slide smaller.
 const STAGE_WIDTH: f32 = 1920.0;
 /// A line's height in ems: the stage's 1.18, and a little to spare.
 const LINE: f32 = 1.2;

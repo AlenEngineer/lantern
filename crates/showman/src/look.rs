@@ -25,7 +25,8 @@ pub struct Look {
     pub font: Option<String>,
     /// Text is set as large as fits, up to this.
     pub max_size: u16,
-    /// ...and never smaller than this, even when it then overflows.
+    /// ...and down to this: what doesn't fit is split into more slides
+    /// ([`text_slides`](crate::text_slides)).
     pub min_size: u16,
     /// How far the image is dimmed toward the background colour where text
     /// is set over it, in percent, so the text reads. 0 leaves it as it is.

@@ -136,6 +136,9 @@ Gone with the old app:
 
 - Text too long for one slide is split into more slides again instead of being
   cut off on the projector.
+- A text's longest line no longer wraps with room to spare beside it, which cut
+  the first and last lines off hymns and lists. A long "Lower third" text is set
+  smaller instead of losing its first lines.
 - After a crash, Lantern no longer offers a show nothing was done in instead of
   the real one cut short before it: with no other to offer, it opens the plan
   that show was started with. A notice in the dashboard names the show files it
