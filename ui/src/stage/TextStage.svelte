@@ -1,10 +1,10 @@
 <!--
   A frame of text set as large as fits inside the safe margin, between the
-  look's smallest and largest size, and a Bible passage's quiet reference in
-  the lower right. A new frame crossfades over the last one. Laid out
-  centred, as a title over its subtitle, on a lower-third card, or set left
-  beside an accent bar: in all but the first, a frame's first line is its
-  title and the rest sits under it, smaller.
+  look's smallest and largest size (a split slide, smaller if it must), and a
+  Bible passage's quiet reference in the lower right. A new frame crossfades
+  over the last one. Laid out centred, as a title over its subtitle, on a
+  lower-third card, or set left beside an accent bar: in all but the first, a
+  frame's first line is its title and the rest sits under it, smaller.
 -->
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';

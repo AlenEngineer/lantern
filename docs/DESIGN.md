@@ -138,10 +138,13 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
   look's smallest and largest size times the show's text scale, and
   never wraps inside a word. Text that doesn't fit at the smallest size is
   more slides, split by an estimate for a 16:9 stage at a text scale of
-  100%. Where a slide still doesn't fit (a very wide font, a larger scale, a
-  narrower projector) it is set below the smallest size, never cut. It has a soft dark halo so it reads over any
-  picture. A Bible passage shows its reference small in the lower right
-  ("Juan 3:16 · RVG") unless the look turns it off.
+  100%. The smallest size is what slides are split for, not a limit: where a
+  slide still doesn't fit (a narrower projector, a very wide font, a long
+  word with no place to break) it is set below that size, never cut. A text
+  scale above 100% enlarges text with room to grow, and leaves a full slide
+  about as it is. Text has a soft dark halo so it reads over any picture. A
+  Bible passage shows its reference small in the lower right ("Juan 3:16 ·
+  RVG") unless the look turns it off.
 - **Clocks, timers and countdowns** are large tabular figures.
 - **A text slide's layouts:** centered; title and subtitle; lower third, its
   words on a band at the foot; or split, the words on one half and the

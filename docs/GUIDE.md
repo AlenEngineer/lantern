@@ -356,9 +356,11 @@ size range. Text is set as large as fits between the two sizes, so a short
 line is big and a long passage shrinks to fill the screen. Text that doesn't
 fit even at the smallest size is split into more slides, at its lines, then
 sentences, then words, about even in length; PgDn and the arrows step through
-them like verses. A full slide is set a little under the smallest size, never
-cut, on a projector narrower than 16:9 or in a very wide font. The
-dashboard's monitors are true miniatures of the stage.
+them like verses. A slide of a long text is never cut. Where one still
+doesn't fit, it is set under the smallest size: on a projector narrower than
+16:9, in a very wide font, or with a long word that has no place to break,
+such as a web address. The dashboard's monitors are true miniatures of the
+stage.
 
 ```toml
 [stage]
@@ -374,6 +376,9 @@ band = "#16306b" # a lower third's band; empty follows the theme
 
 Where text is set over the image, the image is dimmed toward the background
 colour so the words read; an empty stage shows it as it is.
+
+The status menu's text size, set above 100%, enlarges text that has room to
+grow. A slide that is already full stays about as it is.
 
 **Time.** While a show runs, the top of the dashboard says how the running
 section keeps to its budget: "on track", or how far behind. It warns, it
