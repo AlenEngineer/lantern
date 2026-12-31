@@ -41,7 +41,7 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   a reviewer needs them to grep, and speak in user and operator outcomes. A user-visible change
   updates the README in this PR. Link the PR in the issue the work is for. If the host has PR
   tools (`pull_request_create`, `watch_pull_request`), use them instead of `gh`.
-- Before the reviews, wait for CI's Linux jobs and the `lantern-linux` build; before the merge,
+- Before the reviews, wait for the CI jobs `CONTRIBUTING.md`'s Rounds names; before the merge,
   for every required check. Use the host's PR watch, or wait for
   `gh run list --branch <branch>` to show the pushed SHA and run `gh run watch <id> --exit-status`.
   A failure: read its log, fix, push, wait again.
@@ -63,6 +63,8 @@ them. Pass every reviewer:
   ([the ledger](#the-ledger)). Its report starts with the fixed heading
   ([below](#the-report-heading)), gives each finding its ID, and ends
   with an **Unproven** list: what it couldn't prove, and why.
+- One question to answer in each finding before choosing its reach: does this need a fault first?
+  `scripts/labels.sh`, above its `reach:` lines, says which reach that is.
 
 - **Behaviour** (`general-purpose`). Its brief: the PR number and its claim (the PR's
   Problem and Change); how to get the PR's build and the base's, as `CONTRIBUTING.md` says
@@ -83,13 +85,16 @@ them. Pass every reviewer:
   against a decision, and sort its findings as `CONTRIBUTING.md` says, each with the command
   that shows it and its scenario (the repo's `sev:` and `reach:` labels, where it has them).
   Paste the review rules from the repo's `CONTRIBUTING.md` into the brief, since the reviewer
-  can't read this file, and say which round this is.
+  can't read this file, and say which round this is. For a UI change, it looks at the changed
+  screen before and after, and attaches both screenshots, or gives their paths.
 - **Design** (`design-reviewer`). The brief is the PR number; the agent file has the rest.
 - **Tests** (**only when the diff adds or changes test files**; `general-purpose`, or a
   `test-reviewer` agent if you have one: the repo doesn't carry it). Same parallel batch; its
   brief is the PR number, the open roots list and these questions: does each test assert
   something a user or caller would notice, can it fail, does another test already prove it,
-  would a row in an existing table do instead, and what is the net change in test lines?
+  would a row in an existing table do instead, what is the net change in test lines, and what is
+  the ratio of the PR's added test lines to its added production lines? Over 0.40, the PR says
+  what it pruned, or why nothing could go.
 
 - **Resilience, contract, and any lens in `.claude/lenses/`** (only when the diff matches, as
   `CONTRIBUTING.md`'s step 6 says; `general-purpose`). Same parallel batch; its brief is the PR
