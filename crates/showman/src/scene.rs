@@ -273,19 +273,12 @@ impl Scene {
     /// The scene as it goes on a stage that looks as `look` does: inline
     /// text split into its slides; anything else as it is.
     pub fn split_for(self, look: &Look) -> Self {
-        let frame = self.frame();
-        match text_slides(&self.resource, &self.layout, look) {
-            Some(slides) => self.with_slides(slides, frame),
-            None => self,
-        }
-    }
-
-    /// The scene of a text split into `slides`, on the one numbered `frame`.
-    pub(crate) fn with_slides(self, slides: Vec<Vec<String>>, frame: usize) -> Self {
+        let Some(slides) = text_slides(&self.resource, &self.layout, look) else {
+            return self;
+        };
         let count = NonZeroUsize::new(slides.iter().map(Vec::len).sum());
-        let frames = Frames::new(count.or(Some(NonZeroUsize::MIN))).at(frame);
         Self {
-            media: Media::Frames(frames),
+            media: Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))).at(self.frame())),
             slides,
             ..self
         }

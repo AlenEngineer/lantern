@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use run::{Doing, Logged, Run, Seen, Slides};
+use run::{Doing, Logged, Run, Seen};
 
 use lantern_orchestrator::Opening;
 pub use lantern_orchestrator::timing::{
@@ -41,7 +41,7 @@ pub use lantern_orchestrator::{
     StepId, StepSound, UNDO_DEPTH, write_whole,
 };
 pub use lantern_orchestrator::{
-    Answer, BadLine, EventKind, Format, LineError, Origin as TakenFrom, PlanRef, Position,
+    Answer, BadLine, EventKind, Format, LineError, LookOf, Origin as TakenFrom, PlanRef, Position,
     ReadReport, Refused, SHOW_FORMAT_VERSION, Show, ShowError, ShowEvent, ShowId, ShowStore, Spot,
     Take, Unfinished,
 };
@@ -398,7 +398,9 @@ impl Engine {
     /// it kept an earlier plan's look ([`load_plan`](Self::load_plan)).
     pub fn set_default_look(&self, look: Look) {
         let mut run = lock(&self.run);
-        *lock(&self.default_look) = DefaultLook { look, held: false };
+        let mut default = lock(&self.default_look);
+        (default.look, default.held) = (look, false);
+        drop(default);
         self.follow(run.walker(), &mut lock(&self.stage), false);
     }
 
@@ -613,7 +615,7 @@ impl Engine {
         let opening = Opening::of(lock(&self.stage).state());
         let id = run.start(path, plan, opening)?;
         let mut stage = lock(&self.stage);
-        run.keep_slides(&stage);
+        lock(&self.default_look).left = Some(stage.state().look.clone());
         self.follow(run.walker(), &mut stage, false);
         Ok(id)
     }
@@ -838,8 +840,7 @@ impl Engine {
         match queued.filter(|_| !turns) {
             Some(queued) => {
                 self.operate_on(run, stage, Doing::Off(TakenFrom::Search), |act, stage| {
-                    self.dress(act.session, stage, act.session.current_index(), true);
-                    stage.show_at(queued, 0);
+                    self.show_off_plan(act.session, stage, queued, 0);
                     Moved::Queued
                 })
             }
@@ -954,7 +955,7 @@ impl Engine {
                 return Some(step.id);
             };
             let step = back.step?;
-            self.put_back(act, stage, &back);
+            self.put_back(act.session, stage, &back);
             Some(step)
         })
     }
@@ -974,7 +975,7 @@ impl Engine {
             let black = act.show.is_black();
             let on = place.resource.is_some();
             if on {
-                self.put_back(act, stage, &place);
+                self.put_back(act.session, stage, &place);
             }
             stage.set_blackout(black);
             on
@@ -994,7 +995,7 @@ impl Engine {
         self.operate(Doing::Undo, |act, stage| {
             let before = act.show.before_last_take()?.clone();
             let label = run::describe(&before, SystemTime::now());
-            self.put_back(act, stage, &before);
+            self.put_back(act.session, stage, &before);
             Some(label)
         })
     }
@@ -1113,7 +1114,7 @@ impl Engine {
     pub fn take_from(&self, from: TakenFrom) -> bool {
         self.operate(Doing::Off(from), |act, stage| {
             if stage.state().preview.is_some() {
-                self.dress(act.session, stage, act.session.current_index(), true);
+                self.dress(act.session, stage, true);
             }
             stage.take()
         })
@@ -1135,8 +1136,7 @@ impl Engine {
     /// [`show_now_at`](Self::show_now_at), taken from `from`.
     pub fn show_now_from(&self, resource: Arc<Resource>, frame: usize, from: TakenFrom) {
         self.operate(Doing::Off(from), |act, stage| {
-            self.dress(act.session, stage, act.session.current_index(), true);
-            stage.show_at(resource, frame);
+            self.show_off_plan(act.session, stage, resource, frame);
         });
     }
 
@@ -1328,19 +1328,17 @@ impl Engine {
         let before = Seen::of(stage);
         let was_at = run.at();
         let program = stage.program().map(|scene| scene.id);
-        let (session, show, slides) = run.walker_and_show();
+        let (session, show) = run.walker_and_show();
         let result = f(
             &mut Act {
                 session,
                 show,
-                slides,
                 held,
             },
             stage,
         );
         let fresh = stage.program().map(|scene| scene.id) != program;
         run.derive(doing, &before, was_at, stage);
-        run.keep_slides(stage);
         let walker = run.walker();
         self.follow(walker, stage, fresh);
         let mut accompanying = lock(&self.accompanying);
@@ -1369,21 +1367,25 @@ impl Engine {
     /// Has what is on stage follow the plan after a change to either:
     /// its look, and how it is laid out. `fresh`: something else is on.
     fn follow(&self, session: &Session, stage: &mut Showman, fresh: bool) {
-        self.dress(session, stage, session.current_index(), fresh);
+        self.dress(session, stage, fresh);
         lay_out(session, stage);
     }
 
-    /// Gives the stage the look of the step in row `at` ([`Plan::look_at`]),
-    /// or before the plan starts the plan's own. A look held for what was
-    /// on when another plan was opened stays, until `fresh` says something
-    /// else is on or about to be.
-    fn dress(&self, session: &Session, stage: &mut Showman, at: Option<usize>, fresh: bool) {
+    /// Keeps the stage's look with the plan: that of the step the session
+    /// is at ([`Plan::look_at`]), or before it starts the plan's own. A
+    /// look held for what was on when another plan was opened stays,
+    /// until `fresh` says something else is on or about to be.
+    fn dress(&self, session: &Session, stage: &mut Showman, fresh: bool) {
         let mut default = lock(&self.default_look);
         default.held &= !fresh;
         if default.held {
             return;
         }
-        stage.set_look(look_at(session.plan(), at, &default.look));
+        stage.set_look(look_at(
+            session.plan(),
+            session.current_index(),
+            &default.look,
+        ));
     }
 
     /// Makes a step take effect on stage.
@@ -1414,7 +1416,7 @@ impl Engine {
         resource: &Resource,
         frame: usize,
     ) {
-        self.dress(session, stage, session.current_index(), true);
+        self.dress(session, stage, true);
         stage.show_with_layout(
             Arc::new(resource.clone()),
             frame,
@@ -1423,21 +1425,37 @@ impl Engine {
         );
     }
 
+    /// Puts `resource` on stage at `frame`, off the plan: in the look of the
+    /// step the show is at, which goes first as in [`put_on`](Self::put_on).
+    fn show_off_plan(
+        &self,
+        session: &Session,
+        stage: &mut Showman,
+        resource: Arc<Resource>,
+        frame: usize,
+    ) {
+        self.dress(session, stage, true);
+        stage.show_at(resource, frame);
+    }
+
     /// Puts back on stage what was on at `spot`, held still where it was:
     /// laid out, and coming up, as its step says where it is the step's
-    /// own, else alone and at once. An empty spot clears the stage. A text
-    /// comes back with the slides it had. After a crash nothing has them:
-    /// it is split again, in the look of its step, or of the step the show
-    /// is at where it has none.
-    fn put_back(&self, act: &Act<'_>, stage: &mut Showman, spot: &Spot) {
+    /// own, else alone and at once. An empty spot clears the stage. The look
+    /// it went on in goes first, so that a text is split into the slides it
+    /// had, and `spot`'s frame is the one that was on.
+    fn put_back(&self, session: &Session, stage: &mut Showman, spot: &Spot) {
         let Some(resource) = &spot.resource else {
             stage.clear();
             return;
         };
-        let plan = act.session.plan();
-        let row = spot.step.and_then(|step| plan.position(step));
-        let row = row.or(act.session.current_index());
-        self.dress(act.session, stage, row, true);
+        let plan = session.plan();
+        let default = lock(&self.default_look);
+        stage.set_look(match spot.look {
+            LookOf::Left => default.left.as_ref().unwrap_or(&default.look).clone(),
+            LookOf::Plan => look_at(plan, None, &default.look),
+            LookOf::Step(step) => look_at(plan, plan.position(step), &default.look),
+        });
+        drop(default);
         let own = spot.step.and_then(|step| plan.get(step));
         let own = own.filter(|step| step.shows(resource));
         stage.show_held(
@@ -1446,7 +1464,6 @@ impl Engine {
             spot.media_at(SystemTime::now()).unwrap_or_default(),
             own.and_then(|step| step.fade.fade_in),
             own.map_or(Layout::One, |step| step.layout.clone()),
-            act.slides.get(&spot.take).cloned(),
         );
     }
 
@@ -1470,7 +1487,6 @@ impl Engine {
 struct Act<'a> {
     session: &'a mut Session,
     show: &'a Show,
-    slides: &'a Slides,
     /// The service was taken up again and waited to be picked up.
     held: bool,
 }
@@ -1507,6 +1523,9 @@ struct DefaultLook {
     /// Another plan was opened with something on stage: what is there
     /// keeps its look until something else goes on.
     held: bool,
+    /// The look on stage as the show started: that of what was left on.
+    /// The log doesn't have it, so after a restart the usual one stands in.
+    left: Option<Look>,
 }
 
 /// The look of `plan` at the row `at`, or before it starts, its own:

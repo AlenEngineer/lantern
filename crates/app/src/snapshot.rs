@@ -730,10 +730,8 @@ mod tests {
         assert!(drawn.len() > 1, "{}", drawn.len());
         let of = format!("1 / {}", drawn.len());
         assert_eq!(slides().as_ref(), Some(&of));
-        let next = upcoming(&long, None, false, &Look::default(), None, &|_| {
-            Some(Vec::new())
-        })
-        .unwrap();
+        let look = Look::default();
+        let next = upcoming(&long, None, false, &look, None, &|_| Some(vec![])).unwrap();
         assert_eq!(next.page, Some(of), "coming up");
     }
 
@@ -763,15 +761,10 @@ mod tests {
             assert_eq!(pages_report(&scene, &pages), report, "{:?}", scene.resource);
         }
         let look = Look::default();
-        let next = upcoming(&file.page(8), None, false, &look, None, &|_| {
-            Some(Vec::new())
-        })
-        .unwrap();
+        let next = upcoming(&file.page(8), None, false, &look, None, &|_| Some(vec![])).unwrap();
         assert_eq!(next.media, MediaState::Failed { reason: gone() }, "next");
-        let next = upcoming(&file, None, false, &look, None, &|_| {
-            Some(vec![PathBuf::new(); 3])
-        })
-        .unwrap();
+        let three = vec![PathBuf::new(); 3];
+        let next = upcoming(&file, None, false, &look, None, &|_| Some(three.clone())).unwrap();
         assert_eq!(next.page.as_deref(), Some("1 / 3"), "counted once rendered");
     }
 

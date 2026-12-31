@@ -383,6 +383,18 @@ pub struct ShowEvent {
     pub kind: EventKind,
 }
 
+/// Whose look something went on stage in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LookOf {
+    /// That of the show before: what was on as this one started.
+    #[default]
+    Left,
+    /// The plan's own: something taken before its first step.
+    Plan,
+    /// The step's that the show was at when it was taken.
+    Step(StepId),
+}
+
 /// Where a show is: the step it is at, and what is on stage there. Also
 /// what [`Show::return_point`] keeps.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -397,9 +409,9 @@ pub struct Spot {
     pub from: Option<Origin>,
     /// The frame of what is on stage, from 0.
     pub frame: usize,
-    /// Which take put it on: its line among the show's events, from 1, or 0
-    /// for what was on as the show started.
-    pub take: usize,
+    /// Whose look it went on in: for a text, the look its slides, and so
+    /// `frame`, are counted in.
+    pub look: LookOf,
     /// The timeline of what is on stage, if it has one: audio and video,
     /// or what the stage found one in ([`EventKind::Timeline`]). Audio
     /// and video go on playing, and it changes by showman's own rules
@@ -805,12 +817,18 @@ impl Show {
                 if step.is_none() && here.on_plan() {
                     self.back = Some(here.held(at));
                 }
+                let back = self.back.as_ref().and_then(|back| back.step);
+                let look = match from {
+                    // Undone: the look it was on in before.
+                    Origin::History => self.before_take.as_ref().map(|on| on.look),
+                    _ => step.or(back).map(LookOf::Step),
+                };
                 let mut next = Spot {
                     step: *step,
                     resource: Some(resource.clone()),
                     from: Some(*from),
                     frame: *frame,
-                    take: self.events.len() + 1,
+                    look: look.unwrap_or(LookOf::Plan),
                     timeline: None,
                     playing_since: None,
                 };

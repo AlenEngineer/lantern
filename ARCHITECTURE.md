@@ -363,10 +363,13 @@ Showman is the model of the audience window. It doesn't draw anything.
 - **A place in a text**: a text is split as it goes on stage, for the look it
   goes on in, and its scene keeps those slides (`Scene::slides`) while it is
   there: a look that changes under it restyles the words and never moves them.
-  A slide's number is a place only among those slides, so Undo and back to the
-  plan put a text back with the slides it had, which the engine keeps in
-  memory for each take. The log has only the number: after a crash the text is
-  split again, in the look of its step, or of the step the show is at.
+  A slide's number is a place only among those slides, and the show's log has
+  only the number. So what puts a text back (Undo, back to the plan, Pick up)
+  splits it again in the look it went on in, which gives the same slides. The
+  show folds whose look that was from its log (`Spot::look`): the step it was
+  at when the text was taken, or what an Undo passes on. For what another show
+  left on, the engine remembers the look, and after a restart takes the usual
+  one.
 - **Fades**: a scene can carry a `fade_in`, and `fading_out` says that
   what is on is fading out. Both are lengths, not clocks: the renderer
   starts a fade in when it has the scene ready, and a fade out when it

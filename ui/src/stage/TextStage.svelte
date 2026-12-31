@@ -20,8 +20,9 @@
     unit: number;
     fadeMs: number;
     layout?: TextLayout;
-    /** The text is a slide `crates/showman/src/fit.rs` split to fit at about the look's smallest size, on a stage
-     * this many points wide: where that estimate falls short, or the stage is another shape, it is set smaller. */
+    /** The text is a slide `crates/showman/src/fit.rs` split to fit at about the smallest size of the look it
+     * went on in, on a stage this many points wide: where that estimate falls short, or the stage is another shape, or
+     * the look has changed since, it is set smaller. */
     split?: number;
   }
   let { text, reference = null, look, unit, fadeMs, layout = 'centered', split }: Props = $props();
