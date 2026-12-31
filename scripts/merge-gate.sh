@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Checks a PR just before `gh pr merge` against part of CONTRIBUTING.md's merge step, which says
-# which PRs this is for. It reads the PR from GitHub and changes nothing. What it checks is written
-# only here. Each line it prints is one thing in the way, starting with its kind:
+# which PRs this is for. It changes nothing on GitHub, and in the clone only adds the PR's commits,
+# with no ref and no `FETCH_HEAD`. What it checks is written only here. Each line it prints is one
+# thing in the way, starting with its kind:
 #
 #   - heading:  a report that starts with its `R<n>-<CODE>`, but not in the form the `ship` skill
 #               gives
 #   - report:   a round without the report of a lens. CONTRIBUTING's step 6 says which lens runs
 #               when, and this checks the part of it that shows: behaviour (B) and design (D) in
 #               every round, any other lens in every round from its first. The last round also
-#               needs tests (T) when a file step 6 names for it changed, or GitHub's list of files
-#               is cut short, contract (C) when the PR closes an issue, and each of Tests,
-#               Resilience and Contract that has a line in the description's Reviews.
+#               needs tests (T) when a file step 6 names for it changed, a test is deleted (as "test"
+#               below finds it), or GitHub's list of files is cut short, contract (C) when the PR
+#               closes an issue, and each of Tests, Resilience and Contract that has a line in the
+#               description's Reviews.
 #               Rounds the Rounds line calls void ("3 (R2 void)") are left out
 #   - commit:   reports of one round on different commits, or on one that isn't the PR's; or a
 #               commit after the last round that the Not reviewed line doesn't list with its reason
@@ -26,13 +28,16 @@
 #               endings Order asks for then
 #   - test:     a test whose name the PR takes out and adds nowhere, with no item in Verification in
 #               the form CONTRIBUTING's step 5 gives; or an item whose first test after "held by" is
-#               named in no file of the PR's head. It sees Rust's `#[test]` functions, and the tests
-#               in `*.test.*` files whose title is written out in the call
+#               neither named in a file of the PR's head nor a path there. It sees a Rust function
+#               under an attribute named `test`, and in `*.test.*` files a call of `test` or `it`
+#               with its title in quotes. The call starts its line, and so does the attribute, but
+#               for other attributes
 #
 # Everything else the merge step asks for stays with whoever merges. So does what these checks
 # can't see:
 #
-#   - a lens that should have run, when nothing above shows it: tests inside a source file, say
+#   - a lens that should have run, when nothing above shows it: a test added or changed inside a
+#     source file, say
 #   - a report that doesn't start with its `R<n>-<CODE>`, or its findings
 #   - a must-fix not in the `ship` skill's form, under a heading that doesn't say so; and any finding
 #     not in that form (with no ID, say), under `pass` or beside one that is
@@ -41,14 +46,21 @@
 #   - whether a row, a link, an estimate, an ending or a commit's reason is true
 #   - a deleted test of another kind: a case in `scripts/test-release.sh`, a script in `scripts/e2e/`,
 #     a doc example, a test a macro writes, or a row of a table one test goes through
+#   - a deleted test in a shape "test" above doesn't give: under `#[rstest]` or `#[cfg_attr(.., test)]`;
+#     after other code on its line; `test` imported by another name; a `test.each` table in backticks;
+#     a comment before the title, or a title in a variable
 #   - a test that keeps its name and checks less, or is skipped
 #   - whether the test an item names holds the behaviour, or who it says decided did
 #   - growth to twice the estimate or a little under
 #
 #   scripts/merge-gate.sh <PR>
 #
-# Exit status: 0 = nothing in the way, 1 = blocked, 2 = error. Needs gh, python3, and git in a clone
-# whose `origin` is the PR's repo: it fetches the PR's commits, and moves no branch.
+# Exit status: 0 = nothing in the way, 1 = blocked, 2 = error. Needs gh, python3, a full clone whose
+# `origin` is the PR's repo, and git 2.29 or later, for `git fetch --no-write-fetch-head`.
+if ! [[ $(git version) =~ ([0-9]+)\.([0-9]+) ]] || ((BASH_REMATCH[1] * 100 + BASH_REMATCH[2] < 229)); then
+    echo "$0 needs git 2.29 or later; this is: $(git version)" >&2
+    exit 2
+fi
 set -euo pipefail
 
 if [[ $# -ne 1 || ! $1 =~ ^[0-9]+$ ]]; then
@@ -66,6 +78,7 @@ pr_json=$(gh pr view "$1" --json "$fields") || {
 status=0
 python3 - "$1" 3<<<"$pr_json" <<'PY' || status=$?
 import json
+import os
 import re
 import subprocess
 import sys
@@ -90,11 +103,17 @@ def section(name):
 
 
 def git(*args):
-    """What git prints. It exits 1 when it finds nothing, and higher when it fails."""
-    done = subprocess.run(["git", *args], stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
-    if done.returncode > 1:
-        print(f"merge-gate: git {args[0]} failed", file=sys.stderr)
-        sys.exit(2)
+    """What git prints. Whatever keeps it from doing all it was asked ends the gate."""
+    try:
+        done = subprocess.run(["git", "-c", "maintenance.auto=false", *args], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=120, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except subprocess.TimeoutExpired:
+        sys.exit(f"merge-gate: git {args[0]} took over two minutes")
+    # grep exits 1 when nothing matches, and also after a file it couldn't read, which it names.
+    nothing = args[0] == "grep" and done.returncode == 1
+    if done.returncode and not nothing or args[0] == "grep" and done.stderr:
+        hint = ": is this a full clone?" if args[0] == "merge-base" else ""
+        sys.exit(f"{done.stderr}merge-gate: git {args[0]} failed{hint}")
     return done.stdout
 
 
@@ -115,6 +134,22 @@ head = pr["headRefOid"]
 if head not in commits:
     print(f"merge-gate: GitHub's list of {len(commits)} commits leaves out the head", file=sys.stderr)
     sys.exit(2)
+
+# The deleted tests' names, from the whole files on each side, not from the diff: GitHub gives
+# none for a PR of more than 300 files, the kind that deletes the most.
+rust = re.compile(r"^[ \t]*(?:#\[.*\] *)?#\[(?:\w+::)*test(?:\(.*\))?[(\]](?:.*\n)*?"
+                  r"[ \t]*(?:#\[.*\] *)?(?:\w+(?:\(.*?\))? +)*fn (\w+)", re.M)
+bun = re.compile(r"^[ \t]*(?:test|it)(?:\.\w+)*(?:\.\w+(?:<.*?>)?\(.*?\))?\(\s*(['\"`])((?:\\.|(?!\1).)*)\1", re.M | re.S)
+
+
+def tests(commit):
+    def text(files):
+        return git("grep", "-hI", "--no-color", "--no-line-number", "--no-column", "", commit, "--", f":/{files}")
+    return Counter(rust.findall(text("*.rs")) + [title for _, title in bun.findall(text("*.test.*"))])
+
+
+git("fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", pr["baseRefOid"], head)
+gone = tests(git("merge-base", pr["baseRefOid"], head).strip()) - tests(head)
 
 # The reports: round -> lens -> [(commit, verdict)], oldest first.
 rounds = {}
@@ -149,7 +184,7 @@ for n in range(1, max(rounds, default=0) + 1):
         continue
     if n == counted[-1]:
         # GitHub lists at most 100 files here; one it left out may be a test.
-        if len(pr["files"]) < pr["changedFiles"] or any(test_file.search(f["path"]) for f in pr["files"]):
+        if gone or len(pr["files"]) < pr["changedFiles"] or any(test_file.search(f["path"]) for f in pr["files"]):
             expected.add("T")
         if pr["closingIssuesReferences"]:
             expected.add("C")
@@ -224,28 +259,15 @@ else:
         problem("size", f"{pr['additions']} added lines are over twice the estimate's {top[1]}: ask the owner and "
                         f"link their answer. {order}, has the form, and the one case that needs no answer")
 
-# The deleted tests. The names come from the whole files on each side, not from the diff: GitHub gives
-# none for a PR of more than 300 files, the kind that deletes the most.
-rust = re.compile(r"^[ \t]*#\[(?:\w+::)*test[(\]](?:.*\n)*?[ \t]*(?:#\[.*\] *)*(?:pub )?(?:async )?fn (\w+)", re.M)
-bun = re.compile(r"^[ \t]*(?:test|it)(?:\.\w+)*(?:\.\w+\(.*?\))?\(\s*(['\"`])((?:\\.|(?!\1).)*)\1", re.M | re.S)
-
-
-def tests(commit):
-    def text(files):
-        return git("grep", "-hI", "--no-color", "--no-line-number", "--no-column", "", commit, "--", f":/{files}")
-    return Counter(rust.findall(text("*.rs")) + [title for _, title in bun.findall(text("*.test.*"))])
-
-
-git("fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", pr["baseRefOid"], head)
-base = git("merge-base", pr["baseRefOid"], head).strip()
 answered = ""
 for item in re.findall(r"^- (Deleted `.*?)(?=^- |^\s*$|\Z)", section("Verification"), re.M | re.S):
-    answer = re.fullmatch(rf"(.*?): (?:held by `(.+?)`.*|gone, (?:owner: ?{link}|agent: ?\w).*)", " ".join(item.split()))
+    answer = re.fullmatch(rf"(.*?): (?:held by `(.+?)`.*|gone, (?:owner: ?{link}|agent: ?\S).*)", " ".join(item.split()))
     if answer:
         answered += answer[1]
-        if answer[2] and not git("grep", "-lF", "-e", answer[2], head, "--", ":/"):
-            problem("test", f"{answer[1]} is held by `{answer[2]}`, it says, and no file at the head has that name")
-for name in tests(base) - tests(head):
+        if answer[2] and not git("grep", "-lF", "-e", answer[2], head, "--", ":/") and (
+                answer[2] not in git("ls-tree", "-rz", "--name-only", "--full-tree", head).split("\0")):
+            problem("test", f"{answer[1]} is held by `{answer[2]}`, it says, and nothing at the head has that name")
+for name in gone:
     if f"`{name}`" not in answered:
         problem("test", f"`{name}` is deleted or renamed, and Verification doesn't say what holds its behaviour now, or "
                         'who decided it is gone, in the form of CONTRIBUTING.md, "How a change gets merged", step 5')
