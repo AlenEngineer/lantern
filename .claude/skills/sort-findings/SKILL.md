@@ -1,0 +1,39 @@
+---
+name: sort-findings
+description: Label a batch of findings you did not find - merge duplicates, set each one's severity and reach, write the steps that reach it, and say which block a merge. Run by a new agent after a review round's reports are in, after an audit's, at a five-whys pass's triage, and for anything seen outside a review before it goes into a fix. Lantern's copy; it holds where the global skill of this name differs.
+---
+
+# Sort findings
+
+You found none of these findings. If you did, stop and say so: another agent runs this.
+
+Read first: the repo's `scripts/labels.sh` (what each `sev:` and `reach:` means, and the
+questions above the `reach:` lines) and `CONTRIBUTING.md` (the must-fix rule, Rounds, and
+its list of what the app can't make today). They hold the rules. This file holds the steps.
+
+1. **Merge duplicates.** Findings with the same cause on the same lines become one; the
+   others are `same as <ID>`. Keep the sharpest proof.
+2. **Label each finding.** Pick the severity from who is hurt. Answer the reach questions
+   in order. Read the code the finding names; never label from its text alone.
+3. **Write the steps** for each finding that would block, each one whose finder wrote no
+   steps, and each with the worst severity at `reach:normal`: what a person does, control by
+   control, from a state the app can be in. No steps means `contrived`, with the reason.
+4. **Say what blocks**, by the repo's must-fix rule. In an audit or a triage nothing
+   blocks; leave the column empty.
+5. **Report** one row per finding:
+   `ID | same as | sev | reach | blocks | steps, or why none`.
+
+Never: add a finding of your own; lower a finding that can lose or miswrite data (write
+your doubt, it still blocks, unless it needs something on the list of what the app can't make
+today); edit code or issues; run the app unless reading can't settle a step, and then only as
+the repo says to run it; read the developer's own app folders.
+
+## In Lantern
+
+- **The report.** After a review round it is the round's `R<n>-S`, in the form the `ship`
+  skill gives (`.claude/skills/ship/SKILL.md`, "The report heading"), which
+  `scripts/merge-gate.sh` reads. Return it to whoever started you, who posts it.
+- **Running the app**, for a step reading can't settle: only with the `run-lantern` skill.
+- **The developer's own app folders** are `~/.config/lantern` and `~/.local/share/lantern`.
+  Never read, list or print them. A state the app can be in comes from the code, or from a
+  run with the library in `scripts/e2e/fixtures`.

@@ -87,13 +87,22 @@ sev:room|b60205|Can change what the room sees, or lose or misdirect a go or back
 sev:operator|d93f0b|Misleads the operator, blocks an action, or changes the plan unasked
 sev:dev|fef2c0|Developer-facing: code shape, docs, tests, the harness
 
-# The reach: findings, how what hurts is reached in use. The test between normal
-# and unusual: must something be off first, a fault or an odd input? No is
-# normal, however seldom it happens; yes is unusual, however often. Who does the
-# reaching is the operator, or for sev:dev a developer. Each has a weight in
-# CONTRIBUTING.md ("Findings and root causes", step 3). The finding form's
-# dropdown copies these lines but reach:contrived (CONTRIBUTING.md, "Findings
-# and root causes", step 1); checked by scripts/check-labels.sh.
+# The reach: findings, how what hurts is reached in use. Who does the reaching
+# is the operator, or for sev:dev a developer. Three questions, in this order:
+# 1. Can a person do it, at a person's speed, with the controls and files the
+#    app gives them? No is contrived.
+# 2. Does it need something the app can't make today (CONTRIBUTING.md, "What
+#    the app can't make today")? Yes is unusual at most, and never a must-fix.
+# 3. Must something be off first, a fault or an odd input? No is normal,
+#    however seldom it happens; yes is unusual, however often.
+# A reach other than contrived comes with its steps: what the person does,
+# control by control, from a state the app can be in. A finding nobody can
+# write steps for is contrived.
+#
+# Each has a weight in CONTRIBUTING.md ("Findings and root causes", step 3). The
+# finding form's dropdown copies these lines but reach:contrived
+# (CONTRIBUTING.md, "Findings and root causes", step 1); checked by
+# scripts/check-labels.sh.
 reach:normal|0052cc|Ordinary use (for sev:dev, ordinary dev work) reaches it with no fault or odd input first
 reach:unusual|5ebeff|Real, but needs a fault or odd input first: a crash, a slow disk, odd media, a mistyped key
 reach:contrived|ededed|Only constructed inputs reach it, like year 99999 or two shows started in the same millisecond

@@ -20,7 +20,8 @@ Every issue has one type: `type:bug` (it doesn't do what the guide or the code s
 `type:feature` (something new), `type:finding` (noticed by a review or an agent, and not fixed
 on its PR) or `type:root` (a root cause found by five whys). The issue forms set it. Findings
 and root causes also get an area, findings a severity and a reach, and root causes a cause.
-Whoever files the issue sets those labels, the same as the form's answers; the triage that
+Whoever files the issue sets those labels, the same as the form's answers (for a review's
+finding, the severity and reach its round's check gave: step 6 below, Rounds); the triage that
 starts the next [five-whys pass](#findings-and-root-causes) checks them, and sets any the filer
 couldn't. `scripts/labels.sh` is the one list of labels and what each means, severities and
 reaches worst first: read them there, change them there, then run it.
@@ -145,22 +146,37 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    queues, saved state), contract (formats, interfaces, configs, a linked issue), and any in
    `.claude/lenses/`. Each report shows what it checked and the proof, what it tried beyond
    that, and what it couldn't prove. Each reviewer reads the PR's description and every
-   comment on it. It writes each finding's scenario: who is hurt, as a severity, and how it is
-   reached in use, as a reach (both in `scripts/labels.sh`), with what someone is doing when
-   it happens. And it sorts its findings so:
+   comment on it. It writes each finding's scenario: who is hurt, and the steps that reach it
+   in use (`scripts/labels.sh`, above the `reach:` lines), with what someone is doing when it
+   happens. It says whether each finding is about the PR. It sets no severity or reach and
+   doesn't say what blocks: the round's check does both (Rounds). Findings are sorted so:
    - **About the PR**: a line it adds or changes, its title or description, or a behaviour it
      claims or changes, even when an older bug is what breaks it. A reviewer reads the whole
      function or file a changed line is in, but a flaw in its unchanged lines is about the PR
      only when the change makes it worse or it breaks such a behaviour.
-   - **Must-fix**: a finding about the PR where the PR breaks or doesn't deliver what it
-     claims, makes anything worse than on `main` (any correctness regression it introduces,
-     however small; for performance, only when measured in a release build it breaks a stated
-     budget, worsens complexity such as O(n) to O(n²), or adds noticeable latency — e.g.
-     ≥10–15 ms on an interactive action or ≥10% on a hot batch path; set by the user on
-     2026-12-29: "this seems more sensible" / "yeah please change that wording"), leaves a doc
-     wrong or incomplete about what the PR itself changes, goes against a recorded decision
-     (AGENTS.md, "Where to look") without saying so, or can lose a user's data or work. One
-     exception: a `reach:unusual` regression first found after round 3 that can't lose or
+   - **Must-fix**: a finding about the PR that is one of these:
+     - **The claim.** In ordinary use of what the PR changes (`reach:normal`), the PR doesn't
+       do what its title or description says, or one of them says something untrue. At any
+       severity.
+     - **Data.** It can lose or miswrite a user's data or work, at any reach but `contrived`,
+       unless it needs something on the list below (agent).
+     - **A decision.** It goes against a recorded decision (AGENTS.md, "Where to look")
+       without saying so.
+     - **Worse than `main`, for the room or the operator.** The PR makes something worse than
+       on `main`, or leaves a doc wrong or incomplete about what it changes, and the finding
+       is `sev:room` at `reach:normal` or `reach:unusual`, or `sev:operator` at
+       `reach:normal` (3 or more by the score of
+       [Findings and root causes](#findings-and-root-causes), step 3). For performance, only
+       when measured in a release build it breaks a stated budget, worsens complexity such as
+       O(n) to O(n²), or adds noticeable latency — e.g. ≥10–15 ms on an interactive action or
+       ≥10% on a hot batch path (set by the user on 2026-12-29: "this seems more sensible" /
+       "yeah please change that wording").
+
+     Every other regression (`sev:operator` at `reach:unusual`, and any `sev:dev` one outside
+     the claim) is filed, as every other finding is. Set by the user on 2026-12-31: "all four,
+     draft the wording." / "yes to one decider, go ahead and make the edits".
+
+     One exception: a `reach:unusual` regression first found after round 3 that can't lose or
      miswrite data may be filed, as every other finding is, instead of blocking the merge (set
      by the user on 2026-12-28: "yes to all", cold-lava CM6 wave retro, T3 thread d155167c). A
      must-fix is dealt with in one of three ways:
@@ -185,6 +201,16 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      the answer, which is posted on it in the owner's words, recorded in Decided, and settles
      the finding: "accept it as is" needs no commit, and "later" files it as a finding. No
      later round raises it again unless a later commit makes it worse.
+   - **What the app can't make today.** A finding that needs one of these is `reach:unusual`
+     at most and never a must-fix. It goes on the issue named here, as a box. A box for one
+     that can lose or miswrite data says so (agent). The PR that lets the app make one takes
+     it off this list, and its review covers those boxes.
+     - A step's second item (`CHANGELOG.md`, Removed: "Giving a step a second item, for
+       now"). Boxes on #678. Set by the user on 2026-12-30: "yes, stop counting second-item
+       findings as must-fix".
+     - A step's fade-in or fade-out, which no release could set. Boxes on #569. Set by the
+       user on 2026-12-30: "yeah, sure.", asked "should step-fade findings stop counting as
+       must-fix too?"
    - **Calls the owner can overturn.** Every other choice is the author's: it goes in Decided
      as (agent) and stands until overturned. One that knowingly leaves something wrong, or
      asks the owner a question still unanswered at the merge, also gets an issue, linked from
@@ -204,23 +230,43 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      the round. The rerun is a new round: it covers the lines changed since the last
      non-voided round (or the whole PR when there is none), and findings from a voided round's
      report count as earlier-round findings. Each report is saved to a file as soon as it
-     comes in, then posted. A round starts once CI's Linux jobs and the `lantern-linux` build
+     comes in, then posted.
+
+     Once every report of a round is in, and before anything is fixed or filed, one more agent
+     checks the round's findings together (agents: the `sort-findings` skill). It is new, and
+     reviewed nothing in this round. It marks duplicates `same as <ID>`. It alone sets each
+     finding's severity and reach, by `scripts/labels.sh`, and says which ones the must-fix
+     rule blocks. For each finding that blocks, and each one whose reviewer could write no
+     steps, it writes the steps that reach it, from the code and the app's controls, or says
+     why there are none. A finding that can lose or miswrite data it never lowers: it writes
+     its doubt, and the finding still blocks, unless it needs something on the list of what the
+     app can't make today (agent). It adds no finding of its own. Its report is
+     posted as the round's `R<n>-S` and opens the round's rows in the finding ledger. Its
+     labels are the ones the fix, the filing and a root's checklist use. A round whose reports
+     hold no finding needs no check. Something seen outside a review, by whoever runs the flow
+     or by the author, gets the same check before it goes into a fix. Set by the user on
+     2026-12-31: "yes, update the draft with the wider version." / "yes to one decider, go
+     ahead and make the edits".
+
+     A round starts once CI's Linux jobs and the `lantern-linux` build
      have passed on its commit. Round 1 reviews the whole PR. When a round has must-fixes, once
      all are dealt with, push any fixes and run all reviews again. One exception: when all of a
      round's must-fixes were only in the PR's description, and nothing is pushed, each is
      re-checked only by the lens that raised it, on the same commit, not by a full round. Set by the user on 2026-12-30:
-     "let's get all of the above fixed" (#668, Decided). From round 2
+     "let's get all of the above fixed" (#668, Decided). The check then reports again, as a
+     second `R<n>-S` on that commit (agent). From round 2
      each review checks that findings from its own earlier rounds were dealt with (each lens
      re-checks its own), reviews the lines changed since the last non-voided round (or the
-     whole PR when there is none), and raises any must-fix it sees in the PR; nothing else.
+     whole PR when there is none), and raises anything in the PR it believes the must-fix rule
+     would block; nothing else.
 
    A pushed branch is never rebased or force-pushed; bring `main` in with a merge commit. A
    clone with a `merge=union` driver for `CHANGELOG.md` merges cleanly where GitHub still
    reports a conflict, so after another PR merges, check this one's mergeability on GitHub.
-7. **Merge** with a squash once CI is green, a round has no must-fix (or each was in the
-   description and re-checked, as Rounds says), and every finding of
-   every round has ended in the PR's finding ledger, one comment with a row per finding (the
-   `ship` skill has its form). It ends as `fixed` (a later round, or that re-check, checked
+7. **Merge** with a squash once CI is green, a round has no must-fix by its check, or had no
+   finding to check (one only in the description is re-checked, as Rounds says), and every
+   finding of every round has ended in the PR's finding ledger, one comment with a row per
+   finding (the `ship` skill has its form). It ends as `fixed` (a later round, or that re-check, checked
    it), `shown wrong`, `owner's call` (with a link to their answer), `filed #N`, `decided` (a
    recorded decision settles it, linked), `contrived`, or `same as <ID>`. One that is missing
    or still `open` blocks it. No one else has to approve it. The owner can say "hold" on any
@@ -248,8 +294,11 @@ fixed on their PR are collected, and fixed at the cause several of them share.
 
 1. **One issue per finding.** Search the open issues first: a duplicate gets a comment there,
    and one that an open `type:root` already explains goes on that root's checklist with its
-   severity and reach labels, never only in a comment. Otherwise file it with the finding form,
-   or from a shell with `scripts/file-finding.sh`, which reads the title from a file and checks
+   severity and reach labels, never only in a comment. A box carries the labels a round's check
+   gave it. A finding no check has read (one seen in passing, outside a review) is filed as its
+   own issue with `needs-5whys` even when an open root explains it, so the next pass's triage
+   reads its labels before it reaches a root. To file one, use the finding form,
+   or from a shell `scripts/file-finding.sh`, which reads the title from a file and checks
    the labels against `scripts/labels.sh`:
    `type:finding`, `needs-5whys`, an area, a severity and a reach, and a body that names the PR
    it came from, where it was seen, how to see it and its scenario. A `reach:contrived`
@@ -279,8 +328,9 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    2026-12-28: "yes to all" (cold-lava CM6 wave retro, T3 thread d155167c). First comes a
    triage, done by whoever runs the pass: each `needs-5whys` issue holds one finding (a bundle
    is split into one issue each), and its area, severity and reach labels fit what
-   `scripts/labels.sh` says, the wrong ones corrected and the missing ones set. A
-   `reach:contrived` one goes no further (step 1).
+   `scripts/labels.sh` says, the wrong ones corrected and the missing ones set. A new agent
+   that found none of them checks the severities and reaches (agents: the `sort-findings`
+   skill). A `reach:contrived` one goes no further (step 1).
    - A finding explained by an **existing open `type:root`** is always added to its checklist.
    - A **new `type:root`** built from finding issues (counting both `needs-5whys` and earlier
      `candidate-root` findings) is filed when the cause repeats: **3 or more findings**,
@@ -309,10 +359,18 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    labelled `scheduled` once there; the first is next. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
    least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
-   `reach:unusual` and 0 for `reach:contrived`, until triage closes it. A root's score is the
-   sum over its open (unticked) findings (a box is ticked only once its fix is on `main`), and
-   the higher score ranks first. A tie goes to the root with the most severe open finding, then to the one
-   with more open findings, then to the older issue. Roots with no scored finding
+   `reach:unusual` and 0 for `reach:contrived`, until triage closes it.
+
+   A root has two scores, each a sum over its open (unticked) findings (a box is ticked only
+   once its fix is on `main`): one for the room and the operator (`sev:room` and
+   `sev:operator`), and one for developers (`sev:dev`). The higher room-and-operator score
+   ranks first. A tie goes to the higher developer score, then to the root with the most
+   severe open finding, then to the one with more open findings, then to the older issue. So
+   a root with only developer-facing findings ranks after every root that hurts the room or
+   the operator, and is fixed when the owner picks it. Set by the user on 2026-12-31: "all
+   four, draft the wording." / "yes to one decider, go ahead and make the edits".
+
+   Roots with no scored finding
    (usually `cause:process`, found from how the work went) rank after every scored root, the
    one seen in more PRs first, then the older issue. `scripts/five-whys-check.sh --rank` prints
    the roadmap's list from the open roots. Each release fixes at least one

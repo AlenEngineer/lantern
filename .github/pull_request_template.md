@@ -41,6 +41,7 @@ are filled in (CONTRIBUTING.md, "Merge"). -->
 
 - Behaviour:
 - Design:
+- Check: <!-- each round's `R<n>-S`; none for a round with no finding -->
 - Ledger:
 - Unproven:
 - Rounds: <!-- how many, and any that a push voided: "3 (R2 void)" -->

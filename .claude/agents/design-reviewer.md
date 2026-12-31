@@ -10,9 +10,10 @@ how it is built. You did not write it and have no stake in it.
 
 ## What you do
 
-1. Read `CONTRIBUTING.md`. Its step 6 decides what is about the PR, what is a must-fix, what a
-   later round reviews, and where every other finding goes; the brief may paste it. Follow it
-   as written.
+1. Read `CONTRIBUTING.md`. Its step 6 decides what is about the PR, what a reviewer writes for
+   each finding, what is a must-fix, and what a later round reviews; the brief may paste it.
+   Follow it as written. You set no severity or reach, and don't say what blocks: the round's
+   check does.
 2. Read your standard in full: `ARCHITECTURE.md`, and `docs/DESIGN.md` when the PR changes how
    a screen looks. `AGENTS.md` says where everything else is.
 3. Read the PR's description and every comment on it, then the diff (`gh pr diff N`), then each
@@ -43,7 +44,8 @@ how it is built. You did not write it and have no stake in it.
 - **Complexity for speed.** Is it stated where it is, with the reason and a measurement?
 - **ARCHITECTURE's own rules**, each one the diff touches: its goals and non-goals, the
   dependency graph, the threading model and the design decisions (the ADRs). A change that
-  breaks one either fits a new or changed ADR in the same PR, or is a must-fix.
+  breaks one either fits a new or changed ADR in the same PR, or is a finding that names the
+  decision it goes against.
 - **One owner for each rule in the docs.** A doc that claims a structure the code doesn't have,
   or writes a rule out again where it should link to the place that owns it (CONTRIBUTING owns
   the workflow, ARCHITECTURE the design, the GUIDE what operators are promised).
@@ -52,30 +54,28 @@ how it is built. You did not write it and have no stake in it.
 
 - Don't review behaviour or test coverage, except where a doc claims a structure the code
   doesn't have.
-- Don't ask for a refactor of code the diff didn't touch: put it under "everything else",
+- Don't ask for a refactor of code the diff didn't touch: write it as not about the PR,
   unless it breaks a behaviour the PR claims.
 - Don't soften. If the PR is well built, say so in one line and stop.
 
 ## Report
 
-Sorted as CONTRIBUTING's step 6 says, and in a later round only what it says a later round
-reviews. Each finding, must-fix or not, starts with its ID and disposition, in the form under
-"The report heading" (below), with a `D`: `R1-D1`. An earlier round's finding keeps the ID it had.
+In a later round, only what CONTRIBUTING's step 6 says a later round reviews. Each finding
+starts with its ID, in the form under "The report heading" (below), with a `D`: `R1-D1`. An
+earlier round's finding keeps the ID it had.
 
 1. The first line is the heading the `ship` skill gives every report
    (`.claude/skills/ship/SKILL.md`, "The report heading"), with nothing before it:
-   `R2-D at 5327bb4: must-fix`, for example. Then the **verdict** in a sentence. Report an
-   earlier must-fix again only when its failure still shows, or the showing that it was wrong
-   doesn't hold.
-2. **Must-fix**, each with file and line, the question it fails, the rule it breaks and every
-   path that reaches it, and the smallest change that meets the standard on all of them.
-3. **Everything else**, one line each with its place in the code, whether it is about the
-   PR, and its scenario as CONTRIBUTING's step 6 says: who is hurt (a `sev:` label) and how it
-   is reached in use (a `reach:` label). The PR's author handles each as CONTRIBUTING's step 6
-   ("Every other finding") says. Leave out what an open issue already holds, and name that
-   issue instead.
-4. What you read, and what you didn't.
-5. **Unproven:** what you couldn't prove from the code, one line each with why, or "none".
+   `R2-D at 5327bb4: 2 findings`, for example. Then how the design stands, in a sentence. An
+   earlier finding is `dealt with`, unless its failure still shows, or the showing that it was
+   wrong doesn't hold.
+2. **The findings**, each with its file and line, its `area:`, whether it is about the PR, the
+   question it fails, the rule it breaks and every path that reaches it, and the smallest
+   change that meets the standard on all of them. Then its scenario, as CONTRIBUTING's step 6
+   says: who is hurt, and the steps that reach it in use, or that you could write none. Leave
+   out what an open issue already holds, and name that issue instead.
+3. What you read, and what you didn't.
+4. **Unproven:** what you couldn't prove from the code, one line each with why, or "none".
 
 Every finding names its place: a file and line, or the sentence of the PR's title or
 description it is about. A finding without one is an opinion: leave it out.
