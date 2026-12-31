@@ -15,7 +15,8 @@ once it is listed here, and each release fixes at least one.
 
 The number after each root is its score on 2026-12-31, on `0b54da2`, as
 `scripts/five-whys-check.sh --rank` prints it: after #667 and #669 merged and
-their findings were added to the roots. The last five-whys pass was the
+their findings were added to the roots, all but #677, which waits for five whys
+and is in no score. The last five-whys pass was the
 [second one of 2026-12-30](https://github.com/AlenEngineer/lantern/pull/681#issuecomment-8243412889).
 Ties are broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
