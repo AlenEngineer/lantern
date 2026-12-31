@@ -797,8 +797,9 @@ These are short ADRs. Add new ones at the end.
     plays, and a second language. The engine crates didn't change sides:
     they still know no window. What the old app had and this one doesn't is
     listed under *Removed* in the [changelog](CHANGELOG.md); the owner chose
-    on 2026-12-25 to keep those features dropped (PR #592), so bringing one
-    back is a new idea, not a bug.
+    on 2026-12-25 to keep those features dropped (PR #592), and on
+    2026-12-30 that a step's second item is gone for now (PR #681), so
+    bringing one back is a new idea, not a bug.
 13. **The windows hold no truth; IPC is the only way across.** A page calls a
     command (`commands.rs`), Rust decides and changes the state, and
     `refresh` pushes each window all it shows, only when that differs from

@@ -13,16 +13,17 @@ The causes behind many findings at once, from the five-whys passes
 fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
-The number after each root is its score, from the
-[second 2026-12-30 five-whys pass](https://github.com/AlenEngineer/lantern/pull/681#issuecomment-8243412889)
-on `a4fcc30`, with ties broken as
-[CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
+The number after each root is its score on 2026-12-30, as
+`scripts/five-whys-check.sh --rank` prints it: the
+[second five-whys pass](https://github.com/AlenEngineer/lantern/pull/681#issuecomment-8243412889)
+of that day, on `a4fcc30`, and the findings added to the roots since. Ties are
+broken as [CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes) says.
 
-1. #678: The Tauri rewrite dropped promised behaviour along with the tests that held it, and nothing compared the two apps (24)
-2. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (23)
-3. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (19)
-4. #582: The checks a review runs by hand are thrown away after the PR (19)
-5. #481: A fact several screens need has no query, so each reader works it out its own way (15)
+1. #678: The Tauri rewrite dropped promised behaviour along with the tests that held it, and nothing compared the two apps (27)
+2. #483: A renderer owes no page count or first picture by any deadline, so Next can wait for good on a PDF (26)
+3. #481: A fact several screens need has no query, so each reader works it out its own way (19)
+4. #486: The layer that keeps a rule is optional, so most code takes the raw path around it (19)
+5. #582: The checks a review runs by hand are thrown away after the PR (19)
 6. #567: The stage keeps no state per picture; loading, ready, failed and memory held are read off which map holds a handle (14)
 7. #490: A rule's prose is copied into several docs or tied to code by position, and nothing checks it (14)
 8. #578: Work on the UI thread has no budget, so it ships unmeasured (13)
