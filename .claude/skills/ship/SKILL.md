@@ -149,11 +149,11 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
 
 ## 5. Merge
 
-Follow `CONTRIBUTING.md`'s merge step: re-check every finding issue filed or commented on in
-earlier rounds against the final head (closing any that later commits fixed with `--reason
-"not planned"`, removing the status label it held, with the commit and what was checked, and
-updating moved line references), check Verification and Decided, and fill in the Reviews
-footer.
+Follow `CONTRIBUTING.md`'s merge step: re-check every finding issue filed, commented on or
+added to a root's checklist in earlier rounds against the final head (closing any that later
+commits fixed with `--reason "not planned"`, removing the status label it held, with the commit
+and what was checked, and updating moved line references), check Verification and Decided, and
+fill in the Reviews footer.
 
 If the PR closes a `type:root` issue, first read that root with its comments (`gh issue view R
 --json body,comments`) and check it against `CONTRIBUTING.md` ("Findings and root causes",

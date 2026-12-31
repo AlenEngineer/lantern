@@ -1,6 +1,6 @@
 ---
 name: file-finding
-description: File a Lantern finding not fixed on its PR - from a review, an agent's run, or anything noticed in passing - as its own issue, or as a comment on the open issue it duplicates. Use after a review round lists findings not fixed on the PR, or whenever you see a problem you won't fix in the change at hand. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
+description: File a Lantern finding not fixed on its PR - from a review, an agent's run, or anything noticed in passing - as its own issue, as a comment on the open issue it duplicates, or as a checklist item on an open root that explains it. Use after a review round lists findings not fixed on the PR, or whenever you see a problem you won't fix in the change at hand. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ.
 ---
 
 # File a finding
@@ -22,7 +22,8 @@ regression first found after round 3). For each finding:
    Read the likely ones. A finding already filed gets a comment on that issue with what is
    new (the PR it came from, where it was seen this time, how to see it), not a second issue.
    When the match is an open `type:root`, the finding goes on that root's checklist instead of
-   only in a comment (CONTRIBUTING's step 1), as `- [ ] one line (sev:<one>, reach:<one>)`:
+   only in a comment (CONTRIBUTING's step 1), as
+   `- [ ] one line, at <file>:<line> (from #<PR>) (sev:<one>, reach:<one>)`:
    `gh issue edit R --body-file <file>`, with the root's whole body in the file.
    A closed issue that matches is linked from the new one: "seen again after #N".
 3. **Otherwise file it**, with the finding form's sections

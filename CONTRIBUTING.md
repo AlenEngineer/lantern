@@ -193,13 +193,14 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    it), `shown wrong`, `owner's call` (with a link to their answer), `filed #N`, `decided` (a
    recorded decision settles it, linked), `contrived`, or `same as <ID>`. One that is missing
    or still `open` blocks it. No one else has to approve it. The owner can say "hold" on any
-   PR, and then it waits. Before merging, re-check every finding issue filed or commented on
-   in earlier rounds against the final head: close any that later commits fixed (`not
-   planned`, removing the status label it held, commenting `Doesn't hold on main at <sha>:
-   <what was checked>.`), and update moved file/line references to the final head. Read the description
-   and the PR's comments once more: neither promises anything still to come. Then whoever
-   merges (for agents, the `ship` flow) fills in the end of the description's Reviews section:
-   how many rounds the reviews took, the time from opened to merged, and the finding issues
+   PR, and then it waits. Before merging, re-check every finding issue filed, commented
+   on or added to a root's checklist in earlier rounds against the final head: close any that
+   later commits fixed (`not planned`, removing the status label it held, commenting `Doesn't
+   hold on main at <sha>: <what was checked>.`), and update moved file/line references to the
+   final head. A checklist box a later commit fixed is ticked once the fix is on `main`. Read
+   the description and the PR's comments once more: neither promises anything still to come.
+   Then whoever merges (for agents, the `ship` flow) fills in the end of the description's
+   Reviews section: how many rounds the reviews took, the time from opened to merged, and the finding issues
    filed. It also checks that Decided holds every must-fix's rule and every answer from the
    owner. The description becomes the merged commit's message unchanged, so a later five-whys
    pass can measure whether rounds converge and `git blame` on a line reaches its reason.
@@ -300,7 +301,8 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    is ticked or moved to another issue. Set by the user on 2026-12-28: "go aheadwith the 4 of
    em" (cold-lava five-whys pass). The same holds for each leftover that only a comment on the
    root mentions and each "before closing" check in its body: done, or moved to another issue.
-   Added on 2026-12-30 from the review of #659.
+   From the 2026-12-30 roots audit, approved by the user that day: "all 5, with your
+   recommendations".
 5. **Working a finding on its own.** Nobody fixes a finding issue directly unless it has the
    worst severity, `sev:room`, and `reach:normal`. Every other finding waits for its root.
 
