@@ -22,7 +22,7 @@ name: Areas
 # it could put back a label someone took off by hand.
 on:
   workflow_run:
-    # ci.yml's name; its repo checks job fails when the two differ.
+    # ci.yml's name; scripts/test-release.sh fails on one no workflow has.
     workflows: [CI]
     types: [requested]
   schedule:

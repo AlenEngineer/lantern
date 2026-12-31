@@ -2,7 +2,7 @@ name: Release
 
 # Releases on main whenever Cargo.toml's version has no tag yet: a release
 # PR (scripts/release.sh) set it and gave CHANGELOG.md its section. Then CI
-# runs again, the Linux and Windows builds are made, and the vX.Y.Z tag
+# runs again, with the macOS checks, the Linux and Windows builds are made, and the vX.Y.Z tag
 # and GitHub release are created on that commit, with that version's
 # CHANGELOG section as its notes. Any other push to main stops at plan.
 # (A tag made from a workflow starts no other workflow, so this one does
@@ -39,10 +39,17 @@ jobs:
     if: needs.plan.outputs.release == 'true'
     uses: ./.github/workflows/ci.yml
 
+  # The engine on macOS, which no PR runs. macos-retry.yml starts it once more
+  # when no runner came for it.
+  macos:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    uses: ./.github/workflows/macos.yml
+
   # lantern.exe with poppler's pdftoppm beside it, zipped
   # (scripts/windows/package.ps1).
   windows:
-    needs: [plan, ci]
+    needs: [plan, ci, macos]
     runs-on: windows-latest
     env:
       VERSION: v${{ needs.plan.outputs.version }}

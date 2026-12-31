@@ -694,10 +694,13 @@ anyone with the address can drive the stage. Control stays with one operator.
 
 - Of `ci.yml`'s jobs only `check` gates a merge, and it needs every other one
   **(check)**: `scripts/test-release.sh`. Each of its jobs is named for all it
-  runs.
+  runs, and each has a timeout **(check)**: the same script. A job whose runner
+  may never come is not one of them: macOS runs from `macos.yml`, nightly and
+  before a release.
 - A workflow name that a `workflow_run` starts on is checked in CI, so a rename
   fails there and doesn't quietly stop the work: `areas.yml` starts on
-  `ci.yml`'s name **(check)**: a step of the repo checks job. Work that
+  `ci.yml`'s name, and `macos-retry.yml` on `macos.yml`'s and `release.yml`'s
+  **(check)**: `scripts/test-release.sh`. Work that
   borrows another workflow's trigger also has a sweep for the runs that
   trigger misses.
 

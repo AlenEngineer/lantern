@@ -71,8 +71,13 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    Before work starts, the owner agrees to its size: the expected lines (±), the new commands
    or contract fields, the change a user would see, and the smallest fix a user would notice
    beside it. At about twice the lines, or when the work needs something the estimate didn't
-   name, stop and ask again. The PR's Size line holds the estimate and the current count, or
-   says that none was agreed.
+   name, stop and ask again. When it is must-fixes that push a PR past twice its estimate, stop
+   and ask only if they add something user-visible or a new field; otherwise go on, and report
+   it. Set by the user on 2026-12-30: "let's get all of the above fixed" (the 2026-12-30 wave's
+   retro, decision 4). The PR's Size line holds the estimate and GitHub's current count, or says that
+   none was agreed: `Size: estimated 150–220 (±60) lines; now +438 −140`, or `Size: none agreed;
+   now +438 −140`. When the added lines pass twice the range's top (the ± left out), it ends with
+   `; owner: <link to their answer>` or `; nothing user-visible, no new field`.
 2. **Branch** from `main` as `feat/`, `fix/`, `docs/` or `chore/` and a topic, and keep each
    commit focused. [Areas and scopes](#areas-and-scopes) says how the topic and each commit's
    message are named.
@@ -87,7 +92,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    checked. The app and its tests run
    [off your desktop](#running-lantern-off-your-desktop). CI runs the
    full suite: `ui/` type-check and build, the whole Rust workspace on Linux, the app on
-   Windows, and the engine crates (everything but `lantern-app`) on Windows and macOS.
+   Windows, and the engine crates (everything but `lantern-app`) on Windows. macOS runs the
+   engine crates each night and before a release (`.github/workflows/macos.yml`), not on a PR.
 4. **Update `CHANGELOG.md`** under *Unreleased*: CI requires a new line there for any change
    under `crates/`, `sources/` or `ui/`. If users or extension authors wouldn't notice it (a
    refactor, tests), add the `no-changelog` label to the pull request instead; that re-runs
@@ -179,7 +185,11 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      non-voided round (or the whole PR when there is none), and findings from a voided round's
      report count as earlier-round findings. Each report is saved to a file as soon as it
      comes in, then posted. Round 1 reviews the whole PR. When a round has must-fixes, once
-     all are dealt with, push any fixes, wait for CI, and run all reviews again. From round 2
+     all are dealt with, push any fixes, wait for the Linux jobs and the `lantern-linux` build,
+     and run all reviews again. One exception: when all of a round's must-fixes were only in the
+     PR's description, and nothing is pushed, each is re-checked only by the lens that raised it,
+     on the same commit, not by a full round. Set by the user on 2026-12-30:
+     "let's get all of the above fixed" (the 2026-12-30 wave's retro, decision 3). From round 2
      each review checks that findings from its own earlier rounds were dealt with (each lens
      re-checks its own), reviews the lines changed since the last non-voided round (or the
      whole PR when there is none), and raises any must-fix it sees in the PR; nothing else.
@@ -187,7 +197,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    A pushed branch is never rebased or force-pushed; bring `main` in with a merge commit. A
    clone with a `merge=union` driver for `CHANGELOG.md` merges cleanly where GitHub still
    reports a conflict, so after another PR merges, check this one's mergeability on GitHub.
-7. **Merge** with a squash once CI is green, a round has no must-fix, and every finding of
+7. **Merge** with a squash once CI is green, a round has no must-fix (or each was in the
+   description and re-checked, as Rounds says), and every finding of
    every round has ended in the PR's finding ledger, one comment with a row per finding (the
    `ship` skill has its form). It ends as `fixed` (a later round checked
    it), `shown wrong`, `owner's call` (with a link to their answer), `filed #N`, `decided` (a
@@ -200,9 +211,12 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    final head. A checklist box a later commit fixed is ticked once the fix is on `main`. Read
    the description and the PR's comments once more: neither promises anything still to come.
    Then whoever merges (for agents, the `ship` flow) fills in the end of the description's
-   Reviews section: how many rounds the reviews took, the time from opened to merged, and the finding issues
+   Reviews section: how many rounds the reviews took, the commits after the last round, each
+   with why no review needs to see it (a merge of `main`), and the finding issues
    filed. It also checks that Decided holds every must-fix's rule and every answer from the
-   owner. The description becomes the merged commit's message unchanged, so a later five-whys
+   owner. Last, `scripts/merge-gate.sh <PR>` checks the reports, the ledger, the commits and the
+   Size line against these rules, and nothing merges while it fails. The description becomes the
+   merged commit's message unchanged, so a later five-whys
    pass can measure whether rounds converge and `git blame` on a line reaches its reason.
 
 ## Findings and root causes
@@ -371,7 +385,7 @@ then Added, Changed, Fixed, with anything breaking in bold.
 3. Open a PR from it with `gh pr create --fill`, so its description, which becomes the
    merged commit's message, keeps the roots or the reason. CI's *repo checks* job makes
    sure the version goes up and has its changelog section.
-4. Merge it. On `main`, `release.yml` sees the new version, runs CI, tags
+4. Merge it. On `main`, `release.yml` sees the new version, runs CI and the macOS checks, tags
    `vX.Y.Z` and publishes a GitHub release with a Linux and a Windows
    build and that version's changelog notes.
 

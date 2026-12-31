@@ -13,7 +13,7 @@ CONTRIBUTING.md has the steps to merge.
 contract, or rule, list the readers (`rg` and its result), each old field (moved or dropped and
 why), and each copy its findings named (deleted or kept and why). -->
 
-Size: <!-- the estimate the owner agreed to, and the lines now (CONTRIBUTING.md, "Order") -->
+Size: <!-- estimated L–H (±T) lines; now +A −D (CONTRIBUTING.md, "Order", has the other forms) -->
 
 ## Decided
 
@@ -35,14 +35,14 @@ could not check. A UI change shows the screen before and after. -->
 
 <!-- Link each review comment, round by round, a line for each other lens that ran, and the
 finding ledger. Unproven: what no review could check. Just before the merge, the last three lines
-are filled in (CONTRIBUTING.md, "Merge"). -->
+are filled in (CONTRIBUTING.md, "Merge"), and scripts/merge-gate.sh reads them. -->
 
 - Behaviour:
 - Design:
 - Ledger:
 - Unproven:
-- Rounds:
-- Opened → merged:
+- Rounds: <!-- how many, and any that a push voided: "3 (R2 void)" -->
+- Not reviewed: <!-- each commit after the last round, with why: "`abc1234`: merges main"; or "none" -->
 - Findings: <!-- the issues filed, commented on or added to a root's checklist from the
   reviews, one per finding, or "none"; and the findings not filed (CONTRIBUTING.md,
   "Findings and root causes", step 1). -->
