@@ -49,8 +49,9 @@ the talk about them, live in `type:feature` issues.
 
 ## In this repo
 
-- Skills (`.claude/skills/`): `file-finding` (one issue per finding, or a comment on its
-  duplicate), `propose-idea` (is it planned, decided or turned down; then a feature issue),
+- Skills (`.claude/skills/`): `file-finding` (one issue per finding, a comment on its
+  duplicate, or a checklist item on an open root), `propose-idea` (is it planned, decided or
+  turned down; then a feature issue),
   `root-causes` (five whys, CONTRIBUTING's "Findings and root causes", filing `type:root`
   issues), `ship` (CONTRIBUTING's merge steps, from a finished branch to merged) and
   `whats-next` (where the tracked work stands, and what to do next) are the ones to follow

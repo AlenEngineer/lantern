@@ -43,5 +43,6 @@ are filled in (CONTRIBUTING.md, "Merge"). -->
 - Unproven:
 - Rounds:
 - Opened → merged:
-- Findings: <!-- the issues filed or commented on from the reviews, one per finding, or "none";
-  and the findings not filed (CONTRIBUTING.md, "Findings and root causes", step 1). -->
+- Findings: <!-- the issues filed, commented on or added to a root's checklist from the
+  reviews, one per finding, or "none"; and the findings not filed (CONTRIBUTING.md,
+  "Findings and root causes", step 1). -->

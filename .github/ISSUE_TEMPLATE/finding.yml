@@ -6,7 +6,8 @@ body:
     attributes:
       value: >-
         One finding per issue, for the next five-whys pass (CONTRIBUTING.md, "Findings and root
-        causes"). Search the open issues first: a duplicate gets a comment there instead. Whoever
+        causes"). Search the open issues first: a duplicate gets a comment there instead, and
+        one an open root cause explains goes on its checklist (CONTRIBUTING step 1). Whoever
         files it adds the severity, reach and area labels chosen below. If you can't add labels,
         the triage that starts the next five-whys pass does.
   - type: input

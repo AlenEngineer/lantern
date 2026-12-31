@@ -10,8 +10,28 @@
 #              due >= 7 days, overdue >= 14 days
 #   - count:   total open needs-5whys backstop; due >= 20, overdue >= 30
 #
-# Exit status: 0 = ok, 1 = due or overdue, 2 = error.
+# With --rank it prints the open type:root issues instead, ranked by CONTRIBUTING.md's step 3,
+# as the lists in docs/ROADMAP.md's "Root causes". A root scores its unticked boxes. A box that
+# starts with an issue's number (`- [ ] #N ...`) takes that issue's sev: and reach: labels; one
+# with no issue of its own, or whose issue lacks them, takes those written in its text. A box
+# left without both adds nothing to the score, and stderr counts them. The script can't tell
+# how many PRs a root was seen in, so roots with no score are listed oldest first: put the one
+# seen in more PRs first by hand.
+#
+#   scripts/five-whys-check.sh [--rank]
+#
+# Exit status: 0 = ok (or ranked), 1 = due or overdue, 2 = error.
 set -euo pipefail
+
+mode=check
+case "$#${1:+ $1}" in
+0) ;;
+"1 --rank") mode=rank ;;
+*)
+    echo "usage: $0 [--rank]" >&2
+    exit 2
+    ;;
+esac
 
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
 labels_file="$repo_root/scripts/labels.sh"
@@ -20,19 +40,25 @@ if [[ ! -f $labels_file ]]; then
     exit 2
 fi
 
-issues_json=$(gh issue list --label needs-5whys --state open -L 500 \
-    --json number,labels,createdAt) || {
+if [[ $mode == rank ]]; then
+    # Closed issues too: a rooted finding is closed, and its labels are what scores.
+    query=(--state all -L 10000 --json "number,title,body,state,labels")
+else
+    query=(--label needs-5whys --state open -L 500 --json "number,labels,createdAt")
+fi
+issues_json=$(gh issue list "${query[@]}") || {
     echo "five-whys-check: failed to query GitHub issues" >&2
     exit 2
 }
 
-python3 - "$labels_file" "$issues_json" <<'PY'
+# The issues go in on descriptor 3: every issue's body is too long for an argument.
+python3 - "$labels_file" "$mode" 3<<<"$issues_json" <<'PY'
 import datetime as dt
 import json
 import re
 import sys
 
-labels_path, raw_issues = sys.argv[1], sys.argv[2]
+labels_path, mode = sys.argv[1], sys.argv[2]
 
 # Severity order (worst first) from scripts/labels.sh
 sevs = []
@@ -51,7 +77,57 @@ sev_points = {name: n_sevs - idx for idx, name in enumerate(sevs)}
 high_sevs = set(sevs[:2]) if n_sevs >= 2 else set(sevs)
 reach_weights = {"reach:normal": 2, "reach:unusual": 1, "reach:contrived": 0}
 
-issues = json.loads(raw_issues)
+with open(3, encoding="utf-8") as fh:
+    issues = json.load(fh)
+
+
+def rank():
+    labels = {i["number"]: [lbl["name"] for lbl in i["labels"]] for i in issues}
+    scored, unscored, unlabelled = [], [], []
+    for root in issues:
+        if root["state"] != "OPEN" or "type:root" not in labels[root["number"]]:
+            continue
+        score = worst = count = missing = 0
+        for box in re.findall(r"^\s*[-*+] \[ \] +(.*)", root["body"], re.M):
+            own = re.match(r"#(\d+)\b", box)
+            names = labels.get(int(own[1]), []) if own else []
+            names = names + re.findall(r"\b(?:sev|reach):[a-z0-9-]+", box)
+            pts = next((sev_points[n] for n in names if n in sev_points), None)
+            wt = next((reach_weights[n] for n in names if n in reach_weights), None)
+            if wt == 0:
+                continue  # a contrived finding doesn't count
+            count += 1
+            worst = max(worst, pts or 0)
+            if pts is None or wt is None:
+                missing += 1
+            else:
+                score += pts * wt
+        line = f"#{root['number']}: {root['title']}"
+        if score:
+            scored.append((-score, -worst, -count, root["number"], f"{line} ({score})"))
+        else:
+            unscored.append((root["number"], line))
+        if missing:
+            unlabelled.append((root["number"], missing))
+
+    ranked = [r[-1] for r in sorted(scored)]
+    rest = [r[-1] for r in sorted(unscored)]
+    for place, line in enumerate(ranked, 1):
+        print(f"{place}. {line}")
+    if rest:
+        print("\nRoots with no scored finding (`cause:process`, or only unscored findings left), "
+              "after the scored roots:\n")
+        for place, line in enumerate(rest, len(ranked) + 1):
+            print(f"{place}. {line}")
+    if unlabelled:
+        print("five-whys-check: unticked boxes with no severity or reach, not scored: "
+              + ", ".join(f"#{n} ({m})" for n, m in sorted(unlabelled)), file=sys.stderr)
+
+
+if mode == "rank":
+    rank()
+    sys.exit(0)
+
 now = dt.datetime.now(dt.timezone.utc)
 
 score = 0
