@@ -1567,7 +1567,7 @@ fn of_step(step: &Step, scene: &Scene) -> bool {
 /// its picture with what plays over it, or its sound alone over another
 /// step's picture. `None` where it goes at once: it doesn't fade out,
 /// nothing of it is on stage, or what is on has ended or failed.
-fn how_it_fades_out(step: &Step, stage: &StageState) -> Option<FadeOut> {
+pub fn how_it_fades_out(step: &Step, stage: &StageState) -> Option<FadeOut> {
     let over = step.fade.fade_out?;
     let Action::Show { resource } = &step.action else {
         return None;

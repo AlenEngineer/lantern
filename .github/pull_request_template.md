@@ -13,7 +13,8 @@ CONTRIBUTING.md has the steps to merge.
 contract, or rule, list the readers (`rg` and its result), each old field (moved or dropped and
 why), and each copy its findings named (deleted or kept and why). -->
 
-Size: <!-- the estimate the owner agreed to, and the lines now (CONTRIBUTING.md, "Order") -->
+Size: <!-- the estimate the owner agreed to, and GitHub's count, in the form CONTRIBUTING.md gives
+("How a change gets merged", step 1) -->
 
 ## Decided
 
@@ -28,8 +29,9 @@ git blame on a line reaches its reason without GitHub. -->
 <!-- What you ran and what you saw. "Tests pass" alone is not evidence. For unfinished runs
 and what must be waited for, see CONTRIBUTING.md ("Open the PR"). Put the numbers or log lines
 and the commit they ran on here, or in a comment this section links, not only a path on your
-machine. Name the test behind each promised behaviour, or "not tested" and why. Say what you
-could not check. A UI change shows the screen before and after. -->
+machine. Name the test behind each promised behaviour, or "not tested" and why. List each deleted
+or renamed test in the form CONTRIBUTING.md gives (step 5). Say what you could not check. A UI
+change shows the screen before and after. -->
 
 ## Reviews
 
@@ -41,8 +43,8 @@ are filled in (CONTRIBUTING.md, "Merge"). -->
 - Design:
 - Ledger:
 - Unproven:
-- Rounds:
-- Opened → merged:
+- Rounds: <!-- how many, and any that a push voided: "3 (R2 void)" -->
+- Not reviewed: <!-- each commit after the last round, with why: "`abc1234`: merges main"; or "none" -->
 - Findings: <!-- the issues filed, commented on or added to a root's checklist from the
   reviews, one per finding, or "none"; and the findings not filed (CONTRIBUTING.md,
   "Findings and root causes", step 1). -->

@@ -11,7 +11,7 @@
   import type { Backdrop as BackdropKind, LookDto, OverlaysDto, Scene } from '../lib/types';
   import Backdrop from '../stage/Backdrop.svelte';
   import OverlaysLayer from '../stage/OverlaysLayer.svelte';
-  import { drawn } from '../stage/scene';
+  import { drawn, unloaded, type Broken } from '../stage/scene';
   import SceneView from '../stage/SceneView.svelte';
   import Icon from './Icon.svelte';
   import { fmtMs, resourceIcon } from './util.svelte';
@@ -67,10 +67,28 @@
     void source;
     loaded = false;
   });
-  /** Plan names a picture or video until it loads, and for good when it can't. */
+  /** Plan names a picture or video until it loads. A video that can't stays named; a picture that can't says why. */
   const waiting = $derived(
     role === 'stage' && !loaded && !!scene && ['picture', 'video', 'youtube'].includes(drawn(scene)),
   );
+  /** What didn't load here: the stage reports its own tries, and with no stage open nobody else says.
+   * Starts over with each scene: the same picture put on again is a new try. */
+  let broken = $state.raw<Broken>({ main: null, second: null });
+  const on = $derived(scene?.id);
+  $effect.pre(() => {
+    void on;
+    broken = { main: null, second: null };
+  });
+  const why = $derived.by(() => {
+    if (!scene || covered) return null;
+    if (scene.media.type === 'failed') return scene.media.reason;
+    return scene.src && scene.src === broken.main ? unloaded(scene.resource.kind) : null;
+  });
+  const secondWhy = $derived.by(() => {
+    if (!scene || covered || scene.layout.type === 'one') return null;
+    const { src, kind } = scene.layout.second;
+    return src && src === broken.second ? `The second item: ${unloaded(kind)}` : null;
+  });
   /** Drawn as nothing (a sound, a failure, a picture not loaded): named here so the monitor is not blank. */
   const unseen = $derived(scene && !covered && (waiting || drawn(scene) === 'none') ? scene : null);
 </script>
@@ -99,6 +117,7 @@
                 {fadeMs}
                 monitor={role === 'program' ? 'program' : 'preview'}
                 onready={(ok) => (loaded = ok)}
+                onbroken={(b) => (broken = b)}
               />
             </div>
           {/key}
@@ -113,18 +132,24 @@
         {/if}
       </div>
     {/if}
-    {#if unseen?.media.type === 'failed'}
-      <div class="card fail"><Icon name="warn" size={22} /><span>{unseen.media.reason}</span></div>
-    {:else if unseen}
-      <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.title}</b></div>
-    {/if}
+    <!-- One column, so none lies over another, however narrow the monitor. -->
+    <div class="notes">
+      {#if secondWhy}
+        <div class="pre" class:under={muted}><Icon name="warn" size={12} />{secondWhy}</div>
+      {/if}
+      {#if why}
+        <div class="card fail {scene?.layout.type}"><Icon name="warn" size={22} /><span>{why}</span></div>
+      {:else if unseen}
+        <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.title}</b></div>
+      {/if}
+      {#if warning}
+        <div class="pre last" title={warning}><Icon name="warn" size={12} />{warning}</div>
+      {/if}
+    </div>
     {#if covered}
       <div class="cov"><span class="badge">COVERED</span></div>
     {:else if muted && scene}
       <span class="badge mute"><Icon name="mute" size={11} />MUTED</span>
-    {/if}
-    {#if warning}
-      <div class="pre" title={warning}><Icon name="warn" size={12} />{warning}</div>
     {/if}
     {@render children?.()}
   </div>
@@ -240,21 +265,43 @@
   .black {
     background: var(--stage-black);
   }
-  .card {
+  .notes {
+    --edge: 8px;
     position: absolute;
     inset: 0;
     display: flex;
     flex-direction: column;
+    pointer-events: none;
+  }
+  /* A reason too long even wrapped, such as a program's own words, scrolls. */
+  .card {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
+    justify-content: safe center;
     gap: 0.6em;
     padding: 0 8%;
     text-align: center;
+    overflow-wrap: anywhere;
     color: var(--on-surface-variant);
-    font-size: 3.4cqw;
+    font-size: max(10px, 3.4cqw);
+  }
+  .notes :global(svg) {
+    flex: none;
   }
   .fail {
     color: var(--tally-warn);
+  }
+  /* Over the scene's own part, clear of its second. */
+  .fail.beside {
+    width: 50%;
+  }
+  .fail.lower_third {
+    margin-bottom: calc(26cqw * 9 / 16);
   }
   .cov {
     position: absolute;
@@ -282,24 +329,55 @@
     gap: 4px;
   }
   .pre {
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    bottom: 8px;
     z-index: 3;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    pointer-events: auto;
     display: flex;
-    align-items: center;
+    align-items: safe center;
     gap: 6px;
     width: fit-content;
-    max-width: calc(100% - 16px);
+    margin: var(--edge);
     padding: 4px 9px;
     border-radius: 12px;
     font-size: 12px;
     font-weight: 600;
+    line-height: 1.25;
     color: var(--on-tally-warn);
     background: var(--tally-warn);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  }
+  /* Under the badge. */
+  .under {
+    margin-top: calc(8px + 16px + 6px);
+  }
+  .last {
+    margin-top: auto;
+  }
+  /* The narrowest windows: the words need the room more than the marks do. */
+  @container (max-width: 260px) {
+    .notes {
+      --edge: 3px;
+    }
+    .notes :global(svg) {
+      display: none;
+    }
+    .pre,
+    .card {
+      line-height: 1.15;
+    }
+    .pre {
+      padding: 2px 6px;
+      border-radius: 8px;
+      font-size: 10px;
+    }
+    .card {
+      padding: 0 4%;
+    }
+    /* With both items failed, the words take the second's part too. */
+    .pre + .fail {
+      width: auto;
+      margin-bottom: 0;
+      background: var(--stage-black);
+    }
   }
 </style>

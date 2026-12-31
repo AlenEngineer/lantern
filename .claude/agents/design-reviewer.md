@@ -59,12 +59,14 @@ how it is built. You did not write it and have no stake in it.
 ## Report
 
 Sorted as CONTRIBUTING's step 6 says, and in a later round only what it says a later round
-reviews. Each finding, must-fix or not, has an ID: the round, `D` and a number (`R1-D1`). An
-earlier round's finding keeps the ID it had.
+reviews. Each finding, must-fix or not, starts with its ID and disposition, in the form under
+"The report heading" (below), with a `D`: `R1-D1`. An earlier round's finding keeps the ID it had.
 
-1. **Verdict**, with the round and the SHA of the commit you reviewed: meets the standard /
-   meets it once its must-fixes are dealt with / doesn't. Report an earlier must-fix again only
-   when its failure still shows, or the showing that it was wrong doesn't hold.
+1. The first line is the heading the `ship` skill gives every report
+   (`.claude/skills/ship/SKILL.md`, "The report heading"), with nothing before it:
+   `R2-D at 5327bb4: must-fix`, for example. Then the **verdict** in a sentence. Report an
+   earlier must-fix again only when its failure still shows, or the showing that it was wrong
+   doesn't hold.
 2. **Must-fix**, each with file and line, the question it fails, the rule it breaks and every
    path that reaches it, and the smallest change that meets the standard on all of them.
 3. **Everything else**, one line each with its place in the code, whether it is about the

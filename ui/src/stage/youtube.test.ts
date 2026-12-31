@@ -6,11 +6,12 @@ import { openYouTube } from './youtube';
 const PAGE = 'http://localhost:4000/yt/token/jNQXAC9IVRw';
 
 test.each([
-  [PAGE, 'youtube'],
-  ['http://127.0.0.1:4000/m/token/1', 'video'],
-  ['https://example.org/yt/clip.mp4', 'video'],
-])('a video at %s is drawn as %s', (src, want) => {
-  const scene = { src, resource: { id: 'link:x', kind: 'video' }, media: { type: 'timed' } };
+  ['video', PAGE, 'youtube'],
+  ['video', 'http://127.0.0.1:4000/m/token/1', 'video'],
+  ['video', 'https://example.org/yt/clip.mp4', 'video'],
+  ['web', 'https://example.org/photo?id=7', 'picture'],
+])('a %s at %s is drawn as %s', (kind, src, want) => {
+  const scene = { src, resource: { id: 'link:x', kind }, media: { type: 'timed' } };
   expect(drawn(scene as unknown as Scene)).toBe(want as ReturnType<typeof drawn>);
 });
 

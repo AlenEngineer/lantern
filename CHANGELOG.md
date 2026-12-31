@@ -128,6 +128,10 @@ Gone with the old app:
 - Redo (Ctrl+Shift+Z), and Ctrl+S: there is nothing left to save by hand.
 - Renaming, copying and deleting a plan from the app, and adding live slots,
   notes, black screens or standby items. Older plans keep theirs.
+- Giving a step a second item, for now: a picture or text beside what it shows,
+  or in a band across its foot. A picture or text a plan already has there
+  still shows on the projector; a PDF may show only its file's name. The app
+  can't change it or take it off.
 - Choosing the stage's screen in Settings: `stage_output` in the config names it.
 - The scripted run of the app (`scripts/e2e.sh`), until a follow-up brings a
   driver for Tauri.
@@ -192,6 +196,12 @@ Gone with the old app:
   up next, and is no longer read again and again.
 - YouTube videos play on the projector again, from a pasted link or `!yt`.
   YouTube refused every one with error 153, leaving the stage black.
+- A web page, or a picture that can't be loaded, leaves the backdrop on the
+  projector (for a second item, its title) instead of a broken-image mark, and
+  the monitors that show it say why. So does the phone for what is on, while
+  the stage is open. For a picture under a sound, nothing says why.
+- A step that goes on by itself no longer leaves early, by the length of its
+  fade out, when what it shows failed and doesn't fade.
 - Two changes close together no longer leave the projector or the dashboard on
   the older one.
 - The projector never shows the mouse pointer.

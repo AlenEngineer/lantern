@@ -591,9 +591,9 @@ it holds the policy the engine leaves out.
   a CI grep, and `bun test` for what each key does. It alone decides whether
   the operator is typing.
 - The **stage** (`ui/src/StageApp.svelte`, `ui/src/stage/`) draws what is on
-  program and plays its sound, with the bed and the background track beside
-  it, then says what it learned (a length, a position, the end, a failure)
-  about any of them with the `report_media` command. Drawing is
+  program, or the picture under a sound, and plays its sound, with the bed and
+  the background track beside it, then says what it learned (a length, a
+  position, the end, a failure) about any of them with the `report_media` command. Drawing is
   its job and not the engine's, as in the non-goals. A new scene mounts
   unseen over the old one and fades in once its picture has loaded. The
   dashboard's monitors draw with the same components, scaled down, silent
@@ -612,6 +612,15 @@ it holds the policy the engine leaves out.
   in the cache. The app counts the pages for the engine once they are made.
   A step that is one page isn't counted: it shows its own page through
   `media::pages_of`, and fails, saying so, if its file no longer has it.
+- **Pictures** are tried, never refused by kind: a link with no extension we
+  know is a `Web` one, and may still be a picture. One whose load ends in an
+  error is not drawn, and the stage that tried reports the scene as `Failed`.
+  Four are not reported: one page of several, as the others may be fine; a
+  layout's second item, which is named instead; one whose server never answers;
+  and one that loads and draws nothing, such as half a JPEG. A monitor, Plan's
+  too, tries for itself and shows its own reason, which can differ from what
+  the stage got. It never reports, so with no stage open the engine and the
+  phone aren't told. No monitor shows the picture under a sound.
 - **YouTube** videos play in YouTube's own player, on a loopback page framed
   in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).
@@ -703,12 +712,18 @@ anyone with the address can drive the stage. Control stays with one operator.
 
 - Of `ci.yml`'s jobs only `check` gates a merge, and it needs every other one
   **(check)**: `scripts/test-release.sh`. Each of its jobs is named for all it
-  runs.
+  runs. A job whose runner may never come is not one of them: macOS runs from
+  `macos.yml`, nightly and before a release.
+- Every job on a runner has a timeout, in every workflow **(check)**:
+  `scripts/test-release.sh`.
 - A workflow name that a `workflow_run` starts on is checked in CI, so a rename
   fails there and doesn't quietly stop the work: `areas.yml` starts on
-  `ci.yml`'s name **(check)**: a step of the repo checks job. Work that
+  `ci.yml`'s name, and `macos-retry.yml` on `macos.yml`'s and `release.yml`'s
+  **(check)**: `scripts/test-release.sh`. Work that
   borrows another workflow's trigger also has a sweep for the runs that
-  trigger misses.
+  trigger misses. `macos-retry.yml` has none: the next night's run makes up for a
+  nightly one it misses, and a release is rerun by hand
+  (`gh run rerun <run id> --failed`).
 
 ## Design decisions
 
@@ -800,8 +815,9 @@ These are short ADRs. Add new ones at the end.
     plays, and a second language. The engine crates didn't change sides:
     they still know no window. What the old app had and this one doesn't is
     listed under *Removed* in the [changelog](CHANGELOG.md); the owner chose
-    on 2026-12-25 to keep those features dropped (PR #592), so bringing one
-    back is a new idea, not a bug.
+    on 2026-12-25 to keep those features dropped (PR #592), and on
+    2026-12-30 that a step's second item is gone for now (PR #681), so
+    bringing one back is a new idea, not a bug.
 13. **The windows hold no truth; IPC is the only way across.** A page calls a
     command (`commands.rs`), Rust decides and changes the state, and
     `refresh` pushes each window all it shows, only when that differs from

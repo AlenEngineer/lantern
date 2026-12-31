@@ -14,7 +14,7 @@ use lantern_engine::{
     Action, Answer, BadLine, Edit, Engine, EngineError, Hit, Kind, Look, LookChange, MediaReport,
     Meets, Moved, Origin, Plan, PlanCommand, Resource, Rgb, Scene, SceneId, Scope, SearchEvent,
     SectionLoop, Show, ShowId, ShowStore, SourceId, StageEvent, StageFeed, StageState, Step,
-    StepId, StepSound, TakenFrom, natural, timing,
+    StepId, StepSound, TakenFrom, how_it_fades_out, natural, timing,
 };
 use lantern_source_clock::{Clock, ClockSource};
 use lantern_source_text::TextSource;
@@ -640,7 +640,9 @@ impl Operator {
     /// it. Counted anew from each of them, and only while the engine says it
     /// may ([`Engine::may_go_on`]) and the stage plays or fades nothing to
     /// its own end. The last of them gives the step's fade out its time, so
-    /// a fade never adds any (#254).
+    /// a fade never adds any (#254), but not where [`how_it_fades_out`] says
+    /// it won't fade, as when it failed. What is queued comes on without that
+    /// fade, and still that much early (#609).
     fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
         let timed = |scene: &Scene| scene.timed().is_some();
         let waits = !engine.may_go_on()
@@ -659,11 +661,9 @@ impl Operator {
         let frames = on.map_or(1, |on| u32::try_from(on.timed_frames()).unwrap_or(1));
         let frame = on.map_or(0, Scene::frame);
         let last = on.is_none_or(Scene::on_last_timed);
-        let fade = step
-            .fade
-            .fade_out
-            .filter(|_| last && stage.program.is_some())
-            .map_or(Duration::ZERO, |fade| fade.duration());
+        let fade = how_it_fades_out(&step, stage)
+            .filter(|_| last)
+            .map_or(Duration::ZERO, |fade| fade.over.duration());
         let each = (timing::estimate(&step, None).length / frames).saturating_sub(fade);
         let seen = (step.id, on.map(|scene| scene.id), frame);
         let since = self.seen_since.filter(|(was, _)| *was == seen);
@@ -1567,7 +1567,8 @@ impl AppState {
     pub fn report_media(&self, scene: u64, report: crate::ipc::MediaReport) -> Reply {
         let id = snapshot::scene_id(scene).ok_or("no such scene")?;
         let report = snapshot::media_report(report).ok_or("a count of no frames")?;
-        // About the program, the bed or the track: the engine finds which.
+        // About the program, the picture under a sound, the bed or the track:
+        // the engine finds which.
         // One about a scene gone from the stage is ignored, as the stage may
         // send one in flight as the scene changes.
         lock(&self.operator).report(&self.engine, id, report);
@@ -3633,40 +3634,49 @@ mod tests {
 
     #[test]
     fn a_fade_out_is_part_of_a_steps_own_time_and_counts_from_its_start() {
-        let mut plan = Plan::new("t");
-        plan.push("Before", auto(SectionLoop::Once));
-        let words = Location::Inline("one\n\ntwo".into());
-        let hymn = plan.show(made("Hymn", Kind::Text, words));
-        plan.show((*item(1)).clone());
-        let step = plan.get_mut(hymn).unwrap();
-        step.estimate = Some(Duration::from_secs(20));
-        step.fade.fade_out = FadeTime::from_secs(3);
-        let engine = Engine::new();
-        engine.load_plan(plan);
-        engine.start_show(None).unwrap();
-        let mut op = showing();
-        op.take(&engine).unwrap();
-
-        let start = Instant::now();
-        let at = |secs| start + Duration::from_secs(secs);
-        let mut went = Vec::new();
-        for secs in 0..=20 {
-            let stage = engine.stage();
-            if let Some(id) = op.faded(&stage, at(secs)) {
-                engine.faded(id);
-                went.push((secs, "faded"));
-            } else if op.time_up(&engine, &stage, at(secs)) {
-                op.go_on_by_itself(&engine);
-                // As the refresh it brings does, before the next tick.
-                op.faded(&engine.stage(), at(secs));
-                went.push((secs, "time up"));
-            } else {
-                continue;
+        let faded = vec![(10, "time up"), (17, "time up"), (20, "faded")];
+        // What failed doesn't fade, and has no slides to share its time.
+        for (failed, want) in [(false, faded), (true, vec![(20, "time up")])] {
+            let mut plan = Plan::new("t");
+            plan.push("Before", auto(SectionLoop::Once));
+            let words = Location::Inline("one\n\ntwo".into());
+            let hymn = plan.show(made("Hymn", Kind::Text, words));
+            plan.show((*item(1)).clone());
+            let step = plan.get_mut(hymn).unwrap();
+            step.estimate = Some(Duration::from_secs(20));
+            step.fade.fade_out = FadeTime::from_secs(3);
+            let engine = Engine::new();
+            engine.load_plan(plan);
+            engine.start_show(None).unwrap();
+            let mut op = showing();
+            op.take(&engine).unwrap();
+            if failed {
+                let reason = "it didn't load".to_string();
+                let on = engine.stage().program.unwrap().id;
+                engine.report(on, MediaReport::Failed { reason });
             }
-            op.time_up(&engine, &engine.stage(), at(secs));
+
+            let start = Instant::now();
+            let at = |secs| start + Duration::from_secs(secs);
+            let mut went = Vec::new();
+            for secs in 0..=20 {
+                let stage = engine.stage();
+                if let Some(id) = op.faded(&stage, at(secs)) {
+                    engine.faded(id);
+                    went.push((secs, "faded"));
+                } else if op.time_up(&engine, &stage, at(secs)) {
+                    op.go_on_by_itself(&engine);
+                    // As the refresh it brings does, before the next tick.
+                    op.faded(&engine.stage(), at(secs));
+                    went.push((secs, "time up"));
+                } else {
+                    continue;
+                }
+                op.time_up(&engine, &engine.stage(), at(secs));
+            }
+            assert_eq!(went, want, "failed: {failed}");
+            assert_eq!(on_air(&engine).as_deref(), Some("Song 1"));
         }
-        assert_eq!(went, [(10, "time up"), (17, "time up"), (20, "faded")]);
-        assert_eq!(on_air(&engine).as_deref(), Some("Song 1"));
     }
 
     #[test]

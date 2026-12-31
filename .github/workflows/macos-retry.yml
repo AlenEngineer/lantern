@@ -1,0 +1,36 @@
+name: macOS retry
+
+# Starts the macOS job once more when GitHub had no runner for it: it cancels
+# such a job after 15 minutes, before any step. A run can't restart its own
+# jobs, so this waits for the nightly run or the release to end. The new try
+# replaces the first in the same run, and a release goes on from there.
+#
+# A run someone cancelled stays cancelled: it ends as cancelled, and one that
+# only lacked a runner as failure.
+on:
+  workflow_run:
+    workflows: [macOS, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    name: start macOS again if no runner came
+    if: github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[]
+            | select(.conclusion == "cancelled" and (.steps | length) == 0)
+            | select(any(.labels[]; startswith("macos"))) | .name')
+          if [[ -n $jobs ]]; then
+            echo "no runner came for: $jobs"
+            gh run rerun "$RUN" --failed
+          fi

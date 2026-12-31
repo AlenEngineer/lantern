@@ -71,8 +71,19 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    Before work starts, the owner agrees to its size: the expected lines (±), the new commands
    or contract fields, the change a user would see, and the smallest fix a user would notice
    beside it. At about twice the lines, or when the work needs something the estimate didn't
-   name, stop and ask again. The PR's Size line holds the estimate and the current count, or
-   says that none was agreed.
+   name, stop and ask again. When it is must-fixes that push a PR past twice its estimate, stop
+   and ask only if they add something user-visible or a new field; otherwise go on, and report
+   it. Set by the user on 2026-12-30: "let's get all of the above fixed" (#668, Decided).
+
+   The PR's Size line holds the estimate and GitHub's current count, or says that none was
+   agreed: `Size: estimated 150–220 (±60) lines; now +438 −140`, or
+   `Size: none agreed; now +438 −140`. When the added lines pass twice the range's top (the ±
+   left out), it ends with one of these:
+   - `; owner: <link>`, a link to the owner's answer, plain or Markdown;
+   - `; must-fixes only, nothing user-visible, no new field`, when only must-fixes pushed the PR
+     past it, and they add neither.
+
+   These forms are written only here, and the line may wrap.
 2. **Branch** from `main` as `feat/`, `fix/`, `docs/` or `chore/` and a topic, and keep each
    commit focused. [Areas and scopes](#areas-and-scopes) says how the topic and each commit's
    message are named.
@@ -87,7 +98,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    checked. The app and its tests run
    [off your desktop](#running-lantern-off-your-desktop). CI runs the
    full suite: `ui/` type-check and build, the whole Rust workspace on Linux, the app on
-   Windows, and the engine crates (everything but `lantern-app`) on Windows and macOS.
+   Windows, and the engine crates (everything but `lantern-app`) on Windows. macOS runs the
+   engine crates each night and before a release (`.github/workflows/macos.yml`), not on a PR.
 4. **Update `CHANGELOG.md`** under *Unreleased*: CI requires a new line there for any change
    under `crates/`, `sources/` or `ui/`. If users or extension authors wouldn't notice it (a
    refactor, tests), add the `no-changelog` label to the pull request instead; that re-runs
@@ -105,7 +117,19 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    covers runs it again or lists it as not checked.
 
    Verification also names, for each behaviour that Change or Decided promises, the test that
-   fails without it, or says "not tested" and why.
+   fails without it, or says "not tested" and why. When the PR adds more than 0.40 test lines
+   for each production line, it says what it pruned, or why nothing could go. Set by the user on
+   2026-12-30: "let's get all of the above fixed" (#668, Decided).
+
+   For each test a PR deletes, Verification names the test that holds its behaviour now, or says
+   the behaviour is gone and who decided. Set by the user on 2026-12-30: "yes to all your
+   five-whys recommendations" (#682, Decided). A renamed test counts as deleted (agent). Each is a
+   list item in one of these forms, written only here; tests with the same answer can share one
+   (`` Deleted `a`, `b`: ``), and it may wrap. `scripts/merge-gate.sh` looks for these before the
+   merge, and its header says which tests it sees.
+   - ``- Deleted `old_name`: held by `new_name` ``, or by a script, named by its path
+   - ``- Deleted `old_name`: gone, owner: <link>``, a link to the owner's answer
+   - ``- Deleted `old_name`: gone, agent: <why>``, when it isn't the owner's call (step 6)
 
    Whoever wants a heavy build or run (a second release build, a benchmark), author or
    reviewer, first says what it would settle and about how long it takes, and skips it when a
@@ -115,7 +139,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    against main's, trying to break what the PR claims) and design (the repo's
    `design-reviewer` agent, `.claude/agents/design-reviewer.md`, against
    [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for the app's
-   look). Others run when the diff matches: tests (test files), resilience (async, I/O,
+   look). Others run when the diff matches: tests (test files and the test harness:
+   `scripts/e2e.sh`, `scripts/e2e/`, `scripts/isolated.sh`; also when the PR deletes a test,
+   wherever it sits: an agent's decision, #682), resilience (async, I/O,
    queues, saved state), contract (formats, interfaces, configs, a linked issue), and any in
    `.claude/lenses/`. Each report shows what it checked and the proof, what it tried beyond
    that, and what it couldn't prove. Each reviewer reads the PR's description and every
@@ -178,8 +204,12 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      the round. The rerun is a new round: it covers the lines changed since the last
      non-voided round (or the whole PR when there is none), and findings from a voided round's
      report count as earlier-round findings. Each report is saved to a file as soon as it
-     comes in, then posted. Round 1 reviews the whole PR. When a round has must-fixes, once
-     all are dealt with, push any fixes, wait for CI, and run all reviews again. From round 2
+     comes in, then posted. A round starts once CI's Linux jobs and the `lantern-linux` build
+     have passed on its commit. Round 1 reviews the whole PR. When a round has must-fixes, once
+     all are dealt with, push any fixes and run all reviews again. One exception: when all of a
+     round's must-fixes were only in the PR's description, and nothing is pushed, each is
+     re-checked only by the lens that raised it, on the same commit, not by a full round. Set by the user on 2026-12-30:
+     "let's get all of the above fixed" (#668, Decided). From round 2
      each review checks that findings from its own earlier rounds were dealt with (each lens
      re-checks its own), reviews the lines changed since the last non-voided round (or the
      whole PR when there is none), and raises any must-fix it sees in the PR; nothing else.
@@ -187,9 +217,10 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    A pushed branch is never rebased or force-pushed; bring `main` in with a merge commit. A
    clone with a `merge=union` driver for `CHANGELOG.md` merges cleanly where GitHub still
    reports a conflict, so after another PR merges, check this one's mergeability on GitHub.
-7. **Merge** with a squash once CI is green, a round has no must-fix, and every finding of
+7. **Merge** with a squash once CI is green, a round has no must-fix (or each was in the
+   description and re-checked, as Rounds says), and every finding of
    every round has ended in the PR's finding ledger, one comment with a row per finding (the
-   `ship` skill has its form). It ends as `fixed` (a later round checked
+   `ship` skill has its form). It ends as `fixed` (a later round, or that re-check, checked
    it), `shown wrong`, `owner's call` (with a link to their answer), `filed #N`, `decided` (a
    recorded decision settles it, linked), `contrived`, or `same as <ID>`. One that is missing
    or still `open` blocks it. No one else has to approve it. The owner can say "hold" on any
@@ -200,10 +231,15 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    final head. A checklist box a later commit fixed is ticked once the fix is on `main`. Read
    the description and the PR's comments once more: neither promises anything still to come.
    Then whoever merges (for agents, the `ship` flow) fills in the end of the description's
-   Reviews section: how many rounds the reviews took, the time from opened to merged, and the finding issues
+   Reviews section: how many rounds the reviews took, the commits after the last round, each
+   with why no review needs to see it (a merge of `main`), and the finding issues
    filed. It also checks that Decided holds every must-fix's rule and every answer from the
-   owner. The description becomes the merged commit's message unchanged, so a later five-whys
-   pass can measure whether rounds converge and `git blame` on a line reaches its reason.
+   owner. Last, run `scripts/merge-gate.sh <PR>`: its header says what it checks, and the rest of
+   this step stays with whoever merges. It applies to every PR opened from the template, and none
+   of those merges while it fails. It doesn't apply to a release PR, whose description is its
+   release commit's message ([Releasing](#releasing), step 3). The description becomes the merged commit's message
+   unchanged, so a later five-whys pass can measure whether rounds converge and `git blame` on
+   a line reaches its reason.
 
 ## Findings and root causes
 
@@ -371,9 +407,9 @@ then Added, Changed, Fixed, with anything breaking in bold.
 3. Open a PR from it with `gh pr create --fill`, so its description, which becomes the
    merged commit's message, keeps the roots or the reason. CI's *repo checks* job makes
    sure the version goes up and has its changelog section.
-4. Merge it. On `main`, `release.yml` sees the new version, runs CI, tags
-   `vX.Y.Z` and publishes a GitHub release with a Linux and a Windows
-   build and that version's changelog notes.
+4. Merge it (the merge gate doesn't apply). On `main`, `release.yml` sees the new version,
+   runs CI and the macOS checks, tags `vX.Y.Z` and publishes a GitHub release with a Linux and
+   a Windows build and that version's changelog notes.
 
 ## Code guidelines
 
