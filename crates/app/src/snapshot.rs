@@ -77,7 +77,7 @@ pub fn resource_ref(r: &Resource) -> ResourceRef {
         },
         thumb: media::youtube_thumb(r),
         src: match r.kind {
-            Kind::Image | Kind::Video | Kind::Audio | Kind::Web => media::src(r),
+            Kind::Image | Kind::Video | Kind::Audio => media::src(r),
             _ => None,
         },
     }
@@ -756,6 +756,19 @@ mod tests {
     }
 
     #[test]
+    fn a_web_page_says_it_cant_be_shown_on_every_screen() {
+        let page = resource(Kind::Web, Location::Url("https://example.org/".into()));
+        let next = upcoming(&page, None, false, None, &|_| None).unwrap();
+        let engine = lantern_engine::Engine::new();
+        engine.show_now(Arc::new(page));
+        let on = engine.stage().program.unwrap();
+        for shown in [next, scene(&on, None, false, &|_| None)] {
+            assert!(matches!(shown.media, MediaState::Failed { .. }));
+        }
+        assert!(phone_live(&on, None).failed.is_some());
+    }
+
+    #[test]
     fn a_renamed_step_is_called_by_its_name_on_every_screen() {
         let shown = resource(Kind::Image, Location::File("portrait.png".into()));
         let step = Step::new(
@@ -819,6 +832,11 @@ mod tests {
             src(Kind::Document, Location::File("a.pdf".into())),
             None,
             "its pages aren't rendered yet"
+        );
+        assert_eq!(
+            src(Kind::Web, Location::Url("https://example.org/".into())),
+            None,
+            "named, not loaded as a picture"
         );
     }
 }

@@ -184,6 +184,8 @@ Gone with the old app:
   up next, and is no longer read again and again.
 - YouTube videos play on the projector again, from a pasted link or `!yt`.
   YouTube refused every one with error 153, leaving the stage black.
+- A web page put on the stage shows the backdrop, and the monitors and phone say
+  it can't be shown yet, instead of black with a broken-image mark.
 - Two changes close together no longer leave the projector or the dashboard on
   the older one.
 - The projector never shows the mouse pointer.

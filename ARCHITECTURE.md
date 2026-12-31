@@ -333,9 +333,10 @@ Showman is the model of the audience window. It doesn't draw anything.
   as it moves from preview to program.
 - **Media**: one of three shapes. `Frames` has a current frame and a count
   (stanzas, pages, slides). `Timed` has a playback state, a position and a
-  duration. `Failed` means the stage can't present the scene. The Showman
-  guesses the shape from the resource (`Media::guess`; a page opened out of
-  its file is one frame), and the stage window corrects it.
+  duration. `Failed` means the stage can't present the scene, which a web
+  page is from the start. The Showman guesses the shape from the resource
+  (`Media::guess`; a page opened out of its file is one frame), and the stage
+  window corrects it.
   Rule: `Media::Frames` state is private behind `Scene`'s queries
   (`position`, `has_frame`, `uncounted`, `timed_frames`), and only this crate
   turns a frame. **(check)**, in part: Rust's visibility keeps the fields
