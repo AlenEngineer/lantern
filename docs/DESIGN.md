@@ -132,11 +132,15 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
   the look's image over it, dimmed toward that colour by `dim` percent.
 - **No black frames.** A new scene or page mounts unseen over the old one
   and fades in only once its picture has loaded; the old one stays fully
-  visible beneath until the fade ends. The fade is the scene's own, or the
-  show's `fadeMs` (0, 200, 500 or 1000 ms). A picture that can't be loaded is
-  never drawn as a broken one: the backdrop shows in its place, and the
-  monitors say why. A monitor's reason wraps, and is never cut off, down to
-  the narrowest window.
+  visible beneath until the fade ends. A picture still loading after 5 seconds
+  is waited for no longer: the look's colour fades in, until the picture is
+  whole. The fade is the scene's own, or the show's `fadeMs` (0, 200, 500 or
+  1000 ms).
+- **A picture that can't be loaded** is never drawn as a broken one. The
+  backdrop shows in its place, or a second item's title, and a monitor that
+  shows it says why. No monitor shows the picture under a sound, so none says
+  why that one failed. A reason wraps, down to a window 640px wide; one too
+  long even so scrolls.
 - **Text** is set as large as fits inside a safe margin, between the
   look's smallest and largest size times the show's text scale, and
   never wraps inside a word. It has a soft dark halo so it reads over any

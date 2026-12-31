@@ -185,8 +185,9 @@ Gone with the old app:
 - YouTube videos play on the projector again, from a pasted link or `!yt`.
   YouTube refused every one with error 153, leaving the stage black.
 - A web page, or a picture that can't be loaded, leaves the backdrop on the
-  projector instead of a broken-image mark, and the monitors say why. So does
-  the phone while the stage is open.
+  projector (for a second item, its title) instead of a broken-image mark, and
+  the monitors that show it say why. So does the phone for what is on, while
+  the stage is open. For a picture under a sound, nothing says why.
 - A step that goes on by itself no longer leaves early, by the length of its
   fade out, when what it shows failed and doesn't fade.
 - Two changes close together no longer leave the projector or the dashboard on

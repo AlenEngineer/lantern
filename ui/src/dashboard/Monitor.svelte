@@ -67,12 +67,18 @@
     void source;
     loaded = false;
   });
-  /** Plan names a picture or video until it loads, and for good when it can't. */
+  /** Plan names a picture or video until it loads. A video that can't stays named; a picture that can't says why. */
   const waiting = $derived(
     role === 'stage' && !loaded && !!scene && ['picture', 'video', 'youtube'].includes(drawn(scene)),
   );
-  /** What didn't load here: the stage reports its own tries, and with no stage open nobody else says. */
+  /** What didn't load here: the stage reports its own tries, and with no stage open nobody else says.
+   * Starts over with each scene: the same picture put on again is a new try. */
   let broken = $state.raw<Broken>({ main: null, second: null });
+  const on = $derived(scene?.id);
+  $effect.pre(() => {
+    void on;
+    broken = { main: null, second: null };
+  });
   const why = $derived.by(() => {
     if (!scene || covered) return null;
     if (scene.media.type === 'failed') return scene.media.reason;
@@ -137,7 +143,7 @@
         <div class="card"><Icon name={resourceIcon(unseen.resource)} size={28} /><b>{unseen.title}</b></div>
       {/if}
       {#if warning}
-        <div class="pre last"><Icon name="warn" size={12} />{warning}</div>
+        <div class="pre last" title={warning}><Icon name="warn" size={12} />{warning}</div>
       {/if}
     </div>
     {#if covered}
@@ -324,9 +330,11 @@
   }
   .pre {
     z-index: 3;
-    flex: none;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    pointer-events: auto;
     display: flex;
-    align-items: center;
+    align-items: safe center;
     gap: 6px;
     width: fit-content;
     margin: var(--edge);

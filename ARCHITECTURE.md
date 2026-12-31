@@ -582,9 +582,9 @@ it holds the policy the engine leaves out.
   a CI grep, and `bun test` for what each key does. It alone decides whether
   the operator is typing.
 - The **stage** (`ui/src/StageApp.svelte`, `ui/src/stage/`) draws what is on
-  program and plays its sound, with the bed and the background track beside
-  it, then says what it learned (a length, a position, the end, a failure)
-  about any of them with the `report_media` command. Drawing is
+  program, or the picture under a sound, and plays its sound, with the bed and
+  the background track beside it, then says what it learned (a length, a
+  position, the end, a failure) about any of them with the `report_media` command. Drawing is
   its job and not the engine's, as in the non-goals. A new scene mounts
   unseen over the old one and fades in once its picture has loaded. The
   dashboard's monitors draw with the same components, scaled down, silent
@@ -604,14 +604,14 @@ it holds the policy the engine leaves out.
   A step that is one page isn't counted: it shows its own page through
   `media::pages_of`, and fails, saying so, if its file no longer has it.
 - **Pictures** are tried, never refused by kind: a link with no extension we
-  know is a `Web` one, and may still be a picture. One whose load fails, or
-  that was cut short and can't be decoded, is not drawn, and the stage that
-  tried reports the scene as `Failed`. Three are not reported: one page of
-  several, as the others may be fine; a layout's second item, which is named
-  instead; and one whose server never answers, as nothing has failed yet. A
-  monitor tries for itself and shows its own reason, which can differ from what
+  know is a `Web` one, and may still be a picture. One whose load ends in an
+  error is not drawn, and the stage that tried reports the scene as `Failed`.
+  Four are not reported: one page of several, as the others may be fine; a
+  layout's second item, which is named instead; one whose server never answers;
+  and one that loads and draws nothing, such as half a JPEG. A monitor, Plan's
+  too, tries for itself and shows its own reason, which can differ from what
   the stage got. It never reports, so with no stage open the engine and the
-  phone aren't told.
+  phone aren't told. No monitor shows the picture under a sound.
 - **YouTube** videos play in YouTube's own player, on a loopback page framed
   in the stage's (ADR 15). `yt-dlp` is only ever used to search, and only when the operator
   chose it (`YoutubeMode`).

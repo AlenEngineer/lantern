@@ -639,8 +639,10 @@ impl Operator {
     /// has had its share of the step's length, its slides or pages sharing
     /// it. Counted anew from each of them, and only while the engine says it
     /// may ([`Engine::may_go_on`]) and the stage plays or fades nothing to
-    /// its own end. The last of them gives the step's fade out its time,
-    /// where the engine will fade it, so a fade never adds any (#254).
+    /// its own end. The last of them gives the step's fade out its time, so
+    /// a fade never adds any (#254), but not where [`how_it_fades_out`] says
+    /// it won't fade, as when it failed. What is queued comes on without that
+    /// fade, and still that much early (#609).
     fn time_up(&mut self, engine: &Engine, stage: &StageState, now: Instant) -> bool {
         let timed = |scene: &Scene| scene.timed().is_some();
         let waits = !engine.may_go_on()
@@ -1558,7 +1560,8 @@ impl AppState {
     pub fn report_media(&self, scene: u64, report: crate::ipc::MediaReport) -> Reply {
         let id = snapshot::scene_id(scene).ok_or("no such scene")?;
         let report = snapshot::media_report(report).ok_or("a count of no frames")?;
-        // About the program, the bed or the track: the engine finds which.
+        // About the program, the picture under a sound, the bed or the track:
+        // the engine finds which.
         // One about a scene gone from the stage is ignored, as the stage may
         // send one in flight as the scene changes.
         lock(&self.operator).report(&self.engine, id, report);

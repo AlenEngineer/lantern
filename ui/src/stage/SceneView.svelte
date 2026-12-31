@@ -7,7 +7,7 @@
   preview holds a video's first frame.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import type { LookDto, Scene } from '../lib/types';
   import Backdrop from './Backdrop.svelte';
   import ClockStage from './ClockStage.svelte';
@@ -49,15 +49,20 @@
     broken = { ...broken, [which]: loaded ? null : src };
     onbroken?.(broken);
   }
+  /** Off, though what it was loading may still end. */
+  let left = false;
+  onDestroy(() => (left = true));
   function mainTried(loaded: boolean, src: string) {
-    // The page before, heard of late: the one on now is still to come.
-    if (src !== scene.src) return;
+    // The page or scene before, heard of late: the one on now is still to come.
+    if (left || src !== scene.src) return;
     tried('main', loaded, src);
     const failed = loaded ? null : pictureFailed(scene);
     if (failed) report(failed);
     onready(loaded);
   }
-  const secondTried = (loaded: boolean, src: string) => tried('second', loaded, src);
+  const secondTried = (loaded: boolean, src: string) => {
+    if (!left) tried('second', loaded, src);
+  };
 
   onMount(() => {
     if (how !== 'picture' && how !== 'video' && how !== 'youtube') onready(true);
