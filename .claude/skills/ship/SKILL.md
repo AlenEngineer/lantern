@@ -117,8 +117,9 @@ A report's first line:
 `R2-B at 5327bb4: must-fix` is round 2's behaviour review of that commit. The code is the lens's
 letter (below), and the verdict is the worst finding in it: `pass` for none, `file` for only
 findings to file, `must-fix`. A finding's own line starts ``- **R2-B1** | `must-fix` |``, with
-`file` or `contrived` for one that isn't. When only the description was wrong, the lens that
-raised it posts a second report for the same round and commit.
+`file` or `contrived` for one that isn't, and `dealt with` for an earlier one that no longer
+stands. When only the description was wrong, the lens that raised it posts a second report for
+the same round and commit.
 
 ### The ledger
 

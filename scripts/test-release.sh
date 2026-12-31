@@ -356,9 +356,11 @@ done <<'CASES'
 1 heading report~a report in another form~unsay("R2-D") | say("# R2-D: Design review of PR #7")
 1 report~no reviews at all~.comments = []
 1 report report report report~no behaviour or design report in any round~.comments |= map(select(.body | test("^(# )?R[12]-") | not)) | say("R1-C at aaaaaaa: pass") | say("R2-C at bbbbbbb: pass")
+1 report report~no first round~.comments |= map(select(.body | test("^# R1-") | not))
 1 report report~a round nobody posted~push("c") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass")
 1 report~a stranger's report doesn't count~(.comments[-1].authorAssociation) = "NONE"
 1 report~no tests review of a changed test~.files = [{path: "crates/engine/tests/show.rs"}]
+1 report~no tests review of a changed test script~.files = [{path: "scripts/test-release.sh"}]
 1 report~no tests review of a changed harness~.files = [{path: "scripts/isolated.sh"}]
 1 report~no tests review when GitHub left files out~.changedFiles = 101
 1 report~no contract review of a PR that closes an issue~.closingIssuesReferences = [{number: 1}]
@@ -366,19 +368,21 @@ done <<'CASES'
 1 report~a lens that ran once and not again~say("R1-R at aaaaaaa: pass")
 0~a round called void needs no full set~push("c") | say("R3-D at ccccccc: pass") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass") | desc("Rounds: 2"; "Rounds: 4 (R3 void)")
 1 commit~a fix pushed and re-checked by one lens in the same round~push("c") | say("R2-D at ccccccc: pass")
-1 commit~a commit after the last round~push("c")
+1 commit commit~two commits after the last round~push("c") | push("e")
 0~a commit after the last round, listed with why~push("c") | desc("Not reviewed:"; "Not reviewed: `ccccccc`: merges main")
-1 commit~a commit after the last round, listed without why~push("c") | desc("Not reviewed:"; "Not reviewed: `ccccccc`")
+1 commit~a commit after the last round, listed without why~push("c") | desc("Not reviewed:"; "Not reviewed: `bbbbbbb`: merges main, `ccccccc`")
 1 commit~a report on a commit the PR doesn't have~say("R2-D at ddddddd: pass")
 1 must-fix~a must-fix in the last round~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed")
-1 must-fix~a must-fix under a heading that says file~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `must-fix` | x") | row("R2-D1 | x | fixed")
+1 must-fix~a must-fix under a heading that says file~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `must-fix` | x\n- **R2-D1** | `file` | y") | row("R2-D1 | x | fixed")
+1 must-fix~an earlier must-fix that still stands, under its own ID~say("R2-B at bbbbbbb: must-fix\n\n- **R1-B1** | `must-fix` | x")
+0~an earlier must-fix that stood, then dealt with~say("R2-B at bbbbbbb: must-fix\n\n- **R1-B1** | `must-fix` | x") | say("R2-B at bbbbbbb: pass\n\n- **R1-B1** | `dealt with` | x")
 0~a must-fix its own lens re-checked on the same commit~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed") | say("R2-D at bbbbbbb: pass")
-1 ledger ledger ledger~a row in no end state~row("R1-D1 | x | later") | row("R1-D2 | x | filed") | row("R1-D3 | x | same as before")
+1 ledger ledger ledger~a row in no end state~row("R1-D1 | x | open: fixed in aaaaaaa") | row("R1-D2 | x | filed") | row("R1-D3 | x | same as before")
 1 ledger ledger ledger~an owner's call or a decision with no link, or an empty one~row("R1-D1 | x | owner's call: asked") | row("R1-D2 | x | decided") | row("R1-D3 | x | decided: [ADR 12]()")
 1 ledger ledger~a row with two IDs, and one with a pipe too many~row("R1-D1/D2 | x | fixed") | row("R1-D3 | a | fixed | open")
-0~every other end state~row("R1-D1 | x | same as R1-B1") | row("R1-D2 | x | filed #9") | row("R1-D3 | x | owner’s call (https://x.y/z)") | row("R1-D4 | x | shown wrong") | row("R1-D5 | x | decided: [ADR 12](ARCHITECTURE.md)") | row("R1-D6 | x | contrived")
+0~every other end state~row("R1-D1 | x | same as R1-B1") | row("R1-D2 | x | filed #9") | row("R1-D3 | x | owner’s call (https://x.y/z)") | row("R1-D4 | x | shown wrong") | row("R1-D5 | x | decided: [ADR 12](ARCHITECTURE.md)") | row("R1-D6 | x | contrived") | row("R1-D7 | x | owner's call: https://x.y/z")
 1 ledger~a report that found something, with no ID and no row~say("R2-D at bbbbbbb: file")
-1 ledger~two findings of a report, and a row for one~say("R2-D at bbbbbbb: file\n\n- **R2-D1** x\n- **R2-D2** y") | row("R2-D1 | x | filed #9")
+1 ledger ledger~a new and two earlier findings of a report, and a row for one~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `file` | x\n- **R1-D1** | `file` | y\n- **R1-D2** | `contrived` | z") | row("R1-D1 | y | filed #9")
 1 ledger~two ledgers~say("## Finding ledger")
 1 ledger ledger~no ledger~unsay("## Finding ledger")
 1 size~a count that isn't GitHub's~.additions = 79
@@ -391,6 +395,7 @@ done <<'CASES'
 0~over twice, with a Markdown link that wraps~grown("; owner: [their\r\n#7 answer](https://github.com/o/r/pull/7)")
 1 size~over twice, with a quote and no link~grown("; owner: \"yes\"")
 0~over twice, with CONTRIBUTING's ending for must-fixes, wrapped~grown($ending | sub("only, "; "only,\r\n"))
+1 size~over twice, with half the ending~grown("; must-fixes only")
 1 size~over twice, without saying that must-fixes caused it~grown("; nothing user-visible, no new field")
 CASES
 # What the gate checks is written only in its header, so the kinds there, in its

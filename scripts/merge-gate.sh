@@ -3,7 +3,8 @@
 # which PRs this is for. It reads the PR from GitHub and changes nothing. What it checks is written
 # only here. Each line it prints is one thing in the way, starting with its kind:
 #
-#   - heading:  a review report whose first line isn't the heading the `ship` skill gives
+#   - heading:  a report that starts with its `R<n>-<CODE>`, but not in the form the `ship` skill
+#               gives
 #   - report:   a round without the report of a lens. CONTRIBUTING's step 6 says which lens runs
 #               when, and this checks the part of it that shows: behaviour (B) and design (D) in
 #               every round, any other lens in every round from its first. The last round also
@@ -28,7 +29,9 @@
 # can't see:
 #
 #   - a lens that should have run, when nothing above shows it: tests inside a source file, say
-#   - a finding with no ID beside one that has a row, or a must-fix not in the `ship` skill's form
+#   - a report that doesn't start with its `R<n>-<CODE>`, or its findings
+#   - a must-fix not in the `ship` skill's form, under a heading that doesn't say so; and any finding
+#     not in that form (with no ID, say), under `pass` or beside one that is
 #   - who wrote a report: any comment by someone with write access counts
 #   - whether a must-fix re-checked on the same commit was only in the description
 #   - whether a row, a link, an estimate, an ending or a commit's reason is true
@@ -98,11 +101,12 @@ for comment in comments:
     report = form.match(first)
     if report:
         n, code, sha, verdict = report.groups()
-        if re.search(r"^[-*] \W*R\d+-[A-Z]+\d+\W*\|\W*must-fix\b", comment, re.M):
+        # Its findings, each on its own line, whatever round first raised them: (ID, disposition).
+        found = re.findall(r"^[-*] \W*(R\d+-[A-Z]+\d+)\W*\|\W*([\w-]*)", comment, re.M)
+        if any(disposition == "must-fix" for _, disposition in found):
             verdict = "must-fix"
         rounds.setdefault(int(n), {}).setdefault(code, []).append((sha, verdict))
-        own = set(re.findall(rf"\bR{n}-{code}\d+", comment))
-        ids |= own or ({f"R{n}-{code}"} if verdict != "pass" else set())
+        ids |= {finding for finding, _ in found} or ({f"R{n}-{code}"} if verdict != "pass" else set())
     elif re.match(r"\W*R\d+-[A-Z]+\b", first):
         problem("heading", f'"{first[:70]}" isn\'t R<n>-<CODE> at <sha>: pass | file | must-fix')
 
