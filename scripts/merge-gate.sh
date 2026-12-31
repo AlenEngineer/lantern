@@ -24,6 +24,10 @@
 #   - size:     a Size line in none of the forms CONTRIBUTING's Order step gives, or whose count
 #               isn't GitHub's; or more added lines than twice the estimate, without one of the
 #               endings Order asks for then
+#   - test:     a test whose name the PR takes out and adds nowhere, with no item in Verification in
+#               the form CONTRIBUTING's step 5 gives; or an item whose first test after "held by" is
+#               named in no file of the PR's head. It sees Rust's `#[test]` functions, and the tests
+#               in `*.test.*` files whose title is written out in the call
 #
 # Everything else the merge step asks for stays with whoever merges. So does what these checks
 # can't see:
@@ -35,11 +39,16 @@
 #   - who wrote a report: any comment by someone with write access counts
 #   - whether a must-fix re-checked on the same commit was only in the description
 #   - whether a row, a link, an estimate, an ending or a commit's reason is true
+#   - a deleted test of another kind: a case in `scripts/test-release.sh`, a script in `scripts/e2e/`,
+#     a doc example, a test a macro writes, or a row of a table one test goes through
+#   - a test that keeps its name and checks less, or is skipped
+#   - whether the test an item names holds the behaviour, or who it says decided did
 #   - growth to twice the estimate or a little under
 #
 #   scripts/merge-gate.sh <PR>
 #
-# Exit status: 0 = nothing in the way, 1 = blocked, 2 = error. Needs gh and python3.
+# Exit status: 0 = nothing in the way, 1 = blocked, 2 = error. Needs gh, python3, and git in a clone
+# whose `origin` is the PR's repo: it fetches the PR's commits, and moves no branch.
 set -euo pipefail
 
 if [[ $# -ne 1 || ! $1 =~ ^[0-9]+$ ]]; then
@@ -47,7 +56,7 @@ if [[ $# -ne 1 || ! $1 =~ ^[0-9]+$ ]]; then
     exit 2
 fi
 
-fields=body,additions,deletions,changedFiles,headRefOid,commits,comments,files,closingIssuesReferences
+fields=body,additions,deletions,changedFiles,baseRefOid,headRefOid,commits,comments,files,closingIssuesReferences
 pr_json=$(gh pr view "$1" --json "$fields") || {
     echo "merge-gate: failed to read PR #$1 from GitHub" >&2
     exit 2
@@ -58,7 +67,9 @@ status=0
 python3 - "$1" 3<<<"$pr_json" <<'PY' || status=$?
 import json
 import re
+import subprocess
 import sys
+from collections import Counter
 
 with open(3, encoding="utf-8") as fh:
     pr = json.load(fh)
@@ -73,9 +84,22 @@ def plain(text):
     return re.sub(r"<!--.*?-->", "", text.replace("\r\n", "\n"), flags=re.S)
 
 
+def section(name):
+    found = re.search(rf"^## {name}[ \t]*$(.*?)(?=^## |\Z)", body, re.M | re.S)
+    return found[1] if found else ""
+
+
+def git(*args):
+    """What git prints. It exits 1 when it finds nothing, and higher when it fails."""
+    done = subprocess.run(["git", *args], stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+    if done.returncode > 1:
+        print(f"merge-gate: git {args[0]} failed", file=sys.stderr)
+        sys.exit(2)
+    return done.stdout
+
+
 body = plain(pr["body"])
-section = re.search(r"^## Reviews[ \t]*$(.*?)(?=^## |\Z)", body, re.M | re.S)
-reviews = section[1] if section else ""
+reviews = section("Reviews")
 
 
 def line(name):
@@ -199,6 +223,32 @@ else:
     elif top and pr["additions"] > 2 * int(top[1].replace(",", "")) and not settled:
         problem("size", f"{pr['additions']} added lines are over twice the estimate's {top[1]}: ask the owner and "
                         f"link their answer. {order}, has the form, and the one case that needs no answer")
+
+# The deleted tests. The names come from the whole files on each side, not from the diff: GitHub gives
+# none for a PR of more than 300 files, the kind that deletes the most.
+rust = re.compile(r"^[ \t]*#\[(?:\w+::)*test[(\]](?:.*\n)*?[ \t]*(?:#\[.*\] *)*(?:pub )?(?:async )?fn (\w+)", re.M)
+bun = re.compile(r"^[ \t]*(?:test|it)(?:\.\w+)*(?:\.\w+\(.*?\))?\(\s*(['\"`])((?:\\.|(?!\1).)*)\1", re.M | re.S)
+
+
+def tests(commit):
+    def text(files):
+        return git("grep", "-hI", "--no-color", "--no-line-number", "--no-column", "", commit, "--", f":/{files}")
+    return Counter(rust.findall(text("*.rs")) + [title for _, title in bun.findall(text("*.test.*"))])
+
+
+git("fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", pr["baseRefOid"], head)
+base = git("merge-base", pr["baseRefOid"], head).strip()
+answered = ""
+for item in re.findall(r"^- (Deleted `.*?)(?=^- |^\s*$|\Z)", section("Verification"), re.M | re.S):
+    answer = re.fullmatch(rf"(.*?): (?:held by `(.+?)`.*|gone, (?:owner: ?{link}|agent: ?\w).*)", " ".join(item.split()))
+    if answer:
+        answered += answer[1]
+        if answer[2] and not git("grep", "-lF", "-e", answer[2], head, "--", ":/"):
+            problem("test", f"{answer[1]} is held by `{answer[2]}`, it says, and no file at the head has that name")
+for name in tests(base) - tests(head):
+    if f"`{name}`" not in answered:
+        problem("test", f"`{name}` is deleted or renamed, and Verification doesn't say what holds its behaviour now, or "
+                        'who decided it is gone, in the form of CONTRIBUTING.md, "How a change gets merged", step 5')
 
 for text in problems:
     print(text)

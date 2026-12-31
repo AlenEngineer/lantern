@@ -29,8 +29,9 @@ git blame on a line reaches its reason without GitHub. -->
 <!-- What you ran and what you saw. "Tests pass" alone is not evidence. For unfinished runs
 and what must be waited for, see CONTRIBUTING.md ("Open the PR"). Put the numbers or log lines
 and the commit they ran on here, or in a comment this section links, not only a path on your
-machine. Name the test behind each promised behaviour, or "not tested" and why. Say what you
-could not check. A UI change shows the screen before and after. -->
+machine. Name the test behind each promised behaviour, or "not tested" and why. List each deleted
+or renamed test in the form CONTRIBUTING.md gives (step 5). Say what you could not check. A UI
+change shows the screen before and after. -->
 
 ## Reviews
 
