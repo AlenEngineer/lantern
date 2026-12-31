@@ -1377,25 +1377,21 @@ impl Engine {
     /// Has what is on stage follow the plan after a change to either:
     /// its look, and how it is laid out. `fresh`: something else is on.
     fn follow(&self, session: &Session, stage: &mut Showman, fresh: bool) {
-        self.dress(session, stage, fresh);
+        self.dress(session, stage, session.current_index(), fresh);
         lay_out(session, stage);
     }
 
-    /// Keeps the stage's look with the plan: that of the step the session
-    /// is at ([`Plan::look_at`]), or before it starts the plan's own. A
-    /// look held for what was on when another plan was opened stays,
-    /// until `fresh` says something else is on or about to be.
-    fn dress(&self, session: &Session, stage: &mut Showman, fresh: bool) {
+    /// Gives the stage the look of the step in row `at` ([`Plan::look_at`]),
+    /// or before the plan starts the plan's own. A look held for what was
+    /// on when another plan was opened stays, until `fresh` says something
+    /// else is on or about to be.
+    fn dress(&self, session: &Session, stage: &mut Showman, at: Option<usize>, fresh: bool) {
         let mut default = lock(&self.default_look);
         default.held &= !fresh;
         if default.held {
             return;
         }
-        stage.set_look(look_at(
-            session.plan(),
-            session.current_index(),
-            &default.look,
-        ));
+        stage.set_look(look_at(session.plan(), at, &default.look));
     }
 
     /// Makes a step take effect on stage.
@@ -1426,7 +1422,7 @@ impl Engine {
         resource: &Resource,
         frame: usize,
     ) {
-        self.dress(session, stage, true);
+        self.dress(session, stage, session.current_index(), true);
         stage.show_with_layout(
             Arc::new(resource.clone()),
             frame,
@@ -1437,7 +1433,9 @@ impl Engine {
 
     /// Puts `resource` back on stage held still, at `frame`, its
     /// timeline paused `at`: laid out, and coming up, as `step` says
-    /// where it is the step's own, else alone and at once.
+    /// where it is the step's own, else alone and at once. The look goes
+    /// first and is `step`'s, wherever the session stands: `frame` is one
+    /// of the slides that look gives.
     fn show_held(
         &self,
         session: &Session,
@@ -1447,7 +1445,8 @@ impl Engine {
         frame: usize,
         at: Duration,
     ) {
-        self.dress(session, stage, true);
+        let row = step.and_then(|step| session.plan().position(step.id));
+        self.dress(session, stage, row.or(session.current_index()), true);
         let own = step.filter(|step| step.shows(resource));
         let layout = own.map_or(Layout::One, |step| step.layout.clone());
         let fade_in = own.and_then(|step| step.fade.fade_in);

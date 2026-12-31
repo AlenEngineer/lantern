@@ -30,6 +30,11 @@
   /** A lower third is a caption: it never grows past this share of the look's largest size. */
   const LOWER_THIRD_MAX = 0.6;
 
+  // A fit depends on these, the box (the observer below), and the words and style (`#key` mounts a new slide). Each is a
+  // value of its own, so a prop that comes again with the same value, as with every snapshot, fits nothing again.
+  const font = $derived(textFont(look));
+  const scale = $derived(unit);
+  const across = $derived(split);
   const biggest = $derived(Math.max(look.minSize, look.maxSize, 1) * (layout === 'lower_third' ? LOWER_THIRD_MAX : 1));
   const smallest = $derived(Math.max(1, Math.min(look.minSize, look.maxSize, biggest)));
   const title = $derived(text.split('\n', 1)[0]);
@@ -59,10 +64,11 @@
   /** A slide goes under the size it was split for when it must, its words whole down to there and then, as `fit.rs`
    * counts them, one too long for the box broken. Never under half of it: the room couldn't read that. */
   function fit(el: HTMLElement) {
-    const hi = biggest * unit;
-    if (!split) return void largest(el, smallest * unit, hi);
-    const { clientWidth, clientHeight } = el.parentElement!;
-    const target = smallest * Math.min(unit, clientHeight / 1080, clientWidth / split);
+    const hi = biggest * scale;
+    const area = el.parentElement;
+    if (!area) return; // Gone before its font came.
+    if (!across) return void largest(el, smallest * scale, hi);
+    const target = smallest * Math.min(scale, area.clientHeight / 1080, area.clientWidth / across);
     el.style.overflowWrap = 'normal';
     if (largest(el, target, hi)) return;
     el.style.overflowWrap = 'anywhere';
@@ -70,8 +76,8 @@
   }
 
   const fitted: Attachment<HTMLElement> = (el) => {
+    void font;
     fit(el);
-    // Each fit lays the text out some ten times, and Plan mode mounts one for every key: only what can change it fits again.
     let size = `${el.clientWidth} ${el.clientHeight}`;
     const watch = new ResizeObserver(() => {
       const now = `${el.clientWidth} ${el.clientHeight}`;
@@ -85,7 +91,7 @@
   };
 </script>
 
-<div class="text {layout}" style:color={look.text} style:font-family={textFont(look)}>
+<div class="text {layout}" style:color={look.text} style:font-family={font}>
   {#key `${layout}\n${text}`}
     <p {@attach fitted} transition:fade={{ duration: fadeMs }}>
       {#if layout === 'centered'}

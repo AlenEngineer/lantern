@@ -729,10 +729,17 @@ mod tests {
 
         // A text too long for one slide: as many as the monitors draw.
         let long = Location::Inline("Tu palabra es lámpara. ".repeat(100));
-        engine.show_now(Arc::new(resource(Kind::Text, long)));
+        let long = resource(Kind::Text, long);
+        engine.show_now(Arc::new(long.clone()));
         let drawn = scene(&on(), None, false, &Look::default(), &|_| None).frames;
         assert!(drawn.len() > 1, "{}", drawn.len());
-        assert_eq!(slides(), Some(format!("1 / {}", drawn.len())));
+        let of = format!("1 / {}", drawn.len());
+        assert_eq!(slides().as_ref(), Some(&of));
+        let next = upcoming(&long, None, false, &Look::default(), None, &|_| {
+            Some(Vec::new())
+        })
+        .unwrap();
+        assert_eq!(next.page, Some(of), "coming up");
     }
 
     #[test]

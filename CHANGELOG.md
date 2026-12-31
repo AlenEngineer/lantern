@@ -135,7 +135,9 @@ Gone with the old app:
 ### Fixed
 
 - Text too long for one slide is split into more slides again instead of being
-  cut off on the projector.
+  cut off on the projector. `min_size` is what long text is split for, no longer
+  a limit: a slide that still doesn't fit, as on a projector narrower than 16:9,
+  is set smaller, down to half of it.
 - A text's longest line no longer wraps with room to spare beside it, which cut
   the first and last lines off hymns and lists. A long "Lower third" text is set
   smaller instead of losing its first lines. A word too long for the slide, such

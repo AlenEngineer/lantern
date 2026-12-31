@@ -55,12 +55,19 @@ fn off_plan(engine: &Engine) -> Option<StepId> {
 fn a_text_too_long_for_one_slide_is_turned_through_before_the_plan_goes_on() {
     let reading = "Porque de tal manera amó Dios al mundo, que ha dado á su Hijo unigénito, \
                    para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.";
-    let long = [reading; 20].join(" ");
+    let verses: Vec<_> = (1..=20).map(|n| format!("{n} {reading}")).collect();
+    let long = verses.join(" ");
     let mut plan = Plan::new("Sunday");
-    plan.show(text("Reading", &long));
+    let step = plan.show(text("Reading", &long));
+    // More slides than the plan's own look gives it.
+    plan.get_mut(step).unwrap().look = Some(LookChange {
+        min_size: Some(60),
+        ..LookChange::default()
+    });
     plan.show(image("Offering"));
     let engine = Engine::new();
     engine.load_plan(plan);
+    engine.start_show(None).unwrap();
     engine.next();
     let mut slides = Vec::new();
     loop {
@@ -73,6 +80,14 @@ fn a_text_too_long_for_one_slide_is_turned_through_before_the_plan_goes_on() {
     assert!(slides.len() > 1, "{slides:?}");
     assert_eq!(slides.join(" "), long, "every word is seen, in order");
     assert_eq!(on_stage(&engine).as_deref(), Some("Offering"));
+    engine.undo_take();
+    let stage = engine.stage();
+    let back = stage.program.unwrap().text(&stage.look);
+    assert_eq!(
+        back.as_ref(),
+        slides.last(),
+        "undone: the slide that was on"
+    );
 }
 
 #[test]

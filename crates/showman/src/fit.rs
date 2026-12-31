@@ -1,6 +1,6 @@
-//! Which text fits on one slide: the only code that decides it. The slide
-//! count that Next, the phone and the monitors go by, and the words of each
-//! slide, come from [`text_slides`].
+//! Which text fits on one slide. The slide count that Next, the phone and
+//! Show's monitors go by, and the words of each slide, come from
+//! [`text_slides`]. Plan mode's monitor alone counts for itself.
 //!
 //! The stage is a web page, so nothing here can measure with its fonts.
 //! Widths are estimated from a table instead: over the real ones for ordinary
@@ -23,7 +23,10 @@ const STAGE_WIDTH: f32 = 1920.0;
 const LINE: f32 = 1.2;
 /// A space's width in ems.
 const SPACE: f32 = 0.29;
-/// How much wider than the stage's own typeface a look's font may be.
+/// The stage's own typeface: `--ui` in `ui/src/lib/theme.css`.
+const OWN_FONT: &str = "Inter";
+/// How much wider than it another font may be. The widest are monospaced:
+/// 1.24 times Inter's width for prose, measured in the page.
 const OTHER_FONT: f32 = 1.25;
 
 /// The slides of `resource`'s inline text laid out as `layout` says, each
@@ -59,8 +62,11 @@ impl TextBox {
             Layout::Beside(_) => STAGE_WIDTH / 2.0,
             Layout::One | Layout::LowerThird(_) => STAGE_WIDTH,
         };
-        let named = look.font.as_deref().is_some_and(|f| !f.trim().is_empty());
-        let wider = if named { OTHER_FONT } else { 1.0 };
+        // Of a list, the first is the one drawn.
+        let font = look.font.as_deref().and_then(|list| list.split(',').next());
+        let font = font.map_or("", |name| name.trim().trim_matches(['"', '\'']));
+        let own = font.is_empty() || font.eq_ignore_ascii_case(OWN_FONT);
+        let wider = if own { 1.0 } else { OTHER_FONT };
         TextBox {
             width: ((stage * share.0 / size - padding.0) / wider).max(1.0),
             height: Look::STAGE_HEIGHT * share.1 / size - padding.1,

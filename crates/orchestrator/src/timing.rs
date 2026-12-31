@@ -660,19 +660,19 @@ mod tests {
         let known = plan.show(video("A", Some(240)));
         let unknown = plan.show(video("D", None));
         let source = SourceId::new("test").unwrap();
-        let verses = Resource::new(
-            ResourceId::new(&source, "v"),
-            "v",
-            Kind::Text,
-            Location::Inline("one\n\ntwo\n\nthree".into()),
-        );
-        let text = plan.show(verses);
+        let mut text = |name: &str, body: String| {
+            let id = ResourceId::new(&source, name);
+            plan.show(Resource::new(id, name, Kind::Text, Location::Inline(body)))
+        };
+        let verses = text("v", "one\n\ntwo\n\nthree".into());
+        let long = text("long", "Tu palabra es lámpara. ".repeat(90));
         let step = |id| plan.get(id).unwrap().clone();
         let cases = [
             (step(known), None, 4 * MIN, Basis::Known),
             (step(unknown), None, MEDIA, Basis::Guess),
             (step(unknown), Some(MIN), MIN, Basis::Known),
-            (step(text), None, 3 * PER_SLIDE, Basis::Guess),
+            (step(verses), None, 3 * PER_SLIDE, Basis::Guess),
+            (step(long), None, 2 * PER_SLIDE, Basis::Guess),
         ];
         for (step, loaded, length, basis) in cases {
             assert_eq!(

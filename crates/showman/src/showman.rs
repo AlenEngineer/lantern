@@ -837,6 +837,14 @@ mod tests {
             larger > beside,
             "a larger smallest size: {larger}, {beside}"
         );
+        for (font, same) in [("Inter", true), ("monospace", false)] {
+            stage.set_look(Look {
+                min_size: 60,
+                font: Some(font.into()),
+                ..Look::default()
+            });
+            assert_eq!(count(&stage) == larger, same, "{font}");
+        }
         for event in mirror.events.try_iter() {
             mirror.state.apply(&event);
         }

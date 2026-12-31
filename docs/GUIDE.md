@@ -149,7 +149,8 @@ itself, ♪ a step with a sound of its own, and a line down the side the
 steps that sound goes on under.
 
 **The stage**, in the middle, is the picked step as the audience will see it,
-drawn as you type, and under it what can be changed:
+drawn as you type, and under it what can be changed. Only a long text differs:
+here it is small on one slide, and the show splits it into more.
 
 - **Text**: its words; a blank line starts a new slide. **Insert verse**
   finds a Bible passage and adds it as a step of its own right after.
@@ -356,11 +357,12 @@ size range. Text is set as large as fits between the two sizes, so a short
 line is big and a long passage shrinks to fill the screen. Text that doesn't
 fit even at the smallest size is split into more slides, at its lines, then
 sentences, then words, about even in length; PgDn and the arrows step through
-them like verses. A slide of a long text is never cut. Where one still
+them like verses. The split is worked out before the text is drawn, so it can
+come a little early, more so in a font other than Inter. A slide of a long text is never cut. Where one still
 doesn't fit, it is set under the smallest size: on a projector narrower than
 16:9, or in a very wide font. A word too long for the slide even at the
-smallest size, such as a web address, is broken at the slide's edge. The
-dashboard's monitors are true miniatures of the stage.
+smallest size, such as a web address, is broken at the slide's edge. In Show,
+the dashboard's monitors are true miniatures of the stage.
 
 ```toml
 [stage]

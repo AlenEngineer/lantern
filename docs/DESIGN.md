@@ -91,8 +91,9 @@ in it is on air.
 
 - **Left: the play**, the plan's sections and steps in order.
 - **Middle, and widest: the stage**, the picked step as the audience will see
-  it, with what can be changed about it underneath: its words, its clock,
-  whether it waits, its music. A picked section shows its own settings there.
+  it (but a long text, which the show splits, small on one slide), with what
+  can be changed about it underneath: its words, its clock, whether it waits,
+  its music. A picked section shows its own settings there.
 - **Right: Backstage**, two tabs: the Library, to add from, and the Style of
   the slide, its section or the plan. In a window narrower than 1180px it is
   a drawer.
@@ -135,17 +136,18 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
   visible beneath until the fade ends. The fade is the scene's own, or the
   show's `fadeMs` (0, 200, 500 or 1000 ms).
 - **Text** is set as large as fits inside a safe margin, between the
-  look's smallest and largest size times the show's text scale, and
-  wraps inside a word only when the word alone is wider than the slide at the
-  smallest size. Text that doesn't fit at the smallest size is
-  more slides, split by an estimate for a 16:9 stage at a text scale of
-  100%. The smallest size is what slides are split for, not a limit: where a
-  slide still doesn't fit (a narrower projector, a very wide font) it is set
-  below that size, down to half of it, rather than cut. A text
-  scale above 100% enlarges text with room to grow, and leaves a full slide
-  about as it is. Text has a soft dark halo so it reads over any picture. A
-  Bible passage shows its reference small in the lower right ("Juan 3:16 ·
-  RVG") unless the look turns it off.
+  look's smallest and largest size times the show's text scale. Text that
+  doesn't fit at the smallest size is more slides, split by an estimate for a
+  16:9 stage at a text scale of 100%. The smallest size is what slides are
+  split for, not a limit: where a slide still doesn't fit (a narrower
+  projector, a very wide font) it is set below that size, down to half of it.
+  Past that, which only text made for it reaches, the rest is cut. Words stay
+  whole, except on a slide with one too wide for it at that size: there, any
+  word wider than the slide as set is broken at its edge. A text scale above
+  100% enlarges text with room to grow, and leaves a full slide about as it
+  is. Text has a soft dark halo so it reads over any picture. A Bible passage
+  shows its reference small in the lower right ("Juan 3:16 · RVG") unless the
+  look turns it off.
 - **Clocks, timers and countdowns** are large tabular figures.
 - **A text slide's layouts:** centered; title and subtitle; lower third, its
   words on a band at the foot; or split, the words on one half and the

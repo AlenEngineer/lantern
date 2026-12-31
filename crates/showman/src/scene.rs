@@ -349,10 +349,8 @@ impl Media {
     pub fn guess(resource: &Resource) -> Media {
         let one = Media::Frames(Frames::new(Some(NonZeroUsize::MIN)));
         match (&resource.location, &resource.kind) {
-            (Location::Inline(body), _) => {
-                let count = NonZeroUsize::new(text_frames(body).len());
-                Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))))
-            }
+            // Its slides take a look to count ([`Scene::fitted`]).
+            (Location::Inline(_), _) => one,
             (_, Kind::Video | Kind::Audio) => Media::Timed(Timed::start(None)),
             (_, Kind::Image | Kind::Web) => one,
             (_, Kind::Document | Kind::Presentation) if resource.page_of().is_some() => one,
@@ -495,7 +493,7 @@ impl Timed {
 /// lines (stanzas, verses), then a stanza that doesn't fit at its lines,
 /// a line that doesn't at its sentences, and a sentence that doesn't at
 /// its words. Each slide takes as many pieces as fit, in order. A single
-/// word that doesn't fit is a slide of its own.
+/// word that doesn't fit goes on on the next slide.
 ///
 /// `fits` must say yes to every piece of something it says yes to.
 pub fn fit_frames(body: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
@@ -695,8 +693,8 @@ fn sentences(text: &str) -> Vec<&str> {
 /// surrounding whitespace is trimmed.
 ///
 /// A line ends wherever Unicode says one must (UAX #14), and with `\n` alone
-/// in the slides: this is the one place that says what a line is, so the
-/// page can't break at a character that wasn't counted as one here.
+/// in the slides, so the page breaks a slide at no character that wasn't
+/// counted as a line's end here.
 pub fn text_frames(body: &str) -> Vec<String> {
     let ends = |c| {
         matches!(
@@ -808,8 +806,12 @@ mod tests {
         let body = "Line 1\nLine 2\r\n\r\n   \nChorus\n\n";
         assert_eq!(text_frames(body), ["Line 1\nLine 2", "Chorus"]);
         assert!(text_frames("\n \n").is_empty());
-        let body = "a\u{2028}b\rc\u{b}d\u{c}e\u{85}f\u{2029} \u{2029}g";
-        assert_eq!(text_frames(body), ["a\nb\nc\nd\ne\nf", "g"], "any line end");
+        let body = "z\r\na\u{2028}b\rc\u{b}d\u{c}e\u{85}f\u{2029} \u{2029}g";
+        assert_eq!(
+            text_frames(body),
+            ["z\na\nb\nc\nd\ne\nf", "g"],
+            "any line end"
+        );
     }
 
     /// Fits when no line is longer than `width` and there are at most

@@ -351,12 +351,15 @@ Showman is the model of the audience window. It doesn't draw anything.
   page count, a timeline, a position, the end, or a failure. A report for a
   scene that has left the stage is ignored. Inline text ignores `Frames` and
   `Timeline` reports, because the Showman splits it into frames itself.
-- **What fits a slide**: `text_slides` alone decides it, from the text, its
-  layouts and the look's smallest size, and every count and every slide's
-  words come from it. It estimates widths, because the fonts are the web
-  page's, so the page has the last word on size, never on the count: a slide
-  that still doesn't fit is set below the smallest size, not cut. Its boxes
-  are `TextStage.svelte`'s, and the two change together.
+- **What fits a slide**: `text_slides` decides it, from the text, its layouts
+  and the look, for all that is on stage, lined up or coming up: the count and
+  each slide's words. The plan's length guess asks it with the usual look, not
+  the step's. Plan mode's monitor doesn't ask it: it follows a draft, and
+  splits at blank lines alone (`slidesOf`, #481). It estimates widths, because
+  the fonts are the web page's, so the page has the last word on size, never
+  on the count: it sets a slide that still doesn't fit below the smallest
+  size, as DESIGN's **Text** says. Its boxes are `TextStage.svelte`'s, and the
+  two change together.
 - **Fades**: a scene can carry a `fade_in`, and `fading_out` says that
   what is on is fading out. Both are lengths, not clocks: the renderer
   starts a fade in when it has the scene ready, and a fade out when it

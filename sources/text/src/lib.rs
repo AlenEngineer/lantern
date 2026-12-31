@@ -79,12 +79,8 @@ impl TextSource {
         // titles stay distinct from subsequent slides.
         let first = body.split("\n\n").next().unwrap_or_default();
         let title = first.split_whitespace().collect::<Vec<_>>().join(" ");
-        let slides = body.split("\n\n").count();
-        let about = match slides {
-            1 => "your text".to_string(),
-            n => format!("your text · {n} slides"),
-        };
-        Resource::new(id, title, Kind::Text, Location::Inline(body)).with_subtitle(about)
+        // No count of slides: that takes the look it is shown in.
+        Resource::new(id, title, Kind::Text, Location::Inline(body)).with_subtitle("your text")
     }
 }
 
@@ -203,7 +199,7 @@ mod tests {
         );
         // It is named by its first slide: the others don't run into it.
         assert_eq!(two[0].title, "Feliz sábado a todos");
-        assert_eq!(two[0].subtitle.as_deref(), Some("your text · 2 slides"));
+        assert_eq!(two[0].subtitle.as_deref(), Some("your text"));
         // The same text is the same thing; nothing typed is nothing.
         assert_eq!(ask("Bienvenidos a la iglesia")[0].id, found[0].id);
         assert!(ask("  ").is_empty());
@@ -237,7 +233,6 @@ mod tests {
             .written("Welcome\nEveryone\n\nAnnouncements")
             .unwrap();
         assert_eq!(slides.title, "Welcome Everyone");
-        assert_eq!(slides.subtitle.as_deref(), Some("your text · 2 slides"));
         assert!(source.written(" \n\n ").is_none());
     }
 

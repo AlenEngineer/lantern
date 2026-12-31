@@ -27,7 +27,7 @@ pub struct Look {
     pub max_size: u16,
     /// ...and down to this: what doesn't fit is split into more slides
     /// ([`text_slides`](crate::text_slides)). A slide that still doesn't fit
-    /// is set smaller, never cut.
+    /// is set smaller, down to half of this (`docs/DESIGN.md`, "Text").
     pub min_size: u16,
     /// How far the image is dimmed toward the background colour where text
     /// is set over it, in percent, so the text reads. 0 leaves it as it is.
