@@ -693,10 +693,21 @@ fn sentences(text: &str) -> Vec<&str> {
 
 /// Splits text into slides at blank lines. Lines within a slide are kept;
 /// surrounding whitespace is trimmed.
+///
+/// A line ends wherever Unicode says one must (UAX #14), and with `\n` alone
+/// in the slides: this is the one place that says what a line is, so the
+/// page can't break at a character that wasn't counted as one here.
 pub fn text_frames(body: &str) -> Vec<String> {
+    let ends = |c| {
+        matches!(
+            c,
+            '\n' | '\u{b}' | '\u{c}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    let body = body.replace("\r\n", "\n");
     let mut frames = Vec::new();
     let mut current: Vec<&str> = Vec::new();
-    for line in body.lines() {
+    for line in body.split(ends) {
         if line.trim().is_empty() {
             if !current.is_empty() {
                 frames.push(current.join("\n"));
@@ -797,6 +808,8 @@ mod tests {
         let body = "Line 1\nLine 2\r\n\r\n   \nChorus\n\n";
         assert_eq!(text_frames(body), ["Line 1\nLine 2", "Chorus"]);
         assert!(text_frames("\n \n").is_empty());
+        let body = "a\u{2028}b\rc\u{b}d\u{c}e\u{85}f\u{2029} \u{2029}g";
+        assert_eq!(text_frames(body), ["a\nb\nc\nd\ne\nf", "g"], "any line end");
     }
 
     /// Fits when no line is longer than `width` and there are at most

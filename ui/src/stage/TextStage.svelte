@@ -46,12 +46,14 @@
     let low = Math.floor(min);
     let high = Math.ceil(max);
     if (fits(high)) return true;
+    if (!fits(low)) return false;
     while (high - low > 1) {
       const mid = (low + high) >> 1;
       if (fits(mid)) low = mid;
       else high = mid;
     }
-    return fits(low);
+    el.style.fontSize = `${low}px`;
+    return true;
   }
 
   /** A slide goes under the size it was split for when it must, its words whole down to there and then, as `fit.rs`
@@ -68,11 +70,17 @@
   }
 
   const fitted: Attachment<HTMLElement> = (el) => {
-    const refit = () => fit(el);
-    refit();
-    const watch = new ResizeObserver(refit);
+    fit(el);
+    // Each fit lays the text out some ten times, and Plan mode mounts one for every key: only what can change it fits again.
+    let size = `${el.clientWidth} ${el.clientHeight}`;
+    const watch = new ResizeObserver(() => {
+      const now = `${el.clientWidth} ${el.clientHeight}`;
+      if (now === size) return;
+      size = now;
+      fit(el);
+    });
     watch.observe(el);
-    void document.fonts.ready.then(refit);
+    if (document.fonts.status === 'loading') void document.fonts.ready.then(() => fit(el));
     return () => watch.disconnect();
   };
 </script>
