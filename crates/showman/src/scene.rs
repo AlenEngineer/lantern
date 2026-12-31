@@ -68,11 +68,11 @@ pub enum Media {
     Frames(Frames),
     /// Audio or video on a timeline.
     Timed(Timed),
-    /// The stage reported that it can't present the scene. There are no
-    /// frames to step through and nothing to play. A later `Frames` or
-    /// `Timeline` report (a retry that worked) replaces it.
+    /// The stage, or the app for it, reported that it can't present the
+    /// scene. There are no frames to step through and nothing to play. A
+    /// later `Frames` or `Timeline` report (a retry that worked) replaces it.
     Failed {
-        /// What the stage said, for the operator.
+        /// What was reported, for the operator.
         reason: String,
     },
 }
@@ -217,7 +217,8 @@ pub enum MediaReport {
     Position(#[serde(with = "millis")] Duration),
     /// Playback reached the end.
     Ended,
-    /// The stage can't present the scene. Its stage window shows black, and
+    /// The stage can't present the scene. It draws the look's backdrop in the
+    /// scene's place (a sound that failed leaves the picture under it), and
     /// the reason goes to the operator. Play, pause and seek are refused
     /// from then on.
     Failed {

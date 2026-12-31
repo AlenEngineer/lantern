@@ -811,10 +811,10 @@ mod tests {
             Some("data:text/plain;charset=utf-8,Fe%2C%20100%25%0As%C3%AD")
         );
         let picture = "https://example.org/a.jpg";
-        assert_eq!(
-            src(Kind::Image, Location::Url(picture.into())).as_deref(),
-            Some(picture)
-        );
+        for kind in [Kind::Image, Kind::Web] {
+            let src = src(kind.clone(), Location::Url(picture.into()));
+            assert_eq!(src.as_deref(), Some(picture), "{kind:?}");
+        }
         assert_eq!(
             src(Kind::Document, Location::File("a.pdf".into())),
             None,

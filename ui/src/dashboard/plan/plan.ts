@@ -119,7 +119,7 @@ export interface StepDraft {
 
 /**
  * The scene `step` would put on stage, built here so the editing monitor
- * follows every keystroke. A file is drawn from its `src`; what only the
+ * follows every keystroke. A file or link is drawn from its `src`; what only the
  * backend can read (a Bible passage's words, a document's pages) is named,
  * not drawn.
  */
@@ -166,6 +166,6 @@ export function stepScene(step: Step, draft: StepDraft = {}): Scene {
     scene.media = { type: 'frames', frame, count: scene.frames.length };
     return scene;
   }
-  if (base.kind === 'image' || base.kind === 'video') scene.src = base.src ?? null;
+  if (base.kind === 'image' || base.kind === 'video' || base.kind === 'web') scene.src = base.src ?? null;
   return scene;
 }

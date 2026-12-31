@@ -19,9 +19,9 @@ puts all of that in one place:
 
 - **One search box for everything.** Local folders are indexed in memory, so
   search is instant and works offline. It ignores accents and case, matches
-  prefixes and forgives typos. Pasted links (YouTube, images, web pages) work
-  right away. Online sources (YouTube search, the web, Bible APIs) plug in as
-  extensions.
+  prefixes and forgives typos. Pasted links (YouTube, videos, images) work
+  right away; web pages can't be shown on the stage yet. Online sources
+  (YouTube search, the web, Bible APIs) plug in as extensions.
 - **Plans.** Build an ordered list of steps ahead of time, under section
   headings that can carry a time budget. A step waits for you or goes on by
   itself, and a section can loop. Showing something off-plan never loses your

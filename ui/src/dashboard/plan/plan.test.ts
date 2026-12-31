@@ -8,7 +8,7 @@ const LOOPBACK = 'http://127.0.0.1:4000/token/m/1';
 const cases: [id: string, kind: string, src: string | null, want: string | null][] = [
   ['local:/home/ana/cruz.jpg', 'image', LOOPBACK, LOOPBACK],
   ['brave:cruz', 'image', 'https://example.org/cruz.jpg', 'https://example.org/cruz.jpg'],
-  ['link:https://example.org/', 'web', 'https://example.org/', null],
+  ['link:https://example.org/photo?id=7', 'web', 'https://example.org/photo?id=7', 'https://example.org/photo?id=7'],
   ['link:https://example.org/clip.mp4', 'video', 'https://example.org/clip.mp4', 'https://example.org/clip.mp4'],
 ];
 
