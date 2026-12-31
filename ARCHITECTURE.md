@@ -360,6 +360,13 @@ Showman is the model of the audience window. It doesn't draw anything.
   on the count: it sets a slide that still doesn't fit below the smallest
   size, as DESIGN's **Text** says. Its boxes are `TextStage.svelte`'s, and the
   two change together.
+- **A place in a text**: a text is split as it goes on stage, for the look it
+  goes on in, and its scene keeps those slides (`Scene::slides`) while it is
+  there: a look that changes under it restyles the words and never moves them.
+  A slide's number is a place only among those slides, so Undo and back to the
+  plan put a text back with the slides it had, which the engine keeps in
+  memory for each take. The log has only the number: after a crash the text is
+  split again, in the look of its step, or of the step the show is at.
 - **Fades**: a scene can carry a `fade_in`, and `fading_out` says that
   what is on is fading out. Both are lengths, not clocks: the renderer
   starts a fade in when it has the scene ready, and a fade out when it

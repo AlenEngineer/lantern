@@ -1178,13 +1178,7 @@ impl AppState {
         let pages = |r: &Resource| media::pages_of(&self.dirs.cache, r);
         let scene = |scene: &Scene| {
             let queued = op.queued_scene == Some(scene.id);
-            snapshot::scene(
-                scene,
-                engine.step_of(scene).as_ref(),
-                queued,
-                &stage.look,
-                &pages,
-            )
+            snapshot::scene(scene, engine.step_of(scene).as_ref(), queued, &pages)
         };
         let program = stage.program.as_ref().map(scene);
         let up = op.up(engine, stage);
@@ -1197,7 +1191,8 @@ impl AppState {
                 stage
                     .preview
                     .as_ref()
-                    .map(|on| snapshot::scene(on, step, false, &preview_look, &pages)),
+                    .map(|on| on.clone().split_for(&preview_look))
+                    .map(|on| snapshot::scene(&on, step, false, &pages)),
                 stage.preview.as_ref().map(|on| &*on.resource),
             ),
             _ => (

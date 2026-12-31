@@ -48,12 +48,17 @@ pub(crate) struct Run {
     /// back), and the step left that stands for each
     /// ([`Plan::kept_before`]): `None` for back before the start.
     moved: HashMap<StepId, Option<StepId>>,
+    slides: Slides,
     /// When the latest event was recorded, by the clock that only goes
     /// on: a playing timeline's point is written after [`BEAT`] quiet.
     recorded: Instant,
     /// The time of day, as time since midnight, as the app last told it.
     pub(crate) of_day: Option<Duration>,
 }
+
+/// The slides of each text the show took, by its take ([`Spot::take`]), as
+/// its scene had them: in memory alone, so after a crash there are none.
+pub(crate) type Slides = HashMap<usize, Vec<Vec<String>>>;
 
 /// What a change to the plan that runs goes in a service's log as.
 pub(crate) enum Logged {
@@ -174,6 +179,7 @@ impl Run {
             trouble: None,
             held: false,
             moved: HashMap::new(),
+            slides: HashMap::new(),
             recorded: Instant::now(),
             of_day: None,
         }
@@ -281,12 +287,13 @@ impl Run {
         session
     }
 
-    /// The walker and the show apart, for an action that needs both.
-    pub(crate) fn walker_and_show(&mut self) -> (&mut Session, &Show) {
+    /// The walker, the show and the slides kept of what it took, apart, for
+    /// an action that needs them all.
+    pub(crate) fn walker_and_show(&mut self) -> (&mut Session, &Show, &Slides) {
         let at = self.at();
         let session = self.copy.as_mut().unwrap_or(&mut self.prepared);
         session.stand_at(at);
-        (session, self.show.show())
+        (session, self.show.show(), &self.slides)
     }
 
     /// A count that only goes up, each time the plan that runs changes.
@@ -371,6 +378,7 @@ impl Run {
         self.trouble = None;
         self.held = false;
         self.moved.clear();
+        self.slides.clear();
         self.base += 1;
     }
 
@@ -394,6 +402,7 @@ impl Run {
             self.show = idle();
             self.prepared.reset();
             self.moved.clear();
+            self.slides.clear();
         }
     }
 
@@ -553,6 +562,14 @@ impl Run {
     }
 
     // ----- What the stage did --------------------------------------------
+
+    /// Keeps the slides of the text on program, for the take that put it on.
+    pub(crate) fn keep_slides(&mut self, stage: &Showman) {
+        if let Some(on) = stage.program().filter(|on| !on.slides.is_empty()) {
+            let take = self.show().place().take;
+            self.slides.insert(take, on.slides.clone());
+        }
+    }
 
     /// Records what an action `doing` did, the stage having been `before`
     /// and the plan's walk at `was_at`: what it put on, moved, played,

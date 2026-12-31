@@ -397,6 +397,9 @@ pub struct Spot {
     pub from: Option<Origin>,
     /// The frame of what is on stage, from 0.
     pub frame: usize,
+    /// Which take put it on: its line among the show's events, from 1, or 0
+    /// for what was on as the show started.
+    pub take: usize,
     /// The timeline of what is on stage, if it has one: audio and video,
     /// or what the stage found one in ([`EventKind::Timeline`]). Audio
     /// and video go on playing, and it changes by showman's own rules
@@ -807,6 +810,7 @@ impl Show {
                     resource: Some(resource.clone()),
                     from: Some(*from),
                     frame: *frame,
+                    take: self.events.len() + 1,
                     timeline: None,
                     playing_since: None,
                 };

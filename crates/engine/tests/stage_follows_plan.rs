@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use lantern_engine::{
     Action, Engine, Kind, Layout, Location, Look, LookChange, Moved, Picture, Plan, Resource,
-    ResourceId, Rgb, SourceId, StageEvent, StepId,
+    ResourceId, Rgb, ShowStore, SourceId, StageEvent, StepId,
 };
 
 fn resource(title: &str, kind: Kind, location: Location) -> Resource {
@@ -45,7 +45,7 @@ fn on_stage(engine: &Engine) -> Option<String> {
     engine.stage().program.map(|s| s.resource.title.clone())
 }
 
-/// The step left by a detour. No test here starts a show, so only what the stage shows counts.
+/// The step left by a detour. No test that uses this starts a show, so only what the stage shows counts.
 fn off_plan(engine: &Engine) -> Option<StepId> {
     let step = engine.current_step().filter(|_| engine.on_detour())?;
     Some(step.id)
@@ -64,30 +64,75 @@ fn a_text_too_long_for_one_slide_is_turned_through_before_the_plan_goes_on() {
         min_size: Some(60),
         ..LookChange::default()
     });
-    plan.show(image("Offering"));
+    plan.show(sound("Song"));
     let engine = Engine::new();
     engine.load_plan(plan);
     engine.start_show(None).unwrap();
     engine.next();
-    let mut slides = Vec::new();
-    loop {
+    let words = |engine: &Engine| {
         let stage = engine.stage();
-        slides.extend(stage.program.unwrap().text(&stage.look));
-        if !matches!(engine.next(), Moved::Frame(_)) {
-            break;
+        stage.picture().unwrap().text().map(str::to_string)
+    };
+    let seen = || words(&engine);
+    let after_a_crash = || {
+        let (dir, show) = (tempfile::tempdir().unwrap(), engine.show());
+        let log = dir.path().join(format!("{}.jsonl", show.id()));
+        std::fs::write(log, show.to_jsonl().unwrap()).unwrap();
+        let engine = Engine::new();
+        engine.keep_shows(ShowStore::new(dir.path()));
+        assert!(engine.resume_show(show.id()).unwrap().is_clean());
+        engine.pick_up();
+        engine
+    };
+    // As the step's own, then shown off the plan while at that step.
+    for off_plan in [false, true] {
+        if off_plan {
+            engine.show_now(Arc::new(text("Pasted", &long)));
+        }
+        let mut slides = Vec::new();
+        loop {
+            let back = words(&after_a_crash());
+            assert_eq!(back, seen(), "after a crash, off plan: {off_plan}");
+            slides.extend(seen());
+            if !matches!(engine.next(), Moved::Frame(_)) {
+                break;
+            }
+        }
+        assert!(slides.len() > 1, "{slides:?}");
+        assert_eq!(slides.join(" "), long, "every word is seen, in order");
+        assert_eq!(on_stage(&engine).as_deref(), Some("Song"));
+        let last = slides.pop();
+        assert_eq!(seen(), last, "stays under the song, off plan: {off_plan}");
+        for time in ["once", "twice"] {
+            engine.undo_take();
+            assert_eq!(seen(), last, "undone {time}, off plan: {off_plan}");
+            engine.next();
+        }
+        engine.undo_take();
+        if off_plan {
+            // Left on as a show of another plan, in another look, starts.
+            let mut evening = Plan::new("Evening");
+            evening.show(sound("Organ"));
+            engine.end_show();
+            engine.load_plan(evening);
+            engine.start_show(None).unwrap();
+            engine.next();
+            engine.undo_take();
+            assert_eq!(seen(), last, "undone to what another plan left");
+            engine.undo_take();
+            let organ = engine.stage().program.unwrap();
+            assert!(organ.sounds_only() && organ.slides.is_empty());
+        } else {
+            engine.next();
+            let after = after_a_crash();
+            after.undo_take();
+            assert_eq!(words(&after), last, "undone after a crash");
+            engine.undo_take();
+            engine.show_now(Arc::new(image("Notice")));
+            engine.back_to_plan();
+            assert_eq!(seen(), last, "back to the plan");
         }
     }
-    assert!(slides.len() > 1, "{slides:?}");
-    assert_eq!(slides.join(" "), long, "every word is seen, in order");
-    assert_eq!(on_stage(&engine).as_deref(), Some("Offering"));
-    engine.undo_take();
-    let stage = engine.stage();
-    let back = stage.program.unwrap().text(&stage.look);
-    assert_eq!(
-        back.as_ref(),
-        slides.last(),
-        "undone: the slide that was on"
-    );
 }
 
 #[test]
@@ -481,6 +526,7 @@ fn a_look_kept_for_what_is_on_goes_with_it_or_when_the_default_is_set() {
         let mut plan = Plan::new("Evening");
         plan.look = Some(Look {
             background: rgb("#008000"),
+            min_size: 60,
             ..Look::default()
         });
         plan
@@ -499,8 +545,18 @@ fn a_look_kept_for_what_is_on_goes_with_it_or_when_the_default_is_set() {
     engine.clear();
     assert_eq!(engine.stage().look.background, rgb("#008000"), "it went");
 
+    let long = Arc::new(text("Notice", &"Tu palabra es lámpara. ".repeat(100)));
+    let fresh = Engine::new();
+    fresh.load_plan(evening());
+    fresh.show_now(long.clone());
+    let slides = |engine: &Engine| engine.stage().program.unwrap().slides;
     let engine = held();
-    engine.show_now(Arc::new(image("Notice")));
+    engine.show_now(long);
+    assert_eq!(
+        slides(&engine),
+        slides(&fresh),
+        "split for the look it is in"
+    );
     assert_eq!(
         engine.stage().look.background,
         rgb("#008000"),

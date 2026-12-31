@@ -381,7 +381,7 @@ impl Showman {
     /// video stays paused, at `position` on its timeline (within its
     /// length where known), for the operator to play on. What is shown
     /// in frames starts at `frame`, as there. Something put back where
-    /// it was left.
+    /// it was left, a text with the `slides` it had, where they are known.
     pub fn show_held(
         &mut self,
         resource: Arc<Resource>,
@@ -389,12 +389,14 @@ impl Showman {
         position: Duration,
         fade_in: Option<FadeTime>,
         layout: Layout,
+        slides: Option<Vec<Vec<String>>>,
     ) {
         let id = self.next_id();
-        let scene = Scene {
-            fade_in,
-            ..Scene::new_at(id, resource, frame, layout, &self.state.look)
-        };
+        let mut scene = Scene::new_at(id, resource, frame, layout, &self.state.look);
+        if let Some(slides) = slides {
+            scene = scene.with_slides(slides, frame);
+        }
+        scene.fade_in = fade_in;
         self.emit(StageEvent::Program { scene: Some(scene) });
         if let Some(timed) = self.program_timed() {
             self.emit(StageEvent::Seek {
@@ -410,28 +412,13 @@ impl Showman {
             return false;
         }
         self.emit(StageEvent::Layout { scene, layout });
-        self.refit();
         true
     }
 
-    /// Has the stage look another way.
+    /// Has the stage look another way. A text that is on keeps its slides
+    /// ([`Scene::slides`]).
     pub fn set_look(&mut self, look: Look) {
         self.emit(StageEvent::Look { look });
-        self.refit();
-    }
-
-    /// Counts the slides of what is seen and lined up again, after the look
-    /// or a layout changed what fits on one.
-    fn refit(&mut self) {
-        let state = &self.state;
-        let fitted: Vec<_> = [&state.program, &state.preview, &state.under]
-            .into_iter()
-            .flatten()
-            .map(|scene| (scene.id, scene.fitted(&state.look)))
-            .collect();
-        for (scene, media) in fitted {
-            self.emit(StageEvent::Media { scene, media });
-        }
     }
 
     /// Starts what is on fading out. Returns `false` with nothing on.
@@ -470,7 +457,10 @@ impl Showman {
         let id = self.next_id();
         self.emit(StageEvent::Preview { scene: None });
         self.emit(StageEvent::Program {
-            scene: Some(Scene { id, ..scene }),
+            scene: Some(Scene {
+                id,
+                ..scene.split_for(&self.state.look)
+            }),
         });
         self.start_timed();
         true
@@ -771,7 +761,7 @@ mod tests {
     fn something_put_back_held_stays_paused_where_it_was() {
         let mut stage = Showman::new();
         let mut mirror = stage.subscribe();
-        stage.show_held(video(), 0, secs(20), None, Layout::One);
+        stage.show_held(video(), 0, secs(20), None, Layout::One, None);
         assert_eq!(timed(&stage).playback, Playback::Paused, "not started");
         assert_eq!(timed(&stage).position, secs(20));
         stage.report(
@@ -783,7 +773,7 @@ mod tests {
         assert_eq!(timed(&stage).playback, Playback::Paused);
         assert_eq!(timed(&stage).position, secs(20));
 
-        stage.show_held(document(), 2, secs(20), None, Layout::One);
+        stage.show_held(document(), 2, secs(20), None, Layout::One, None);
         assert_eq!(stage.program().unwrap().frame(), 2);
         assert!(stage.program().unwrap().timed().is_none());
         for event in mirror.events.try_iter() {
@@ -796,55 +786,49 @@ mod tests {
     fn frames_stop_at_the_edges() {
         let mut stage = Showman::new();
         stage.show(hymn());
-        assert_eq!(
-            stage.program().unwrap().text(&Look::default()).as_deref(),
-            Some("Stanza 1")
-        );
+        assert_eq!(stage.program().unwrap().text(), Some("Stanza 1"));
         assert!(!stage.prev_frame());
         assert!(stage.next_frame());
         assert!(stage.next_frame());
-        assert_eq!(
-            stage.program().unwrap().text(&Look::default()).as_deref(),
-            Some("Stanza 2")
-        );
+        assert_eq!(stage.program().unwrap().text(), Some("Stanza 2"));
         assert!(!stage.next_frame());
         assert!(!stage.goto_frame(3));
         assert!(stage.goto_frame(0));
     }
 
     #[test]
-    fn slides_are_counted_again_when_less_fits_on_one() {
-        let long = resource(
-            Kind::Text,
-            Location::Inline("Tu palabra es lámpara. ".repeat(100)),
-        );
+    fn a_text_is_split_for_the_look_it_goes_on_in_and_keeps_its_slides() {
+        let words = Location::Inline("Tu palabra es lámpara. ".repeat(100));
+        let long = resource(Kind::Text, words);
         let mut stage = Showman::new();
         let mut mirror = stage.subscribe();
-        stage.preview(long);
-        stage.take();
-        let count = |stage: &Showman| stage.program().unwrap().timed_frames();
-        let alone = count(&stage);
-        assert!(alone > 1, "{alone}");
-        stage.set_layout(program_id(&stage), Layout::Beside((*hymn()).clone()));
-        let beside = count(&stage);
-        assert!(beside > alone, "half the width: {beside}, {alone}");
-        stage.set_look(Look {
-            min_size: 60,
+        let look = |min_size, font: Option<&str>| Look {
+            min_size,
+            font: font.map(str::to_string),
             ..Look::default()
-        });
-        let larger = count(&stage);
-        assert!(
-            larger > beside,
-            "a larger smallest size: {larger}, {beside}"
-        );
-        for (font, same) in [("Inter", true), ("monospace", false)] {
-            stage.set_look(Look {
-                min_size: 60,
-                font: Some(font.into()),
-                ..Look::default()
-            });
-            assert_eq!(count(&stage) == larger, same, "{font}");
-        }
+        };
+        let mut slides = |look: &Look, layout: Layout| {
+            stage.set_look(look.clone());
+            stage.show_with_layout(long.clone(), 1, None, layout);
+            let on = stage.program().unwrap().clone();
+            stage.set_look(self::Look::default());
+            stage.set_layout(on.id, Layout::One);
+            let now = stage.program().unwrap();
+            assert_eq!((now.text(), now.frame()), (on.text(), on.frame()));
+            assert_eq!(now.timed_frames(), on.timed_frames(), "{look:?}");
+            now.timed_frames()
+        };
+        let usual = slides(&look(40, None), Layout::One);
+        let beside = slides(&look(40, None), Layout::Beside((*hymn()).clone()));
+        let larger = slides(&look(60, None), Layout::One);
+        assert!(usual > 1 && beside > usual && larger > usual);
+        assert_eq!(slides(&look(60, Some("Inter")), Layout::One), larger);
+        assert!(slides(&look(60, Some("monospace")), Layout::One) > larger);
+        // Lined up in one look and taken in another: split for the one it is seen in.
+        stage.preview(long);
+        stage.set_look(look(60, None));
+        stage.take();
+        assert_eq!(stage.program().unwrap().timed_frames(), larger);
         for event in mirror.events.try_iter() {
             mirror.state.apply(&event);
         }

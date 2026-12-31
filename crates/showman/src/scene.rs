@@ -55,6 +55,12 @@ pub struct Scene {
     /// audience sees.
     #[serde(default, skip_serializing_if = "Layout::is_one")]
     pub layout: Layout,
+    /// Inline text's slides, a list for each stanza ([`text_slides`]): split
+    /// as it goes on stage, for the look and layout it goes on in, and kept
+    /// while it is there. So its frame's number stays a place in its words,
+    /// however the stage comes to look. Empty for anything else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slides: Vec<Vec<String>>,
 }
 
 /// How a scene is presented. Exactly one shape at a time, so "playing, on
@@ -238,6 +244,7 @@ impl Scene {
             media,
             fade_in: None,
             layout: Layout::One,
+            slides: Vec::new(),
         }
     }
 
@@ -255,23 +262,32 @@ impl Scene {
         let mut scene = Self {
             layout,
             ..Self::new(id, resource)
-        };
-        scene.media = scene.fitted(look);
+        }
+        .split_for(look);
         if let Media::Frames(frames) = &mut scene.media {
             *frames = frames.at(frame);
         }
         scene
     }
 
-    /// Its media on a stage that looks as `look` does: inline text's slides
-    /// counted anew by [`text_slides`], anything else as it is.
-    pub fn fitted(&self, look: &Look) -> Media {
-        match (&self.media, text_slides(&self.resource, &self.layout, look)) {
-            (Media::Frames(frames), Some(stanzas)) => {
-                let count = NonZeroUsize::new(stanzas.iter().map(Vec::len).sum());
-                Media::Frames(Frames::new(count.or(Some(NonZeroUsize::MIN))).at(frames.current()))
-            }
-            (media, _) => media.clone(),
+    /// The scene as it goes on a stage that looks as `look` does: inline
+    /// text split into its slides; anything else as it is.
+    pub fn split_for(self, look: &Look) -> Self {
+        let frame = self.frame();
+        match text_slides(&self.resource, &self.layout, look) {
+            Some(slides) => self.with_slides(slides, frame),
+            None => self,
+        }
+    }
+
+    /// The scene of a text split into `slides`, on the one numbered `frame`.
+    pub(crate) fn with_slides(self, slides: Vec<Vec<String>>, frame: usize) -> Self {
+        let count = NonZeroUsize::new(slides.iter().map(Vec::len).sum());
+        let frames = Frames::new(count.or(Some(NonZeroUsize::MIN))).at(frame);
+        Self {
+            media: Media::Frames(frames),
+            slides,
+            ..self
         }
     }
 
@@ -328,11 +344,10 @@ impl Scene {
         self.frame() + 1 >= self.timed_frames()
     }
 
-    /// The text of the current frame, for inline text, on a stage that looks
-    /// as `look` does.
-    pub fn text(&self, look: &Look) -> Option<String> {
-        let stanzas = text_slides(&self.resource, &self.layout, look)?;
-        stanzas.into_iter().flatten().nth(self.frame())
+    /// The text of the current frame, for inline text.
+    pub fn text(&self) -> Option<&str> {
+        let slide = self.slides.iter().flatten().nth(self.frame())?;
+        Some(slide)
     }
 
     /// The timeline, for timed scenes.
@@ -350,7 +365,7 @@ impl Media {
     pub fn guess(resource: &Resource) -> Media {
         let one = Media::Frames(Frames::new(Some(NonZeroUsize::MIN)));
         match (&resource.location, &resource.kind) {
-            // Its slides take a look to count ([`Scene::fitted`]).
+            // Its slides take a look to count ([`Scene::split_for`]).
             (Location::Inline(_), _) => one,
             (_, Kind::Video | Kind::Audio) => Media::Timed(Timed::start(None)),
             (_, Kind::Image | Kind::Web) => one,

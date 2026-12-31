@@ -149,8 +149,9 @@ itself, ♪ a step with a sound of its own, and a line down the side the
 steps that sound goes on under.
 
 **The stage**, in the middle, is the picked step as the audience will see it,
-drawn as you type, and under it what can be changed. Only a long text differs:
-here it is small on one slide, and the show splits it into more.
+drawn as you type, and under it what can be changed. A long text differs: here
+it is small on one slide, and the show splits it into more. So does a PDF or a
+slide deck, which here is only its name.
 
 - **Text**: its words; a blank line starts a new slide. **Insert verse**
   finds a Bible passage and adds it as a step of its own right after.

@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use run::{Doing, Logged, Run, Seen};
+use run::{Doing, Logged, Run, Seen, Slides};
 
 use lantern_orchestrator::Opening;
 pub use lantern_orchestrator::timing::{
@@ -612,7 +612,9 @@ impl Engine {
         let mut run = lock(&self.run);
         let opening = Opening::of(lock(&self.stage).state());
         let id = run.start(path, plan, opening)?;
-        self.follow(run.walker(), &mut lock(&self.stage), false);
+        let mut stage = lock(&self.stage);
+        run.keep_slides(&stage);
+        self.follow(run.walker(), &mut stage, false);
         Ok(id)
     }
 
@@ -835,7 +837,8 @@ impl Engine {
             .is_some_and(|on| !on.on_last_timed());
         match queued.filter(|_| !turns) {
             Some(queued) => {
-                self.operate_on(run, stage, Doing::Off(TakenFrom::Search), |_, stage| {
+                self.operate_on(run, stage, Doing::Off(TakenFrom::Search), |act, stage| {
+                    self.dress(act.session, stage, act.session.current_index(), true);
                     stage.show_at(queued, 0);
                     Moved::Queued
                 })
@@ -951,14 +954,7 @@ impl Engine {
                 return Some(step.id);
             };
             let step = back.step?;
-            let at = back.media_at(SystemTime::now()).unwrap_or_default();
-            match &back.resource {
-                Some(resource) => {
-                    let of = act.session.plan().get(step).cloned();
-                    self.show_held(act.session, stage, of.as_ref(), resource, back.frame, at);
-                }
-                None => stage.clear(),
-            }
+            self.put_back(act, stage, &back);
             Some(step)
         })
     }
@@ -976,17 +972,12 @@ impl Engine {
             }
             let place = act.show.place().clone();
             let black = act.show.is_black();
-            let Some(resource) = &place.resource else {
-                stage.set_blackout(black);
-                return false;
-            };
-            let at = place.media_at(SystemTime::now()).unwrap_or_default();
-            let of = place
-                .step
-                .and_then(|step| act.session.plan().get(step).cloned());
-            self.show_held(act.session, stage, of.as_ref(), resource, place.frame, at);
+            let on = place.resource.is_some();
+            if on {
+                self.put_back(act, stage, &place);
+            }
             stage.set_blackout(black);
-            true
+            on
         })
     }
 
@@ -1003,16 +994,7 @@ impl Engine {
         self.operate(Doing::Undo, |act, stage| {
             let before = act.show.before_last_take()?.clone();
             let label = run::describe(&before, SystemTime::now());
-            match &before.resource {
-                Some(resource) => {
-                    let at = before.media_at(SystemTime::now()).unwrap_or_default();
-                    let of = before
-                        .step
-                        .and_then(|step| act.session.plan().get(step).cloned());
-                    self.show_held(act.session, stage, of.as_ref(), resource, before.frame, at);
-                }
-                None => stage.clear(),
-            }
+            self.put_back(act, stage, &before);
             Some(label)
         })
     }
@@ -1129,7 +1111,12 @@ impl Engine {
     /// Puts the preview on stage, taken from `from`. Returns `false` if
     /// the preview was empty.
     pub fn take_from(&self, from: TakenFrom) -> bool {
-        self.operate(Doing::Off(from), |_, stage| stage.take())
+        self.operate(Doing::Off(from), |act, stage| {
+            if stage.state().preview.is_some() {
+                self.dress(act.session, stage, act.session.current_index(), true);
+            }
+            stage.take()
+        })
     }
 
     /// Puts a resource on stage right away, off-plan. Your place in the
@@ -1147,7 +1134,10 @@ impl Engine {
 
     /// [`show_now_at`](Self::show_now_at), taken from `from`.
     pub fn show_now_from(&self, resource: Arc<Resource>, frame: usize, from: TakenFrom) {
-        self.operate(Doing::Off(from), |_, stage| stage.show_at(resource, frame));
+        self.operate(Doing::Off(from), |act, stage| {
+            self.dress(act.session, stage, act.session.current_index(), true);
+            stage.show_at(resource, frame);
+        });
     }
 
     /// Empties the stage. The plan cursor doesn't move.
@@ -1338,17 +1328,19 @@ impl Engine {
         let before = Seen::of(stage);
         let was_at = run.at();
         let program = stage.program().map(|scene| scene.id);
-        let (session, show) = run.walker_and_show();
+        let (session, show, slides) = run.walker_and_show();
         let result = f(
             &mut Act {
                 session,
                 show,
+                slides,
                 held,
             },
             stage,
         );
         let fresh = stage.program().map(|scene| scene.id) != program;
         run.derive(doing, &before, was_at, stage);
+        run.keep_slides(stage);
         let walker = run.walker();
         self.follow(walker, stage, fresh);
         let mut accompanying = lock(&self.accompanying);
@@ -1431,26 +1423,31 @@ impl Engine {
         );
     }
 
-    /// Puts `resource` back on stage held still, at `frame`, its
-    /// timeline paused `at`: laid out, and coming up, as `step` says
-    /// where it is the step's own, else alone and at once. The look goes
-    /// first and is `step`'s, wherever the session stands: `frame` is one
-    /// of the slides that look gives.
-    fn show_held(
-        &self,
-        session: &Session,
-        stage: &mut Showman,
-        step: Option<&Step>,
-        resource: &Resource,
-        frame: usize,
-        at: Duration,
-    ) {
-        let row = step.and_then(|step| session.plan().position(step.id));
-        self.dress(session, stage, row.or(session.current_index()), true);
-        let own = step.filter(|step| step.shows(resource));
-        let layout = own.map_or(Layout::One, |step| step.layout.clone());
-        let fade_in = own.and_then(|step| step.fade.fade_in);
-        stage.show_held(Arc::new(resource.clone()), frame, at, fade_in, layout);
+    /// Puts back on stage what was on at `spot`, held still where it was:
+    /// laid out, and coming up, as its step says where it is the step's
+    /// own, else alone and at once. An empty spot clears the stage. A text
+    /// comes back with the slides it had. After a crash nothing has them:
+    /// it is split again, in the look of its step, or of the step the show
+    /// is at where it has none.
+    fn put_back(&self, act: &Act<'_>, stage: &mut Showman, spot: &Spot) {
+        let Some(resource) = &spot.resource else {
+            stage.clear();
+            return;
+        };
+        let plan = act.session.plan();
+        let row = spot.step.and_then(|step| plan.position(step));
+        let row = row.or(act.session.current_index());
+        self.dress(act.session, stage, row, true);
+        let own = spot.step.and_then(|step| plan.get(step));
+        let own = own.filter(|step| step.shows(resource));
+        stage.show_held(
+            Arc::new(resource.clone()),
+            spot.frame,
+            spot.media_at(SystemTime::now()).unwrap_or_default(),
+            own.and_then(|step| step.fade.fade_in),
+            own.map_or(Layout::One, |step| step.layout.clone()),
+            act.slides.get(&spot.take).cloned(),
+        );
     }
 
     /// Moves the session to its next step and performs it. What was fading
@@ -1473,6 +1470,7 @@ impl Engine {
 struct Act<'a> {
     session: &'a mut Session,
     show: &'a Show,
+    slides: &'a Slides,
     /// The service was taken up again and waited to be picked up.
     held: bool,
 }

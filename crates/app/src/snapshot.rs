@@ -11,7 +11,7 @@ use chrono::{DateTime, Local, Timelike};
 use lantern_engine::{
     Action, FadeTime, Frames, Kind, Layout, Location, Look, LookChange, Media, MediaReport, Meets,
     Phase, Place, Plan, Playback, Resource, Scene, SceneId, SectionLoop, StageEvent, StageState,
-    Step, StepId, TextLayout, Timing, slide_labels, text_slides, timing,
+    Step, StepId, TextLayout, Timing, slide_labels, timing,
 };
 use lantern_source_clock::Clock;
 
@@ -142,23 +142,17 @@ pub fn title(step: Option<&Step>, resource: Option<&Resource>) -> Option<String>
     step.map(|step| &step.label).or(own).cloned()
 }
 
-/// A scene as the webviews draw it, shown for `step` as `look` says, which
-/// settles a text's slides. `pages` gives a document's rendered pages, once
-/// they are.
+/// A scene as the webviews draw it, shown for `step`. `pages` gives a
+/// document's rendered pages, once they are.
 pub fn scene(
     scene: &Scene,
     step: Option<&Step>,
     queued: bool,
-    look: &Look,
     pages: &dyn Fn(&Resource) -> Option<Vec<PathBuf>>,
 ) -> ipc::Scene {
-    let scene = &Scene {
-        media: scene.fitted(look),
-        ..scene.clone()
-    };
     let resource = &scene.resource;
     let (src, frames) = match &resource.location {
-        Location::Inline(_) => (None, text_frames(scene, look)),
+        Location::Inline(_) => (None, text_frames(scene)),
         _ if media::is_paged(resource) => match pages(resource) {
             Some(pages) => (
                 pages.get(scene.frame()).map(|page| media::file_url(page)),
@@ -327,7 +321,9 @@ pub fn upcoming(
         media: Media::guess(resource),
         fade_in: None,
         layout: Layout::One,
-    };
+        slides: Vec::new(),
+    }
+    .split_for(look);
     // The engine has no scene to report to until it comes on.
     let failed = failed.map(|reason| MediaReport::Failed { reason });
     match failed.or_else(|| pages_report(&scene, &pages(resource)?)) {
@@ -335,14 +331,12 @@ pub fn upcoming(
         Some(MediaReport::Frames(count)) => scene.media = Media::Frames(Frames::new(Some(count))),
         _ => {}
     }
-    Some(self::scene(&scene, step, queued, look, pages))
+    Some(self::scene(&scene, step, queued, pages))
 }
 
-/// Inline text's slides, each fitting the stage ([`text_slides`]). A Bible
-/// passage's are named after its verses.
-fn text_frames(scene: &Scene, look: &Look) -> Vec<ipc::Frame> {
-    let stanzas = text_slides(&scene.resource, &scene.layout, look).unwrap_or_default();
-    let pieces: Vec<usize> = stanzas.iter().map(Vec::len).collect();
+/// Inline text's slides. A Bible passage's are named after its verses.
+fn text_frames(scene: &Scene) -> Vec<ipc::Frame> {
+    let pieces: Vec<usize> = scene.slides.iter().map(Vec::len).collect();
     let verses: Vec<String> = scene
         .resource
         .meta
@@ -350,13 +344,14 @@ fn text_frames(scene: &Scene, look: &Look) -> Vec<ipc::Frame> {
         .map(|verses| verses.split(',').map(|v| v.trim().to_string()).collect())
         .unwrap_or_default();
     let labels = slide_labels(&pieces, &verses);
-    stanzas
-        .into_iter()
+    scene
+        .slides
+        .iter()
         .flatten()
         .zip(labels)
         .map(|(text, label)| ipc::Frame {
             label,
-            text: Some(text),
+            text: Some(text.clone()),
         })
         .collect()
 }
@@ -714,7 +709,7 @@ mod tests {
         let on = || engine.stage().program.unwrap();
         let slides = || {
             let on = on();
-            let page = scene(&on, None, false, &Look::default(), &|_| None).page;
+            let page = scene(&on, None, false, &|_| None).page;
             let phone = phone_live(&on, None).slides;
             assert_eq!(page, phone, "the dashboard says the same");
             phone
@@ -731,7 +726,7 @@ mod tests {
         let long = Location::Inline("Tu palabra es lámpara. ".repeat(100));
         let long = resource(Kind::Text, long);
         engine.show_now(Arc::new(long.clone()));
-        let drawn = scene(&on(), None, false, &Look::default(), &|_| None).frames;
+        let drawn = scene(&on(), None, false, &|_| None).frames;
         assert!(drawn.len() > 1, "{}", drawn.len());
         let of = format!("1 / {}", drawn.len());
         assert_eq!(slides().as_ref(), Some(&of));
@@ -762,6 +757,7 @@ mod tests {
                 resource: Arc::new(resource),
                 fade_in: None,
                 layout: Layout::One,
+                slides: Vec::new(),
             };
             let pages = vec![PathBuf::new(); pages];
             assert_eq!(pages_report(&scene, &pages), report, "{:?}", scene.resource);
@@ -794,10 +790,7 @@ mod tests {
             let engine = lantern_engine::Engine::new();
             engine.show_now(Arc::new(shown.clone()));
             let on = engine.stage().program.unwrap();
-            assert_eq!(
-                scene(&on, step, false, &Look::default(), &|_| None).title,
-                name
-            );
+            assert_eq!(scene(&on, step, false, &|_| None).title, name);
             assert_eq!(phone_live(&on, step).title, name);
         }
     }
