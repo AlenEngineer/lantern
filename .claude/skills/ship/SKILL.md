@@ -88,13 +88,13 @@ them. Pass every reviewer:
   can't read this file, and say which round this is. For a UI change, it looks at the changed
   screen before and after, and attaches both screenshots, or gives their paths.
 - **Design** (`design-reviewer`). The brief is the PR number; the agent file has the rest.
-- **Tests** (**only when the diff adds or changes test files**; `general-purpose`, or a
-  `test-reviewer` agent if you have one: the repo doesn't carry it). Same parallel batch; its
+- **Tests** (only when the diff matches, as `CONTRIBUTING.md`'s step 6 says; `general-purpose`,
+  or a `test-reviewer` agent if you have one: the repo doesn't carry it). Same parallel batch; its
   brief is the PR number, the open roots list and these questions: does each test assert
   something a user or caller would notice, can it fail, does another test already prove it,
   would a row in an existing table do instead, what is the net change in test lines, and what is
-  the ratio of the PR's added test lines to its added production lines? Over 0.40, the PR says
-  what it pruned, or why nothing could go.
+  the ratio of the PR's added test lines to its added production lines, against the limit in
+  `CONTRIBUTING.md`'s step 5?
 
 - **Resilience, contract, and any lens in `.claude/lenses/`** (only when the diff matches, as
   `CONTRIBUTING.md`'s step 6 says; `general-purpose`). Same parallel batch; its brief is the PR
@@ -110,14 +110,15 @@ the Reviews section, with the finding ledger.
 
 ### The report heading
 
-A report's first line, which `scripts/merge-gate.sh` reads:
+A report's first line:
 
     R<n>-<CODE> at <sha>: pass | file | must-fix
 
 `R2-B at 5327bb4: must-fix` is round 2's behaviour review of that commit. The code is the lens's
 letter (below), and the verdict is the worst finding in it: `pass` for none, `file` for only
-findings to file, `must-fix`. When only the description was wrong, the lens that raised it posts
-a second report for the same round and commit, and the gate reads the later one.
+findings to file, `must-fix`. A finding's own line starts ``- **R2-B1** | `must-fix` |``, with
+`file` or `contrived` for one that isn't. When only the description was wrong, the lens that
+raised it posts a second report for the same round and commit.
 
 ### The ledger
 
@@ -181,10 +182,8 @@ If the PR closes a `type:root` issue, first read that root with its comments (`g
 step 4), which says what must be done or moved before a root closes. If anything is left, take
 the closing keyword out of the PR's description.
 
-Then run `scripts/merge-gate.sh PR`. It exits 1 and prints what is in the way, or 2 when it
-couldn't read the PR. Fix what it names (post the missing report, run the missing review, correct
-the line), never the wording alone to get past it, and run it again until it exits 0. Its header
-says what it can't judge: that stays yours to check.
+Then run `scripts/merge-gate.sh PR`, whose header says what it checks and what stays yours. Fix
+what it names, never the wording alone to get past it, and run it again until it exits 0.
 
 When `CONTRIBUTING.md`'s merge step is met and the gate passes, merge with a squash and delete the branch, with the
 PR's description as the commit body unchanged:

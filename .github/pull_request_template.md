@@ -36,8 +36,7 @@ could not check. A UI change shows the screen before and after. -->
 
 <!-- Link each review comment, round by round, a line for each other lens that ran, and the
 finding ledger. Unproven: what no review could check. Just before the merge, the last three lines
-are filled in (CONTRIBUTING.md, "Merge"). scripts/merge-gate.sh reads Rounds and Not reviewed, and
-asks for the report of each lens with a line here; it doesn't read Findings. -->
+are filled in (CONTRIBUTING.md, "Merge"). -->
 
 - Behaviour:
 - Design:

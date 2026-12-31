@@ -83,7 +83,7 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    - `; must-fixes only, nothing user-visible, no new field`, when only must-fixes pushed the PR
      past it, and they add neither.
 
-   These forms are written only here. `scripts/merge-gate.sh` reads them, and the line may wrap.
+   These forms are written only here, and the line may wrap.
 2. **Branch** from `main` as `feat/`, `fix/`, `docs/` or `chore/` and a topic, and keep each
    commit focused. [Areas and scopes](#areas-and-scopes) says how the topic and each commit's
    message are named.
@@ -117,7 +117,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    covers runs it again or lists it as not checked.
 
    Verification also names, for each behaviour that Change or Decided promises, the test that
-   fails without it, or says "not tested" and why.
+   fails without it, or says "not tested" and why. When the PR adds more than 0.40 test lines
+   for each production line, it says what it pruned, or why nothing could go. Set by the user on
+   2026-12-30: "let's get all of the above fixed" (#668, Decided).
 
    Whoever wants a heavy build or run (a second release build, a benchmark), author or
    reviewer, first says what it would settle and about how long it takes, and skips it when a
@@ -127,7 +129,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    against main's, trying to break what the PR claims) and design (the repo's
    `design-reviewer` agent, `.claude/agents/design-reviewer.md`, against
    [ARCHITECTURE.md](ARCHITECTURE.md), and [docs/DESIGN.md](docs/DESIGN.md) for the app's
-   look). Others run when the diff matches: tests (test files), resilience (async, I/O,
+   look). Others run when the diff matches: tests (test files and the test harness:
+   `scripts/e2e.sh`, `scripts/e2e/`, `scripts/isolated.sh`), resilience (async, I/O,
    queues, saved state), contract (formats, interfaces, configs, a linked issue), and any in
    `.claude/lenses/`. Each report shows what it checked and the proof, what it tried beyond
    that, and what it couldn't prove. Each reviewer reads the PR's description and every
@@ -220,11 +223,10 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    Reviews section: how many rounds the reviews took, the commits after the last round, each
    with why no review needs to see it (a merge of `main`), and the finding issues
    filed. It also checks that Decided holds every must-fix's rule and every answer from the
-   owner. Last, `scripts/merge-gate.sh <PR>` checks the reports, the ledger, the commits and the
-   Size line against these rules, and its header lists what it can't judge, which whoever merges
-   checks. It applies to every PR opened from the template, and none of those merges while it
-   fails. It doesn't apply to a release PR, whose description is its release commit's message
-   ([Releasing](#releasing), step 3). The description becomes the merged commit's message
+   owner. Last, run `scripts/merge-gate.sh <PR>`: its header says what it checks, and the rest of
+   this step stays with whoever merges. It applies to every PR opened from the template, and none
+   of those merges while it fails. It doesn't apply to a release PR, whose description is its
+   release commit's message ([Releasing](#releasing), step 3). The description becomes the merged commit's message
    unchanged, so a later five-whys pass can measure whether rounds converge and `git blame` on
    a line reaches its reason.
 

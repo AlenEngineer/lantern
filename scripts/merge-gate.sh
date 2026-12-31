@@ -1,40 +1,38 @@
 #!/usr/bin/env bash
-# Checks that a PR's reviews, ledger and Size line meet CONTRIBUTING.md's merge step, just before
-# `gh pr merge` (the `ship` skill, section 5). That step says which PRs it is for. It reads the PR
-# from GitHub and changes nothing. Each line it prints is one thing in the way, starting with its
-# kind:
+# Checks a PR just before `gh pr merge` against part of CONTRIBUTING.md's merge step, which says
+# which PRs this is for. It reads the PR from GitHub and changes nothing. What it checks is written
+# only here. Each line it prints is one thing in the way, starting with its kind:
 #
-#   - heading:  a review report whose first line isn't `R<n>-<CODE> at <sha>: pass | file | must-fix`
+#   - heading:  a review report whose first line isn't the heading the `ship` skill gives
 #   - report:   a round without the report of a lens. CONTRIBUTING's step 6 says which lens runs
 #               when, and this checks the part of it that shows: behaviour (B) and design (D) in
 #               every round, any other lens in every round from its first. The last round also
-#               needs tests (T) when a file of the tests or their harness changed, contract (C) when
-#               the PR closes an issue, and each of Tests, Resilience and Contract that has a line
-#               in the description's Reviews.
+#               needs tests (T) when a file step 6 names for it changed, or GitHub's list of files
+#               is cut short, contract (C) when the PR closes an issue, and each of Tests,
+#               Resilience and Contract that has a line in the description's Reviews.
 #               Rounds the Rounds line calls void ("3 (R2 void)") are left out
 #   - commit:   reports of one round on different commits, or on one that isn't the PR's; or a
 #               commit after the last round that the Not reviewed line doesn't list with its reason
-#   - must-fix: a lens whose last report found one. A later round re-checks it, or, when only the
-#               description was wrong, a second report by that lens on the same commit
-#   - ledger:   a finding of any report with no row; a row that isn't `| <ID> | <finding> | <state> |`,
-#               or whose state isn't an end the merge step names, with a link for `owner's call` and
+#   - must-fix: a lens whose last report found one, by its heading or by a finding's own line. A
+#               later round re-checks it, or, when only the description was wrong, a second report
+#               by that lens on the same commit
+#   - ledger:   a finding of any report with no row; a row not in the `ship` skill's form, or whose
+#               state isn't an end the merge step names, with a link for `owner's call` and
 #               `decided`; more than one `Finding ledger` comment, or none when a report found
 #               something
 #   - size:     a Size line in none of the forms CONTRIBUTING's Order step gives, or whose count
 #               isn't GitHub's; or more added lines than twice the estimate, without one of the
 #               endings Order asks for then
 #
-# Only the comments of people with write access count. What it can't judge is left to whoever merges:
+# Everything else the merge step asks for stays with whoever merges. So does what these checks
+# can't see:
 #
-#   - whether a lens should have run that nothing above shows: resilience; contract, for a changed
-#     format, interface or config, or an issue linked and not closed; a lens in `.claude/lenses/`;
-#     tests, for tests inside a source file; any of these in a round before the last
+#   - a lens that should have run, when nothing above shows it: tests inside a source file, say
+#   - a finding with no ID beside one that has a row, or a must-fix not in the `ship` skill's form
+#   - who wrote a report: any comment by someone with write access counts
 #   - whether a must-fix re-checked on the same commit was only in the description
-#   - whether what the PR says is true: a row's state, what a link leads to, that an estimate was
-#     agreed, that only must-fixes caused the growth, why a commit needs no review
-#   - whether a PR at twice its estimate or a little under should have asked the owner
-#   - a finding its report gives no ID, beside one that has a row
-#   - CI, Verification, Decided and the Findings line, which it doesn't read
+#   - whether a row, a link, an estimate, an ending or a commit's reason is true
+#   - growth to twice the estimate or a little under
 #
 #   scripts/merge-gate.sh <PR>
 #
@@ -100,6 +98,8 @@ for comment in comments:
     report = form.match(first)
     if report:
         n, code, sha, verdict = report.groups()
+        if re.search(r"^[-*] \W*R\d+-[A-Z]+\d+\W*\|\W*must-fix\b", comment, re.M):
+            verdict = "must-fix"
         rounds.setdefault(int(n), {}).setdefault(code, []).append((sha, verdict))
         own = set(re.findall(rf"\bR{n}-{code}\d+", comment))
         ids |= own or ({f"R{n}-{code}"} if verdict != "pass" else set())
@@ -151,8 +151,8 @@ for code in sorted({code for reports in rounds.values() for code in reports}):
     if rounds[n][code][-1][1] == "must-fix":
         problem("must-fix", f"R{n}-{code} found one that {names.get(code, 'its lens')} hasn't re-checked")
 
-# A link to the owner's answer or a decision: plain, or Markdown's.
-link = r"(?:https?://|\[[^\]]*\]\(\S)"
+# A link to the owner's answer or a decision: plain, or Markdown's, and not empty.
+link = r"(?:<?https?://|\[[^\]]*\]\([^)\s])"
 
 # The ledger: one comment, a row per finding, each ended.
 ledgers = [c for c in comments if re.match(r"\W*finding ledger\b", c, re.I)]

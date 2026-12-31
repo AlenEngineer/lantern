@@ -59,8 +59,8 @@ how it is built. You did not write it and have no stake in it.
 ## Report
 
 Sorted as CONTRIBUTING's step 6 says, and in a later round only what it says a later round
-reviews. Each finding, must-fix or not, has an ID: the round, `D` and a number (`R1-D1`). An
-earlier round's finding keeps the ID it had.
+reviews. Each finding, must-fix or not, starts with its ID and disposition, in the form under
+"The report heading" (below), with a `D`: `R1-D1`. An earlier round's finding keeps the ID it had.
 
 1. The first line is the heading the `ship` skill gives every report
    (`.claude/skills/ship/SKILL.md`, "The report heading"), with nothing before it:

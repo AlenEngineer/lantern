@@ -346,19 +346,23 @@ gate() { # JQ_CHANGE
     out=$(PATH="$dir/fake-gate:$PATH" "$repo/scripts/merge-gate.sh" 7 2>/dev/null) || status=$?
     { echo "$status"; sed -n 's/^\([a-z-]*\): .*/\1/p' <<<"$out"; } | paste -sd' ' -
 }
+printed=""
 while IFS='~' read -r want name change; do
-    expect "merge gate: $name" "$want" "$(gate "$change")"
+    got=$(gate "$change")
+    expect "merge gate: $name" "$want" "$got"
+    printed+=" $got"
 done <<'CASES'
 0~a clean second round passes~.
 1 heading report~a report in another form~unsay("R2-D") | say("# R2-D: Design review of PR #7")
 1 report~no reviews at all~.comments = []
 1 report report report report~no behaviour or design report in any round~.comments |= map(select(.body | test("^(# )?R[12]-") | not)) | say("R1-C at aaaaaaa: pass") | say("R2-C at bbbbbbb: pass")
+1 report report~a round nobody posted~push("c") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass")
 1 report~a stranger's report doesn't count~(.comments[-1].authorAssociation) = "NONE"
 1 report~no tests review of a changed test~.files = [{path: "crates/engine/tests/show.rs"}]
 1 report~no tests review of a changed harness~.files = [{path: "scripts/isolated.sh"}]
 1 report~no tests review when GitHub left files out~.changedFiles = 101
 1 report~no contract review of a PR that closes an issue~.closingIssuesReferences = [{number: 1}]
-1 report~a lens the description says ran~desc("- Rounds"; "- Resilience: R2\r\n- Rounds")
+1 report report report~every lens the description says ran~desc("- Rounds"; "- Tests: R2\r\n- Resilience: R2\r\n- Contract: R2\r\n- Rounds")
 1 report~a lens that ran once and not again~say("R1-R at aaaaaaa: pass")
 0~a round called void needs no full set~push("c") | say("R3-D at ccccccc: pass") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass") | desc("Rounds: 2"; "Rounds: 4 (R3 void)")
 1 commit~a fix pushed and re-checked by one lens in the same round~push("c") | say("R2-D at ccccccc: pass")
@@ -367,25 +371,34 @@ done <<'CASES'
 1 commit~a commit after the last round, listed without why~push("c") | desc("Not reviewed:"; "Not reviewed: `ccccccc`")
 1 commit~a report on a commit the PR doesn't have~say("R2-D at ddddddd: pass")
 1 must-fix~a must-fix in the last round~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed")
+1 must-fix~a must-fix under a heading that says file~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `must-fix` | x") | row("R2-D1 | x | fixed")
 0~a must-fix its own lens re-checked on the same commit~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed") | say("R2-D at bbbbbbb: pass")
-1 ledger~a row in no end state~row("R1-D1 | x | later")
-1 ledger ledger~an owner's call or a decision with no link~row("R1-D1 | x | owner's call: asked") | row("R1-D2 | x | decided")
+1 ledger ledger ledger~a row in no end state~row("R1-D1 | x | later") | row("R1-D2 | x | filed") | row("R1-D3 | x | same as before")
+1 ledger ledger ledger~an owner's call or a decision with no link, or an empty one~row("R1-D1 | x | owner's call: asked") | row("R1-D2 | x | decided") | row("R1-D3 | x | decided: [ADR 12]()")
 1 ledger ledger~a row with two IDs, and one with a pipe too many~row("R1-D1/D2 | x | fixed") | row("R1-D3 | a | fixed | open")
 0~every other end state~row("R1-D1 | x | same as R1-B1") | row("R1-D2 | x | filed #9") | row("R1-D3 | x | owner’s call (https://x.y/z)") | row("R1-D4 | x | shown wrong") | row("R1-D5 | x | decided: [ADR 12](ARCHITECTURE.md)") | row("R1-D6 | x | contrived")
 1 ledger~a report that found something, with no ID and no row~say("R2-D at bbbbbbb: file")
 1 ledger~two findings of a report, and a row for one~say("R2-D at bbbbbbb: file\n\n- **R2-D1** x\n- **R2-D2** y") | row("R2-D1 | x | filed #9")
+1 ledger~two ledgers~say("## Finding ledger")
 1 ledger ledger~no ledger~unsay("## Finding ledger")
 1 size~a count that isn't GitHub's~.additions = 79
+1 size~a deleted count that isn't GitHub's~.deletions = 6
 1 size~no Size line~desc("Size:"; "Lines:")
 1 size~no estimate~desc("estimated ~20–40 (±10) lines"; "small")
 0~an estimate nobody agreed to~desc("estimated ~20–40 (±10) lines"; "none agreed") | grown("")
 1 size~over twice the estimate~grown("")
-0~over twice, with a link to the owner's answer~grown("; owner: https://github.com/o/r/pull/7#issuecomment-1")
-0~over twice, with a Markdown link that wraps~grown("; owner: [their\r\nanswer](https://github.com/o/r/pull/7)")
+0~over twice, with a link to the owner's answer~grown("; owner: <https://github.com/o/r/pull/7#issuecomment-1>")
+0~over twice, with a Markdown link that wraps~grown("; owner: [their\r\n#7 answer](https://github.com/o/r/pull/7)")
 1 size~over twice, with a quote and no link~grown("; owner: \"yes\"")
 0~over twice, with CONTRIBUTING's ending for must-fixes, wrapped~grown($ending | sub("only, "; "only,\r\n"))
 1 size~over twice, without saying that must-fixes caused it~grown("; nothing user-visible, no new field")
 CASES
+# What the gate checks is written only in its header, so the kinds there, in its
+# code and in what the cases printed are the same.
+words() { sort -u | paste -sd' ' -; }
+kinds=$(sed -n 's/^#   - \([a-z-]*\): .*/\1/p' "$repo/scripts/merge-gate.sh" | words)
+expect "merge gate: its header has every kind its code prints" "$(sed -n 's/.*problem("\([^"]*\).*/\1/p' "$repo/scripts/merge-gate.sh" | words)" "$kinds"
+expect "merge gate: a case prints every kind in its header" "$kinds" "$(grep -o '[a-z-]*' <<<"$printed" | words)"
 rm "$dir/fake-gate/pr"
 expect "merge gate: GitHub out of reach is an error, not blocked" 2 \
     "$(PATH="$dir/fake-gate:$PATH" "$repo/scripts/merge-gate.sh" 7 >/dev/null 2>&1; echo $?)"
