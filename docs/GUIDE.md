@@ -519,15 +519,22 @@ Turn it on with **Phone remote** in the status menu, which shows its address
 and a QR code. The phone needs no app, only a browser. It has no volume and
 no picture of the stage.
 
-**Pair each phone once.** Scan the QR code and give the phone a name. It is
-then listed under the code, and connects by itself from then on, also after
-Lantern restarts. Each code pairs one phone, and a new one takes its place;
-**New code** replaces one you don't want used. **Remove**, pressed twice,
-disconnects a phone at once, and it needs a new code to come back.
+**Pair each phone.** Scan the QR code and give the phone a name. It is then
+listed under the code, and connects by itself from then on at that address,
+also after Lantern restarts. Each code pairs one phone, and a new one takes its
+place; **New code** replaces one you don't want used. **Remove**, pressed twice,
+disconnects a phone at once and replaces the code, so it needs the new one to
+come back.
+
+**A pairing belongs to one address of the computer.** If that address changes,
+as when the router gives it another, or you go from Wi-Fi to Tailscale, the
+phone asks for a name again. **Remove** its old entry on the computer first,
+or its name is refused as taken, then pair it with the code shown now.
 
 - **Same network (LAN).** The server listens on every IPv4 address of the
-  computer, on a fixed port so the address on a phone's home screen keeps
-  working: save it there once the phone is paired. Scan the QR code, or type
+  computer, on a fixed port, so the address on a phone's home screen works for
+  as long as the computer keeps its own: save it there once the phone is
+  paired. Scan the QR code, or type
   the address shown beside it. The
   phone and the computer must be on the same Wi-Fi or wired network.
 - **Over Tailscale.** Install [Tailscale](https://tailscale.com/) on the

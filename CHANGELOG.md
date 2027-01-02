@@ -69,9 +69,11 @@ between and the new app doesn't is under *Removed*.
   from a QR code with nothing to install, on the same network or over
   Tailscale. Off until you turn it on.
 - **Each phone is paired by name.** The remote's QR code pairs one phone, which
-  says its name once and connects by itself from then on. The status menu lists
-  the paired phones, each with **Remove**, and **New code** replaces the QR code.
-  A phone that used the remote before has to be paired again.
+  says its name and connects by itself from then on, for as long as the
+  computer's address stays the same: at another one, such as Tailscale's, it is
+  removed and paired again. The status menu lists the paired phones, each with
+  **Remove**, and **New code** replaces the QR code. A phone that used the remote
+  before has to be paired again.
 - The screens stay on and notifications wait while a show of a plan runs or the
   stage is open. For a notification service that can't be asked,
   `on_service_start` and `on_service_end` name commands to run.

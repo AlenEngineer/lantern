@@ -34,6 +34,13 @@ function send(command) {
   fetch(at("/do"), { method: "POST", body: JSON.stringify(command) })
     .then(answer => { if (answer.status === 403) unpaired(); }, () => link(false));
 }
+/* Lantern knows this phone: the address has its token, in place of a code it
+   has no more use for. A page saved to the home screen may not share what the
+   browser keeps. */
+function known() {
+  code = null;
+  history.replaceState(null, "", at("/"));
+}
 function link(up) { $("link").hidden = up; }
 function notice(words) {
   $("notice").textContent = words;
@@ -164,7 +171,8 @@ for (const node of document.querySelectorAll("[data-do]"))
 /* This phone was never paired, or was removed: only a code lets it in. */
 function unpaired() {
   if (events) events.close();
-  stored("");
+  // Another tab may have paired this phone again since: its token stays.
+  if (stored() === token) stored("");
   state = null;
   link(true);
   document.querySelector("main").hidden = document.querySelector("footer").hidden = true;
@@ -181,11 +189,8 @@ $("pair").onsubmit = async event => {
   } catch {
     return $("refused").textContent = "Can't reach Lantern. Try again.";
   }
-  code = null;
   stored(token);
-  // In the address too: a page saved to the home screen may not share what
-  // the browser keeps.
-  history.replaceState(null, "", at("/"));
+  known();
   $("pair").hidden = true;
   notice("Connecting…");
   listen();
@@ -193,7 +198,10 @@ $("pair").onsubmit = async event => {
 
 function listen() {
   events = new EventSource(at("/events"));
-  events.onopen = () => link(true);
+  events.onopen = () => {
+    link(true);
+    known();
+  };
   events.onmessage = event => {
     state = JSON.parse(event.data);
     link(true);

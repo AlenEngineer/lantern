@@ -31,7 +31,7 @@ use crate::ipc::{
     TextLayout, UpNext,
 };
 use crate::plans::PlanFile;
-use crate::remote::{self, Remote};
+use crate::remote::{DevicesFile, Remote};
 use crate::snapshot::{self, resource_ref};
 use crate::{Saving, log, media, sources};
 
@@ -851,8 +851,9 @@ struct Setup {
     /// What [`take_up`] couldn't take up or read as Lantern opened.
     recovery_notices: Vec<String>,
     remote: Option<Remote>,
-    /// Without the address and the devices, which are read as they are shown.
-    remote_status: RemoteStatus,
+    remote_state: RemoteState,
+    /// Why the remote couldn't start.
+    remote_error: Option<String>,
     desktop: Desktop,
     watcher: Option<RecommendedWatcher>,
     watched: Vec<(PathBuf, SourceId)>,
@@ -871,7 +872,8 @@ impl Setup {
             source_problems,
             recovery_notices,
             remote: None,
-            remote_status: RemoteStatus::default(),
+            remote_state: RemoteState::Off,
+            remote_error: None,
             desktop: Desktop::default(),
             watcher: None,
             watched: Vec::new(),
@@ -885,6 +887,26 @@ impl Setup {
         let config = self.loaded.error.clone();
         let config = config.or_else(|| (!sources.is_empty()).then(|| sources.join("\n")));
         (config, self.recovery_notices.clone())
+    }
+
+    /// The remote and the phones paired with it as the dashboard shows them,
+    /// and the QR code of its address.
+    fn remote_status(
+        &mut self,
+        devices: &lantern_remote::Devices,
+    ) -> (RemoteStatus, Option<String>) {
+        let address = self.remote.as_mut().map(|r| r.address(&devices.code()));
+        let (url, qr_svg) = address.map_or((None, None), |(url, qr)| (Some(url), qr));
+        let paired = devices.list().into_iter();
+        let status = RemoteStatus {
+            state: self.remote_state,
+            url,
+            error: self.remote_error.clone(),
+            devices: paired
+                .map(|lantern_remote::Device { id, name, .. }| RemoteDevice { id, name })
+                .collect(),
+        };
+        (status, qr_svg)
     }
 }
 
@@ -995,7 +1017,8 @@ impl Rendering {
 pub struct AppState {
     pub engine: Engine,
     /// The phones paired with the remote, whether or not it is on.
-    pub devices: Arc<lantern_remote::Devices>,
+    devices: Arc<lantern_remote::Devices>,
+    devices_file: DevicesFile,
     app: AppHandle,
     dirs: Dirs,
     operator: Mutex<Operator>,
@@ -1037,9 +1060,10 @@ impl AppState {
         let source_problems = sources::register_fixed(&engine);
         let (operator, recovery) = take_up(&engine, &dirs.plans());
         let colors = read_colors(&loaded.config);
-        let devices = remote::kept_devices(&dirs.remote_devices());
+        let (devices_file, devices) = DevicesFile::read(dirs.remote_devices());
         AppState {
             devices: Arc::new(lantern_remote::Devices::new(devices)),
+            devices_file,
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
             engine,
             app,
@@ -1171,16 +1195,7 @@ impl AppState {
         let op = lock(&self.operator).clone();
         let (config, config_path, problems, colors, remote_status, qr_svg) = {
             let mut setup = lock(&self.setup);
-            let mut status = setup.remote_status.clone();
-            let mut qr_svg = None;
-            if let Some(remote) = &mut setup.remote {
-                let (url, qr) = remote.address(&self.devices.code());
-                (status.url, qr_svg) = (Some(url), qr);
-            }
-            let devices = self.devices.list().into_iter();
-            status.devices = devices
-                .map(|lantern_remote::Device { id, name, .. }| RemoteDevice { id, name })
-                .collect();
+            let (status, qr_svg) = setup.remote_status(&self.devices);
             (
                 setup.loaded.config.clone(),
                 setup.loaded.path.display().to_string(),
@@ -2428,17 +2443,16 @@ impl AppState {
         let app = self.app.clone();
         std::thread::spawn(move || {
             let state = state(&app);
+            state.retry_devices();
             let _one_at_a_time = lock(&state.restarting);
             let (last, on, port) = {
                 let mut setup = lock(&state.setup);
                 let on = setup.loaded.config.remote;
-                setup.remote_status = RemoteStatus {
-                    state: match on {
-                        true => RemoteState::Starting,
-                        false => RemoteState::Off,
-                    },
-                    ..RemoteStatus::default()
+                setup.remote_state = match on {
+                    true => RemoteState::Starting,
+                    false => RemoteState::Off,
                 };
+                setup.remote_error = None;
                 let port = setup.loaded.config.remote_port.unwrap_or(REMOTE_PORT);
                 (setup.remote.take(), on, port)
             };
@@ -2473,19 +2487,13 @@ impl AppState {
                 let mut setup = lock(&state.setup);
                 match started {
                     Ok(remote) => {
-                        setup.remote_status = RemoteStatus {
-                            state: RemoteState::On,
-                            ..RemoteStatus::default()
-                        };
+                        setup.remote_state = RemoteState::On;
                         setup.remote = Some(remote);
                     }
                     Err(error) => {
                         log(format!("remote: {error}"));
-                        setup.remote_status = RemoteStatus {
-                            state: RemoteState::Failed,
-                            error: Some(error),
-                            ..RemoteStatus::default()
-                        };
+                        setup.remote_state = RemoteState::Failed;
+                        setup.remote_error = Some(error);
                     }
                 }
             }
@@ -2496,7 +2504,28 @@ impl AppState {
     /// Writes the paired devices to their file, as they are by then.
     fn keep_devices(&self) -> Reply {
         let saving = lock(&self.saving);
-        remote::keep_devices(&saving, &self.dirs.remote_devices(), &self.devices.list())
+        self.devices_file.save(&saving, &self.devices.list())
+    }
+
+    /// Writes the paired devices again if their file is behind them.
+    fn catch_up_devices(&self) -> Reply {
+        match self.devices_file.is_behind() {
+            true => self.keep_devices(),
+            false => Ok(()),
+        }
+    }
+
+    /// The same, where nobody waits to be told that it failed again.
+    pub fn retry_devices(&self) {
+        if let Err(err) = self.catch_up_devices() {
+            log(format!("remote: {err}"));
+        }
+    }
+
+    /// Replaces the pairing code. The phones already paired stay so.
+    pub fn renew_remote_code(&self) {
+        self.devices.renew_code();
+        self.retry_devices();
     }
 
     /// Removes a paired phone: it is let go at once, and refused from then on.
@@ -2507,7 +2536,7 @@ impl AppState {
             remote.server.remove(id)
         };
         let Some(device) = removed else {
-            return Ok(());
+            return self.catch_up_devices();
         };
         self.keep_devices().map_err(|err| {
             let name = device.name;

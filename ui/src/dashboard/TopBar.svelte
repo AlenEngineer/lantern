@@ -180,18 +180,14 @@
                 <button class="act" onclick={() => call(ipc.renewRemoteCode())}>New code</button>
               </div>
             </div>
-            {#if snapshot.remoteStatus.devices.length}
-              <div class="devices">
-                {#each snapshot.remoteStatus.devices as d (d.id)}
-                  <div class="mi static">
-                    <Icon name="phone" size={15} /><span class="dev" title={d.name}>{d.name}</span>
-                    <button class="act r" aria-label="Remove {d.name}" onclick={() => pressRemove(d.id)}>
-                      {removing === d.id ? 'Click again to remove' : 'Remove'}
-                    </button>
-                  </div>
-                {/each}
+            {#each snapshot.remoteStatus.devices as d (d.id)}
+              <div class="mi static">
+                <Icon name="phone" size={15} /><span class="dev" title={d.name}>{d.name}</span>
+                <button class="act r" aria-label="Remove {d.name}" onclick={() => pressRemove(d.id)}>
+                  {removing === d.id ? 'Click again to remove' : 'Remove'}
+                </button>
               </div>
-            {/if}
+            {/each}
           {:else if snapshot.remoteStatus.error}
             <div class="mi static err"><Icon name="warn" size={13} />{snapshot.remoteStatus.error}</div>
           {/if}
@@ -389,6 +385,8 @@
     right: -4px;
     z-index: 30;
     width: 372px;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
     padding: 6px;
     animation: drop 0.14s ease both;
   }
@@ -520,17 +518,13 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 6px;
+    gap: 8px;
     font-size: 12px;
     color: var(--on-surface-variant);
   }
   .pair b {
     color: var(--on-surface);
     word-break: break-all;
-  }
-  .devices {
-    max-height: 152px;
-    overflow-y: auto;
   }
   .dev {
     overflow: hidden;
@@ -541,7 +535,7 @@
     flex: none;
     height: 26px;
     padding: 0 10px;
-    border-radius: 7px;
+    border-radius: 8px;
     font-size: 12px;
     font-weight: 600;
     color: var(--on-surface);

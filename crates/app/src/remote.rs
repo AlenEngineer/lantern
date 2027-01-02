@@ -4,10 +4,11 @@
 
 use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use lantern_engine::write_whole;
+use lantern_engine::{FileStamp, write_whole};
 use lantern_remote::{Command, Device, Devices, Reach, Server};
 
 use crate::{Saving, log};
@@ -63,26 +64,67 @@ impl Remote {
     }
 }
 
-/// The devices kept in `file`. None of them if it can't be read: each phone
-/// is then paired again.
-pub fn kept_devices(file: &Path) -> Vec<Device> {
-    let read = std::fs::read(file).and_then(|json| Ok(serde_json::from_slice(&json)?));
-    read.unwrap_or_else(|err| {
-        if err.kind() != ErrorKind::NotFound {
-            log(format!("remote: {}: {err}", file.display()));
-        }
-        Vec::new()
-    })
+/// The file the paired devices are kept in, for the next time Lantern runs.
+pub struct DevicesFile {
+    path: PathBuf,
+    /// It was there but couldn't be read, and hasn't been written since.
+    unreadable: AtomicBool,
+    /// The last write failed: it lacks a phone that was paired, or still has
+    /// one that was removed.
+    behind: AtomicBool,
 }
 
-/// Keeps `devices` in `file`, for the next time Lantern runs.
-pub fn keep_devices(_: &Saving, file: &Path, devices: &[Device]) -> Result<(), String> {
-    let json = serde_json::to_vec_pretty(devices).map_err(|err| err.to_string())?;
-    file.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| write_whole(file, &json))
-        .map(drop)
-        .map_err(|err| format!("{}: {err}", file.display()))
+impl DevicesFile {
+    /// The file at `path` and the devices in it: none if it can't be read.
+    pub fn read(path: PathBuf) -> (DevicesFile, Vec<Device>) {
+        let read = std::fs::read(&path).and_then(|json| Ok(serde_json::from_slice(&json)?));
+        let (devices, unreadable) = match read {
+            Ok(devices) => (devices, false),
+            Err(err) if err.kind() == ErrorKind::NotFound => (Vec::new(), false),
+            Err(err) => {
+                log(format!("remote: {}: {err}", path.display()));
+                (Vec::new(), true)
+            }
+        };
+        let file = DevicesFile {
+            path,
+            unreadable: unreadable.into(),
+            behind: false.into(),
+        };
+        (file, devices)
+    }
+
+    /// Writes `devices` to the file. Refused over one that couldn't be read,
+    /// as [`Loaded::save`](crate::config::Loaded::save) is: the phones in it
+    /// would be lost. One that is gone is written again.
+    pub fn save(&self, _: &Saving, devices: &[Device]) -> Result<(), String> {
+        let saved = self.write(devices);
+        self.behind.store(saved.is_err(), Ordering::SeqCst);
+        saved
+    }
+
+    fn write(&self, devices: &[Device]) -> Result<(), String> {
+        let path = self.path.display();
+        let gone = || matches!(FileStamp::read(&self.path), Ok(FileStamp::MISSING));
+        if self.unreadable.load(Ordering::SeqCst) && !gone() {
+            return Err(format!(
+                "not saved, because {path} couldn't be read: fix it, then restart Lantern"
+            ));
+        }
+        let json = serde_json::to_vec_pretty(devices).map_err(|err| err.to_string())?;
+        self.path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| write_whole(&self.path, &json))
+            .map_err(|err| format!("{path}: {err}"))?;
+        self.unreadable.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Whether the last write failed, and is to be tried again.
+    pub fn is_behind(&self) -> bool {
+        self.behind.load(Ordering::SeqCst)
+    }
 }
 
 /// This machine's address on the local network: the one it would reach
@@ -130,12 +172,26 @@ mod tests {
     fn paired_devices_outlast_lantern() {
         let dir = std::env::temp_dir().join(format!("lantern-devices-{}", std::process::id()));
         // In a folder that isn't there yet, as on the first run.
-        let file = dir.join("data/remote-devices.json");
-        assert!(kept_devices(&file).is_empty());
+        let path = dir.join("data/remote-devices.json");
+        let (file, none) = DevicesFile::read(path.clone());
+        assert!(none.is_empty());
         let [id, name, token] = ["1", "Ana's phone", "secret"].map(String::from);
         let devices = [Device { id, name, token }];
-        keep_devices(&Saving::default(), &file, &devices).unwrap();
-        assert_eq!(kept_devices(&file), devices);
+        let saving = Saving::default();
+        file.save(&saving, &devices).unwrap();
+        assert_eq!(DevicesFile::read(path.clone()).1, devices);
+
+        // One that can't be read is left as it is, until it is gone.
+        std::fs::write(&path, "[{},]").unwrap();
+        let (file, none) = DevicesFile::read(path.clone());
+        assert!(none.is_empty());
+        assert!(file.save(&saving, &devices).is_err() && file.is_behind());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[{},]");
+        std::fs::remove_file(&path).unwrap();
+        for _ in 0..2 {
+            file.save(&saving, &devices).unwrap();
+        }
+        assert!(!file.is_behind());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

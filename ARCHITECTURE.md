@@ -660,26 +660,30 @@ which it carries out as if a key had been pressed.
 | Route | Does |
 |---|---|
 | `GET /` | the static phone page (`src/page/`, embedded), with `/page.css` and `/page.js`; open to anyone, but only a page |
-| `POST /pair` | a pairing code and a name as JSON, answered with the `Device` the phone now is: its id, name and token. A code used or replaced is a 403, a name another device has a 409 |
+| `POST /pair` | a pairing code and a name as JSON, answered with the `Device` the phone now is: its id, name and token. A code used or replaced is a 403, a name another device has a 409, and an empty name, one over 40 characters or bad JSON a 400 |
 | `GET /events?t=…` | the snapshot as server-sent events, again on every change |
 | `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `search`...); anything else is a 400 |
 
 The commands are few: next, previous and go to a step, play or pause, black
 out, clear, back to the plan, search, and show, line up or add a result.
 
-Everything but the page needs a **token**, and each phone has its own. The
-QR code in the dashboard's status menu is an address with a **pairing code**
-(`/?pair=…`). The page opened from it asks for the device's name, trades both
-for a token, and keeps it in the browser and in its own address. A code pairs
-one phone, and is replaced once it has, by **New code**, and each time Lantern
+Everything but the page and `POST /pair` needs a **token**, and each phone has
+its own. The QR code in the dashboard's status menu is an address with a
+**pairing code** (`/?pair=…`). The page opened from it asks for the device's
+name, trades both for a token, and keeps it in the browser and in its own
+address. A code pairs one phone, and is replaced once it has, by **New code**,
+when a device is removed (it may have seen the code), and each time Lantern
 starts. Replacing it unpairs nobody.
 
 `Devices` holds the paired devices and the code. The app keeps one for as long
 as it runs, so turning the remote off and on changes neither, and writes the
 devices to `remote-devices.json` in the data folder before a phone is told it
 is paired. `Server::remove` takes a device off: its token is refused from then
-on (a 403), and the stream it was being sent ends. A token is not a login:
-whoever has a phone's address, once paired, is that phone.
+on (a 403), and the stream it was being sent ends. A file that couldn't be
+read at start is never written over, and a write that failed is tried again at
+the next pairing, removal, new code or settings save, and as Lantern closes. A
+token is not a login: whoever has a phone's address, once paired, is that
+phone.
 
 ## Threading model
 
@@ -723,7 +727,7 @@ whoever has a phone's address, once paired, is that phone.
   | `AppState::apply_sources` | at start, once per settings save and once per plan opened with other folders, one at a time | registers the sources, reindexes, watches their folders |
   | `AppState::watch` | while its folders are watched | `notify`'s own: `changed_on_disk` |
   | `AppState::changed_on_disk` | once per burst of changes | scans the changed sources, 1 s later |
-  | `AppState::restart_remote` | at start, and once per settings save, one at a time | stops the phone remote and starts it again |
+  | `AppState::restart_remote` | at start, and once per settings save, one at a time | writes the paired devices again if their last write failed, then stops the phone remote and starts it again |
   | `AppState::run_search` | one search, the dashboard's or the phone's | gathers its results as they come |
   | `AppState::render_pages` | one document | makes its pages; LibreOffice runs one at a time |
   | `media::start` | as long as the app | takes the loopback server's connections, each answered on a thread of its own (`MOST_ANSWERING` at most), where thumbnails are made too |

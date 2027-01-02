@@ -6,8 +6,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
-/// The most letters a device's name may have.
-const LONGEST_NAME: usize = 40;
+/// The most letters a device's name may have. The page's name field says it too.
+pub(crate) const LONGEST_NAME: usize = 40;
 
 /// A phone that was paired.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,8 +36,15 @@ pub(crate) struct Join {
     name: String,
 }
 
-/// Why a phone wasn't paired: the answer's status, and words for its screen.
-pub(crate) type Refusal = (&'static str, &'static str);
+/// Why a phone wasn't paired.
+pub(crate) enum Refusal {
+    /// Its code was used or replaced, or never was one.
+    OldCode,
+    /// Its name is empty, or longer than [`LONGEST_NAME`].
+    BadName,
+    /// Another device has its name.
+    NameTaken,
+}
 
 impl Devices {
     /// The devices in `paired`, and a new pairing code.
@@ -55,7 +62,8 @@ impl Devices {
         self.known().paired.clone()
     }
 
-    /// The code that pairs one phone. Once it has, there is another.
+    /// The code that pairs one phone. Once it has, or a device was removed,
+    /// there is another.
     pub fn code(&self) -> String {
         self.known().code.clone()
     }
@@ -70,14 +78,13 @@ impl Devices {
         let name = join.name.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut known = self.known();
         if join.pair != known.code {
-            let why = "This code was used or replaced. Scan the one on the computer now.";
-            return Err(("403 Forbidden", why));
+            return Err(Refusal::OldCode);
         }
         if name.is_empty() || name.chars().count() > LONGEST_NAME {
-            return Err(("400 Bad Request", "Give a name of 1 to 40 letters."));
+            return Err(Refusal::BadName);
         }
         if known.paired.iter().any(|device| device.name == name) {
-            return Err(("409 Conflict", "Another device has this name."));
+            return Err(Refusal::NameTaken);
         }
         let device = Device {
             id: format!("{:016x}", random()),
@@ -94,10 +101,12 @@ impl Devices {
         self.known().paired.iter().any(|d| d.token == token)
     }
 
-    /// Forgets the device `id`, and gives it back if there was one.
+    /// Forgets the device `id`, and gives it back if there was one. The code
+    /// is replaced with it: the device may have seen it, and would be back.
     pub(crate) fn remove(&self, id: &str) -> Option<Device> {
         let mut known = self.known();
         let at = known.paired.iter().position(|device| device.id == id)?;
+        known.code = new_code();
         Some(known.paired.remove(at))
     }
 }

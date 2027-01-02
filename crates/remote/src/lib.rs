@@ -32,6 +32,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 pub use devices::{Device, Devices};
+use devices::{LONGEST_NAME, Refusal};
 pub use protocol::{
     Bang, Colors, Command, Found, Group, Hit, Live, Mode, Place, Plan, Snapshot, Step, StepKind,
     Upcoming,
@@ -270,6 +271,8 @@ impl Shared {
                 http::respond(&mut phone, "200 OK", "text/javascript; charset=utf-8", JS)
             }
             ("POST", "/pair") => self.pair(&mut phone, &request.body),
+            // Any method: the page asks `GET /do` to tell that it was removed
+            // (this 403) from a server that is busy or gone.
             (_, "/events" | "/do") if !allowed => {
                 http::respond(&mut phone, "403 Forbidden", "text/plain", "not paired")
             }
@@ -307,7 +310,23 @@ impl Shared {
                 let device = serde_json::to_string(&device)?;
                 http::respond(phone, "200 OK", "application/json", &device)
             }
-            Err((status, why)) => http::respond(phone, status, plain, why),
+            Err(refusal) => {
+                let (status, why) = match refusal {
+                    Refusal::OldCode => (
+                        "403 Forbidden",
+                        "This code was used or replaced. Scan the one on the computer now.".into(),
+                    ),
+                    Refusal::BadName => (
+                        "400 Bad Request",
+                        format!("Give a name of 1 to {LONGEST_NAME} letters."),
+                    ),
+                    Refusal::NameTaken => (
+                        "409 Conflict",
+                        "Another device has this name. Remove it on the computer first, or pick another name.".into(),
+                    ),
+                };
+                http::respond(phone, status, plain, &why)
+            }
         }
     }
 
@@ -415,6 +434,7 @@ mod tests {
             ("GET /events HTTP/1.1", "403"),
             ("GET /events?t=wrong HTTP/1.1", "403"),
             ("POST /do?t=secre HTTP/1.1", "403"),
+            ("GET /do HTTP/1.1", "403"),
             // The start of a TLS greeting, as a browser trying HTTPS sends.
             ("\u{16}\u{3}\u{1}", "400"),
         ] {
@@ -520,10 +540,13 @@ mod tests {
         stream.write_all(request.as_bytes()).unwrap();
         let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
         assert!(lines.any(|line| line.starts_with("data: ")));
+        let seen = devices.code();
         assert_eq!(server.remove(&luis.id), Some(luis.clone()));
         assert!(lines.all(|line| line.is_empty()));
         assert_eq!(go_next(&luis.token), "403");
         assert_eq!(go_next("secret"), "204", "the others stay");
+        assert_eq!(status(pair(&seen, "Luis")), "403", "a code it saw is gone");
+        assert_eq!(status(pair(&devices.code(), "Luis")), "200");
         assert_eq!(commands.try_iter().count(), 3);
     }
 

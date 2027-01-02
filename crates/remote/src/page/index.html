@@ -16,6 +16,7 @@
 <p id="notice">Connecting…</p>
 <form id="pair" class="card" hidden>
   <label for="name">Device name</label>
+  <!-- maxlength is LONGEST_NAME in devices.rs -->
   <input id="name" placeholder="Ana's phone" maxlength="40" required autocomplete="off" enterkeyhint="done">
   <span id="refused" class="meta error" role="alert"></span>
   <button class="pill next">Pair with Lantern</button>

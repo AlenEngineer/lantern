@@ -298,7 +298,7 @@ pub fn save_config(state: State<'_, AppState>, config: ConfigDto) -> Reply {
 
 #[tauri::command]
 pub fn renew_remote_code(state: State<'_, AppState>) -> Reply {
-    state.devices.renew_code();
+    state.renew_remote_code();
     pushed(&state, Ok(()))
 }
 

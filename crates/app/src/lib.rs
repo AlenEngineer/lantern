@@ -52,7 +52,11 @@ pub fn run() {
             }
             // The stage window may still be open: closing the dashboard
             // ends the app either way.
-            ("dashboard", WindowEvent::Destroyed) => window.app_handle().exit(0),
+            ("dashboard", WindowEvent::Destroyed) => {
+                let app = window.app_handle();
+                app.state::<AppState>().retry_devices();
+                app.exit(0);
+            }
             // Closed from outside: the dashboard's toggle follows.
             ("stage", WindowEvent::Destroyed) => window
                 .app_handle()
