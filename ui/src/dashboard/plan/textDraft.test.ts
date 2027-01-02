@@ -30,3 +30,11 @@ test.each(leaving)('%s waits for the words on their way, those just typed and th
   await left;
   expect(log.join()).toBe(`one,two,two saved,one saved,three,three saved,${sent}`);
 });
+
+test('going to Plan waits its turn, and leaves what is being typed alone', async () => {
+  const log: string[] = [];
+  mockIPC((_, { mode }: any) => void log.push(mode));
+  beforeLeavingPlan({ save: () => (log.push('save'), []) });
+  await Promise.all([ipc.setMode('show'), ipc.setMode('plan')]);
+  expect(log.join()).toBe('save,show,plan');
+});

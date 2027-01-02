@@ -44,7 +44,7 @@ interface Leaving {
   opened?: () => void;
 }
 let leaving: Leaving | null = null;
-/** Done once the last command that leaves Plan is sent. */
+/** Done once the last `inOrder` command is sent. */
 let sent: Promise<unknown> = Promise.resolve();
 
 /**
@@ -68,18 +68,18 @@ async function saveTyped(): Promise<void> {
   }
 }
 
-/** `invoke`, for what changes the mode or opens another plan: once what is
- * typed is saved, and in the order asked for. */
-function leavePlan<T>(cmd: string, args: InvokeArgs): Promise<T> {
-  const saved = sent.then(saveTyped);
-  const answer = saved.then(() => invoke<T>(cmd, args));
-  sent = saved.catch(() => {});
+/** `invoke`, for what changes the mode or opens another plan: in the order
+ * asked for and, with `save`, once what is typed is saved. */
+function inOrder<T>(cmd: string, args: InvokeArgs, save = true): Promise<T> {
+  const ready = save ? sent.then(saveTyped) : sent;
+  const answer = ready.then(() => invoke<T>(cmd, args));
+  sent = ready.catch(() => {});
   return answer;
 }
 
-/** `leavePlan`, for what opens another plan; one refused leaves Plan as it is. */
+/** `inOrder`, for what opens another plan; one refused leaves Plan as it is. */
 async function leaveForPlan(cmd: string, args: InvokeArgs): Promise<string | null> {
-  const left = await leavePlan<string | null>(cmd, args);
+  const left = await inOrder<string | null>(cmd, args);
   leaving?.opened?.();
   return left;
 }
@@ -87,8 +87,9 @@ async function leaveForPlan(cmd: string, args: InvokeArgs): Promise<string | nul
 export const ipc = {
   getSnapshot: () => invoke<Push<AppSnapshot>>('get_snapshot'),
   getStage: () => invoke<Push<StagePayload>>('get_stage'),
-  /** Plan ends a running show; like `endShow`, it says what isn't kept. */
-  setMode: (mode: Mode) => leavePlan<string | null>('set_mode', { mode }),
+  /** Plan ends a running show; like `endShow`, it says what isn't kept.
+   * Asked for in Plan it leaves nothing, so what is being typed keeps the focus. */
+  setMode: (mode: Mode) => inOrder<string | null>('set_mode', { mode }, mode !== 'plan'),
 
   /** The clicker's next: the cover off, the next slide, or what comes up. */
   next: () => invoke<void>('next'),
