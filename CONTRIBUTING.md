@@ -154,12 +154,12 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      claims or changes, even when an older bug is what breaks it. A reviewer reads the whole
      function or file a changed line is in, but a flaw in its unchanged lines is about the PR
      only when the change makes it worse or it breaks such a behaviour.
-   - **Must-fix**: a finding about the PR that is one of these:
+   - **Must-fix**: a finding about the PR that needs nothing on the list below of what the app
+     can't make today (agent), and is one of these:
      - **The claim.** In ordinary use of what the PR changes (`reach:normal`), or in the fault
        its claim is about, the PR doesn't do what its title or description says; or, at any
        reach, one of them says something untrue. At any severity.
-     - **Data.** It can lose or miswrite a user's data or work, at any reach but `contrived`,
-       unless it needs something on the list below (agent).
+     - **Data.** It can lose or miswrite a user's data or work, at any reach but `contrived`.
      - **A decision.** It goes against a recorded decision (AGENTS.md, "Where to look")
        without saying so.
      - **Worse than `main`, for the room or the operator.** The PR makes something worse than
