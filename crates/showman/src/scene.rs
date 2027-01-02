@@ -791,9 +791,9 @@ fn over_heading(pieces: &[Piece<'_>], from: usize, to: usize) -> usize {
         return to;
     };
     let short = |line: &Piece<'_>, beside| short_beside(std::slice::from_ref(line), beside);
-    // A last line under a source, or under a quote as short as it is, is told
-    // by `below`; one under a heading of its own is a paragraph.
-    let ends_short = short(last, before_last) || (short(last, below) && !short(before_last, last));
+    // A last line with another short line above it, as in a source of two
+    // lines, is told by `below`.
+    let ends_short = short(last, before_last) || short(last, below);
     if ends_short || !below.starts_line() {
         return to;
     }
@@ -1121,8 +1121,8 @@ mod tests {
                 format!("{longer}\nSalmo 119:105"),
             ),
             (
-                format!("{text}\nJuan 3:16\nRVR 1960"),
-                format!("{text}\nSalmo 23\nRVR 1960"),
+                format!("{text}\nJuan 3:16\nReina-Valera 1960"),
+                format!("{text}\nSalmo 23\nReina-Valera 1960"),
             ),
             // Where it ends with a long one, told by their dash.
             (format!("Citas\n{text}\n— Romanos 8"), longer),
