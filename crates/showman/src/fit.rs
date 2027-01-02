@@ -35,14 +35,16 @@ const OTHER_FONT: f32 = 1.25;
 pub fn text_slides(resource: &Resource, layout: &Layout, look: &Look) -> Option<Vec<Vec<String>>> {
     let body = resource.location.as_text()?;
     let text_box = TextBox::new(TextLayout::of(resource), layout, look);
-    Some(fit_stanzas(body, |piece| text_box.fits(piece)))
+    Some(fit_stanzas(body, |slide, titled| {
+        text_box.fits(slide, titled)
+    }))
 }
 
-/// What text is set in, measured in ems of its first line.
+/// What text is set in, measured in ems of its title.
 struct TextBox {
     width: f32,
     height: f32,
-    /// The size of the lines after the first, and the gap above them.
+    /// The size of the lines that aren't the title, and the gap under it.
     rest: f32,
     gap: f32,
 }
@@ -75,16 +77,21 @@ impl TextBox {
         }
     }
 
-    /// Whether `text` fits. A single line always does: cutting it shorter
-    /// makes it no lower.
-    fn fits(&self, text: &str) -> bool {
-        let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
-        let first = lines(first, self.width);
-        if rest.trim().is_empty() {
-            return first == 1 || first as f32 * LINE <= self.height;
-        }
-        let rest = lines(rest, self.width / self.rest) as f32 * self.rest;
-        (first as f32 + rest) * LINE + self.gap <= self.height
+    /// Whether `text` fits, its first line set as a title if it is
+    /// [`titled`](crate::Scene::titled). A single line always fits: cutting it
+    /// shorter makes it no lower.
+    fn fits(&self, text: &str, titled: bool) -> bool {
+        let (title, rest) = if titled {
+            text.split_once('\n').unwrap_or((text, ""))
+        } else {
+            ("", text)
+        };
+        let (title, rest) = (
+            lines(title, self.width),
+            lines(rest, self.width / self.rest),
+        );
+        let gap = if title > 0 && rest > 0 { self.gap } else { 0.0 };
+        title + rest == 1 || (title as f32 + rest as f32 * self.rest) * LINE + gap <= self.height
     }
 }
 

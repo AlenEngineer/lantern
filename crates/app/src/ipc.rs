@@ -334,6 +334,9 @@ pub enum LayoutDto {
 pub struct Frame {
     pub label: String,
     pub text: Option<String>,
+    /// Its first line is set as a title, in a layout that has one: as the
+    /// showman's `Scene::titled` decides.
+    pub titled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
