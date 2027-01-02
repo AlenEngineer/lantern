@@ -11,11 +11,13 @@
 #   - count:   total open needs-5whys backstop; due >= 20, overdue >= 30
 #
 # With --rank it prints the open type:root issues instead, ranked by CONTRIBUTING.md's step 3,
-# as the lists in docs/ROADMAP.md's "Root causes". A root scores its unticked boxes. A box that
-# starts with an issue's number (`- [ ] #N ...`) takes that issue's sev: and reach: labels; one
-# with no issue of its own, or whose issue lacks them, takes those written in its text. A box
-# left without both adds nothing to the score, and stderr counts them. The script can't tell
-# how many PRs a root was seen in, so roots with no score are listed oldest first: put the one
+# as the lists in docs/ROADMAP.md's "Root causes". A root's unticked boxes give it two scores, both
+# printed: "(29, dev 4)" is 29 for the room and the operator, which ranks first, and 4 for
+# developers (sev:dev), which breaks its ties. A box that starts with an issue's number
+# (`- [ ] #N ...`) takes that issue's sev: and reach: labels; one with no issue of its own, or
+# whose issue lacks them, takes those written in its text. A box left without both adds nothing
+# to either score, and stderr counts them. The script can't tell how many PRs a root was seen
+# in, so roots with no score are listed oldest first: put the one
 # seen in more PRs first by hand.
 #
 #   scripts/five-whys-check.sh [--rank]
@@ -87,12 +89,13 @@ def rank():
     for root in issues:
         if root["state"] != "OPEN" or "type:root" not in labels[root["number"]]:
             continue
-        score = worst = count = missing = 0
+        people = devs = worst = count = missing = 0
         for box in re.findall(r"^\s*[-*+] \[ \] +(.*)", root["body"], re.M):
             own = re.match(r"#(\d+)\b", box)
             names = labels.get(int(own[1]), []) if own else []
             names = names + re.findall(r"\b(?:sev|reach):[a-z0-9-]+", box)
-            pts = next((sev_points[n] for n in names if n in sev_points), None)
+            sev = next((n for n in names if n in sev_points), None)
+            pts = sev_points.get(sev)
             wt = next((reach_weights[n] for n in names if n in reach_weights), None)
             if wt == 0:
                 continue  # a contrived finding doesn't count
@@ -100,11 +103,13 @@ def rank():
             worst = max(worst, pts or 0)
             if pts is None or wt is None:
                 missing += 1
+            elif sev == "sev:dev":
+                devs += pts * wt
             else:
-                score += pts * wt
+                people += pts * wt
         line = f"#{root['number']}: {root['title']}"
-        if score:
-            scored.append((-score, -worst, -count, root["number"], f"{line} ({score})"))
+        if people or devs:
+            scored.append((-people, -devs, -worst, -count, root["number"], f"{line} ({people}, dev {devs})"))
         else:
             unscored.append((root["number"], line))
         if missing:

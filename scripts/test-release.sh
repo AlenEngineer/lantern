@@ -285,6 +285,9 @@ ranked() { # ARGS...: the list on one line, then the exit code
 jq -Rn '[inputs | split("|") as [$n, $state, $labels, $body] |
     {number: ($n | tonumber), title: "t\($n)", state: $state, body: ($body | gsub("~"; "\r\n")),
      labels: ($labels | split(",") | map({name: .}))}]' >"$dir/fake-whys/issues" <<'ISSUES'
+30|OPEN|type:root|- [ ] #2 a~- [ ] #2 b
+29|OPEN|type:root|- [ ] #4 a~- [ ] #4 b~- [ ] #4 c~- [ ] #4 d
+27|OPEN|type:root|- [ ] a (sev:operator, reach:unusual)~- [ ] b (sev:dev, reach:unusual)~- [ ] #3 c
 26|OPEN|type:root|- [ ] #7 a (reach:unusual)
 25|CLOSED|type:root|- [ ] #1 a
 24|OPEN|type:root,scheduled|- [x] #1 fixed~- [ ] #3 a~- [ ] a leftover (sev:operator, reach:unusual)
@@ -302,8 +305,8 @@ jq -Rn '[inputs | split("|") as [$n, $state, $labels, $body] |
 2|CLOSED|sev:room,reach:unusual|
 1|CLOSED|sev:room,reach:normal|
 ISSUES
-expect "rank: by score, then worst severity, then most findings, then oldest; unscored roots last" \
-    "1. #24: t24 (6); 2. #23: t23 (3); 3. #26: t26 (3); 4. #22: t22 (3); 5. #20: t20 (3); 6. #21: t21 (3); 7. #10: t10; 8. #11: t11; 0" \
+expect "rank: by room and operator score, then developers', worst severity, most findings, oldest; unscored roots last" \
+    "1. #27: t27 (6, dev 1); 2. #30: t30 (6, dev 0); 3. #24: t24 (6, dev 0); 4. #23: t23 (3, dev 0); 5. #26: t26 (3, dev 0); 6. #29: t29 (0, dev 8); 7. #22: t22 (0, dev 3); 8. #20: t20 (0, dev 3); 9. #21: t21 (0, dev 3); 10. #10: t10; 11. #11: t11; 0" \
     "$(ranked --rank)"
 expect "rank: names the roots with boxes it can't score" "#10 (2)" "$(sed 's/.*not scored: //' "$dir/unscored")"
 expect "a mistyped --rank is refused" " 2" "$(ranked --rnk)"
@@ -335,18 +338,21 @@ def oid($c): $c * 40;
 def say($text): .comments += [{authorAssociation: "OWNER", body: $text}];
 def unsay($start): .comments |= map(select(.body | startswith($start) | not));
 def row($row): (.comments[] | select(.body | startswith("## Finding ledger")).body) += "\n| \($row)"; # with no closing pipe
+def check($verdict; $rows): say("R2-S at bbbbbbb: \($verdict)\n\n| ID | Same as | Severity | Reach | Blocks | Steps |\n|---|---|---|---|---|---|\n\($rows | map("| \(.) | F7, \\| |\n") | add)");
+def finds($rows): say("R2-D at bbbbbbb: 1 finding\n\n- **R2-D1** | x") | row("R2-D1 | x | fixed") | check("file"; $rows);
 def desc($old; $new): if .body | contains($old) then .body |= (split($old) | join($new)) else error("no \($old)") end;
 def push($c): .commits += [{oid: oid($c)}] | .headRefOid = oid($c);
 def grown($size): .additions = 81 | desc("+80 −5"; "+81 −5\($size)");
-def went($names): .was["a.rs"] = ($names | map("#[test]\nfn \(.)() {}\n") | add) | say("R2-T at bbbbbbb: pass");
+def went($names): .was["a.rs"] = ($names | map("#[test]\nfn \(.)() {}\n") | add) | say("R2-T at bbbbbbb: none");
 def says($line): desc("## Reviews"; "## Verification\r\n\r\n\($line)\r\n\r\n## Reviews");
 {additions: 80, deletions: 5, changedFiles: 1, baseRefOid: "base", was: {}, now: {}, files: [{path: "docs/a.md"}], closingIssuesReferences: [],
  commits: [], comments: [],
  body: "## Change\r\n\r\nSize: estimated ~20–40 (±10) lines; now +80 −5 across 1 file.\r\n\r\n## Reviews\r\n\r\n- Behaviour: R1, R2\r\n- Rounds: 2\r\n- Not reviewed: <!-- why -->\r\n- Findings: none\r\n"}
 | push("a") | push("b")
-| say("# R1-B at `aaaaaaa`: must-fix\n\nIt breaks.") | say("# R1-D at `aaaaaaa`: pass")
+| say("# R1-B at `aaaaaaa`: 1 finding\n\n- **R1-B1** | It breaks.") | say("# R1-D at `aaaaaaa`: none")
+| say("# R1-S at `aaaaaaa`: must-fix\n\n| R1-B1 | – | sev:room | reach:normal | yes | Press Next. |")
 | say("## Finding ledger\n\n| ID | Finding | State |\n|---|---|---|\n| R1-B1 | a \\| b | fixed (R2-B) |")
-| say("Fix for R1-B1") | say("R2-B at bbbbbbb: pass\n\n| R1-B1 | must-fix | dealt with |") | say("R2-D at bbbbbbb: pass")
+| say("Fix for R1-B1") | say("R2-B at bbbbbbb: none\n\n- **R1-B1** | `dealt with` | x") | say("R2-D at bbbbbbb: none")
 JQ
 # The Size line's ending for must-fixes' growth, as CONTRIBUTING.md writes it.
 # shellcheck disable=SC2016 # the backticks are Markdown's
@@ -372,9 +378,9 @@ done <<'CASES'
 0~a clean second round passes~.
 1 heading report~a report in another form~unsay("R2-D") | say("# R2-D: Design review of PR #7")
 1 report~no reviews at all~.comments = []
-1 report report report report~no behaviour or design report in any round~.comments |= map(select(.body | test("^(# )?R[12]-") | not)) | say("R1-C at aaaaaaa: pass") | say("R2-C at bbbbbbb: pass")
+1 report report report report~no behaviour or design report in any round~.comments |= map(select(.body | test("^(# )?R[12]-") | not)) | say("R1-C at aaaaaaa: none") | say("R2-C at bbbbbbb: none")
 1 report report~no first round~.comments |= map(select(.body | test("^# R1-") | not))
-1 report report~a round nobody posted~push("c") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass")
+1 report report~a round nobody posted~push("c") | say("R4-B at ccccccc: none") | say("R4-D at ccccccc: none")
 1 report~a stranger's report doesn't count~(.comments[-1].authorAssociation) = "NONE"
 1 report~no tests review of a changed test~.files = [{path: "crates/engine/tests/show.rs"}]
 1 report~no tests review of a changed test script~.files = [{path: "scripts/test-release.sh"}]
@@ -382,24 +388,35 @@ done <<'CASES'
 1 report~no tests review when GitHub left files out~.changedFiles = 101
 1 report~no contract review of a PR that closes an issue~.closingIssuesReferences = [{number: 1}]
 1 report report report~every lens the description says ran~desc("- Rounds"; "- Tests: R2\r\n- Resilience: R2\r\n- Contract: R2\r\n- Rounds")
-1 report~a lens that ran once and not again~say("R1-R at aaaaaaa: pass")
-0~a round called void needs no full set~push("c") | say("R3-D at ccccccc: pass") | say("R4-B at ccccccc: pass") | say("R4-D at ccccccc: pass") | desc("Rounds: 2"; "Rounds: 4 (R3 void)")
-1 commit~a fix pushed and re-checked by one lens in the same round~push("c") | say("R2-D at ccccccc: pass")
+1 report~a lens that ran once and not again~say("R1-R at aaaaaaa: none")
+0~a round called void needs no full set~push("c") | say("R3-D at ccccccc: 1 finding\n\n- **R3-D1** | x") | row("R3-D1 | x | filed #9") | say("R3-S at ccccccc: must-fix\n\n| R3-T1 | | | | yes | x |") | row("R3-T1 | x | fixed") | say("R4-B at ccccccc: none") | say("R4-D at ccccccc: none") | desc("Rounds: 2"; "Rounds: 4 (R3 void)")
+1 commit~a fix pushed and re-checked by one lens in the same round~push("c") | say("R2-D at ccccccc: none")
 1 commit commit~two commits after the last round~push("c") | push("e")
 0~a commit after the last round, listed with why~push("c") | desc("Not reviewed:"; "Not reviewed: `ccccccc`: merges main")
 1 commit~a commit after the last round, listed without why~push("c") | desc("Not reviewed:"; "Not reviewed: `bbbbbbb`: merges main, `ccccccc`")
-1 commit~a report on a commit the PR doesn't have~say("R2-D at ddddddd: pass")
-1 must-fix~a must-fix in the last round~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed")
-1 must-fix~a must-fix under a heading that says file~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `must-fix` | x\n- **R2-D1** | `file` | y") | row("R2-D1 | x | fixed")
-1 must-fix~an earlier must-fix that still stands, under its own ID~say("R2-B at bbbbbbb: must-fix\n\n- **R1-B1** | `must-fix` | x")
-0~an earlier must-fix that stood, then dealt with~say("R2-B at bbbbbbb: must-fix\n\n- **R1-B1** | `must-fix` | x") | say("R2-B at bbbbbbb: pass\n\n- **R1-B1** | `dealt with` | x")
-0~a must-fix its own lens re-checked on the same commit~say("R2-D at bbbbbbb: must-fix") | row("R2-D1 | x | fixed") | say("R2-D at bbbbbbb: pass")
+1 commit~a report on a commit the PR doesn't have~say("R2-D at ddddddd: none")
+1 heading heading~a lens that gives a verdict, and a check that gives a count~say("R2-D at bbbbbbb: must-fix") | say("R2-S at bbbbbbb: 1 finding")
+1 heading~a check that says must-fix, and no row of it blocks~finds(["R2-D1 | | | | no"]) | check("must-fix"; ["R2-D1 | | | | – "])
+1 heading~a check's row with a pipe too many~finds(["R2-D1 | | | | no | a"])
+0~a finding the check says doesn't block~finds(["**R2-D1** | – | `sev:dev` | `reach:normal` | no"])
+1 report report~a finding no check has read~unsay("R2-D") | finds(["R2-D1 | | | | "]) | unsay("R2-S") | say("R2-B at bbbbbbb: 1 finding\n\n- **R1-D1** | x") | row("R1-D1 | x | fixed")
+1 report~a finding reported after the check~finds(["R2-D1 | | | | "]) | say("R2-B at bbbbbbb: 1 finding\n\n- **R2-B1** | x") | row("R2-B1 | x | filed #9")
+1 commit~a check on another commit than its round's reports~finds(["R2-D1 | | | | "]) | (.comments[-1].body) |= sub("bbbbbbb"; "aaaaaaa")
+1 must-fix~a must-fix under a heading that says pass, and its row again with no~finds(["R2-D1 | | | | no"]) | check("pass"; ["R2-D1 | | | | yes", "R2-D1 | | | | no"])
+1 must-fix~an earlier must-fix that still stands, under its own ID~check("must-fix"; ["R1-B1 | | | | yes"])
+1 must-fix~an earlier must-fix nobody says is dealt with~unsay("R2-B") | say("R2-B at bbbbbbb: none") | say("R3-B at bbbbbbb: none\n\n- **R1-B1** | dealt with | x") | desc("Rounds: 2"; "Rounds: 3 (R3 void)")
+0~an earlier must-fix that stands, and the next round's check lets it by~unsay("R2-B") | say("R2-B at bbbbbbb: 1 finding\n\n- **R1-B1** | x") | check("file"; ["R1-B1 | | | | no"])
+0~a must-fix its own lens re-checked on the same commit~say("R2-R at bbbbbbb: 2 findings\n\n- **R1-R1** | x\n- **R2-R1** | y") | check("must-fix"; ["R1-R1 | | | | yes", "R2-R1 | | | | no"]) | say("R2-R at bbbbbbb: 1 finding\n\n- **R1-R1** | x") | say("R2-R at bbbbbbb: none\n\n- **R1-R1** | dealt with | x") | row("R1-R1 | x | fixed") | row("R2-R1 | y | filed #9")
+1 must-fix~a must-fix its own lens re-checked, and it still stands~finds(["R2-D1 | | | | yes"]) | say("R2-D at bbbbbbb: none\n\n- **R2-D1** | dealt with | x") | say("R2-D at bbbbbbb: 1 finding\n\n- **R2-D1** | x\n- **R2-D1** | dealt with | y")
+1 must-fix~a must-fix the check takes back, and its own lens hasn't re-checked~finds(["R2-D1 | | | | yes"]) | check("pass"; ["R2-D1 | | | | no"]) | say("R2-B at bbbbbbb: none\n\n- **R2-D1** | dealt with | x")
+0~one seen outside a review, which behaviour re-checked~say("R1-S at aaaaaaa: must-fix\n\n| R1-X1 | | | | yes | x |") | row("R1-X1 | x | fixed") | say("R2-B at bbbbbbb: none\n\n- **R1-X1** | dealt with | x")
+1 must-fix~one seen outside a review, which nobody re-checked~check("must-fix"; ["R2-X1 | | | | yes"]) | row("R2-X1 | x | owner's call: https://x.y/z")
 1 ledger ledger ledger~a row in no end state~row("R1-D1 | x | open: fixed in aaaaaaa") | row("R1-D2 | x | filed") | row("R1-D3 | x | same as before")
 1 ledger ledger ledger~an owner's call or a decision with no link, or an empty one~row("R1-D1 | x | owner's call: asked") | row("R1-D2 | x | decided") | row("R1-D3 | x | decided: [ADR 12]()")
 1 ledger ledger~a row with two IDs, and one with a pipe too many~row("R1-D1/D2 | x | fixed") | row("R1-D3 | a | fixed | open")
 0~every other end state~row("R1-D1 | x | same as R1-B1") | row("R1-D2 | x | filed #9") | row("R1-D3 | x | owner’s call (https://x.y/z)") | row("R1-D4 | x | shown wrong") | row("R1-D5 | x | decided: [ADR 12](ARCHITECTURE.md)") | row("R1-D6 | x | contrived") | row("R1-D7 | x | owner's call: https://x.y/z")
-1 ledger~a report that found something, with no ID and no row~say("R2-D at bbbbbbb: file")
-1 ledger ledger~a new and two earlier findings of a report, and a row for one~say("R2-D at bbbbbbb: file\n\n- **R2-D1** | `file` | x\n- **R1-D1** | `file` | y\n- **R1-D2** | `contrived` | z") | row("R1-D1 | y | filed #9")
+1 report ledger~a report that found something, with no ID and no row~say("R2-D at bbbbbbb: 1 finding")
+1 ledger ledger ledger~a new and two earlier findings of a report and one of the check alone, and a row for one~say("R2-D at bbbbbbb: 2 findings\n\n- **R2-D1** | x\n- **R1-D1** | y\n- **R1-D2** | dealt with | z") | row("R1-D1 | y | filed #9") | check("file"; ["R2-D1 | | | | ", "R1-D1 | | | | ", "R2-T1 | | | | "])
 1 ledger~two ledgers~say("## Finding ledger")
 1 ledger ledger~no ledger~unsay("## Finding ledger")
 1 size~a count that isn't GitHub's~.additions = 79

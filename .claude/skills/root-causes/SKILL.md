@@ -38,13 +38,15 @@ below.
 
 ## Triage, first
 
-You own it (CONTRIBUTING.md, "Findings and root causes", step 2): the filer set the first
-labels, and you check them before any five whys, against `scripts/labels.sh`:
+You own it (CONTRIBUTING.md, "Findings and root causes", step 2), before any five whys:
 
 - Each `needs-5whys` issue holds one finding. A bundle is split with the `file-finding` skill
   and closed as not planned, with a comment linking the issues it became.
-- Each has the `area:`, `sev:` and `reach:` labels its body supports. For the reach, apply the
-  test written above the `reach:` lines.
+- Each has the right `sev:` and `reach:` labels: hand the issues to one new agent that runs the
+  `sort-findings` skill (`.claude/skills/sort-findings/SKILL.md`, by that path), and take its
+  labels. One it calls a duplicate goes to the issue it
+  repeats, as a comment there, and is closed.
+- Each has the `area:` label its body supports, by `scripts/labels.sh`.
 - Each open `type:root` issue has one `cause:` label and its `area:` labels.
 
 Show the operator the changes, each with a one-line reason, and write once they say so:
@@ -75,7 +77,7 @@ say so.
   step 2), or for a `cause:process` root found from how the work went. One issue each, with the
   root form's sections (the chain, the fix at the root, a first step, and the findings it
   explains as `- [ ] #N one line`, or, for one with no issue of its own,
-  `- [ ] one line (sev:<one>, reach:<one>)`):
+  `- [ ] one line (sev:<one>, reach:<one>)`, the labels a check gave it):
 
       gh issue create --title "<the cause, in plain words>" --label type:root \
           --label cause:<one> --label area:<each> --body-file <file>

@@ -63,8 +63,12 @@ them. Pass every reviewer:
   ([the ledger](#the-ledger)). Its report starts with the fixed heading
   ([below](#the-report-heading)), gives each finding its ID, and ends
   with an **Unproven** list: what it couldn't prove, and why.
-- One question to answer in each finding before choosing its reach: does this need a fault first?
-  `scripts/labels.sh`, above its `reach:` lines, says which reach that is.
+- What each finding holds: what is wrong and the proof, its `area:`, whether it is about the PR,
+  who is hurt, and the steps that reach it in use (`scripts/labels.sh`, above its `reach:`
+  lines), or that the reviewer could write none. No severity, no reach, and nothing on what
+  blocks: [the check](#the-check) decides those.
+- The must-fix rule, pasted from `CONTRIBUTING.md`: from round 2 a reviewer raises only what it
+  believes that rule would block.
 
 - **Behaviour** (`general-purpose`). Its brief: the PR number and its claim (the PR's
   Problem and Change); how to get the PR's build and the base's, as `CONTRIBUTING.md` says
@@ -75,15 +79,14 @@ them. Pass every reviewer:
   with hostile input (bad encodings, huge or empty input, files changed meanwhile, slow or
   out-of-order events; for any async queue, counter, or loop in the diff, check what a joined
   or replaced request gets when the running one fails). For a refactor, any difference is a
-  must-fix. When proving structured output is unchanged, compare parsed JSON (`jq -S`), not
+  finding. When proving structured output is unchanged, compare parsed JSON (`jq -S`), not
   raw bytes, unless a consumer depends on byte order; never keep a format only to pass a byte
-  diff. A slowdown is a must-fix when `CONTRIBUTING.md`'s must-fix rule says so (measured in a
-  release build), never an "other finding" then. Its rules: build
-  nothing it can download, scratch files under `~/.cache/` and deleted after, read the PR's
-  description and every comment on it, read the decision record (the repo's `AGENTS.md`,
-  "Where to look") for what the diff touches and follow CONTRIBUTING's rule for findings
-  against a decision, and sort its findings as `CONTRIBUTING.md` says, each with the command
-  that shows it and its scenario (the repo's `sev:` and `reach:` labels, where it has them).
+  diff. A slowdown is reported with its numbers from a release build, which the must-fix rule
+  asks for. Its rules: build nothing it can download, scratch files under `~/.cache/` and
+  deleted after, read the PR's description and every comment on it, read the decision record
+  (the repo's `AGENTS.md`, "Where to look") for what the diff touches and follow CONTRIBUTING's
+  rule for findings against a decision, and write each finding as above, with the command that
+  shows it.
   Paste the review rules from the repo's `CONTRIBUTING.md` into the brief, since the reviewer
   can't read this file, and say which round this is. For a UI change, it looks at the changed
   screen before and after, and attaches both screenshots, or gives their paths.
@@ -109,18 +112,49 @@ them. Pass every reviewer:
 Save each report to a file as it comes in, post it as a PR comment of its own, and link each in
 the Reviews section, with the finding ledger.
 
+### The check
+
+Once every report of the round is in, and before anything is fixed or filed, start one new agent
+that runs the `sort-findings` skill (`.claude/skills/sort-findings/SKILL.md`, by that path), on
+the model your own instructions name for reviews. Its brief: the PR number, the round, the
+commit, the round's reports as files, and the open roots. Post its report as the round's
+`R<n>-S`, open the round's rows in [the ledger](#the-ledger) from it, and use its labels and what
+it says blocks as they are. `CONTRIBUTING.md`'s Rounds has the rest: when a round needs no check,
+when a finding seen outside a review needs none, and which round such a finding belongs to.
+A finding that comes after its round's check, such as that one (`R<n>-X1`), gets another
+`R<n>-S` from a new agent, with a row for it alone.
+
 ### The report heading
 
 A report's first line:
 
-    R<n>-<CODE> at <sha>: pass | file | must-fix
+    R<n>-<CODE> at <sha>: none | <k> findings      a lens's report
+    R<n>-S at <sha>: pass | file | must-fix        the check's report, the round's verdict
 
-`R2-B at 5327bb4: must-fix` is round 2's behaviour review of that commit. The code is the lens's
-letter (below), and the verdict is the worst finding in it: `pass` for none, `file` for only
-findings to file, `must-fix`. A finding's own line starts ``- **R2-B1** | `must-fix` |``, with
-`file` or `contrived` for one that isn't, and `dealt with` for an earlier one that no longer
-stands. When only the description was wrong, the lens that raised it posts a second report for
-the same round and commit.
+`R2-B at 5327bb4: 2 findings` is round 2's behaviour review of that commit. The code is the
+lens's letter (below), and the count is of the findings that stand, an earlier round's included.
+A finding's own line starts `- **R2-B1** |`, and an earlier one that no longer stands
+``- **R1-B1** | `dealt with` |``. An earlier finding stands when its failure still shows, or
+the showing that it was wrong doesn't hold, unless the last check to read it said that it doesn't
+block. Its failure also still shows when a path that reaches the rule of its `Fix for` isn't on
+that list, or a listed path has no test. It then keeps its ID, and no new finding is raised for
+it. One that no check has read, such as a void round's, stands while its failure shows. One that
+was filed, or settled by the owner's answer, is `dealt with`. Each one that blocked gets its line:
+`scripts/merge-gate.sh` waits for it.
+
+The check's verdict is the worst in it: `must-fix` when a finding blocks, `file` when one is only
+to file, `pass` for neither. Its rows are a table, one per finding that stands, with `yes` or `no`
+under Blocks:
+
+| ID | Same as | Severity | Reach | Blocks | Steps, or why none |
+|---|---|---|---|---|---|
+| R2-B1 | | sev:operator | reach:normal | yes | what a person does, control by control |
+
+The `sort-findings` skill says what goes in each cell.
+
+When `CONTRIBUTING.md`'s Rounds allows a re-check on the same commit, the lens that re-checks the
+finding posts a second report for the same round and commit, and its `dealt with` ends the
+must-fix.
 
 ### The ledger
 
@@ -133,13 +167,15 @@ they end:
 
 An ID is the round, the lens's letter and a number: `R1-B1` behaviour, `R1-D1` design, `R1-T1`
 tests, `R1-R1` resilience, `R1-C1` contract; a lens in `.claude/lenses/` takes a letter not used
-here. It never changes, and a later round cites it. A finding starts `open` and ends in one of
-the states `CONTRIBUTING.md`'s merge step lists.
+here, nor `S` (the check) or `X` (seen outside a review). It never changes, and a later round
+cites it. A finding starts `open` and ends in one of the states `CONTRIBUTING.md`'s merge step
+lists.
 
 ### Handling findings
 
-`CONTRIBUTING.md` owns what counts as about the PR, must-fix, every other finding, and later
-rounds. Follow its text. Mechanics for must-fixes and rounds:
+The check says which findings block. `CONTRIBUTING.md` owns what counts as about the PR,
+must-fix, every other finding, and later rounds. Follow its text. Mechanics for must-fixes and
+rounds:
 
 - **A must-fix's fix starts with a written list.** Before any code, post a PR comment headed
   `Fix for <finding>`: **Rule:** what must hold, in one sentence. **Paths:** every place that
@@ -150,10 +186,9 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
   **Docs:** for each new sentence the fix writes in a doc, a comment or the description, the
   code line (file:line) that makes it true.
   **Scope:** regressions your fix introduces are in scope. The fixer's brief is that comment.
-- **The next round checks the list.** Each lens re-checks its own earlier findings
-  (`CONTRIBUTING.md`, Rounds): its brief lists their IDs and quotes the `Fix for` comment of
-  each. A path that reaches the rule and isn't on the list, or a listed path with no test, is a
-  must-fix.
+- **The next round checks the list.** Each lens re-checks its own earlier findings, and
+  behaviour the `X` ones too (`CONTRIBUTING.md`, Rounds): its brief lists their IDs and quotes
+  the `Fix for` comment of each. "The report heading" says when such a finding still stands.
 - **A second must-fix on the same operation** is not patched: it gets the premise check and the
   reshape of `CONTRIBUTING.md`'s must-fix rule, which also says when a further one goes to the
   owner and when to keep moving. Before posting a `Fix for`, list the PR's earlier ones
@@ -164,8 +199,8 @@ rounds. Follow its text. Mechanics for must-fixes and rounds:
   ("Findings and root causes", step 1) says, with `gh issue edit R --body-file <file>`.
 - **Re-running reviews.** When a round has a must-fix, once all are dealt with, follow
   `CONTRIBUTING.md`'s Rounds rule: push, wait for the CI jobs it names, and run all reviews
-  again on the current head, each as a new agent; or, when only the description was wrong, only
-  the lens that raised it, as Rounds says.
+  again on the current head, each as a new agent; or only the lens that raised it, when Rounds
+  says so.
 - **Multi-lane / cross-file seam check:** when two or more parallel lanes merge into one branch
   or stack, run one boundary-free seam audit (a new agent) over the combined `base..HEAD` diff
   before landing, checking each new rule against files outside the lane that wrote it

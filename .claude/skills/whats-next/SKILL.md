@@ -21,7 +21,8 @@ from a list without it):
 
 - **Open PRs and where each stands:** `gh pr list -L 100 --json number,title,headRefName,body,isDraft,statusCheckRollup,updatedAt`,
   and `gh pr view N --comments` for each, to see whether CI is green, which review rounds have
-  run, whether a must-fix is open, and whether its last comments ask the owner something.
+  run, whether a must-fix is open (the `must-fix` entry in the header of `scripts/merge-gate.sh`
+  says when one is), and whether its last comments ask the owner something.
 - **Findings:** `scripts/five-whys-check.sh` (it only reads) prints `ok`, `due` or `overdue` with
   the score, the fullest area, the oldest severe finding's age and the count; and
   `gh issue list --label needs-5whys --state open -L 500 --json number,labels`,
@@ -66,9 +67,9 @@ skill's own, see above) picks the recommendation; the rest still go in the list:
    triage included. Its new roots can change the ranking, so the root to fix next is picked
    after it.
 4. A finding CONTRIBUTING lets be worked directly is open: fix it.
-5. Otherwise: fix the first root cause in the roadmap that has no fix open — unless an open
-   cheap prerequisite root marks `Unblocks:` covering it, in which case recommend that unblocker
-   first.
+5. Otherwise: fix the first root cause in the roadmap that has no fix open (one scored
+   `(0, dev N)` is fixed when the owner picks it, so ask) — unless an open cheap prerequisite
+   root marks `Unblocks:` covering it, in which case recommend that unblocker first.
 
 A release is recommended only when CONTRIBUTING's "Releasing" rules hold, as the root check
 printed, and there are commits to ship.
