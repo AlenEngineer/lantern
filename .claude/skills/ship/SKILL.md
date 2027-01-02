@@ -17,10 +17,11 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   to stop and ask again, and what the PR's Size line holds, also when none was agreed.
 - Check whether five whys is due: run `scripts/five-whys-check.sh`, which exits 1 and prints
   `due` or `overdue` with the signals that say so (2 means it couldn't tell: fix that first).
-  If a pass is due, stop and tell the operator so `/root-causes` runs before more findings
-  pile up. Go on only when this PR is that pass's own roadmap PR, or
-  the owner has waived the pass for it, quoted in Decided as `CONTRIBUTING.md` ("Findings and
-  root causes", step 2) says.
+  `CONTRIBUTING.md` ("Findings and root causes", step 2) says whether a pass that is due can
+  wait. If it can, say in one line that it is due, and go on. If it can't, stop and tell the
+  operator so `/root-causes` runs first. Go on only when `CONTRIBUTING.md`'s
+  "What comes next" puts this PR before the pass, or it is that pass's own roadmap PR, or the
+  owner has waived the pass for it, quoted in Decided as step 2 says.
 - Before opening a PR (or declaring a remediation wave done), check open `candidate-root`
   findings (`gh issue list --label candidate-root --state open -L 500`). If any worst-severity
   `candidate-root` findings remain open, list them in one line and ask the operator whether
@@ -39,8 +40,9 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   one line a user would understand, and the body is written for a human reviewer, not an agent:
   strip internal finding/root IDs (`F1`, `R1`), wave numbers, and internal struct names unless
   a reviewer needs them to grep, and speak in user and operator outcomes. A user-visible change
-  updates the README in this PR. Link the PR in the issue the work is for. If the host has PR
-  tools (`pull_request_create`, `watch_pull_request`), use them instead of `gh`.
+  updates the README in this PR. Link the PR in the issue the work is for, and for a
+  feature's slice write the line `CONTRIBUTING.md` ("What comes next") asks for. If the host has
+  PR tools (`pull_request_create`, `watch_pull_request`), use them instead of `gh`.
 - Before the reviews, wait for the CI jobs `CONTRIBUTING.md`'s Rounds names; before the merge,
   for every required check. Use the host's PR watch, or wait for
   `gh run list --branch <branch>` to show the pushed SHA and run `gh run watch <id> --exit-status`.
@@ -235,5 +237,5 @@ Then switch to `main`, pull, comment on the issue the work was for with what mer
 is left, and remove any worktree the work used. For each `type:root` checklist box this PR fixed,
 check that its fix is on `main` and tick that box (`gh issue edit R --body-file <file>`): after
 the merge, one by one, never all of a root's boxes with one replacement. If this PR filed findings and
-`scripts/five-whys-check.sh` now reports `due` or `overdue`, flag it to the operator so
-`/root-causes` runs next.
+`scripts/five-whys-check.sh` now reports `due` or `overdue`, tell the operator, and whether
+the pass can wait (the same step 2).

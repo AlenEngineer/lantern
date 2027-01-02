@@ -1,12 +1,12 @@
 ---
 name: root-causes
-description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap - or, with --scope roots, a read-only audit of the open and closed roots themselves. Use in the Lantern repo when scripts/five-whys-check.sh reports due or overdue, before a release, or for "five whys", /root-causes or /root-causes --scope roots here. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
+description: Lantern's five-whys pass over its open needs-5whys finding issues - each root cause filed as a type:root issue, each finding closed into its root, the roots ranked in the roadmap - or, with --scope roots, a read-only audit of the open and closed roots themselves. Use in the Lantern repo in a cooldown, before a release, when a pass that is due can't wait (CONTRIBUTING.md says when), or for "five whys", /root-causes or /root-causes --scope roots here. Lantern's copy; the global skill of this name reads it first, and it holds where the two differ; it runs the global method with Lantern's inputs, labels and outputs.
 ---
 
 # Root causes, for Lantern
 
-CONTRIBUTING.md, "Findings and root causes", says when this runs (`scripts/five-whys-check.sh`
-reports `due` or `overdue`, or a release is next) and what it leaves behind.
+CONTRIBUTING.md, "Findings and root causes", says when this runs (step 2)
+and what it leaves behind.
 Where this and the global `root-causes` skill differ, this one holds. For the method itself (five
 whys per finding, an investigator per slice, one synthesis), use the global skill's steps 2-4
 (`~/.claude/skills/root-causes/SKILL.md`), not its own pointer back here. Where it isn't
@@ -110,3 +110,5 @@ say so.
   CONTRIBUTING.md, "Findings and root causes", step 3 says, in a docs PR, and are labelled
   `scheduled` once it merges. `scripts/five-whys-check.sh --rank` prints the list; its header
   says what it can't rank.
+- **In a cooldown:** a comment on the open `Cooldown` issue that the pass is done (CONTRIBUTING.md,
+  "What comes next").

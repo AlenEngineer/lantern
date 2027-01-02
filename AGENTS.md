@@ -13,9 +13,9 @@ and the `run-lantern` skill adds what an agent needs.
 ## What to do next
 
 Asked "what should we do", "what's next" or "where are we", run the `whats-next` skill: it reads
-the open PRs, findings, root causes and release state live, and recommends by CONTRIBUTING's
-rules and its own order for weighing them. A doc's "next" line or an earlier session's summary
-is never the answer alone: check it against the live state.
+the open PRs, features, findings, root causes and release state live, and recommends by
+CONTRIBUTING's [What comes next](CONTRIBUTING.md#what-comes-next). A doc's "next" line or an
+earlier session's summary is never the answer alone: check it against the live state.
 
 ## Where to look
 
@@ -59,7 +59,8 @@ the talk about them, live in `type:feature` issues.
   here. Claude Code runs a
   personal skill before a project skill of the same name, so the global skills of these names
   read the repo's copy first; an older global copy that doesn't, read the repo's by hand.
-  `run-lantern` (run the app off the desktop, and prove it) is Lantern's alone.
+  `run-lantern` (run the app off the desktop, and prove it) and `map-feature` (what a planned
+  feature needs: the root causes that block it, and its slices) are Lantern's alone.
 - Agents (`.claude/agents/`): `design-reviewer`, the design review of CONTRIBUTING's step 6.
 - Antigravity reads the same skills through `.agents/skills.json`, and the agents through
   `.agents/agents/`, a copy that `scripts/antigravity-agents.sh` writes and CI checks: edit

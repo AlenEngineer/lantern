@@ -16,8 +16,8 @@ agents' skills point here.
 
 ## Issues and labels
 
-Every issue has one type: `type:bug` (it doesn't do what the guide or the code says),
-`type:feature` (something new), `type:finding` (noticed by a review or an agent, and not fixed
+Every issue but the [`Cooldown`](#what-comes-next) one has one type: `type:bug` (it doesn't do
+what the guide or the code says), `type:feature` (something new), `type:finding` (noticed by a review or an agent, and not fixed
 on its PR) or `type:root` (a root cause found by five whys). The issue forms set it. Findings
 and root causes also get an area, findings a severity and a reach, and root causes a cause.
 Whoever files the issue sets those labels, the same as the form's answers (for a review's
@@ -60,14 +60,85 @@ a directory: two areas' paths can overlap, and a change can fall in two.
   `scripts/check-labels.sh` fails on a tracked file that is in neither, and on a path that
   matches no file.
 
+## What comes next
+
+Planned features come first. Root causes are fixed when a feature needs them, or in a cooldown
+between features. Agents apply this section with the `whats-next` skill.
+
+Set by the user on 2027-01-01: "yes", asked to confirm ship mode as the default (planned features,
+and only the roots that block them), below a safety floor (open PRs, questions for the owner,
+`sev:room` at `reach:normal`, data loss, security), with work on the workflow left for the
+cooldown unless it blocks a merge. Also set by the user on 2027-01-01, each marked (owner):
+"yes to both." ([#688](https://github.com/AlenEngineer/lantern/pull/688#issuecomment-8297658927)).
+Everything else here was chosen by agents, and is marked (agent). The section says what to take
+up when the owner hasn't said (agent).
+
+**The safety floor** goes ahead of everything else, always, in this order (agent):
+
+1. An open PR is finished. A draft, or one the owner put on hold, waits.
+2. A question that waits for the owner is asked.
+3. A problem that can't wait is fixed: a finding that may be worked on its own
+   ([Findings and root causes](#findings-and-root-causes), step 5), or a `type:bug` that can lose
+   or miswrite a user's data, is a security hole, or can hurt a service: it changes what the room
+   sees, loses or misdirects a press, or stops the operator from running the service (agent).
+4. A five-whys pass that can't wait (step 2 there) is run. The direct fix of a `sev:room`,
+   `reach:normal` finding goes before it, though the pass will then seldom be needed here (owner).
+
+**Ship mode** is the default. What comes next is a slice of a planned feature: an open
+`type:feature` issue, or an item in any section of the [roadmap](docs/ROADMAP.md) but *Root
+causes* and *Development* (agent). A feature already started is finished before a new one starts,
+and the owner picks the new one, since the roadmap doesn't rank features (agent).
+
+- Before its first slice, a feature gets a map: the open root causes that block it, and its
+  slices in order (agents: the `map-feature` skill). It is mapped once the map is a comment on
+  its `type:feature` issue that starts with `## Feature map`, so a roadmap item gets an issue
+  first (agent).
+- Each slice's PR, also one that fixes part of a root, says `Part of #<the feature>, slice <n>`
+  in its description, and the last slice's `Closes #<the feature>, slice <n>`. A feature is
+  started once such a PR is open or merged, and its next slice is the first in the map with
+  neither (agent).
+- A root goes ahead of a feature only when it blocks it, and then only the part the feature needs.
+  It blocks when the map names the code the feature has to go through (`file:line`) and what goes
+  wrong if the feature is built on it as it is (agent).
+- A root the feature can be built without, at a cost, is friction: the map gives the cost of each
+  way, and it goes first only if the owner picks that (agent). No other root goes ahead of a
+  feature, whatever its rank: a `sev:room`, `reach:normal` box on an open root waits for the
+  cooldown too, unless the map shows that the root blocks the feature (owner). So does a box that
+  can lose data or is a security hole (agent).
+- Findings on a feature's PR are filed as always. They change what comes next only through the
+  safety floor (agent).
+
+**Cooldown mode** runs when the owner asks for it, until they end it, and before each release,
+until the release is out (agent). It holds while an issue titled `Cooldown`, opened from the
+owner's account, is open, and never otherwise (agent). Whoever the owner tells opens it, with the
+owner's words and whether it is for a release, comments there when the five-whys pass is done, and
+closes it at the end. It is the one issue with no type (agent). In a cooldown, this comes next,
+in order:
+
+1. A five-whys pass, one per cooldown (agent).
+2. Every `type:bug` the safety floor left (agent).
+3. Before a release: the release itself ([Releasing](#releasing)), as soon as
+   `scripts/release-root-check.sh` finds a root fixed since the last one. Until it does, or when
+   the owner wants one or two more first, the top root (agent).
+4. The root causes in their ranked order ([Findings and root causes](#findings-and-root-causes),
+   step 3). A cheap prerequisite, an open root marked `Unblocks:`, goes before the roots it names,
+   and a root with a fix already open is skipped (agent).
+5. The rest of the work on the workflow (agent).
+
+**Work on the workflow** is `cause:process` roots, the roadmap's *Development*, and changes to this
+file, the skills or the scripts that nobody asked for (agent). It waits for cooldown mode. In ship
+mode it goes ahead of a feature only when the fault stops PRs from merging, or when the root
+blocks the feature (agent).
+
 ## How a change gets merged
 
 One request is one PR, squash-merged. `main` takes no direct pushes: a ruleset requires a PR
 with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) and the
 `changelog entry` check passing. Agents run the whole sequence below with the `ship` skill.
 
-1. **Order.** Nothing comes first; say in the PR if the work depends on another PR.
-   Planned work, and the root causes ranked for fixing, are in [docs/ROADMAP.md](docs/ROADMAP.md).
+1. **Order.** [What comes next](#what-comes-next) says which work to take up. Planned work, and
+   the root causes ranked for fixing, are in [docs/ROADMAP.md](docs/ROADMAP.md). Say in the PR if
+   it depends on another PR.
 
    Before work starts, the owner agrees to its size: the expected lines (±), the new commands
    or contract fields, the change a user would see, and the smallest fix a user would notice
@@ -332,9 +403,18 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    (unless the owner answered "later"): one against the owner's decision is put to the owner
    with the decision quoted ("reopen it?"), and one against an agent's decision is filed naming
    it. Agents use the `file-finding` skill.
-2. **Five whys** run whenever `scripts/five-whys-check.sh` reports `due` or `overdue`, and
-   before each release (agents: the `root-causes` skill). The script reads the open
-   `needs-5whys` issues, and any one of these is enough:
+2. **Five whys** (agents: the `root-causes` skill).
+
+   **When it runs.** A pass opens each cooldown, so one runs before each release
+   ([What comes next](#what-comes-next)). In ship mode a pass that is due waits for the cooldown
+   and needs no waiver (agent), unless a finding that is `sev:room` and `reach:normal` waits too
+   (`gh issue list --label needs-5whys --label sev:room --label reach:normal`): then it can't
+   wait. Set by the user on 2027-01-01: "yes", asked to confirm five whys as a gate before a
+   release or in a cooldown, not in the middle of a feature, with that exception. What goes before
+   a pass that can't wait is only for [What comes next](#what-comes-next) to say (agent).
+
+   `scripts/five-whys-check.sh` says whether a pass is due. It reads the open `needs-5whys`
+   issues, and any one of these is enough:
 
    | Signal | `due` | `overdue` |
    |---|---|---|
@@ -379,7 +459,8 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    the `rooted` label, or closed with the reason it doesn't hold on `main`. Closing a finding,
    for whatever reason, removes the status label it held (`needs-5whys` or `candidate-root`).
 3. **Ranking.** Root causes are ranked in the [roadmap](docs/ROADMAP.md#root-causes), and
-   labelled `scheduled` once there; the first is next. A finding scores its severity's points
+   labelled `scheduled` once there; the first is fixed first when
+   [What comes next](#what-comes-next) calls for a root. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
    least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
    `reach:unusual` and 0 for `reach:contrived`, until triage closes it.
@@ -421,7 +502,10 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    From the 2026-12-30 roots audit, approved by the user that day: "all 5, with your
    recommendations".
 5. **Working a finding on its own.** Nobody fixes a finding issue directly unless it has the
-   worst severity, `sev:room`, and `reach:normal`. Every other finding waits for its root.
+   worst severity, `sev:room`, and `reach:normal`, or, at any severity and any reach but
+   `contrived`, it can lose or miswrite a user's data or is a security hole. Data and security
+   came with the safety floor of [What comes next](#what-comes-next), the reach from agents.
+   Every other finding waits for its root.
 
 ## Running Lantern off your desktop
 
@@ -480,7 +564,8 @@ find; the header of `scripts/release-root-check.sh` says what it refuses.
 check that *Unreleased* covers each of them, and give it a short paragraph on what matters,
 then Added, Changed, Fixed, with anything breaking in bold.
 
-1. Run the [five whys](#findings-and-root-causes) over the open findings first, and, for a
+1. Open the [cooldown](#what-comes-next), and close it once the release is out. Run the
+   [five whys](#findings-and-root-causes) over the open findings first, and, for a
    minor or major release, the roots audit (step 3 there).
 2. On a new branch from an up-to-date `main`, run `scripts/release.sh X.Y.Z` (or
    `scripts/release.sh X.Y.Z --urgent "<reason>"`). It checks for the root fix, sets the
