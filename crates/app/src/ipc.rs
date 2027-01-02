@@ -539,6 +539,15 @@ pub struct RemoteStatus {
     pub state: RemoteState,
     pub url: Option<String>,
     pub error: Option<String>,
+    pub devices: Vec<RemoteDevice>,
+}
+
+/// A paired phone, without its token.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteDevice {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

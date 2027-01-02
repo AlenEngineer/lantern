@@ -23,14 +23,16 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
 use crate::desktop::{self, Desktop};
+use crate::guarded::WriteError;
 use crate::ipc::{
     AppSnapshot, BannerOverlay, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch,
     LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem, Push,
-    QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
-    ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout, UpNext,
+    QueueItem, RemoteDevice, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit,
+    SearchResponse, ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput,
+    TextLayout, UpNext,
 };
 use crate::plans::PlanFile;
-use crate::remote::Remote;
+use crate::remote::{DevicesFile, Remote};
 use crate::snapshot::{self, resource_ref};
 use crate::{Saving, log, media, sources};
 
@@ -850,7 +852,9 @@ struct Setup {
     /// What [`take_up`] couldn't take up or read as Lantern opened.
     recovery_notices: Vec<String>,
     remote: Option<Remote>,
-    remote_status: RemoteStatus,
+    remote_state: RemoteState,
+    /// Why the remote couldn't start.
+    remote_error: Option<String>,
     desktop: Desktop,
     watcher: Option<RecommendedWatcher>,
     watched: Vec<(PathBuf, SourceId)>,
@@ -869,7 +873,8 @@ impl Setup {
             source_problems,
             recovery_notices,
             remote: None,
-            remote_status: RemoteStatus::default(),
+            remote_state: RemoteState::Off,
+            remote_error: None,
             desktop: Desktop::default(),
             watcher: None,
             watched: Vec::new(),
@@ -880,9 +885,29 @@ impl Setup {
     /// sources, and, whatever that is, with picking up a show.
     fn problems(&self) -> (Option<String>, Vec<String>) {
         let sources = &self.source_problems;
-        let config = self.loaded.error.clone();
+        let config = self.loaded.file.unreadable.clone();
         let config = config.or_else(|| (!sources.is_empty()).then(|| sources.join("\n")));
         (config, self.recovery_notices.clone())
+    }
+
+    /// The remote and the phones paired with it as the dashboard shows them,
+    /// and the QR code of its address.
+    fn remote_status(
+        &mut self,
+        devices: &lantern_remote::Devices,
+    ) -> (RemoteStatus, Option<String>) {
+        let address = self.remote.as_mut().map(|r| r.address(&devices.code()));
+        let (url, qr_svg) = address.map_or((None, None), |(url, qr)| (Some(url), qr));
+        let paired = devices.list().into_iter();
+        let status = RemoteStatus {
+            state: self.remote_state,
+            url,
+            error: self.remote_error.clone(),
+            devices: paired
+                .map(|lantern_remote::Device { id, name, .. }| RemoteDevice { id, name })
+                .collect(),
+        };
+        (status, qr_svg)
     }
 }
 
@@ -914,6 +939,9 @@ impl LastSent {
         changed
     }
 }
+
+/// How long after a failed write of the paired devices it is tried again.
+const DEVICES_RETRY: Duration = Duration::from_secs(5);
 
 /// The most resources kept in [`AppState::known`]: enough for every open
 /// search, folder listing and queue without growing without bound over a
@@ -992,6 +1020,10 @@ impl Rendering {
 /// Tauri's managed state. See the [module docs](self).
 pub struct AppState {
     pub engine: Engine,
+    /// The phones paired with the remote, whether or not it is on.
+    devices: Arc<lantern_remote::Devices>,
+    /// Taken after `saving`.
+    devices_file: Mutex<DevicesFile>,
     app: AppHandle,
     dirs: Dirs,
     operator: Mutex<Operator>,
@@ -1024,8 +1056,8 @@ impl AppState {
     pub fn new(app: AppHandle) -> AppState {
         let dirs = Dirs::from_env(|key| std::env::var(key).ok());
         let loaded = Config::load(&dirs);
-        if let Some(error) = &loaded.error {
-            log(format!("config: {}: {error}", loaded.path.display()));
+        if let Some(error) = &loaded.file.unreadable {
+            log(format!("config: {}: {error}", loaded.file.path.display()));
         }
         let engine = Engine::new();
         engine.keep_shows(ShowStore::new(dirs.shows()));
@@ -1033,7 +1065,10 @@ impl AppState {
         let source_problems = sources::register_fixed(&engine);
         let (operator, recovery) = take_up(&engine, &dirs.plans());
         let colors = read_colors(&loaded.config);
+        let (devices_file, devices) = DevicesFile::read(dirs.remote_devices());
         AppState {
+            devices: Arc::new(lantern_remote::Devices::new(devices)),
+            devices_file: Mutex::new(devices_file),
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
             engine,
             app,
@@ -1164,14 +1199,15 @@ impl AppState {
         // Copied, so that no lock is held while files are looked at below.
         let op = lock(&self.operator).clone();
         let (config, config_path, problems, colors, remote_status, qr_svg) = {
-            let setup = lock(&self.setup);
+            let mut setup = lock(&self.setup);
+            let (status, qr_svg) = setup.remote_status(&self.devices);
             (
                 setup.loaded.config.clone(),
-                setup.loaded.path.display().to_string(),
+                setup.loaded.file.path.display().to_string(),
                 setup.problems(),
                 setup.colors.clone(),
-                setup.remote_status.clone(),
-                setup.remote.as_ref().and_then(|r| r.qr_svg.clone()),
+                status,
+                qr_svg,
             )
         };
         let (config_error, recovery_notices) = problems;
@@ -2278,7 +2314,7 @@ impl AppState {
             let saving = lock(&self.saving);
             // A copy, so that the stage never waits for the disk.
             let mut loaded = lock(&self.setup).loaded.clone();
-            let dir = loaded.path.parent().unwrap_or(Path::new("."));
+            let dir = loaded.file.path.parent().unwrap_or(Path::new("."));
             let config = loaded.config.with_dto(dto, dir, home)?;
             loaded.save(&saving, config, home)?;
             let colors = read_colors(&loaded.config);
@@ -2416,13 +2452,11 @@ impl AppState {
             let (last, on, port) = {
                 let mut setup = lock(&state.setup);
                 let on = setup.loaded.config.remote;
-                setup.remote_status = RemoteStatus {
-                    state: match on {
-                        true => RemoteState::Starting,
-                        false => RemoteState::Off,
-                    },
-                    ..RemoteStatus::default()
+                setup.remote_state = match on {
+                    true => RemoteState::Starting,
+                    false => RemoteState::Off,
                 };
+                setup.remote_error = None;
                 let port = setup.loaded.config.remote_port.unwrap_or(REMOTE_PORT);
                 (setup.remote.take(), on, port)
             };
@@ -2433,9 +2467,18 @@ impl AppState {
             }
             let mut started = Err(String::new());
             for _ in 0..10 {
-                let app = app.clone();
-                started = Remote::start(port, &state.dirs.data, move |command| {
-                    let state = app.state::<AppState>();
+                let (joined, pressed) = (app.clone(), app.clone());
+                let paired = move || {
+                    let state = joined.state::<AppState>();
+                    // It is paired all the same, for as long as Lantern runs.
+                    if let Err(err) = state.keep_devices() {
+                        log(format!("remote: {err}"));
+                    }
+                    state.refresh();
+                };
+                let devices = Arc::clone(&state.devices);
+                started = Remote::start(port, devices, paired, move |command| {
+                    let state = pressed.state::<AppState>();
                     state.phone(command);
                     state.refresh();
                 });
@@ -2448,25 +2491,77 @@ impl AppState {
                 let mut setup = lock(&state.setup);
                 match started {
                     Ok(remote) => {
-                        setup.remote_status = RemoteStatus {
-                            state: RemoteState::On,
-                            url: Some(remote.url.clone()),
-                            error: None,
-                        };
+                        setup.remote_state = RemoteState::On;
                         setup.remote = Some(remote);
                     }
                     Err(error) => {
                         log(format!("remote: {error}"));
-                        setup.remote_status = RemoteStatus {
-                            state: RemoteState::Failed,
-                            url: None,
-                            error: Some(error),
-                        };
+                        setup.remote_state = RemoteState::Failed;
+                        setup.remote_error = Some(error);
                     }
                 }
             }
             state.refresh();
         });
+    }
+
+    /// Writes the paired devices to their file, as they are by then. A write
+    /// that failed is tried again on a worker until it goes through, or is
+    /// refused.
+    fn keep_devices(&self) -> Reply {
+        let saving = lock(&self.saving);
+        let mut file = lock(&self.devices_file);
+        let saved = file.save(&saving, &self.devices.list());
+        if matches!(saved, Err(WriteError::Io(_))) && !file.retrying {
+            let app = self.app.clone();
+            let worker = std::thread::Builder::new().name("lantern-devices-retry".into());
+            let started = worker.spawn(move || {
+                loop {
+                    std::thread::sleep(DEVICES_RETRY);
+                    if !state(&app).retry_devices() {
+                        break;
+                    }
+                }
+            });
+            file.retrying = started.is_ok();
+        }
+        Ok(saved?)
+    }
+
+    /// Writes the paired devices again if their file is behind them. Returns
+    /// whether that failed and may yet go through: the worker then goes on, and
+    /// otherwise ends. That is settled under the lock, so no failed write is
+    /// missed.
+    pub fn retry_devices(&self) -> bool {
+        let saving = lock(&self.saving);
+        let mut file = lock(&self.devices_file);
+        let saved = file.catch_up(&saving, &self.devices.list());
+        file.retrying = matches!(saved, Err(WriteError::Io(_)));
+        if let Err(err) = saved {
+            log(format!("remote: {}", String::from(err)));
+        }
+        file.retrying
+    }
+
+    /// Replaces the pairing code. The phones already paired stay so.
+    pub fn renew_remote_code(&self) {
+        self.devices.renew_code();
+    }
+
+    /// Removes a paired phone: it is let go at once, and refused from then on.
+    pub fn remove_remote_device(&self, id: &str) -> Reply {
+        let removed = {
+            let setup = lock(&self.setup);
+            let remote = setup.remote.as_ref().ok_or("the phone remote is off")?;
+            remote.server.remove(id)
+        };
+        let Some(device) = removed else {
+            return Ok(());
+        };
+        self.keep_devices().map_err(|err| {
+            let name = device.name;
+            format!("{name} is removed, but may be back when Lantern restarts: {err}")
+        })
     }
 
     /// What a phone asked for, as if pressed here.
@@ -3454,7 +3549,7 @@ mod tests {
         let mut setup = Setup::new(loaded, None, Vec::new(), problems.clone());
         setup.source_problems = vec!["a folder is gone".to_string()];
         assert_eq!(setup.problems().1, problems);
-        setup.loaded.error = Some("not a config".to_string());
+        setup.loaded.file.unreadable = Some("not a config".to_string());
         assert_eq!(setup.problems().1, problems);
     }
 

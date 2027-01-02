@@ -37,7 +37,8 @@ main > * { flex: none; }
 #stage > * { max-width: 100%; }
 #live-title { font-size: 16px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; }
-#query { width: 100%; height: 44px; border-radius: 999px; padding: 0 14px; background: color-mix(in srgb, var(--text) 8%, var(--card)); font-size: 16px; }
+#pair { margin: auto 0; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+#query, #name { width: 100%; height: 44px; border-radius: 999px; padding: 0 14px; background: color-mix(in srgb, var(--text) 8%, var(--card)); font-size: 16px; }
 #results, #steps, .list { display: flex; flex-direction: column; gap: 2px; }
 .list { padding: 10px 6px 6px; }
 .list > b, .list > span { padding: 0 6px; }

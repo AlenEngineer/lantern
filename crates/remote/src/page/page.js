@@ -1,6 +1,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const token = new URLSearchParams(location.search).get("t") || "";
+const query = new URLSearchParams(location.search);
+let code = query.get("pair");  // pairs this phone, once
+let token = stored() || query.get("t") || "";
+let events = null;  // the stream the snapshots come on
 let state = null;   // the last snapshot
 let asked = "";     // the search last sent, bang and all
 let picked = null;  // the step or result tapped, whose buttons show
@@ -18,9 +21,25 @@ function button(cls, text, tap) {
   node.onclick = tap;
   return node;
 }
+/* The token this browser keeps, after keeping `next` if given: "" forgets it.
+   A browser that keeps nothing still has the one in the page's address. */
+function stored(next) {
+  try {
+    if (next != null) localStorage.setItem("token", next);
+    return localStorage.getItem("token");
+  } catch { return ""; }
+}
+function at(path) { return path + "?t=" + encodeURIComponent(token); }
 function send(command) {
-  fetch("/do?t=" + encodeURIComponent(token), { method: "POST", body: JSON.stringify(command) })
-    .catch(() => link(false));
+  fetch(at("/do"), { method: "POST", body: JSON.stringify(command) })
+    .then(answer => { if (answer.status === 403) unpaired(); }, () => link(false));
+}
+/* Lantern knows this phone: the address has its token, in place of a code it
+   has no more use for. A page saved to the home screen may not share what the
+   browser keeps. */
+function known() {
+  code = null;
+  history.replaceState(null, "", at("/"));
 }
 function link(up) { $("link").hidden = up; }
 function notice(words) {
@@ -149,9 +168,40 @@ $("find").onsubmit = event => {
 for (const node of document.querySelectorAll("[data-do]"))
   node.onclick = () => send({ do: node.dataset.do });
 
+/* This phone was never paired, or was removed: only a code lets it in. */
+function unpaired() {
+  if (events) events.close();
+  // Another tab may have paired this phone again since: its token stays.
+  if (stored() === token) stored("");
+  state = null;
+  link(true);
+  document.querySelector("main").hidden = document.querySelector("footer").hidden = true;
+  $("pair").hidden = !code;
+  notice(code ? "" : "This phone isn't paired. Scan the code in Lantern's status menu on the computer.");
+}
+$("pair").onsubmit = async event => {
+  event.preventDefault();
+  $("refused").textContent = "";
+  try {
+    const answer = await fetch("/pair", { method: "POST", body: JSON.stringify({ pair: code, name: $("name").value }) });
+    if (!answer.ok) return $("refused").textContent = await answer.text();
+    token = (await answer.json()).token;
+  } catch {
+    return $("refused").textContent = "Can't reach Lantern. Try again.";
+  }
+  stored(token);
+  known();
+  $("pair").hidden = true;
+  notice("Connecting…");
+  listen();
+};
+
 function listen() {
-  const events = new EventSource("/events?t=" + encodeURIComponent(token));
-  events.onopen = () => link(true);
+  events = new EventSource(at("/events"));
+  events.onopen = () => {
+    link(true);
+    known();
+  };
   events.onmessage = event => {
     state = JSON.parse(event.data);
     link(true);
@@ -159,11 +209,13 @@ function listen() {
   };
   events.onerror = () => {
     link(false);
-    if (!state) notice("Can't reach Lantern. Check that the phone is on the same Wi-Fi as the computer, and that the remote is on in Lantern's settings.");
+    if (!state) notice("Can't reach Lantern. Check that the phone is on the same Wi-Fi as the computer, and that the remote is on in its status menu.");
     // A refusal, such as a 503 while the remote is full, ends the stream
-    // for good: ask again.
-    if (events.readyState === EventSource.CLOSED) setTimeout(listen, 3000);
+    // for good: ask again, unless it is this phone that is refused.
+    if (events.readyState === EventSource.CLOSED)
+      fetch(at("/do")).then(answer => answer.status === 403, () => false)
+        .then(removed => removed ? unpaired() : setTimeout(listen, 3000));
   };
 }
 if (token) listen();
-else notice("Scan the code again: this page needs the address from Lantern's settings, under Phone.");
+else unpaired();

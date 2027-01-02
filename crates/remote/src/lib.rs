@@ -7,17 +7,21 @@
 //! decides what a command does.
 //!
 //! The page is open to anyone who can reach the port, but it is only a
-//! page. What it shows and what it can do need the token, which the phone
-//! gets from the address it was given (a QR code in the app's settings).
+//! page. What it shows and what it can do need a token, and each phone has
+//! its own: it opens the address it was given (a QR code in the app), says
+//! its name, and is paired as one of the [`Devices`], until it is
+//! [removed](Server::remove).
 //! At most [`MAX_CONNECTIONS`] are served at once, so a flood from the
 //! network costs a bounded number of threads.
 //!
 //! ```text
 //! GET  /            the page, with /page.css and /page.js
+//! POST /pair        a pairing code and a name, as JSON, for a token
 //! GET  /events?t=…  the snapshot, again every time it changes (server-sent events)
 //! POST /do?t=…      a command, as JSON
 //! ```
 
+mod devices;
 mod http;
 mod protocol;
 
@@ -27,6 +31,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+pub use devices::{Device, Devices};
+use devices::{LONGEST_NAME, Refusal};
 pub use protocol::{
     Bang, Colors, Command, Found, Group, Hit, Live, Mode, Place, Plan, Snapshot, Step, StepKind,
     Upcoming,
@@ -75,7 +81,9 @@ pub struct Server {
 
 struct Shared {
     at: SocketAddr,
-    token: String,
+    devices: Arc<Devices>,
+    /// What to do once a phone was paired, before it is told.
+    paired: Box<dyn Fn() + Send + Sync>,
     /// What to do with a command. Called on the thread of the request.
     act: Box<dyn Fn(Command) + Send + Sync>,
     state: Mutex<State>,
@@ -115,12 +123,14 @@ impl Drop for Slot {
 
 impl Server {
     /// Starts listening over IPv4 and IPv6 to whom `reach` says, at `port`
-    /// (0 for any free one). Requests must carry `token`. `act` is called
-    /// with each command a phone sends, on a thread of the server's.
+    /// (0 for any free one), to the phones in `devices` and those that pair.
+    /// `paired` is called after each that does, and `act` with each command
+    /// a phone sends, on a thread of the server's.
     pub fn start(
         port: u16,
         reach: Reach,
-        token: impl Into<String>,
+        devices: Arc<Devices>,
+        paired: impl Fn() + Send + Sync + 'static,
         act: impl Fn(Command) + Send + Sync + 'static,
     ) -> io::Result<Server> {
         let (v4, v6) = match reach {
@@ -133,7 +143,8 @@ impl Server {
         let listener_v6 = ipv6_listener(v6, listener.local_addr()?.port()).ok();
         let shared = Arc::new(Shared {
             at: listener.local_addr()?,
-            token: token.into(),
+            devices,
+            paired: Box::new(paired),
             act: Box::new(act),
             state: Mutex::default(),
             changed: Condvar::new(),
@@ -164,6 +175,17 @@ impl Server {
             state.version += 1;
             self.shared.changed.notify_all();
         }
+    }
+
+    /// Removes the device `id`, and gives it back if there was one. Its token
+    /// is refused from now on, and what it was being sent ends.
+    pub fn remove(&self, id: &str) -> Option<Device> {
+        let removed = self.shared.devices.remove(id);
+        // Held, so that no stream is between its look at the devices and
+        // its wait, where it would miss this.
+        let _state = self.shared.state();
+        self.shared.changed.notify_all();
+        removed
     }
 }
 
@@ -238,7 +260,8 @@ impl Shared {
             hang_up(phone);
             return;
         };
-        let allowed = request.query("t").is_some_and(|t| t == self.token);
+        let token = request.query("t").unwrap_or_default();
+        let allowed = self.devices.knows(&token);
         let _ = match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/") => http::respond(&mut phone, "200 OK", "text/html; charset=utf-8", PAGE),
             ("GET", "/page.css") => {
@@ -247,10 +270,13 @@ impl Shared {
             ("GET", "/page.js") => {
                 http::respond(&mut phone, "200 OK", "text/javascript; charset=utf-8", JS)
             }
+            ("POST", "/pair") => self.pair(&mut phone, &request.body),
+            // Any method: the page asks `GET /do` to tell that it was removed
+            // (this 403) from a server that is busy or gone.
             (_, "/events" | "/do") if !allowed => {
-                http::respond(&mut phone, "403 Forbidden", "text/plain", "wrong token")
+                http::respond(&mut phone, "403 Forbidden", "text/plain", "not paired")
             }
-            ("GET", "/events") => self.events(&mut phone),
+            ("GET", "/events") => self.events(&mut phone, &token),
             ("POST", "/do") => match serde_json::from_slice::<Command>(&request.body) {
                 Ok(command) => {
                     (self.act)(command);
@@ -268,23 +294,60 @@ impl Shared {
         hang_up(phone);
     }
 
+    /// Pairs a phone, and answers with the [`Device`] it now is.
+    fn pair(&self, phone: &mut TcpStream, body: &[u8]) -> io::Result<()> {
+        let plain = "text/plain; charset=utf-8";
+        let join = match serde_json::from_slice(body) {
+            Ok(join) => join,
+            Err(err) => {
+                let why = format!("not a pairing: {err}");
+                return http::respond(phone, "400 Bad Request", plain, &why);
+            }
+        };
+        match self.devices.pair(&join) {
+            Ok(device) => {
+                (self.paired)();
+                let device = serde_json::to_string(&device)?;
+                http::respond(phone, "200 OK", "application/json", &device)
+            }
+            Err(refusal) => {
+                let (status, why) = match refusal {
+                    Refusal::OldCode => (
+                        "403 Forbidden",
+                        "This code was used or replaced. Scan the one on the computer now.".into(),
+                    ),
+                    Refusal::BadName => (
+                        "400 Bad Request",
+                        format!("Give a name of 1 to {LONGEST_NAME} letters."),
+                    ),
+                    Refusal::NameTaken => (
+                        "409 Conflict",
+                        "Another device has this name. Remove it on the computer first, or pick another name.".into(),
+                    ),
+                };
+                http::respond(phone, status, plain, &why)
+            }
+        }
+    }
+
     /// Sends the snapshot now and again each time it changes, for as long
-    /// as the phone stays.
-    fn events(&self, phone: &mut TcpStream) -> io::Result<()> {
+    /// as the phone stays and is paired.
+    fn events(&self, phone: &mut TcpStream, token: &str) -> io::Result<()> {
         phone.write_all(
             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         )?;
+        let over = || self.stopped.load(Ordering::SeqCst) || !self.devices.knows(token);
         let mut seen = 0;
         loop {
             let mut state = self.state();
-            if state.version == seen && !self.stopped.load(Ordering::SeqCst) {
+            if state.version == seen && !over() {
                 state = self
                     .changed
                     .wait_timeout(state, HEARTBEAT)
                     .unwrap_or_else(PoisonError::into_inner)
                     .0;
             }
-            if self.stopped.load(Ordering::SeqCst) {
+            if over() {
                 return Ok(());
             }
             let event = if state.version == seen {
@@ -336,11 +399,15 @@ mod tests {
 
     fn server() -> (Server, mpsc::Receiver<Command>) {
         let (sent, received) = mpsc::channel();
-        let server = Server::start(0, Reach::Network, "secret", move |command| {
-            let _ = sent.send(command);
-        })
-        .unwrap();
+        let act = move |command| drop(sent.send(command));
+        let server = Server::start(0, Reach::Network, devices(), || {}, act).unwrap();
         (server, received)
+    }
+
+    /// One phone, paired before.
+    fn devices() -> Arc<Devices> {
+        let [id, name, token] = ["1", "Ana", "secret"].map(String::from);
+        Arc::new(Devices::new(vec![Device { id, name, token }]))
     }
 
     fn connect(server: &Server) -> TcpStream {
@@ -357,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_open_and_the_rest_needs_the_token() {
+    fn the_page_is_open_and_the_rest_needs_a_token() {
         let (server, commands) = server();
         for (request, status) in [
             ("GET / HTTP/1.1", "200"),
@@ -367,6 +434,7 @@ mod tests {
             ("GET /events HTTP/1.1", "403"),
             ("GET /events?t=wrong HTTP/1.1", "403"),
             ("POST /do?t=secre HTTP/1.1", "403"),
+            ("GET /do HTTP/1.1", "403"),
             // The start of a TLS greeting, as a browser trying HTTPS sends.
             ("\u{16}\u{3}\u{1}", "400"),
         ] {
@@ -417,6 +485,69 @@ mod tests {
         let answer = post(r#"{"do":"explode"}"#);
         assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
         assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_phone_pairs_with_the_code_of_now_and_is_let_in_until_removed() {
+        let (server, commands) = server();
+        let devices = &server.shared.devices;
+        let pair = |code: &str, name: &str| {
+            let body = serde_json::json!({ "pair": code, "name": name }).to_string();
+            let length = body.len();
+            ask(
+                &server,
+                &format!("POST /pair HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}"),
+            )
+        };
+        let status = |answer: String| answer[9..12].to_string();
+        let go_next = |token: &str| {
+            let request = format!("POST /do?t={token} HTTP/1.1\r\nContent-Length: 13");
+            status(ask(
+                &server,
+                &format!("{request}\r\n\r\n{{\"do\":\"next\"}}"),
+            ))
+        };
+
+        let replaced = devices.code();
+        devices.renew_code();
+        let code = devices.code();
+        assert_eq!(go_next("secret"), "204", "a new code unpairs nobody");
+        let long = "a".repeat(41);
+        for (code, name, refused) in [
+            (replaced.as_str(), "Luis", "403"),
+            ("", "Luis", "403"),
+            (code.as_str(), " ", "400"),
+            (code.as_str(), long.as_str(), "400"),
+            (code.as_str(), "Ana", "409"),
+        ] {
+            assert_eq!(status(pair(code, name)), refused, "{code:?} {name:?}");
+        }
+
+        let answer = pair(&code, " Luis's  phone ");
+        let (_, json) = answer.split_once("\r\n\r\n").unwrap();
+        let luis: Device = serde_json::from_str(json).unwrap();
+        assert_eq!(luis.name, "Luis's phone");
+        assert_eq!(&devices.list()[1..], std::slice::from_ref(&luis));
+        assert_eq!(status(pair(&code, "Eva")), "403", "a code pairs one phone");
+        assert_eq!(go_next(&luis.token), "204");
+
+        server.publish(&Snapshot::default());
+        let mut stream = connect(&server);
+        // Well under a heartbeat: the removal itself has to end the stream.
+        let soon = Some(Duration::from_secs(5));
+        stream.set_read_timeout(soon).unwrap();
+        let request = format!("GET /events?t={} HTTP/1.1\r\n\r\n", luis.token);
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+        assert!(lines.any(|line| line.starts_with("data: ")));
+        let seen = devices.code();
+        assert_eq!(server.remove(&luis.id), Some(luis.clone()));
+        assert!(lines.all(|line| line.is_empty()));
+        assert_eq!(go_next(&luis.token), "403");
+        assert_eq!(go_next("secret"), "204", "the others stay");
+        assert_eq!(status(pair(&seen, "Luis")), "403", "a code it saw is gone");
+        assert_eq!(status(pair(&devices.code(), "Luis")), "200");
+        assert_eq!(commands.try_iter().count(), 3);
     }
 
     #[test]
@@ -474,7 +605,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn a_server_for_this_machine_alone_is_on_no_other_address() {
         for (reach, elsewhere) in [(Reach::Network, true), (Reach::ThisMachine, false)] {
-            let server = Server::start(0, reach, "secret", |_| {}).unwrap();
+            let server = Server::start(0, reach, devices(), || {}, |_| {}).unwrap();
             let answers = |at| TcpStream::connect((at, server.port())).is_ok();
             assert!(answers(Ipv4Addr::LOCALHOST), "{reach:?}");
             assert_eq!(answers(Ipv4Addr::new(127, 0, 0, 2)), elsewhere, "{reach:?}");

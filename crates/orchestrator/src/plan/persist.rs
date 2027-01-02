@@ -280,7 +280,10 @@ pub fn write_whole(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<FileStamp
     }
     if let Err(err) = sync_dir(dir) {
         let path = path.display();
-        eprintln!("warning: {path} is written, but its folder couldn't be flushed: {err}");
+        let _ = writeln!(
+            io::stderr(),
+            "warning: {path} is written, but its folder couldn't be flushed: {err}"
+        );
     }
     Ok(FileStamp::of(bytes))
 }

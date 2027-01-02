@@ -6,6 +6,7 @@
 mod commands;
 mod config;
 mod desktop;
+mod guarded;
 mod ipc;
 mod media;
 mod plans;
@@ -14,6 +15,7 @@ mod snapshot;
 mod sources;
 mod state;
 
+use std::io::Write;
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -26,7 +28,7 @@ use crate::state::AppState;
 pub(crate) fn log(message: impl AsRef<str>) {
     static START: OnceLock<Instant> = OnceLock::new();
     let elapsed = START.get_or_init(Instant::now).elapsed().as_secs_f64();
-    eprintln!("[{elapsed:8.3}] {}", message.as_ref());
+    let _ = writeln!(std::io::stderr(), "[{elapsed:8.3}] {}", message.as_ref());
 }
 
 /// What writing a file of the user's asks for, so that no two are written
@@ -52,7 +54,11 @@ pub fn run() {
             }
             // The stage window may still be open: closing the dashboard
             // ends the app either way.
-            ("dashboard", WindowEvent::Destroyed) => window.app_handle().exit(0),
+            ("dashboard", WindowEvent::Destroyed) => {
+                let app = window.app_handle();
+                app.state::<AppState>().retry_devices();
+                app.exit(0);
+            }
             // Closed from outside: the dashboard's toggle follows.
             ("stage", WindowEvent::Destroyed) => window
                 .app_handle()
@@ -107,6 +113,8 @@ pub fn run() {
             commands::set_stage_window,
             commands::get_config,
             commands::save_config,
+            commands::renew_remote_code,
+            commands::remove_remote_device,
             commands::pick_folder,
             commands::pick_file,
         ])
