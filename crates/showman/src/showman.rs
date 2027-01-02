@@ -712,6 +712,7 @@ mod tests {
     use lantern_resource::{Kind, Location, ResourceId, SourceId};
 
     use super::*;
+    use crate::layout::TextLayout;
     use crate::scene::Frames;
 
     fn resource(kind: Kind, location: Location) -> Arc<Resource> {
@@ -825,6 +826,56 @@ mod tests {
         stage.set_look(look(60, None));
         stage.take();
         assert_eq!(stage.program().unwrap().timed_frames(), larger);
+    }
+
+    #[test]
+    fn only_a_slide_that_starts_with_a_title_is_titled() {
+        use TextLayout::{LowerThird, TitleSubtitle};
+        let text = |sentences| "Tu palabra es lámpara. ".repeat(sentences);
+        let words = |pairs| "palabra viva ".repeat(pairs);
+        let titled_text = format!("Salmo 119\n{}", text(200));
+        // Two slides only if the second is measured in the face it is set in.
+        let list = format!("Salmo 119{}", "\nUna línea".repeat(60));
+        // It fits, but leaves its source no room.
+        let quote = format!(
+            "{}\nCarta de un hermano anciano a la iglesia, leída por su hija en la reunión de hoy",
+            words(24)
+        );
+        // Too long to share a slide with the first sentence under it.
+        let heading = format!(
+            "Lectura de la carta del apóstol San Pablo a los Romanos\n{}fiel. {}",
+            words(15),
+            text(10)
+        );
+        for (layout, min_size, body, titled) in [
+            (TitleSubtitle, 40, titled_text, vec![true, false]),
+            (TitleSubtitle, 40, list, vec![true, false]),
+            (
+                TitleSubtitle,
+                40,
+                "Salmo 119\n\nSalmo 120".into(),
+                vec![true; 2],
+            ),
+            (LowerThird, 40, text(39), vec![true; 3]),
+            (LowerThird, 40, text(39) + "\nAmén.", vec![true; 3]),
+            (LowerThird, 40, quote, vec![true; 2]),
+            (LowerThird, 60, heading, vec![true, false]),
+        ] {
+            let mut text = (*resource(Kind::Text, Location::Inline(body))).clone();
+            text.meta
+                .insert(TextLayout::META.into(), layout.name().into());
+            let mut stage = Showman::new();
+            stage.set_look(Look {
+                min_size,
+                ..Look::default()
+            });
+            stage.show(Arc::new(text));
+            let on = stage.program().unwrap();
+            assert!(on.titled().eq(titled), "{:?}", on.slides);
+            let lengths = on.slides.iter().flatten().map(|s| s.chars().count());
+            let (short, long) = (lengths.clone().min(), lengths.max());
+            assert!(long <= short.map(|n| 2 * n), "uneven: {:?}", on.slides);
+        }
     }
 
     #[test]

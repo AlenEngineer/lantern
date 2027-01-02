@@ -84,6 +84,7 @@
     {:else if how === 'text'}
       <TextStage
         text={frame(scene)?.text ?? ''}
+        titled={frame(scene)?.titled}
         reference={reference(scene)}
         layout={scene.textLayout}
         {look}

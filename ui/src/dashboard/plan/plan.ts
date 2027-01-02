@@ -161,7 +161,7 @@ export function stepScene(step: Step, draft: StepDraft = {}): Scene {
   const text = draft.text ?? step.textBody;
   if (text != null) {
     const slides = slidesOf(text);
-    scene.frames = (slides.length ? slides : ['']).map((t, i) => ({ label: String(i + 1), text: t }));
+    scene.frames = (slides.length ? slides : ['']).map((t, i) => ({ label: String(i + 1), text: t, titled: true }));
     const frame = Math.min(Math.max(draft.frame ?? 0, 0), scene.frames.length - 1);
     scene.media = { type: 'frames', frame, count: scene.frames.length };
     return scene;

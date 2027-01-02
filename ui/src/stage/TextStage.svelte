@@ -4,7 +4,8 @@
   Bible passage's quiet reference in the lower right. A new frame crossfades
   over the last one. Laid out centred, as a title over its subtitle, on a
   lower-third card, or set left beside an accent bar: in all but the first, a
-  frame's first line is its title and the rest sits under it, smaller.
+  titled frame's first line is its title and the rest sits under it, smaller.
+  One that isn't titled is all set as the rest is.
 -->
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
@@ -20,12 +21,14 @@
     unit: number;
     fadeMs: number;
     layout?: TextLayout;
+    /** Its first line is set as a title, in a layout that has one: as `Scene::titled` in `scene.rs` decides. */
+    titled?: boolean;
     /** The text is a slide `crates/showman/src/fit.rs` split to fit at about the smallest size of the look it
      * went on in, on a stage this many points wide: where that estimate falls short, or the stage is another shape, or
      * the look has changed since, it is set smaller. */
     split?: number;
   }
-  let { text, reference = null, look, unit, fadeMs, layout = 'centered', split }: Props = $props();
+  let { text, reference = null, look, unit, fadeMs, layout = 'centered', titled = true, split }: Props = $props();
 
   const REFERENCE_PT = 28;
   /** A lower third is a caption: it never grows past this share of the look's largest size. */
@@ -38,7 +41,7 @@
   const across = $derived(split);
   const biggest = $derived(Math.max(look.minSize, look.maxSize, 1) * (layout === 'lower_third' ? LOWER_THIRD_MAX : 1));
   const smallest = $derived(Math.max(1, Math.min(look.minSize, look.maxSize, biggest)));
-  const title = $derived(text.split('\n', 1)[0]);
+  const title = $derived(titled ? text.split('\n', 1)[0] : '');
   const rest = $derived(text.slice(title.length).trim());
 
   /** Sets the largest whole pixel size from `min` to `max` that fits, or `min` where none does, and says if it fits.
@@ -93,13 +96,13 @@
 </script>
 
 <div class="text {layout}" style:color={look.text} style:font-family={font}>
-  {#key `${layout}\n${text}`}
+  {#key `${layout}\n${titled}\n${text}`}
     <p {@attach fitted} transition:fade={{ duration: fadeMs }}>
       {#if layout === 'centered'}
         <span>{text}</span>
       {:else}
         <span class="box">
-          <b>{title}</b>
+          {#if titled}<b>{title}</b>{/if}
           {#if rest}<span class="sub">{rest}</span>{/if}
         </span>
       {/if}
