@@ -9,6 +9,7 @@ let asked = "";     // the search last sent, bang and all
 let picked = null;  // the step or result tapped, whose buttons show
 let current = null; // the step the service was last seen at
 let typed;          // the timer that waits for typing to pause
+let denying;        // the timer that takes a refusal's words away
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -31,8 +32,25 @@ function stored(next) {
 }
 function at(path) { return path + "?t=" + encodeURIComponent(token); }
 function send(command) {
+  denied("");
   fetch(at("/do"), { method: "POST", body: JSON.stringify(command) })
-    .then(answer => { if (answer.status === 403) unpaired(); }, () => link(false));
+    .then(async answer => {
+      if (answer.status !== 403) return;
+      const why = await answer.text();
+      if (await removed()) unpaired();
+      else denied(why);
+    }).catch(() => link(false));
+}
+/* Whether Lantern doesn't know this phone any more. A command's 403 may only
+   say it isn't for this phone's role; `GET /do` is a 403 to a stranger alone. */
+function removed() {
+  return fetch(at("/do")).then(answer => answer.status === 403, () => false);
+}
+/* Why the last press did nothing, for as long as it takes to read. */
+function denied(why) {
+  clearTimeout(denying);
+  $("denied").textContent = why;
+  if (why) denying = setTimeout(() => denied(""), 4000);
 }
 /* Lantern knows this phone: the address has its token, in place of a code it
    has no more use for. A page saved to the home screen may not share what the
@@ -70,6 +88,13 @@ function draw() {
   $("play").textContent = playing ? "Pause" : "Play";
   $("resume").hidden = !s.off_plan;
   $("blackout").textContent = s.blackout ? "Lift the blackout" : "Blackout";
+  const clicker = s.role.kind === "clicker", lock = clicker && s.role.section;
+  document.body.classList.toggle("clicker", clicker);
+  $("section").hidden = !lock;
+  if (lock) {
+    const section = s.plan && s.plan.steps.find(step => step.lock === lock);
+    $("section").textContent = section ? "Your section: " + section.label : "Your section isn't in this plan";
+  }
   $("upnext").textContent = s.next ? ["○ Next: " + s.next.title, s.next.detail].filter(Boolean).join(" · ") : "";
   $("bangs").replaceChildren(...s.bangs.map(bang => button("pill plain", bang.name, () => {
     $("query").value = `!${bang.bang} ` + $("query").value.replace(/^!\S*\s*/, "");
@@ -77,7 +102,9 @@ function draw() {
     search(false);
   })));
   drawResults();
-  drawSteps();
+  // Hidden from a clicker: once it is an owner again, the step on is found anew.
+  if (clicker) current = null;
+  else drawSteps();
 }
 
 function search(enter) {
@@ -213,8 +240,7 @@ function listen() {
     // A refusal, such as a 503 while the remote is full, ends the stream
     // for good: ask again, unless it is this phone that is refused.
     if (events.readyState === EventSource.CLOSED)
-      fetch(at("/do")).then(answer => answer.status === 403, () => false)
-        .then(removed => removed ? unpaired() : setTimeout(listen, 3000));
+      removed().then(gone => gone ? unpaired() : setTimeout(listen, 3000));
   };
 }
 if (token) listen();

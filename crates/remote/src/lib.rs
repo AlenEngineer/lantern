@@ -10,14 +10,17 @@
 //! page. What it shows and what it can do need a token, and each phone has
 //! its own: it opens the address it was given (a QR code in the app), says
 //! its name, and is paired as one of the [`Devices`], until it is
-//! [removed](Server::remove).
+//! [removed](Server::remove). What it may do is its [`Role`]: a command that
+//! isn't for it is refused here, and one that would leave the section it is
+//! kept to by the app, which knows the sections.
 //! At most [`MAX_CONNECTIONS`] are served at once, so a flood from the
 //! network costs a bounded number of threads.
 //!
 //! ```text
 //! GET  /            the page, with /page.css and /page.js
 //! POST /pair        a pairing code and a name, as JSON, for a token
-//! GET  /events?t=…  the snapshot, again every time it changes (server-sent events)
+//! GET  /events?t=…  the phone's role and the snapshot, again every time either
+//!                   changes (server-sent events)
 //! POST /do?t=…      a command, as JSON
 //! ```
 
@@ -31,7 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-pub use devices::{Device, Devices};
+pub use devices::{Device, Devices, Role};
 use devices::{LONGEST_NAME, Refusal};
 pub use protocol::{
     Bang, Colors, Command, Found, Group, Hit, Live, Mode, Place, Plan, Snapshot, Step, StepKind,
@@ -84,8 +87,9 @@ struct Shared {
     devices: Arc<Devices>,
     /// What to do once a phone was paired, before it is told.
     paired: Box<dyn Fn() + Send + Sync>,
-    /// What to do with a command. Called on the thread of the request.
-    act: Box<dyn Fn(Command) + Send + Sync>,
+    /// What to do with a command from a phone of this role, or why not.
+    /// Called on the thread of the request.
+    act: Box<Act>,
     state: Mutex<State>,
     changed: Condvar,
     /// How many connections are being served.
@@ -93,12 +97,23 @@ struct Shared {
     stopped: AtomicBool,
 }
 
+type Act = dyn Fn(&Role, Command) -> Result<(), String> + Send + Sync;
+
 #[derive(Default)]
 struct State {
-    /// The last snapshot, as JSON. Empty until the first.
-    snapshot: String,
+    /// The last snapshot.
+    snapshot: Option<Snapshot>,
     /// Goes up with every snapshot that differs from the one before.
     version: u64,
+}
+
+/// What a phone is sent: its role goes with the snapshot, so the page never
+/// draws one without the other.
+#[derive(serde::Serialize)]
+struct Told<'a> {
+    role: &'a Role,
+    #[serde(flatten)]
+    snapshot: &'a Snapshot,
 }
 
 /// One of the [`MAX_CONNECTIONS`], given back when dropped.
@@ -125,13 +140,14 @@ impl Server {
     /// Starts listening over IPv4 and IPv6 to whom `reach` says, at `port`
     /// (0 for any free one), to the phones in `devices` and those that pair.
     /// `paired` is called after each that does, and `act` with each command
-    /// a phone sends, on a thread of the server's.
+    /// a phone sends that its role allows, on a thread of the server's. What
+    /// `act` refuses, the phone is told in its words.
     pub fn start(
         port: u16,
         reach: Reach,
         devices: Arc<Devices>,
         paired: impl Fn() + Send + Sync + 'static,
-        act: impl Fn(Command) + Send + Sync + 'static,
+        act: impl Fn(&Role, Command) -> Result<(), String> + Send + Sync + 'static,
     ) -> io::Result<Server> {
         let (v4, v6) = match reach {
             Reach::Network => (Ipv4Addr::UNSPECIFIED, Ipv6Addr::UNSPECIFIED),
@@ -166,12 +182,9 @@ impl Server {
     /// Shows every phone `snapshot`, if it differs from the last. A phone
     /// that arrives later is shown the last one too.
     pub fn publish(&self, snapshot: &Snapshot) {
-        let Ok(json) = serde_json::to_string(snapshot) else {
-            return;
-        };
         let mut state = self.shared.state();
-        if state.snapshot != json {
-            state.snapshot = json;
+        if state.snapshot.as_ref() != Some(snapshot) {
+            state.snapshot = Some(snapshot.clone());
             state.version += 1;
             self.shared.changed.notify_all();
         }
@@ -181,11 +194,24 @@ impl Server {
     /// is refused from now on, and what it was being sent ends.
     pub fn remove(&self, id: &str) -> Option<Device> {
         let removed = self.shared.devices.remove(id);
+        self.wake();
+        removed
+    }
+
+    /// Gives the device `id` the role `role`, and says whether there is one.
+    /// Its next command is held to it, and its page is told at once.
+    pub fn set_role(&self, id: &str, role: Role) -> bool {
+        let found = self.shared.devices.set_role(id, role);
+        self.wake();
+        found
+    }
+
+    /// Has every stream look at the devices again.
+    fn wake(&self) {
         // Held, so that no stream is between its look at the devices and
         // its wait, where it would miss this.
         let _state = self.shared.state();
         self.shared.changed.notify_all();
-        removed
     }
 }
 
@@ -261,27 +287,35 @@ impl Shared {
             return;
         };
         let token = request.query("t").unwrap_or_default();
-        let allowed = self.devices.knows(&token);
-        let _ = match (request.method.as_str(), request.path.as_str()) {
-            ("GET", "/") => http::respond(&mut phone, "200 OK", "text/html; charset=utf-8", PAGE),
-            ("GET", "/page.css") => {
+        let role = self.devices.role(&token);
+        let _ = match (request.method.as_str(), request.path.as_str(), &role) {
+            ("GET", "/", _) => {
+                http::respond(&mut phone, "200 OK", "text/html; charset=utf-8", PAGE)
+            }
+            ("GET", "/page.css", _) => {
                 http::respond(&mut phone, "200 OK", "text/css; charset=utf-8", CSS)
             }
-            ("GET", "/page.js") => {
+            ("GET", "/page.js", _) => {
                 http::respond(&mut phone, "200 OK", "text/javascript; charset=utf-8", JS)
             }
-            ("POST", "/pair") => self.pair(&mut phone, &request.body),
+            ("POST", "/pair", _) => self.pair(&mut phone, &request.body),
             // Any method: the page asks `GET /do` to tell that it was removed
-            // (this 403) from a server that is busy or gone.
-            (_, "/events" | "/do") if !allowed => {
+            // (this 403) from a server that is busy or gone, and from a
+            // command that its role doesn't have (the 403 below).
+            (_, "/events" | "/do", None) => {
                 http::respond(&mut phone, "403 Forbidden", "text/plain", "not paired")
             }
-            ("GET", "/events") => self.events(&mut phone, &token),
-            ("POST", "/do") => match serde_json::from_slice::<Command>(&request.body) {
-                Ok(command) => {
-                    (self.act)(command);
-                    http::respond(&mut phone, "204 No Content", "text/plain", "")
-                }
+            ("GET", "/events", _) => self.events(&mut phone, &token),
+            ("POST", "/do", Some(role)) => match serde_json::from_slice(&request.body) {
+                Ok(command) => match self.obey(role, command) {
+                    Ok(()) => http::respond(&mut phone, "204 No Content", "text/plain", ""),
+                    Err(why) => http::respond(
+                        &mut phone,
+                        "403 Forbidden",
+                        "text/plain; charset=utf-8",
+                        &why,
+                    ),
+                },
                 Err(err) => http::respond(
                     &mut phone,
                     "400 Bad Request",
@@ -292,6 +326,14 @@ impl Shared {
             _ => http::respond(&mut phone, "404 Not Found", "text/plain", "nothing here"),
         };
         hang_up(phone);
+    }
+
+    /// Carries out `command` for a phone of this role, or says why not.
+    fn obey(&self, role: &Role, command: Command) -> Result<(), String> {
+        if !role.allows(&command) {
+            return Err("This phone only has Next and Previous.".to_string());
+        }
+        (self.act)(role, command)
     }
 
     /// Pairs a phone, and answers with the [`Device`] it now is.
@@ -330,32 +372,39 @@ impl Shared {
         }
     }
 
-    /// Sends the snapshot now and again each time it changes, for as long
-    /// as the phone stays and is paired.
+    /// Sends the phone's role and the snapshot now and again each time either
+    /// changes, for as long as the phone stays and is paired.
     fn events(&self, phone: &mut TcpStream, token: &str) -> io::Result<()> {
         phone.write_all(
             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         )?;
-        let over = || self.stopped.load(Ordering::SeqCst) || !self.devices.knows(token);
-        let mut seen = 0;
+        let role = || match self.stopped.load(Ordering::SeqCst) {
+            true => None,
+            false => self.devices.role(token),
+        };
+        let mut seen = (0, None);
         loop {
             let mut state = self.state();
-            if state.version == seen && !over() {
+            let mut now = (state.version, role());
+            if now == seen && now.1.is_some() {
                 state = self
                     .changed
                     .wait_timeout(state, HEARTBEAT)
                     .unwrap_or_else(PoisonError::into_inner)
                     .0;
+                now = (state.version, role());
             }
-            if over() {
+            let Some(role) = &now.1 else {
                 return Ok(());
-            }
-            let event = if state.version == seen {
-                ": still here\n\n".to_string()
-            } else {
-                seen = state.version;
-                format!("data: {}\n\n", state.snapshot)
             };
+            let event = match &state.snapshot {
+                Some(snapshot) if now != seen => {
+                    let told = serde_json::to_string(&Told { role, snapshot })?;
+                    format!("data: {told}\n\n")
+                }
+                _ => ": still here\n\n".to_string(),
+            };
+            seen = now;
             drop(state);
             phone.write_all(event.as_bytes())?;
         }
@@ -399,15 +448,27 @@ mod tests {
 
     fn server() -> (Server, mpsc::Receiver<Command>) {
         let (sent, received) = mpsc::channel();
-        let act = move |command| drop(sent.send(command));
-        let server = Server::start(0, Reach::Network, devices(), || {}, act).unwrap();
-        (server, received)
+        let server = Server::start(
+            0,
+            Reach::Network,
+            devices(),
+            || {},
+            move |role, command| {
+                // As the app does at the start of a clicker's section.
+                if *role != Role::Owner && command == Command::Prev {
+                    return Err("the start of your section".to_string());
+                }
+                drop(sent.send(command));
+                Ok(())
+            },
+        );
+        (server.unwrap(), received)
     }
 
-    /// One phone, paired before.
+    /// One phone, paired before there were roles.
     fn devices() -> Arc<Devices> {
-        let [id, name, token] = ["1", "Ana", "secret"].map(String::from);
-        Arc::new(Devices::new(vec![Device { id, name, token }]))
+        let kept = r#"[{"id": "1", "name": "Ana", "token": "secret"}]"#;
+        Arc::new(Devices::new(serde_json::from_str(kept).unwrap()))
     }
 
     fn connect(server: &Server) -> TcpStream {
@@ -421,6 +482,33 @@ mod tests {
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         answer
+    }
+
+    /// Sends the command `body` as Ana's phone.
+    fn post(server: &Server, body: &str) -> String {
+        let length = body.len();
+        // The token is read decoded: %65 is an e.
+        ask(
+            server,
+            &format!("POST /do?t=s%65cret HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}"),
+        )
+    }
+
+    /// The lines of the events sent to the phone with `token`, waited for well
+    /// under a heartbeat: each change has to wake the stream itself.
+    fn events(server: &Server, token: &str) -> impl Iterator<Item = String> + use<> {
+        let mut stream = connect(server);
+        let soon = Some(Duration::from_secs(5));
+        stream.set_read_timeout(soon).unwrap();
+        let request = format!("GET /events?t={token} HTTP/1.1\r\n\r\n");
+        stream.write_all(request.as_bytes()).unwrap();
+        BufReader::new(stream).lines().map(Result::unwrap)
+    }
+
+    /// The next snapshot among `lines`.
+    fn told(lines: &mut impl Iterator<Item = String>) -> serde_json::Value {
+        let json = lines.find_map(|line| line.strip_prefix("data: ").map(str::to_string));
+        serde_json::from_str(&json.unwrap()).unwrap()
     }
 
     #[test]
@@ -450,14 +538,6 @@ mod tests {
     #[test]
     fn each_command_reaches_the_app() {
         let (server, commands) = server();
-        let post = |body: &str| {
-            let length = body.len();
-            // The token is read decoded: %65 is an e.
-            ask(
-                &server,
-                &format!("POST /do?t=s%65cret HTTP/1.1\r\nContent-Length: {length}\r\n\r\n{body}"),
-            )
-        };
         let id = || "a".to_string();
         for (body, command) in [
             (r#"{"do":"next"}"#, Command::Next),
@@ -478,13 +558,37 @@ mod tests {
             (r#"{"do":"line_up","id":"a"}"#, Command::LineUp { id: id() }),
             (r#"{"do":"add","id":"a"}"#, Command::Add { id: id() }),
         ] {
-            let answer = post(body);
+            let answer = post(&server, body);
             assert!(answer.starts_with("HTTP/1.1 204"), "{body}: {answer}");
             assert_eq!(commands.recv().unwrap(), command);
         }
-        let answer = post(r#"{"do":"explode"}"#);
+        let answer = post(&server, r#"{"do":"explode"}"#);
         assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
         assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_clicker_is_told_so_at_once_and_only_steps_and_a_refusal_leaves_it_paired() {
+        let (server, commands) = server();
+        server.publish(&Snapshot::default());
+        let mut lines = events(&server, "secret");
+        assert_eq!(told(&mut lines)["role"]["kind"], "owner");
+        let section = Some("sunday#3".to_string());
+        assert!(server.set_role("1", Role::Clicker { section }));
+        let role = serde_json::json!({ "kind": "clicker", "section": "sunday#3" });
+        assert_eq!(told(&mut lines)["role"], role);
+
+        for (body, answered) in [
+            (r#"{"do":"next"}"#, "204"),
+            (r#"{"do":"prev"}"#, "403"),
+            (r#"{"do":"blackout"}"#, "403"),
+        ] {
+            let answer = post(&server, body);
+            assert_eq!(&answer[9..12], answered, "{body}: {answer}");
+        }
+        assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::Next]);
+        let paired = ask(&server, "GET /do?t=secret HTTP/1.1\r\n\r\n");
+        assert!(paired.starts_with("HTTP/1.1 404"), "not a 403: {paired}");
     }
 
     #[test]
@@ -532,13 +636,7 @@ mod tests {
         assert_eq!(go_next(&luis.token), "204");
 
         server.publish(&Snapshot::default());
-        let mut stream = connect(&server);
-        // Well under a heartbeat: the removal itself has to end the stream.
-        let soon = Some(Duration::from_secs(5));
-        stream.set_read_timeout(soon).unwrap();
-        let request = format!("GET /events?t={} HTTP/1.1\r\n\r\n", luis.token);
-        stream.write_all(request.as_bytes()).unwrap();
-        let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
+        let mut lines = events(&server, &luis.token);
         assert!(lines.any(|line| line.starts_with("data: ")));
         let seen = devices.code();
         assert_eq!(server.remove(&luis.id), Some(luis.clone()));
@@ -561,17 +659,8 @@ mod tests {
         };
         let (server, _commands) = server();
         server.publish(&snapshot("Juan 3:16"));
-        let mut stream = connect(&server);
-        stream
-            .write_all(b"GET /events?t=secret HTTP/1.1\r\n\r\n")
-            .unwrap();
-        let mut lines = BufReader::new(stream).lines().map(Result::unwrap);
-        let mut next_title = || {
-            let json = lines
-                .find_map(|line| line.strip_prefix("data: ").map(str::to_string))
-                .unwrap();
-            serde_json::from_str::<serde_json::Value>(&json).unwrap()["live"]["title"].clone()
-        };
+        let mut lines = events(&server, "secret");
+        let mut next_title = || told(&mut lines)["live"]["title"].clone();
         assert_eq!(next_title(), "Juan 3:16");
 
         // The same again is not sent; a change is.
@@ -605,7 +694,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn a_server_for_this_machine_alone_is_on_no_other_address() {
         for (reach, elsewhere) in [(Reach::Network, true), (Reach::ThisMachine, false)] {
-            let server = Server::start(0, reach, devices(), || {}, |_| {}).unwrap();
+            let server = Server::start(0, reach, devices(), || {}, |_, _| Ok(())).unwrap();
             let answers = |at| TcpStream::connect((at, server.port())).is_ok();
             assert!(answers(Ipv4Addr::LOCALHOST), "{reach:?}");
             assert_eq!(answers(Ipv4Addr::new(127, 0, 0, 2)), elsewhere, "{reach:?}");

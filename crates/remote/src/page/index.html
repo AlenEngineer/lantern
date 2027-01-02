@@ -28,22 +28,24 @@
     <b id="live-title" class="one"></b>
     <span id="live-facts" class="meta one"></span>
     <span id="live-failed" class="meta error"></span>
-    <div class="row">
+    <div class="row owner">
       <button id="play" class="pill plain" data-do="play_pause" hidden>Play</button>
       <button id="resume" class="pill next" data-do="resume" hidden>Back to the plan</button>
     </div>
   </section>
   <div id="upnext" class="meta one"></div>
-  <form id="find">
+  <div id="section" class="meta one" hidden></div>
+  <form id="find" class="owner">
     <input id="query" type="search" placeholder="Search" aria-label="Search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
   </form>
-  <div id="bangs" class="row"></div>
-  <div id="results"></div>
-  <div id="steps"></div>
+  <div id="bangs" class="row owner"></div>
+  <div id="results" class="owner"></div>
+  <div id="steps" class="owner"></div>
 </main>
 
 <footer hidden>
-  <div class="row">
+  <span id="denied" class="meta error" role="alert"></span>
+  <div class="row owner">
     <button id="blackout" class="pill danger" data-do="blackout">Blackout</button>
     <button class="pill plain" data-do="clear">Clear</button>
   </div>

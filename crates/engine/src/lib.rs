@@ -544,6 +544,12 @@ impl Engine {
         lock(&self.run).walker().peek_next().cloned()
     }
 
+    /// The step that [`prev`](Self::prev) would move to, once it has no
+    /// frame to turn back to.
+    pub fn up_prev(&self) -> Option<Step> {
+        lock(&self.run).walker().peek_prev().cloned()
+    }
+
     /// How each section of the plan is keeping to its budget, now, and the
     /// road ahead: when each step to come comes ([`Timing::ahead`]).
     /// `loaded` gives a step's media length once the app has loaded it.

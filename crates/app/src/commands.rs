@@ -307,6 +307,15 @@ pub fn remove_remote_device(state: State<'_, AppState>, id: String) -> Reply {
     pushed(&state, state.remove_remote_device(&id))
 }
 
+#[tauri::command]
+pub fn set_remote_device_role(
+    state: State<'_, AppState>,
+    id: String,
+    role: lantern_remote::Role,
+) -> Reply {
+    pushed(&state, state.set_remote_device_role(&id, role))
+}
+
 /// What [`pick_file`] lets the operator choose.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

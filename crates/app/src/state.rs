@@ -16,6 +16,7 @@ use lantern_engine::{
     SectionLoop, Show, ShowId, ShowStore, SourceId, StageEvent, StageFeed, StageState, Step,
     StepId, StepSound, TakenFrom, how_it_fades_out, natural, timing,
 };
+use lantern_remote::Role;
 use lantern_source_clock::{Clock, ClockSource};
 use lantern_source_text::TextSource;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -481,6 +482,68 @@ impl Operator {
         Ok(())
     }
 
+    /// Next, or else back, from a phone: anywhere, or only within the section
+    /// `lock` ([`snapshot::section_lock`]).
+    fn step(&mut self, engine: &Engine, lock: Option<&str>, next: bool) -> Reply {
+        if let Some(lock) = lock {
+            self.keep_to(engine, lock, next)?;
+        }
+        match next {
+            true => self.next(engine),
+            false => self.prev(engine),
+        }
+    }
+
+    /// Refuses a [`next`](Self::next), or else a [`prev`](Self::prev), that
+    /// starts or ends outside the section `lock`. It changes nothing, and
+    /// looks for where the press would go in the order the press does.
+    fn keep_to(&self, engine: &Engine, lock: &str, next: bool) -> Reply {
+        self.in_show()?;
+        let plan = engine.plan();
+        let inside = |id: StepId| {
+            let heading = plan.position(id).and_then(|row| plan.heading_of(row));
+            heading.is_some_and(|row| {
+                let here = snapshot::section_lock(&self.plan_id(), plan.steps()[row].id);
+                here.as_deref() == Some(lock)
+            })
+        };
+        // None on a detour, or while the show waits to be picked up.
+        if !live_step(engine).is_some_and(inside) {
+            return Err("The show isn't in this phone's section now.".to_string());
+        }
+        let stage = engine.stage();
+        let turns = stage.picture().filter(|on| match next {
+            true => on.has_next_frame(),
+            false => on.frame() > 0,
+        });
+        let stays = if self.cover.hides(self.quick.cover_scope, stage.blackout) {
+            true // It only lifts the cover.
+        } else if let Some(on) = turns {
+            // An earlier section's picture can stay on under a note. What was
+            // found for a live slot is no step's, and is the slot's to turn.
+            engine.step_of(on).is_none_or(|step| inside(step.id))
+        } else if next {
+            match self.up(engine, &stage) {
+                Up::Cued(id) => inside(id),
+                Up::Step(step) => inside(step.id),
+                Up::Lined | Up::Queued(_) | Up::Nothing => false,
+            }
+        } else {
+            engine.up_prev().is_some_and(|step| inside(step.id))
+        };
+        match stays {
+            true => Ok(()),
+            false => Err("That would leave this phone's section.".to_string()),
+        }
+    }
+
+    /// The open plan's id, its file's name: empty for one in no file.
+    fn plan_id(&self) -> String {
+        let file = self.plan_file.as_ref();
+        file.and_then(|file| file.path().file_stem())
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
+    }
+
     /// Goes straight to the step `id`.
     fn go_to(&mut self, engine: &Engine, id: StepId) -> Reply {
         self.in_show()?;
@@ -904,7 +967,11 @@ impl Setup {
             url,
             error: self.remote_error.clone(),
             devices: paired
-                .map(|lantern_remote::Device { id, name, .. }| RemoteDevice { id, name })
+                .map(|d| RemoteDevice {
+                    id: d.id,
+                    name: d.name,
+                    role: d.role,
+                })
                 .collect(),
         };
         (status, qr_svg)
@@ -1251,16 +1318,11 @@ impl AppState {
         );
 
         let timing = engine.timing(&|_| None);
-        let plan_id = op
-            .plan_file
-            .as_ref()
-            .and_then(|file| file.path().file_stem())
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
         let has_plan = !plan.is_empty() || op.plan_file.is_some();
         let listed = |r: &Resource| self.listed(r);
         let plan_dto = snapshot::plan(
             &plan,
-            plan_id,
+            op.plan_id(),
             &|id| engine.place_of(id),
             &timing,
             &listed,
@@ -2477,10 +2539,11 @@ impl AppState {
                     state.refresh();
                 };
                 let devices = Arc::clone(&state.devices);
-                started = Remote::start(port, devices, paired, move |command| {
+                started = Remote::start(port, devices, paired, move |role, command| {
                     let state = pressed.state::<AppState>();
-                    state.phone(command);
+                    let done = state.phone(role, command);
                     state.refresh();
+                    done
                 });
                 if started.is_ok() {
                     break;
@@ -2564,8 +2627,26 @@ impl AppState {
         })
     }
 
-    /// What a phone asked for, as if pressed here.
-    fn phone(&self, command: lantern_remote::Command) {
+    /// Gives a paired phone another role, which holds from its next press on.
+    pub fn set_remote_device_role(&self, id: &str, role: Role) -> Reply {
+        let found = {
+            let setup = lock(&self.setup);
+            let remote = setup.remote.as_ref().ok_or("the phone remote is off")?;
+            remote.server.set_role(id, role)
+        };
+        if !found {
+            return Err("that phone isn't paired any more".to_string());
+        }
+        self.keep_devices().map_err(|err| {
+            format!(
+                "The phone's role is changed, but may be the old one when Lantern restarts: {err}"
+            )
+        })
+    }
+
+    /// What a phone of this role asked for, as if pressed here. A clicker is
+    /// told what was refused; an owner's page shows what there is now.
+    fn phone(&self, role: &Role, command: lantern_remote::Command) -> Reply {
         use lantern_remote::Command as C;
         log(format!("remote: {command:?}"));
         let engine = &self.engine;
@@ -2574,9 +2655,13 @@ impl AppState {
             let op = lock(&self.operator);
             op.in_show().map(|()| op)
         };
+        let section = match role {
+            Role::Owner => None,
+            Role::Clicker { section } => section.as_deref(),
+        };
         let done = match command {
-            C::Next => self.next(),
-            C::Prev => self.prev(),
+            C::Next => lock(&self.operator).step(engine, section, true),
+            C::Prev => lock(&self.operator).step(engine, section, false),
             C::PlayPause => in_show().map(|_op| {
                 engine.toggle_playback();
             }),
@@ -2597,8 +2682,12 @@ impl AppState {
                 Ok(())
             }),
         };
-        if let Err(err) = done {
+        if let Err(err) = &done {
             log(format!("remote: {err}"));
+        }
+        match role {
+            Role::Owner => Ok(()),
+            Role::Clicker { .. } => done,
         }
     }
 
@@ -3389,6 +3478,53 @@ mod tests {
             assert!(!stage.blackout);
             assert_eq!(stage.program.unwrap().frame(), frame, "{what}");
         }
+    }
+
+    /// A reading, then Music (a hymn of two slides, a song) and Sermon (a note).
+    #[test]
+    fn a_phone_kept_to_a_section_never_steps_out_of_it() {
+        let engine = Engine::new();
+        let mut plan = Plan::new("t");
+        plan.show((*item(1)).clone());
+        let music = plan.section("Music", None);
+        let words = Location::Inline("one\n\ntwo".into());
+        let hymn = plan.show(made("Hymn", Kind::Text, words));
+        let song = plan.show((*item(2)).clone());
+        let sermon = plan.section("Sermon", None);
+        let note = plan.push("Note", Action::Note);
+        engine.load_plan(plan);
+        engine.start_show(None).unwrap();
+        let mut op = showing();
+        op.plan_file = Some("sunday.json".into());
+        let at = || (on_air(&engine), engine.stage().program.map(|on| on.frame()));
+        // Whether a press, next or back, moved: a refused one changes nothing.
+        let press = |op: &mut Operator, plan: &str, heading, next: bool| {
+            let (lock, before) = (snapshot::section_lock(plan, heading), at());
+            let done = op.step(&engine, lock.as_deref(), next).is_ok();
+            assert_eq!(done, before != at(), "{before:?}");
+            done
+        };
+        op.go_to(&engine, hymn).unwrap();
+        let walk = [false, true, false, true, true, true, false, false];
+        let moved = walk.map(|next| press(&mut op, "sunday", music, next));
+        let held = [false, true, true, true, true, false, true, false];
+        assert_eq!(moved, held, "held at its first slide and its last");
+        for (plan, heading) in [("sunday", sermon), ("easter", music)] {
+            assert!(!press(&mut op, plan, heading, true), "{plan} {heading}");
+        }
+        op.go_to(&engine, note).unwrap();
+        assert!(!press(&mut op, "sunday", sermon, true), "the hymn's slides");
+
+        for (pick, moves) in [(note, false), (hymn, true)] {
+            op.go_to(&engine, song).unwrap();
+            op.cue_step(&engine, pick).unwrap();
+            assert_eq!(press(&mut op, "sunday", music, true), moves, "{pick}");
+        }
+        assert!(press(&mut op, "sunday", music, true), "to its last slide");
+        op.queue.add(item(8));
+        assert!(!press(&mut op, "sunday", music, true), "what is queued");
+        op.play_now(&engine, item(9)).unwrap();
+        assert!(!press(&mut op, "sunday", music, false), "a detour");
     }
 
     #[test]

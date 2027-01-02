@@ -74,6 +74,9 @@ between and the new app doesn't is under *Removed*.
   removed and paired again. The status menu lists the paired phones, each with
   **Remove**, and **New code** replaces the QR code. A phone that used the remote
   before has to be paired again.
+- **A phone can be just a clicker.** In the status menu each paired phone is an
+  **Owner**, with the whole remote, or a **Clicker**, with only Previous and
+  Next, anywhere or kept to one section of the plan, for a speaker.
 - The screens stay on and notifications wait while a show of a plan runs or the
   stage is open. For a notification service that can't be asked,
   `on_service_start` and `on_service_end` name commands to run.

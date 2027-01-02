@@ -134,6 +134,8 @@ pub struct ResourceRef {
 #[serde(rename_all = "camelCase")]
 pub struct Section {
     pub id: u64,
+    /// What a phone kept to it names it by (`snapshot::section_lock`).
+    pub lock: Option<String>,
     pub title: String,
     pub first_step: usize,
     pub step_count: usize,
@@ -548,6 +550,7 @@ pub struct RemoteStatus {
 pub struct RemoteDevice {
     pub id: String,
     pub name: String,
+    pub role: lantern_remote::Role,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

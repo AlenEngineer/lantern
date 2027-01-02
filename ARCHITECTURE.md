@@ -28,8 +28,8 @@ making structural changes. Update it when you make one.
   video, rasterizing PDFs, embedding YouTube) is the UI's job.
 - Multi-operator control. One operator drives, on the computer that has the
   stage and the show's log; the phones paired with it are remotes, each
-  named and removable. What each may do on its own, by the owner's decision
-  of 2027-01-01, is #690's to add: for now every one has the whole remote.
+  named and removable, and by the owner's decision of 2027-01-01 (#690) each
+  with what it may do: the whole remote, or only next and previous.
 - Editing media (slide authoring, video trimming).
 
 ## The big picture
@@ -662,8 +662,8 @@ which it carries out as if a key had been pressed.
 |---|---|
 | `GET /` | the static phone page (`src/page/`, embedded), with `/page.css` and `/page.js`; open to anyone, but only a page |
 | `POST /pair` | a pairing code and a name as JSON, answered with the `Device` the phone now is: its id, name and token. A code used or replaced is a 403, a name another device has a 409, and an empty name, one over 40 characters or bad JSON a 400 |
-| `GET /events?t=…` | the snapshot as server-sent events, again on every change |
-| `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `search`...); anything else is a 400 |
+| `GET /events?t=…` | the phone's role and the snapshot, in one server-sent event, again when either changes |
+| `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `search`...); anything else is a 400, and one the phone's role doesn't have, or that would leave its section, a 403 that says why |
 
 The commands are few: next, previous and go to a step, play or pause, black
 out, clear, back to the plan, search, and show, line up or add a result.
@@ -686,6 +686,26 @@ closes. A file that couldn't be read at start, or was changed outside Lantern
 since, is never written over (`GuardedFile`), and that isn't tried again every
 5 s: it takes the operator to put it right. A token is not a login: whoever has
 a phone's address, once paired, is that phone.
+
+Each device has a **`Role`**: `Owner`, the whole remote, as every phone starts
+and as one kept before there were roles is read; or `Clicker`, only `next` and
+`prev`, anywhere or within one section. The dashboard changes it
+(`Server::set_role`), and the phone's page follows at once. Two places refuse:
+
+- `lantern-remote` refuses a clicker any other command, before the app sees it.
+- The app refuses a step out of the clicker's section (`Operator::keep_to`),
+  under the `operator` lock the press then moves with. Both the step on air and
+  where the press would go must be in it, so a detour, a queued item or a step
+  picked elsewhere holds the clicker. Lifting the cover stays in it.
+
+A section is named by its plan's file and its heading's step id
+(`snapshot::section_lock`), which a new title doesn't change. The id alone
+would name a section in every plan, since each counts its steps from 0. In
+another plan the clicker is refused, never let loose.
+
+A 403 to a command doesn't tell a refused press from a removed phone, so the
+page then asks `GET /do`, as it does when its stream ends: a 403 there is only
+for a phone that isn't paired, and only then does the page forget its token.
 
 ## Threading model
 

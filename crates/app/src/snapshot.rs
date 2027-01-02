@@ -435,6 +435,7 @@ pub fn plan(
             let timed = timing.sections.iter().find(|s| s.id == step.id);
             sections.push(ipc::Section {
                 id: step.id.get(),
+                lock: section_lock(&id, step.id),
                 title: step.label.clone(),
                 first_step: steps.len(),
                 step_count: 0,
@@ -519,6 +520,14 @@ pub fn plan(
     }
 }
 
+/// What a phone kept to the section headed `heading` of the plan `plan`
+/// ([`PlanDto::id`]) names it by, whatever it is called. Every plan counts its
+/// steps from 0, so the plan is part of it; one in no file has no name to
+/// give, and its sections can't be kept to.
+pub fn section_lock(plan: &str, heading: StepId) -> Option<String> {
+    (!plan.is_empty()).then(|| format!("{plan}#{}", heading.get()))
+}
+
 /// `3:07`, `1:02:07`.
 pub fn clock(d: Duration) -> String {
     let s = d.as_secs();
@@ -595,6 +604,7 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
                 .planned_ms
                 .map_or_else(String::new, |planned| clock(Duration::from_millis(planned))),
             problem: None,
+            lock: section.lock.clone(),
         })
     };
     let mut steps = Vec::new();
@@ -616,6 +626,7 @@ pub fn phone_plan(plan: &PlanDto) -> lantern_remote::Plan {
             },
             detail: step.detail.clone(),
             problem: step.problem.clone(),
+            lock: None,
         });
     }
     steps.extend(headings(plan.steps.len()));
