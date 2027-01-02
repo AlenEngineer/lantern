@@ -62,15 +62,12 @@ a directory: two areas' paths can overlap, and a change can fall in two.
 
 ## What comes next
 
-<!-- PENDING-OWNER: this section, and the "When it runs" paragraph of "Findings and root causes",
-step 2. Once the owner confirms, put "Set by the user on <date>: "<their words>"" in place of each
-"Proposed, not confirmed by the owner yet." and delete this comment. -->
-
 Planned features come first. Root causes are fixed when a feature needs them, or in a cooldown
-between features. Agents apply this section with the `whats-next` skill. Proposed, not confirmed
-by the owner yet.
+between features. Agents apply this section with the `whats-next` skill. Set by the user on
+2027-01-01: "yes", asked to confirm ship mode as the default below the safety floor, with work on
+the workflow left for the cooldown. Details marked (agent) weren't in the question.
 
-**The safety floor** goes ahead of everything else, always, in this order:
+**The safety floor** goes ahead of everything else, always, in this order (agent):
 
 1. An open PR is finished. A draft, or one the owner put on hold, waits.
 2. A question that waits for the owner is asked.
@@ -81,13 +78,14 @@ by the owner yet.
 
 **Ship mode** is the default. What comes next is a slice of a planned feature: an open
 `type:feature` issue, or an item in one of the [roadmap](docs/ROADMAP.md)'s feature sections. A
-feature already started is finished before a new one starts. The roadmap doesn't rank features,
-so the owner picks the new one.
+feature already started is finished before a new one starts (agent). The roadmap doesn't rank
+features, so the owner picks the new one.
 
 - Before its first slice, a feature gets a map: the open root causes that block it, and its
   slices in order (agents: the `map-feature` skill).
 - A root goes ahead of a feature only when the map shows that it blocks it, and then only the
-  part the feature needs. No other root does, whatever its rank.
+  part the feature needs. No other root does, whatever its rank, even one whose checklist has a
+  finding the room can see (agent).
 - Findings on a feature's PR are filed as always. They change what comes next only through the
   safety floor.
 
@@ -99,7 +97,7 @@ order ([Findings and root causes](#findings-and-root-causes), step 3). An open r
 **Work on the workflow** (`cause:process` roots, and changes to this file, the skills or the
 scripts that nobody asked for) waits for cooldown mode. In ship mode it goes ahead of a feature
 only when the fault stops PRs from merging, or when the feature's map shows that the root
-blocks it.
+blocks it (agent).
 
 ## How a change gets merged
 
@@ -380,7 +378,8 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    ([What comes next](#what-comes-next)). In ship mode a pass that is due waits for the cooldown
    and needs no waiver, unless a finding that is `sev:room` and `reach:normal` waits too
    (`gh issue list --label needs-5whys --label sev:room --label reach:normal`): then it can't
-   wait, and runs now. Proposed, not confirmed by the owner yet.
+   wait, and runs now. Set by the user on 2027-01-01: "yes", asked to confirm five whys as a gate
+   before a release or in a cooldown, not in the middle of a feature, with that exception.
 
    `scripts/five-whys-check.sh` says whether a pass is due. It reads the open `needs-5whys`
    issues, and any one of these is enough:
