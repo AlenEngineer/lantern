@@ -35,8 +35,8 @@ const OTHER_FONT: f32 = 1.25;
 pub fn text_slides(resource: &Resource, layout: &Layout, look: &Look) -> Option<Vec<Vec<String>>> {
     let body = resource.location.as_text()?;
     let text_box = TextBox::new(TextLayout::of(resource), layout, look);
-    Some(fit_stanzas(body, |slide, first| {
-        text_box.fits(slide, first)
+    Some(fit_stanzas(body, |slide, titled| {
+        text_box.fits(slide, titled)
     }))
 }
 
@@ -77,13 +77,11 @@ impl TextBox {
         }
     }
 
-    /// Whether `text` fits, its first line the title if it is the `first`
-    /// slide of its stanza. The page draws one that starts with no more than a
-    /// part of a line untitled ([`Scene::titled`](crate::Scene::titled)),
-    /// which only takes less room. A single line always fits: cutting it
+    /// Whether `text` fits, its first line set as a title if it is
+    /// [`titled`](crate::Scene::titled). A single line always fits: cutting it
     /// shorter makes it no lower.
-    fn fits(&self, text: &str, first: bool) -> bool {
-        let (title, rest) = if first {
+    fn fits(&self, text: &str, titled: bool) -> bool {
+        let (title, rest) = if titled {
             text.split_once('\n').unwrap_or((text, ""))
         } else {
             ("", text)

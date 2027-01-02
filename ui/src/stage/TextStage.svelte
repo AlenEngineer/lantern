@@ -21,7 +21,7 @@
     unit: number;
     fadeMs: number;
     layout?: TextLayout;
-    /** Its first line is a title, in a layout that has one: not on a slide that goes on from the one before. */
+    /** Its first line is set as a title, in a layout that has one: as `Scene::titled` in `scene.rs` decides. */
     titled?: boolean;
     /** The text is a slide `crates/showman/src/fit.rs` split to fit at about the smallest size of the look it
      * went on in, on a stage this many points wide: where that estimate falls short, or the stage is another shape, or

@@ -201,7 +201,7 @@ export interface Frame {
   label: string;
   /** The text set on stage; null for a picture or a page. */
   text: string | null;
-  /** Its first line is its title, in a layout that has one: not where the text goes on from the slide before. */
+  /** Its first line is set as a title, in a layout that has one: as `Scene::titled` in `scene.rs` decides. */
   titled: boolean;
 }
 

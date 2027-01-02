@@ -158,9 +158,11 @@ The stage window is fullscreen, with no cursor and nothing that scrolls.
 - **Clocks, timers and countdowns** are large tabular figures.
 - **A text slide's layouts:** centered; title and subtitle; lower third, its
   words on a band at the foot; or split, the words on one half and the
-  picture on the other. In all but centered a text's first line is its title;
-  a slide that goes on from the one before has none, and is set as the words
-  under a title are.
+  picture on the other. In all but centered, the first line of each part
+  between blank lines is its title. Where a part of several lines takes more
+  than one slide, only its first slide has a title, and the rest are set as
+  the words under one are. A part of a single line, such as a verse, is set as
+  a title on all its slides.
 - **Two things at once.** A step may carry a second item: beside, the scene on
   the left half and the second on the right; or lower third, the scene full
   and the second on a translucent band across the foot, tinted `band` or

@@ -334,8 +334,8 @@ pub enum LayoutDto {
 pub struct Frame {
     pub label: String,
     pub text: Option<String>,
-    /// Its first line is its title, in a layout that has one: not where the
-    /// text goes on from the slide before.
+    /// Its first line is set as a title, in a layout that has one: as the
+    /// showman's `Scene::titled` decides.
     pub titled: bool,
 }
 

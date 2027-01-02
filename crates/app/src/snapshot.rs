@@ -731,11 +731,18 @@ mod tests {
         engine.show_now(Arc::new(long.clone()));
         let drawn = scene(&on(), None, false, &|_| None).frames;
         assert!(drawn.len() > 1, "{}", drawn.len());
+        assert!(drawn.iter().all(|f| f.titled), "a line by itself");
         let of = format!("1 / {}", drawn.len());
         assert_eq!(slides().as_ref(), Some(&of));
         let look = Look::default();
         let next = upcoming(&long, None, false, &look, None, &|_| Some(vec![])).unwrap();
         assert_eq!(next.page, Some(of), "coming up");
+
+        let lines = Location::Inline("Una línea\n".repeat(100));
+        engine.show_now(Arc::new(resource(Kind::Text, lines)));
+        let drawn = scene(&on(), None, false, &|_| None).frames;
+        assert!(drawn.len() > 1 && drawn[0].titled, "{drawn:?}");
+        assert!(drawn[1..].iter().all(|f| !f.titled), "{drawn:?}");
     }
 
     #[test]
