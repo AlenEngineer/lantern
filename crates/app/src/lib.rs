@@ -15,6 +15,7 @@ mod snapshot;
 mod sources;
 mod state;
 
+use std::io::Write;
 use std::sync::OnceLock;
 use std::time::Instant;
 
@@ -27,7 +28,7 @@ use crate::state::AppState;
 pub(crate) fn log(message: impl AsRef<str>) {
     static START: OnceLock<Instant> = OnceLock::new();
     let elapsed = START.get_or_init(Instant::now).elapsed().as_secs_f64();
-    eprintln!("[{elapsed:8.3}] {}", message.as_ref());
+    let _ = writeln!(std::io::stderr(), "[{elapsed:8.3}] {}", message.as_ref());
 }
 
 /// What writing a file of the user's asks for, so that no two are written
