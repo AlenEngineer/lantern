@@ -1,7 +1,8 @@
 <script lang="ts">
   import { ipc } from '../lib/ipc';
-  import type { AppSnapshot, CoverScope, ShowQuickSettings } from '../lib/types';
+  import type { AppSnapshot, CoverScope, RemoteRole, ShowQuickSettings } from '../lib/types';
   import Icon from './Icon.svelte';
+  import Select from './Select.svelte';
   import { layer } from './keys';
   import { call } from './util.svelte';
 
@@ -74,6 +75,18 @@
     }
     removing = id;
     removingTimer = setTimeout(() => (removing = null), 3000);
+  }
+
+  const setRole = (id: string, role: RemoteRole) => call(ipc.setRemoteDeviceRole(id, role));
+  /** Where a clicker may be kept: '' is anywhere. A section the open plan
+   * doesn't have stays picked, and says so. */
+  function placesFor(section: string | null) {
+    const here = (snapshot.plan?.sections ?? []).flatMap((s) => (s.lock ? [{ value: s.lock, label: s.title }] : []));
+    return [
+      { value: '', label: 'Any section' },
+      ...(section && !here.some((o) => o.value === section) ? [{ value: section, label: "Another plan's section" }] : []),
+      ...here,
+    ];
   }
 
   function pressEnd() {
@@ -186,6 +199,25 @@
                 <button class="act r" aria-label="Remove {d.name}" onclick={() => pressRemove(d.id)}>
                   {removing === d.id ? 'Click again to remove' : 'Remove'}
                 </button>
+              </div>
+              <div class="mi static">
+                <div class="fseg w" role="group" aria-label="What {d.name} may do">
+                  <button class:on={d.role.kind === 'owner'} aria-pressed={d.role.kind === 'owner'} onclick={() => setRole(d.id, { kind: 'owner' })}>Owner</button>
+                  <button
+                    class:on={d.role.kind === 'clicker'}
+                    aria-pressed={d.role.kind === 'clicker'}
+                    onclick={() => d.role.kind === 'owner' && setRole(d.id, { kind: 'clicker', section: null })}>Clicker</button>
+                </div>
+                {#if d.role.kind === 'clicker'}
+                  {@const section = d.role.section}
+                  <div class="place">
+                    <Select
+                      ariaLabel="Section {d.name} is kept to"
+                      options={placesFor(section)}
+                      bind:value={() => section ?? '', (v) => setRole(d.id, { kind: 'clicker', section: v || null })}
+                    />
+                  </div>
+                {/if}
               </div>
             {/each}
           {:else if snapshot.remoteStatus.error}
@@ -530,6 +562,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .place {
+    flex: 1;
+    min-width: 0;
   }
   .act {
     flex: none;

@@ -18,6 +18,7 @@ import type {
   OverlaysDto,
   PlanListItem,
   Push,
+  RemoteRole,
   ResourceRef,
   ShowQuickSettings,
   StagePayload,
@@ -181,6 +182,8 @@ export const ipc = {
   renewRemoteCode: () => invoke<void>('renew_remote_code'),
   /** Lets a paired phone go, and refuses it from then on. */
   removeRemoteDevice: (id: string) => invoke<void>('remove_remote_device', { id }),
+  setRemoteDeviceRole: (id: string, role: RemoteRole) =>
+    invoke<void>('set_remote_device_role', { id, role }),
   /** A folder from the desktop's picker, opened at `start`; null if cancelled. */
   pickFolder: (start?: string | null) =>
     invoke<string | null>('pick_folder', { start: start ?? null }),

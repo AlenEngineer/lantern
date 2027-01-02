@@ -197,13 +197,15 @@ impl Session {
         self.move_to(index, round)
     }
 
+    /// The step [`prev`](Self::prev) would move to.
+    pub fn peek_prev(&self) -> Option<&Step> {
+        self.plan.steps().get(self.preceding()?)
+    }
+
     /// Moves to the previous step. At the first step, stays and returns
     /// `None`.
     pub fn prev(&mut self) -> Option<&Step> {
-        let before = self.current_index()?;
-        let index = self.plan.steps()[..before]
-            .iter()
-            .rposition(|s| !s.is_section())?;
+        let index = self.preceding()?;
         self.move_to(index, self.round_at(index))
     }
 
@@ -253,6 +255,14 @@ impl Session {
             true => self.enter(self.plan.group_end(heading)),
             false => Some((self.order(heading, next_round)[0], next_round)),
         }
+    }
+
+    /// Where [`prev`](Self::prev) would go.
+    fn preceding(&self) -> Option<usize> {
+        let before = self.current_index()?;
+        self.plan.steps()[..before]
+            .iter()
+            .rposition(|s| !s.is_section())
     }
 
     /// The first row at or after `index` that isn't a section's heading, in

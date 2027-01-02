@@ -6,6 +6,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
+use crate::Command;
+
 /// The most letters a device's name may have. The page's name field says it too.
 pub(crate) const LONGEST_NAME: usize = 40;
 
@@ -18,6 +20,34 @@ pub struct Device {
     pub name: String,
     /// What its requests carry: whoever has it is this device.
     pub token: String,
+    /// What it may do. One kept before there were roles is an owner.
+    #[serde(default)]
+    pub role: Role,
+}
+
+/// What a phone may do.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Role {
+    /// Everything the remote can.
+    #[default]
+    Owner,
+    /// Only [`Command::Next`] and [`Command::Prev`].
+    Clicker {
+        /// The one section it is kept to, by the app's own name for it
+        /// ([`Step::lock`](crate::Step::lock)): the app refuses what would
+        /// leave it. `None` is anywhere.
+        section: Option<String>,
+    },
+}
+
+impl Role {
+    pub(crate) fn allows(&self, command: &Command) -> bool {
+        match self {
+            Role::Owner => true,
+            Role::Clicker { .. } => matches!(command, Command::Next | Command::Prev),
+        }
+    }
 }
 
 /// The paired devices and the pairing code. The app keeps one for as long as
@@ -90,15 +120,27 @@ impl Devices {
             id: format!("{:016x}", random()),
             name,
             token: format!("{:016x}{:016x}", random(), random()),
+            role: Role::Owner,
         };
         known.paired.push(device.clone());
         known.code = new_code();
         Ok(device)
     }
 
-    /// Whether a paired device has `token`.
-    pub(crate) fn knows(&self, token: &str) -> bool {
-        self.known().paired.iter().any(|d| d.token == token)
+    /// The role of the paired device that has `token`: `None` if none has.
+    pub(crate) fn role(&self, token: &str) -> Option<Role> {
+        let known = self.known();
+        let device = known.paired.iter().find(|d| d.token == token)?;
+        Some(device.role.clone())
+    }
+
+    /// Gives the device `id` the role `role`, and says whether there is one.
+    /// While a server runs, [`Server::set_role`](crate::Server::set_role)
+    /// tells the phone too.
+    pub fn set_role(&self, id: &str, role: Role) -> bool {
+        let mut known = self.known();
+        let device = known.paired.iter_mut().find(|device| device.id == id);
+        device.map(|device| device.role = role).is_some()
     }
 
     /// Forgets the device `id`, and gives it back if there was one. The code

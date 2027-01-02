@@ -11,7 +11,7 @@ body {
   display: flex; flex-direction: column; gap: 10px; touch-action: manipulation;
   padding: calc(12px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
 }
-[hidden] { display: none !important; }
+[hidden], .clicker .owner { display: none !important; }
 button, input { font: inherit; color: inherit; border: 0; }
 button { background: none; padding: 0; cursor: pointer; }
 button:active { filter: brightness(1.25); }
@@ -52,3 +52,5 @@ footer { display: flex; flex-direction: column; gap: 6px; }
 footer .pill { flex: 1; }
 .go { display: grid; grid-template-columns: 1fr 2.2fr; gap: 6px; }
 .go button { height: 64px; border-radius: 999px; font-size: 16px; font-weight: 700; }
+.clicker .go button { height: 128px; border-radius: 22px; }
+#denied { text-align: center; }

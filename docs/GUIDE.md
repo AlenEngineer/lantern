@@ -526,6 +526,19 @@ place; **New code** replaces one you don't want used. **Remove**, pressed twice,
 disconnects a phone at once and replaces the code, so it needs the new one to
 come back.
 
+**Choose what each phone may do**, under its name in the status menu. The phone
+changes at once, with nothing to pair again.
+
+- **Owner** has the whole remote. Every phone starts as one.
+- **Clicker** has only **Previous** and **Next**, for a speaker. Leave it at
+  **Any section**, or pick one of the open plan's: the phone then works only
+  while that section is on, and stops at its first and last slide. It also
+  waits while something off the plan is on, or while what you queued or picked
+  outside the section comes next. Its Next still lifts the Cover, as yours
+  does. Renaming the section changes nothing. With another plan open the phone
+  waits, and the menu says **Another plan's section**. To pick a section, the
+  plan must be saved.
+
 **A pairing belongs to one address of the computer.** If that address changes,
 as when the router gives it another, or you go from Wi-Fi to Tailscale, the
 phone asks for a name again. **Remove** its old entry on the computer first,
@@ -544,9 +557,10 @@ or its name is refused as taken, then pair it with the code shown now.
   address, so a phone given an IPv6 address by Tailscale connects too. No
   router setting or port forward is needed.
 - **Who gets in.** The page itself is open to anyone who can reach the port,
-  but what it shows and what it can do need a paired phone. Every paired phone
-  has the whole remote, so show the QR code only to people you trust. A paired
-  phone's own address lets in whoever has it: don't share that one.
+  but what it shows and what it can do need a paired phone. A phone just paired
+  has the whole remote until you make it a **Clicker**, so show the QR code only
+  to people you trust. A paired phone's own address lets in whoever has it:
+  don't share that one.
 
 The phone does what a key does in Show. While the computer is in Plan, the
 phone only says that it is planning. The design is in the `lantern-remote`

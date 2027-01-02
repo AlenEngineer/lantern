@@ -123,6 +123,8 @@ export interface LookPatch {
 export interface Section {
   /** The heading step's id. */
   id: number;
+  /** What a phone kept to it names it by (`RemoteRole`); null in a plan with no file. */
+  lock: string | null;
   title: string;
   /** Index into `PlanDto.steps` of its first step. */
   firstStep: number;
@@ -348,7 +350,12 @@ export interface RemoteStatus {
 export interface RemoteDevice {
   id: string;
   name: string;
+  role: RemoteRole;
 }
+
+/** What a phone may do: everything, or only Next and Previous, anywhere or
+ * within one section (its `Section.lock`). */
+export type RemoteRole = { kind: 'owner' } | { kind: 'clicker'; section: string | null };
 
 export interface ConfigSummary {
   folderCount: number;

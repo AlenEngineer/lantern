@@ -115,6 +115,7 @@ pub fn run() {
             commands::save_config,
             commands::renew_remote_code,
             commands::remove_remote_device,
+            commands::set_remote_device_role,
             commands::pick_folder,
             commands::pick_file,
         ])

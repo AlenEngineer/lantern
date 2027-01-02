@@ -187,6 +187,9 @@ pub struct Step {
     pub detail: String,
     /// Why it can't be shown, if it can't.
     pub problem: Option<String>,
+    /// For a section, what a [`Role::Clicker`](crate::Role::Clicker) kept to
+    /// it names it by, where it can be.
+    pub lock: Option<String>,
 }
 
 /// What a step is.

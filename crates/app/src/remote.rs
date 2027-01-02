@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lantern_remote::{Command, Device, Devices, Reach, Server};
+use lantern_remote::{Command, Device, Devices, Reach, Role, Server};
 
 use crate::guarded::{GuardedFile, WriteError};
 use crate::{Saving, log};
@@ -24,7 +24,7 @@ pub struct Remote {
 
 impl Remote {
     /// Listens on `port` to `devices`, calling `paired` when a phone joined
-    /// them, and handing each command a phone sends to `act`. Under
+    /// them, and handing each command a phone may send to `act`. Under
     /// `scripts/isolated.sh`, which sets `ISOLATED_RUN`, a run stays off the
     /// network too: only this machine reaches it, on any free port, so it
     /// never takes the one of a Lantern in use.
@@ -32,7 +32,7 @@ impl Remote {
         port: u16,
         devices: Arc<Devices>,
         paired: impl Fn() + Send + Sync + 'static,
-        act: impl Fn(Command) + Send + Sync + 'static,
+        act: impl Fn(&Role, Command) -> Result<(), String> + Send + Sync + 'static,
     ) -> Result<Remote, String> {
         let (port, reach) = match std::env::var_os("ISOLATED_RUN") {
             Some(_) => (0, Reach::ThisMachine),
@@ -163,7 +163,13 @@ mod tests {
         let (mut file, none) = DevicesFile::read(path.clone());
         assert!(none.is_empty());
         let [id, name, token] = ["1", "Ana's phone", "secret"].map(String::from);
-        let devices = [Device { id, name, token }];
+        let role = Role::Clicker { section: None };
+        let devices = [Device {
+            id,
+            name,
+            token,
+            role,
+        }];
         let saving = Saving::default();
         file.save(&saving, &devices).unwrap();
         assert_eq!(DevicesFile::read(path.clone()).1, devices);
