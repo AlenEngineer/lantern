@@ -10,7 +10,8 @@ done is in the [changelog](../CHANGELOG.md).
 
 The causes behind many findings at once, from the five-whys passes
 ([CONTRIBUTING.md](../CONTRIBUTING.md#findings-and-root-causes)), ranked for
-fixing: the first is next. Each is a `type:root` issue, labelled `scheduled`
+fixing. Features come before them, except as
+[What comes next](../CONTRIBUTING.md#what-comes-next) says. Each is a `type:root` issue, labelled `scheduled`
 once it is listed here, and each release fixes at least one.
 
 The numbers after each root are its two scores on 2026-12-31, on `55a18c0`, as

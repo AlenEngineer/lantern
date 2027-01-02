@@ -60,6 +60,47 @@ a directory: two areas' paths can overlap, and a change can fall in two.
   `scripts/check-labels.sh` fails on a tracked file that is in neither, and on a path that
   matches no file.
 
+## What comes next
+
+<!-- PENDING-OWNER: this section, and the "When it runs" paragraph of "Findings and root causes",
+step 2. Once the owner confirms, put "Set by the user on <date>: "<their words>"" in place of each
+"Proposed, not confirmed by the owner yet." and delete this comment. -->
+
+Planned features come first. Root causes are fixed when a feature needs them, or in a cooldown
+between features. Agents apply this section with the `whats-next` skill. Proposed, not confirmed
+by the owner yet.
+
+**The safety floor** goes ahead of everything else, always, in this order:
+
+1. An open PR is finished. A draft, or one the owner put on hold, waits.
+2. A question that waits for the owner is asked.
+3. What can hurt a service or a user's data is fixed: a finding that may be worked on its own
+   ([Findings and root causes](#findings-and-root-causes), step 5), and a `type:bug` that can
+   lose or miswrite data or is a security hole.
+4. A five-whys pass that can't wait (step 2 there) is run.
+
+**Ship mode** is the default. What comes next is a slice of a planned feature: an open
+`type:feature` issue, or an item in one of the [roadmap](docs/ROADMAP.md)'s feature sections. A
+feature already started is finished before a new one starts. The roadmap doesn't rank features,
+so the owner picks the new one.
+
+- Before its first slice, a feature gets a map: the open root causes that block it, and its
+  slices in order (agents: the `map-feature` skill).
+- A root goes ahead of a feature only when the map shows that it blocks it, and then only the
+  part the feature needs. No other root does, whatever its rank.
+- Findings on a feature's PR are filed as always. They change what comes next only through the
+  safety floor.
+
+**Cooldown mode** runs when the owner asks for it, until they end it, and before each release,
+until the release is out. First comes a five-whys pass, then the root causes in their ranked
+order ([Findings and root causes](#findings-and-root-causes), step 3). An open root marked
+`Unblocks:` goes before the roots it names, and one with a fix already open is skipped.
+
+**Work on the workflow** (`cause:process` roots, and changes to this file, the skills or the
+scripts that nobody asked for) waits for cooldown mode. In ship mode it goes ahead of a feature
+only when the fault stops PRs from merging, or when the feature's map shows that the root
+blocks it.
+
 ## How a change gets merged
 
 One request is one PR, squash-merged. `main` takes no direct pushes: a ruleset requires a PR
@@ -67,7 +108,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 `changelog entry` check passing. Agents run the whole sequence below with the `ship` skill.
 
 1. **Order.** Nothing comes first; say in the PR if the work depends on another PR.
-   Planned work, and the root causes ranked for fixing, are in [docs/ROADMAP.md](docs/ROADMAP.md).
+   Planned work, and the root causes ranked for fixing, are in [docs/ROADMAP.md](docs/ROADMAP.md);
+   [What comes next](#what-comes-next) says which to take.
 
    Before work starts, the owner agrees to its size: the expected lines (±), the new commands
    or contract fields, the change a user would see, and the smallest fix a user would notice
@@ -332,9 +374,16 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    (unless the owner answered "later"): one against the owner's decision is put to the owner
    with the decision quoted ("reopen it?"), and one against an agent's decision is filed naming
    it. Agents use the `file-finding` skill.
-2. **Five whys** run whenever `scripts/five-whys-check.sh` reports `due` or `overdue`, and
-   before each release (agents: the `root-causes` skill). The script reads the open
-   `needs-5whys` issues, and any one of these is enough:
+2. **Five whys** (agents: the `root-causes` skill).
+
+   **When it runs.** A pass opens each cooldown, so one runs before each release
+   ([What comes next](#what-comes-next)). In ship mode a pass that is due waits for the cooldown
+   and needs no waiver, unless a finding that is `sev:room` and `reach:normal` waits too
+   (`gh issue list --label needs-5whys --label sev:room --label reach:normal`): then it can't
+   wait, and runs now. Proposed, not confirmed by the owner yet.
+
+   `scripts/five-whys-check.sh` says whether a pass is due. It reads the open `needs-5whys`
+   issues, and any one of these is enough:
 
    | Signal | `due` | `overdue` |
    |---|---|---|
@@ -379,7 +428,8 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    the `rooted` label, or closed with the reason it doesn't hold on `main`. Closing a finding,
    for whatever reason, removes the status label it held (`needs-5whys` or `candidate-root`).
 3. **Ranking.** Root causes are ranked in the [roadmap](docs/ROADMAP.md#root-causes), and
-   labelled `scheduled` once there; the first is next. A finding scores its severity's points
+   labelled `scheduled` once there; the first is fixed first when
+   [What comes next](#what-comes-next) calls for a root. A finding scores its severity's points
    times its reach's weight. The worst severity scores as many points as there are levels, the
    least 1 (3, 2 and 1 for three). The weights are 2 for `reach:normal`, 1 for
    `reach:unusual` and 0 for `reach:contrived`, until triage closes it.

@@ -13,8 +13,8 @@ and the `run-lantern` skill adds what an agent needs.
 ## What to do next
 
 Asked "what should we do", "what's next" or "where are we", run the `whats-next` skill: it reads
-the open PRs, findings, root causes and release state live, and recommends by CONTRIBUTING's
-rules and its own order for weighing them. A doc's "next" line or an earlier session's summary
+the open PRs, features, findings, root causes and release state live, and recommends by
+CONTRIBUTING's [What comes next](CONTRIBUTING.md#what-comes-next). A doc's "next" line or an earlier session's summary
 is never the answer alone: check it against the live state.
 
 ## Where to look
@@ -53,6 +53,7 @@ the talk about them, live in `type:feature` issues.
   duplicate, or a checklist item on an open root), `sort-findings` (the one check that labels a
   round's findings and says what blocks, run by an agent that found none of them),
   `propose-idea` (is it planned, decided or turned down; then a feature issue),
+  `map-feature` (what a planned feature needs: the root causes that block it, and its slices),
   `root-causes` (five whys, CONTRIBUTING's "Findings and root causes", filing `type:root`
   issues), `ship` (CONTRIBUTING's merge steps, from a finished branch to merged) and
   `whats-next` (where the tracked work stands, and what to do next) are the ones to follow
