@@ -217,6 +217,9 @@ Gone with the old app:
 - A step that is one page of a PDF or deck, in a plan made with an earlier build
   of `main`, shows that page alone. It showed the file's first page, and Next
   went through the rest of the file. A page its file no longer has says so.
+- What you are typing in Plan as you press Ctrl+2 is saved in the plan. A
+  slide's words went only to the show's log, and a section's title or time
+  budget and a clock's settings were lost.
 
 ## [0.7.0] - 2026-11-13
 

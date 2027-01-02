@@ -2,7 +2,7 @@
 // its events. Argument names are camelCase here; Tauri maps them to the
 // commands' snake_case parameters.
 
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   AppSnapshot,
@@ -35,11 +35,31 @@ export interface SectionExtras {
   plannedMs?: number | null;
 }
 
+/** Saves what is being typed in Plan, while Plan is open. */
+let saveTyped: (() => Promise<unknown>) | null = null;
+
+/**
+ * Has `save` done before a show starts or another plan opens, until the
+ * function returned is called: an edit that lands after that goes to the
+ * show's copy, or to the other plan.
+ */
+export function beforeLeavingPlan(save: () => Promise<unknown>): () => void {
+  saveTyped = save;
+  return () => (saveTyped = null);
+}
+
+/** `invoke`, for what starts a show or opens another plan. */
+async function leavePlan<T>(cmd: string, args: InvokeArgs): Promise<T> {
+  await saveTyped?.();
+  return invoke<T>(cmd, args);
+}
+
 export const ipc = {
   getSnapshot: () => invoke<Push<AppSnapshot>>('get_snapshot'),
   getStage: () => invoke<Push<StagePayload>>('get_stage'),
   /** Plan ends a running show; like `endShow`, it says what isn't kept. */
-  setMode: (mode: Mode) => invoke<string | null>('set_mode', { mode }),
+  setMode: (mode: Mode) =>
+    mode === 'show' ? leavePlan<string | null>('set_mode', { mode }) : invoke<string | null>('set_mode', { mode }),
 
   /** The clicker's next: the cover off, the next slide, or what comes up. */
   next: () => invoke<void>('next'),
@@ -71,9 +91,9 @@ export const ipc = {
   listPlans: () => invoke<PlanListItem[]>('list_plans'),
   /** Refused while a show runs a plan. A show without one ends, and it says
    * what of it isn't kept, as `endShow` does. */
-  openPlan: (id: string) => invoke<string | null>('open_plan', { id }),
+  openPlan: (id: string) => leavePlan<string | null>('open_plan', { id }),
   /** As `openPlan`. */
-  newPlan: (name: string) => invoke<string | null>('new_plan', { name }),
+  newPlan: (name: string) => leavePlan<string | null>('new_plan', { name }),
   planAddStep: (resourceId: string, at: number) =>
     invoke<void>('plan_add_step', { resourceId, at }),
   planRemoveStep: (stepId: number) => invoke<void>('plan_remove_step', { stepId }),

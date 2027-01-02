@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { ipc } from '../lib/ipc';
+  import { beforeLeavingPlan, ipc } from '../lib/ipc';
   import type { AppSnapshot } from '../lib/types';
   import BackstagePanel from './plan/BackstagePanel.svelte';
   import PlanOutline from './plan/PlanOutline.svelte';
@@ -42,7 +42,20 @@
     fx.saved('slide', id);
   });
   $effect(() => draft.follow(selStep));
-  onDestroy(() => draft.flush());
+  // Plan closes once a show runs: what it sent now would be the show's.
+  onDestroy(() => draft.drop());
+
+  // A field here saves as it is left, so leaving Plan leaves it first. An emptied text box
+  // isn't saved, and is let go: a step of the next plan can have the same id.
+  let root = $state<HTMLElement>();
+  $effect(() =>
+    beforeLeavingPlan(async () => {
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && root?.contains(field)) field.blur();
+      await Promise.all([draft.flush(), fx.settled]);
+      draft.drop();
+    }),
+  );
 
   // A picked step or section that went away (removed, another plan) lets go.
   $effect(() => {
@@ -114,7 +127,7 @@
   let drawerOpen = $state(false);
 </script>
 
-<div class="plan" class:narrow bind:clientWidth={width}>
+<div class="plan" class:narrow bind:this={root} bind:clientWidth={width}>
   <PlanOutline
     {snapshot}
     {selection}

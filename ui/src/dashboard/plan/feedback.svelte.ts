@@ -14,6 +14,8 @@ export class PlanFeedback {
   flash = $state<Flash | null>(null);
   /** The last save of a text step's words or layout. */
   textSaved = $state<{ stepId: number; seq: number } | null>(null);
+  /** Done once every change tracked so far is answered. */
+  settled: Promise<unknown> = Promise.resolve();
 
   saved(scope: StyleScope, targetId?: number) {
     this.flash = { scope, targetId, seq: (this.flash?.seq ?? 0) + 1 };
@@ -21,7 +23,7 @@ export class PlanFeedback {
 
   /** `call(p)`, then pulse `scope` once it succeeds. */
   track(p: Promise<unknown>, scope: StyleScope, targetId?: number) {
-    call(p.then(() => this.saved(scope, targetId)));
+    this.settled = Promise.all([this.settled, call(p.then(() => this.saved(scope, targetId)))]);
   }
 }
 
