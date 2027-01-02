@@ -161,13 +161,18 @@ impl Loaded {
 pub struct Dirs {
     pub home: Option<PathBuf>,
     pub config_file: PathBuf,
-    /// `~/.local/share/lantern`: plans, shows, the remote's token.
+    /// `~/.local/share/lantern`: plans, shows, the remote's paired devices.
     pub data: PathBuf,
     /// `~/.cache/lantern`: rendered pages.
     pub cache: PathBuf,
 }
 
 impl Dirs {
+    /// The phones paired with the remote.
+    pub fn remote_devices(&self) -> PathBuf {
+        self.data.join("remote-devices.json")
+    }
+
     /// From `env`: `LANTERN_CONFIG`, the XDG folders, and `HOME`.
     pub fn from_env(env: impl Fn(&str) -> Option<String>) -> Dirs {
         let home = env("HOME").map(PathBuf::from);

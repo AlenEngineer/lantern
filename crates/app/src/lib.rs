@@ -107,6 +107,8 @@ pub fn run() {
             commands::set_stage_window,
             commands::get_config,
             commands::save_config,
+            commands::renew_remote_code,
+            commands::remove_remote_device,
             commands::pick_folder,
             commands::pick_file,
         ])

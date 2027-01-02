@@ -26,8 +26,10 @@ making structural changes. Update it when you make one.
 
 - Rendering. The engine decides *what* is on stage. Drawing it (decoding
   video, rasterizing PDFs, embedding YouTube) is the UI's job.
-- Multi-operator control. One operator drives; a phone is a remote for
-  that operator, not a second one.
+- Multi-operator control. One operator drives, on the computer that has the
+  stage and the show's log; the phones paired with it are remotes, each
+  named and removable. What each may do on its own, by the owner's decision
+  of 2027-01-01, is #690's to add: for now every one has the whole remote.
 - Editing media (slide authoring, video trimming).
 
 ## The big picture
@@ -593,7 +595,7 @@ it holds the policy the engine leaves out.
 | `plans.rs` | the plans' files: opened, saved and kept, never over what something else wrote there |
 | `media.rs` | the loopback server for local media and YouTube's player page, PDF and deck pages, thumbnails (ADRs 14 and 15) |
 | `sources.rs`, `config.rs` | which sources to register, and the config file |
-| `desktop.rs`, `remote.rs` | screens kept on, notifications held, Hyprland; the phone remote's life |
+| `desktop.rs`, `remote.rs` | screens kept on, notifications held, Hyprland; the phone remote's life, its address and its devices' file |
 
 - The **dashboard** (`ui/src/App.svelte`, `ui/src/dashboard/`) is the
   operator's view: Plan mode builds the plan, Show mode runs it.
@@ -658,15 +660,26 @@ which it carries out as if a key had been pressed.
 | Route | Does |
 |---|---|
 | `GET /` | the static phone page (`src/page/`, embedded), with `/page.css` and `/page.js`; open to anyone, but only a page |
+| `POST /pair` | a pairing code and a name as JSON, answered with the `Device` the phone now is: its id, name and token. A code used or replaced is a 403, a name another device has a 409 |
 | `GET /events?t=…` | the snapshot as server-sent events, again on every change |
 | `POST /do?t=…` | one `Command` as JSON (`next`, `go`, `search`...); anything else is a 400 |
 
 The commands are few: next, previous and go to a step, play or pause, black
 out, clear, back to the plan, search, and show, line up or add a result.
 
-Everything but the page needs the **token**, which the phone gets in the
-address it was given (a QR code in the dashboard's status menu). It is not a login:
-anyone with the address can drive the stage. Control stays with one operator.
+Everything but the page needs a **token**, and each phone has its own. The
+QR code in the dashboard's status menu is an address with a **pairing code**
+(`/?pair=…`). The page opened from it asks for the device's name, trades both
+for a token, and keeps it in the browser and in its own address. A code pairs
+one phone, and is replaced once it has, by **New code**, and each time Lantern
+starts. Replacing it unpairs nobody.
+
+`Devices` holds the paired devices and the code. The app keeps one for as long
+as it runs, so turning the remote off and on changes neither, and writes the
+devices to `remote-devices.json` in the data folder before a phone is told it
+is paired. `Server::remove` takes a device off: its token is refused from then
+on (a 403), and the stream it was being sent ends. A token is not a login:
+whoever has a phone's address, once paired, is that phone.
 
 ## Threading model
 
@@ -716,7 +729,7 @@ anyone with the address can drive the stage. Control stays with one operator.
   | `media::start` | as long as the app | takes the loopback server's connections, each answered on a thread of its own (`MOST_ANSWERING` at most), where thumbnails are made too |
   | `desktop::bus::start` (Linux) | from the first ask on | holds the screens and notifications over the session bus |
   | `desktop::run_hook` | one hook command | waits for it to end, to log a failure |
-  | `lantern-remote`'s `Server` | while the remote is on | one per address family taking connections, each answered on a thread of its own (`MAX_CONNECTIONS` at most); a phone's command runs there |
+  | `lantern-remote`'s `Server` | while the remote is on | one per address family taking connections, each answered on a thread of its own (`MAX_CONNECTIONS` at most); a phone's command runs there, and its pairing, which writes the devices' file |
 
 ## Workflows (`.github/workflows`)
 

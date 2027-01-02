@@ -296,6 +296,17 @@ pub fn save_config(state: State<'_, AppState>, config: ConfigDto) -> Reply {
     pushed(&state, state.save_config(config))
 }
 
+#[tauri::command]
+pub fn renew_remote_code(state: State<'_, AppState>) -> Reply {
+    state.devices.renew_code();
+    pushed(&state, Ok(()))
+}
+
+#[tauri::command]
+pub fn remove_remote_device(state: State<'_, AppState>, id: String) -> Reply {
+    pushed(&state, state.remove_remote_device(&id))
+}
+
 /// What [`pick_file`] lets the operator choose.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

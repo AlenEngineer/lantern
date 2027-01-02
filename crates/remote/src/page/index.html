@@ -14,6 +14,12 @@
   <span id="link" class="chip danger" role="status">Reconnecting…</span>
 </header>
 <p id="notice">Connecting…</p>
+<form id="pair" class="card" hidden>
+  <label for="name">Device name</label>
+  <input id="name" placeholder="Ana's phone" maxlength="40" required autocomplete="off" enterkeyhint="done">
+  <span id="refused" class="meta error" role="alert"></span>
+  <button class="pill next">Pair with Lantern</button>
+</form>
 
 <main hidden>
   <section id="stage" class="card">

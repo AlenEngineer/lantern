@@ -62,6 +62,20 @@
     await ipc.saveConfig({ ...cfg, remote: !cfg.remote });
   }
 
+  /** The phone whose Remove was pressed once, for 3 s. */
+  let removing = $state<string | null>(null);
+  let removingTimer: ReturnType<typeof setTimeout> | undefined;
+  function pressRemove(id: string) {
+    clearTimeout(removingTimer);
+    if (removing === id) {
+      removing = null;
+      call(ipc.removeRemoteDevice(id));
+      return;
+    }
+    removing = id;
+    removingTimer = setTimeout(() => (removing = null), 3000);
+  }
+
   function pressEnd() {
     if (armed === 'end') menuOpen = false;
     onEnd();
@@ -160,8 +174,24 @@
           {#if snapshot.remoteStatus.state === 'on' && snapshot.remoteStatus.url}
             <div class="qr">
               {#if snapshot.qrSvg}<div class="code">{@html snapshot.qrSvg}</div>{/if}
-              <b class="mono">{snapshot.remoteStatus.url}</b>
+              <div class="pair">
+                Scan to pair a phone. Each code pairs one.
+                <b class="mono">{snapshot.remoteStatus.url}</b>
+                <button class="act" onclick={() => call(ipc.renewRemoteCode())}>New code</button>
+              </div>
             </div>
+            {#if snapshot.remoteStatus.devices.length}
+              <div class="devices">
+                {#each snapshot.remoteStatus.devices as d (d.id)}
+                  <div class="mi static">
+                    <Icon name="phone" size={15} /><span class="dev" title={d.name}>{d.name}</span>
+                    <button class="act r" aria-label="Remove {d.name}" onclick={() => pressRemove(d.id)}>
+                      {removing === d.id ? 'Click again to remove' : 'Remove'}
+                    </button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
           {:else if snapshot.remoteStatus.error}
             <div class="mi static err"><Icon name="warn" size={13} />{snapshot.remoteStatus.error}</div>
           {/if}
@@ -486,8 +516,38 @@
     width: 100%;
     height: 100%;
   }
-  .qr b {
+  .pair {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
     font-size: 12px;
+    color: var(--on-surface-variant);
+  }
+  .pair b {
+    color: var(--on-surface);
     word-break: break-all;
+  }
+  .devices {
+    max-height: 152px;
+    overflow-y: auto;
+  }
+  .dev {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .act {
+    flex: none;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--on-surface);
+    box-shadow: inset 0 0 0 1px var(--outline);
+  }
+  .act:hover {
+    background: color-mix(in srgb, var(--on-surface) 10%, transparent);
   }
 </style>

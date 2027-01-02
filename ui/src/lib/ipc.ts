@@ -177,6 +177,10 @@ export const ipc = {
   setStageWindow: (open: boolean) => invoke<void>('set_stage_window', { open }),
   getConfig: () => invoke<ConfigDto>('get_config'),
   saveConfig: (config: ConfigDto) => invoke<void>('save_config', { config }),
+  /** Replaces the code that pairs a phone; those paired stay so. */
+  renewRemoteCode: () => invoke<void>('renew_remote_code'),
+  /** Lets a paired phone go, and refuses it from then on. */
+  removeRemoteDevice: (id: string) => invoke<void>('remove_remote_device', { id }),
   /** A folder from the desktop's picker, opened at `start`; null if cancelled. */
   pickFolder: (start?: string | null) =>
     invoke<string | null>('pick_folder', { start: start ?? null }),

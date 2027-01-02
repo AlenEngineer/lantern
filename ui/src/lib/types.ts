@@ -335,9 +335,17 @@ export interface ShowQuickSettings {
 
 export interface RemoteStatus {
   state: RemoteState;
-  /** The address a phone opens. */
+  /** The address that pairs one phone. */
   url: string | null;
   error: string | null;
+  /** The paired phones, the last paired last. */
+  devices: RemoteDevice[];
+}
+
+/** A paired phone. */
+export interface RemoteDevice {
+  id: string;
+  name: string;
 }
 
 export interface ConfigSummary {
@@ -393,7 +401,7 @@ export interface AppSnapshot {
   showQuickSettings: ShowQuickSettings;
   stageWindowOpen: boolean;
   remoteStatus: RemoteStatus;
-  /** The remote's address as an SVG QR code. */
+  /** `remoteStatus.url` as an SVG QR code. */
   qrSvg: string | null;
   /** What to fix before the show, such as a missing file. */
   preflightWarning: string | null;

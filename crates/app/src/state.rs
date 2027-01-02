@@ -26,11 +26,12 @@ use crate::desktop::{self, Desktop};
 use crate::ipc::{
     AppSnapshot, BannerOverlay, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch,
     LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem, Push,
-    QueueItem, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit, SearchResponse,
-    ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput, TextLayout, UpNext,
+    QueueItem, RemoteDevice, RemoteState, RemoteStatus, ResourceRef, SearchGroup, SearchHit,
+    SearchResponse, ShowQuickSettings, ShowState, StagePayload, StageSnapshot, StepSoundInput,
+    TextLayout, UpNext,
 };
 use crate::plans::PlanFile;
-use crate::remote::Remote;
+use crate::remote::{self, Remote};
 use crate::snapshot::{self, resource_ref};
 use crate::{Saving, log, media, sources};
 
@@ -850,6 +851,7 @@ struct Setup {
     /// What [`take_up`] couldn't take up or read as Lantern opened.
     recovery_notices: Vec<String>,
     remote: Option<Remote>,
+    /// Without the address and the devices, which are read as they are shown.
     remote_status: RemoteStatus,
     desktop: Desktop,
     watcher: Option<RecommendedWatcher>,
@@ -992,6 +994,8 @@ impl Rendering {
 /// Tauri's managed state. See the [module docs](self).
 pub struct AppState {
     pub engine: Engine,
+    /// The phones paired with the remote, whether or not it is on.
+    pub devices: Arc<lantern_remote::Devices>,
     app: AppHandle,
     dirs: Dirs,
     operator: Mutex<Operator>,
@@ -1033,7 +1037,9 @@ impl AppState {
         let source_problems = sources::register_fixed(&engine);
         let (operator, recovery) = take_up(&engine, &dirs.plans());
         let colors = read_colors(&loaded.config);
+        let devices = remote::kept_devices(&dirs.remote_devices());
         AppState {
+            devices: Arc::new(lantern_remote::Devices::new(devices)),
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
             engine,
             app,
@@ -1164,14 +1170,24 @@ impl AppState {
         // Copied, so that no lock is held while files are looked at below.
         let op = lock(&self.operator).clone();
         let (config, config_path, problems, colors, remote_status, qr_svg) = {
-            let setup = lock(&self.setup);
+            let mut setup = lock(&self.setup);
+            let mut status = setup.remote_status.clone();
+            let mut qr_svg = None;
+            if let Some(remote) = &mut setup.remote {
+                let (url, qr) = remote.address(&self.devices.code());
+                (status.url, qr_svg) = (Some(url), qr);
+            }
+            let devices = self.devices.list().into_iter();
+            status.devices = devices
+                .map(|lantern_remote::Device { id, name, .. }| RemoteDevice { id, name })
+                .collect();
             (
                 setup.loaded.config.clone(),
                 setup.loaded.path.display().to_string(),
                 setup.problems(),
                 setup.colors.clone(),
-                setup.remote_status.clone(),
-                setup.remote.as_ref().and_then(|r| r.qr_svg.clone()),
+                status,
+                qr_svg,
             )
         };
         let (config_error, recovery_notices) = problems;
@@ -2433,9 +2449,18 @@ impl AppState {
             }
             let mut started = Err(String::new());
             for _ in 0..10 {
-                let app = app.clone();
-                started = Remote::start(port, &state.dirs.data, move |command| {
-                    let state = app.state::<AppState>();
+                let (joined, pressed) = (app.clone(), app.clone());
+                let paired = move || {
+                    let state = joined.state::<AppState>();
+                    // It is paired all the same, until Lantern closes.
+                    if let Err(err) = state.keep_devices() {
+                        log(format!("remote: {err}"));
+                    }
+                    state.refresh();
+                };
+                let devices = Arc::clone(&state.devices);
+                started = Remote::start(port, devices, paired, move |command| {
+                    let state = pressed.state::<AppState>();
                     state.phone(command);
                     state.refresh();
                 });
@@ -2450,8 +2475,7 @@ impl AppState {
                     Ok(remote) => {
                         setup.remote_status = RemoteStatus {
                             state: RemoteState::On,
-                            url: Some(remote.url.clone()),
-                            error: None,
+                            ..RemoteStatus::default()
                         };
                         setup.remote = Some(remote);
                     }
@@ -2459,14 +2483,36 @@ impl AppState {
                         log(format!("remote: {error}"));
                         setup.remote_status = RemoteStatus {
                             state: RemoteState::Failed,
-                            url: None,
                             error: Some(error),
+                            ..RemoteStatus::default()
                         };
                     }
                 }
             }
             state.refresh();
         });
+    }
+
+    /// Writes the paired devices to their file, as they are by then.
+    fn keep_devices(&self) -> Reply {
+        let saving = lock(&self.saving);
+        remote::keep_devices(&saving, &self.dirs.remote_devices(), &self.devices.list())
+    }
+
+    /// Removes a paired phone: it is let go at once, and refused from then on.
+    pub fn remove_remote_device(&self, id: &str) -> Reply {
+        let removed = {
+            let setup = lock(&self.setup);
+            let remote = setup.remote.as_ref().ok_or("the phone remote is off")?;
+            remote.server.remove(id)
+        };
+        let Some(device) = removed else {
+            return Ok(());
+        };
+        self.keep_devices().map_err(|err| {
+            let name = device.name;
+            format!("{name} is removed only until Lantern closes: {err}")
+        })
     }
 
     /// What a phone asked for, as if pressed here.

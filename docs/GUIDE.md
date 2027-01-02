@@ -509,19 +509,27 @@ Turn it on with **Phone remote** in the status menu, which shows its address
 and a QR code. The phone needs no app, only a browser. It has no volume and
 no picture of the stage.
 
+**Pair each phone once.** Scan the QR code and give the phone a name. It is
+then listed under the code, and connects by itself from then on, also after
+Lantern restarts. Each code pairs one phone, and a new one takes its place;
+**New code** replaces one you don't want used. **Remove**, pressed twice,
+disconnects a phone at once, and it needs a new code to come back.
+
 - **Same network (LAN).** The server listens on every IPv4 address of the
   computer, on a fixed port so the address on a phone's home screen keeps
-  working. Scan the QR code, or type the address shown under it. The
+  working: save it there once the phone is paired. Scan the QR code, or type
+  the address shown beside it. The
   phone and the computer must be on the same Wi-Fi or wired network.
 - **Over Tailscale.** Install [Tailscale](https://tailscale.com/) on the
   computer and the phone, sign both into the same tailnet, and open the
   computer's Tailscale address (its `100.x.y.z` IPv4 or its IPv6 address)
-  with the same port and token. The server also listens on every IPv6
+  with the same port and `/?pair=` code. The server also listens on every IPv6
   address, so a phone given an IPv6 address by Tailscale connects too. No
   router setting or port forward is needed.
-- **The token.** The page itself is open to anyone who can reach the port,
-  but what it shows and what it can do need the token, which is part of the
-  address in the QR code. Share that address only with people you trust.
+- **Who gets in.** The page itself is open to anyone who can reach the port,
+  but what it shows and what it can do need a paired phone. Every paired phone
+  has the whole remote, so show the QR code only to people you trust. A paired
+  phone's own address lets in whoever has it: don't share that one.
 
 The phone does what a key does in Show. While the computer is in Plan, the
 phone only says that it is planning. The design is in the `lantern-remote`
