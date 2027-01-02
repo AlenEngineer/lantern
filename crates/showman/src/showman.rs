@@ -857,7 +857,8 @@ mod tests {
                 vec![true; 2],
             ),
             (LowerThird, 40, text(39), vec![true; 3]),
-            (LowerThird, 40, quote, vec![true, false]),
+            (LowerThird, 40, text(39) + "\nAmén.", vec![true; 3]),
+            (LowerThird, 40, quote, vec![true; 2]),
             (LowerThird, 60, heading, vec![true, false]),
         ] {
             let mut text = (*resource(Kind::Text, Location::Inline(body))).clone();

@@ -363,18 +363,22 @@ fit even at the smallest size is split into more slides, at its lines, then
 sentences, then words, about even in length; PgDn and the arrows step
 through them like verses. A short heading, or a short closing line such as
 "Amén.", stays with the text next to it, even where a paragraph has to be
-split to make room for it. In a text that starts with a long paragraph and
-ends with a short line, the short lines stay with what is above them, as a
-quote's source does. In the styles with a title, the slides after the first
-are set as the words under the title are; a paragraph or verse that is one
-line of its own looks the same on all its slides. The split is worked out
-before the text is drawn, so it can come a little early, more so in a font
-other than Inter. A slide of a long text is never cut. Where one still doesn't
-fit, it is set under the smallest size: on a projector narrower than 16:9, in
-a very wide font, or where it stays up while a step with another font comes
-on. A word too long for the slide even at the smallest size, such as a web
-address, is broken at the slide's edge. In Show, the dashboard's monitors are
-true miniatures of the stage.
+split to make room for it. A short heading further down moves to the next
+slide with its paragraph when the text ends with a long paragraph. When it
+ends with a short line, such as a quote's source or a closing line, the short
+lines further up aren't moved, since they may be sources too. A heading can
+then end a slide, and a source can start the one after its quote: leave a
+blank line between quotes to keep each with its own source. In the styles with
+a title, the slides that start in the text's first line are set as a title,
+and those that start on a later line as the words under one; so a long
+paragraph or verse that comes first looks the same on all its slides. The
+split is worked out before the text is drawn, so it can come a little early,
+more so in a font other than Inter. A slide of a long text is never cut. Where
+one still doesn't fit, it is set under the smallest size: on a projector
+narrower than 16:9, in a very wide font, or where it stays up while a step
+with another font comes on. A word too long for the slide even at the smallest
+size, such as a web address, is broken at the slide's edge. In Show, the
+dashboard's monitors are true miniatures of the stage.
 
 ```toml
 [stage]

@@ -148,10 +148,11 @@ Gone with the old app:
   as a web address, is broken at its edge instead of running off it.
 - A short heading above a long paragraph, or a short closing line below it, no
   longer gets a slide to itself. A short heading further down goes to the next
-  slide with its paragraph, except in a text that starts long and ends with a
-  short line, as quotes with their sources do. In the styles with a title, a
-  text of several lines has its title on its first slide only: the slides after
-  it are no longer set in bold as if they started with one.
+  slide with its paragraph when the text ends with a long paragraph. When it
+  ends with a short line, such as a quote's source, the short lines further up
+  aren't moved. In the styles with a title, only the slides that start in a
+  text's first line are set as a title: those that start further down are no
+  longer set in bold as if they started with one.
 - After a crash, Lantern no longer offers a show nothing was done in instead of
   the real one cut short before it: with no other to offer, it opens the plan
   that show was started with. A notice in the dashboard names the show files it
