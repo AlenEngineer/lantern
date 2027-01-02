@@ -409,11 +409,9 @@ fixed on their PR are collected, and fixed at the cause several of them share.
    ([What comes next](#what-comes-next)). In ship mode a pass that is due waits for the cooldown
    and needs no waiver (agent), unless a finding that is `sev:room` and `reach:normal` waits too
    (`gh issue list --label needs-5whys --label sev:room --label reach:normal`): then it can't
-   wait, and runs now. Set by the user on 2027-01-01: "yes", asked to confirm five whys as a gate
-   before a release or in a cooldown, not in the middle of a feature, with that exception. A PR
-   that fixes such a finding goes before the pass all the same. Set by the user on 2027-01-01:
-   "yes to both." ([#688](https://github.com/AlenEngineer/lantern/pull/688#issuecomment-8297658927)).
-   So does a PR for anything else in item 3 of the safety floor (agent).
+   wait. Set by the user on 2027-01-01: "yes", asked to confirm five whys as a gate before a
+   release or in a cooldown, not in the middle of a feature, with that exception. What goes before
+   a pass that can't wait is only for [What comes next](#what-comes-next) to say (agent).
 
    `scripts/five-whys-check.sh` says whether a pass is due. It reads the open `needs-5whys`
    issues, and any one of these is enough:

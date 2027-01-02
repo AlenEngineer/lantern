@@ -29,7 +29,7 @@ from a list without it):
   `gh issue list --label type:feature --state open -L 500 --json number,title,labels,comments`,
   each with its map, if it has one. The PRs of feature N's slices, to see whether it is started and
   which slice is next:
-  `gh pr list --state all --search '"#N" in:body' -L 100 --json number,title,state,body --jq '.[] | select(.state != "CLOSED" and (.body | test("(Part of|Closes) #N,\\s+slice"; "i"))) | "#\(.number) \(.state) \(.title)"'`.
+  `gh pr list --state all --search '"#N" in:body' -L 100 --json number,title,state,body --jq '.[] | select(.state != "CLOSED") | . as $pr | .body | capture("(Part of|Closes) #N,\\s+slice\\s+(?<slice>[0-9]+)"; "gi") | "slice \(.slice): #\($pr.number) \($pr.state) \($pr.title)"'`.
   If a root the map says blocks it has closed since, or the slice's code has changed, say that the
   map needs another look.
 - **Findings:** `scripts/five-whys-check.sh` (it only reads) prints `ok`, `due` or `overdue` with
