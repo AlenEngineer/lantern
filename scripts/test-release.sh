@@ -410,7 +410,7 @@ done <<'CASES'
 1 must-fix~a must-fix its own lens re-checked, and it still stands~finds(["R2-D1 | | | | yes"]) | say("R2-D at bbbbbbb: none\n\n- **R2-D1** | dealt with | x") | say("R2-D at bbbbbbb: 1 finding\n\n- **R2-D1** | x\n- **R2-D1** | dealt with | y")
 1 must-fix~a must-fix the check takes back, and its own lens hasn't re-checked~finds(["R2-D1 | | | | yes"]) | check("pass"; ["R2-D1 | | | | no"]) | say("R2-B at bbbbbbb: none\n\n- **R2-D1** | dealt with | x")
 0~one seen outside a review, which behaviour re-checked~say("R1-S at aaaaaaa: must-fix\n\n| R1-X1 | | | | yes | x |") | row("R1-X1 | x | fixed") | say("R2-B at bbbbbbb: none\n\n- **R1-X1** | dealt with | x")
-1 must-fix~one seen outside a review, which nobody re-checked~check("must-fix"; ["R2-X1 | | | | yes"]) | row("R2-X1 | x | fixed")
+1 must-fix~one seen outside a review, which nobody re-checked~check("must-fix"; ["R2-X1 | | | | yes"]) | row("R2-X1 | x | owner's call: https://x.y/z")
 1 ledger ledger ledger~a row in no end state~row("R1-D1 | x | open: fixed in aaaaaaa") | row("R1-D2 | x | filed") | row("R1-D3 | x | same as before")
 1 ledger ledger ledger~an owner's call or a decision with no link, or an empty one~row("R1-D1 | x | owner's call: asked") | row("R1-D2 | x | decided") | row("R1-D3 | x | decided: [ADR 12]()")
 1 ledger ledger~a row with two IDs, and one with a pipe too many~row("R1-D1/D2 | x | fixed") | row("R1-D3 | a | fixed | open")
