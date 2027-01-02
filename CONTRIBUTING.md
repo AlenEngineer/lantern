@@ -273,10 +273,10 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      A round starts once CI's Linux jobs and the `lantern-linux` build
      have passed on its commit. Round 1 reviews the whole PR. When a round has must-fixes, once
      all are dealt with, push any fixes and run all reviews again. One exception: when all of a
-     round's must-fixes were only in the PR's description, and nothing is pushed, each is
+     round's must-fixes were only in the PR's description or settled by the owner's answer
+     (agent), and nothing is pushed, each is
      re-checked only by the lens that raised it, on the same commit, not by a full round. Set by the user on 2026-12-30:
-     "let's get all of the above fixed" (#668, Decided). One that the owner's answer settles
-     with no commit is re-checked the same way (agent). From round 2 each review checks
+     "let's get all of the above fixed" (#668, Decided). From round 2 each review checks
      that findings from its own earlier rounds were dealt with (each lens
      re-checks its own), reviews the lines changed since the last non-voided round (or the
      whole PR when there is none), and raises anything in the PR it believes the must-fix rule
@@ -286,7 +286,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
    clone with a `merge=union` driver for `CHANGELOG.md` merges cleanly where GitHub still
    reports a conflict, so after another PR merges, check this one's mergeability on GitHub.
 7. **Merge** with a squash once CI is green, a round has no must-fix by its check, or had no
-   finding to check (one that needed no commit is re-checked, as Rounds says), and every
+   finding to check (a must-fix that its lens has re-checked on the same commit, where Rounds
+   allows that, no longer counts), and every
    finding of every round has ended in the PR's finding ledger, one comment with a row per
    finding (the `ship` skill has its form). It ends as `fixed` (a later round, or that re-check, checked
    it), `shown wrong`, `owner's call` (with a link to their answer), `filed #N`, `decided` (a

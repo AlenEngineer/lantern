@@ -152,9 +152,9 @@ under Blocks:
 
 The `sort-findings` skill says what goes in each cell.
 
-When only the description was wrong, or the owner's answer settled the finding with no commit, the
-lens that re-checks it posts a second report for the same round and commit, and its `dealt with`
-ends the must-fix.
+When `CONTRIBUTING.md`'s Rounds allows a re-check on the same commit, the lens that re-checks the
+finding posts a second report for the same round and commit, and its `dealt with` ends the
+must-fix.
 
 ### The ledger
 
