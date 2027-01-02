@@ -2,7 +2,7 @@
 // its events. Argument names are camelCase here; Tauri maps them to the
 // commands' snake_case parameters.
 
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, type InvokeArgs } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
   AppSnapshot,
@@ -35,11 +35,61 @@ export interface SectionExtras {
   plannedMs?: number | null;
 }
 
+/** What Plan does as it is left, while it is open. */
+interface Leaving {
+  /** Saves what is being typed. Each promise is done once its saves so far
+   * are answered, and is the same one until another save is sent. */
+  save: () => Promise<unknown>[];
+  /** Another plan has opened. */
+  opened?: () => void;
+}
+let leaving: Leaving | null = null;
+/** Done once the last `inOrder` command is sent. */
+let sent: Promise<unknown> = Promise.resolve();
+
+/**
+ * Has Plan's edits saved before a show starts or another plan opens, until the
+ * function returned is called: an edit that lands after that goes to the
+ * show's copy, or to the other plan.
+ */
+export function beforeLeavingPlan(plan: Leaving): () => void {
+  leaving = plan;
+  return () => (leaving = null);
+}
+
+/** Saves until nothing more was typed while the last save was answered. */
+async function saveTyped(): Promise<void> {
+  let answered: Promise<unknown>[] = [];
+  for (;;) {
+    const saves = leaving?.save() ?? [];
+    if (saves.every((save, i) => save === answered[i])) return;
+    await Promise.all(saves);
+    answered = saves;
+  }
+}
+
+/** `invoke`, for what changes the mode or opens another plan: in the order
+ * asked for and, with `save`, once what is typed is saved. */
+function inOrder<T>(cmd: string, args: InvokeArgs, save = true): Promise<T> {
+  const ready = save ? sent.then(saveTyped) : sent;
+  const answer = ready.then(() => invoke<T>(cmd, args));
+  sent = ready.catch(() => {});
+  return answer;
+}
+
+/** `inOrder`, for what opens another plan; one refused leaves Plan as it is. */
+async function leaveForPlan(cmd: string, args: InvokeArgs): Promise<string | null> {
+  const left = await inOrder<string | null>(cmd, args);
+  leaving?.opened?.();
+  return left;
+}
+
 export const ipc = {
   getSnapshot: () => invoke<Push<AppSnapshot>>('get_snapshot'),
   getStage: () => invoke<Push<StagePayload>>('get_stage'),
-  /** Plan ends a running show; like `endShow`, it says what isn't kept. */
-  setMode: (mode: Mode) => invoke<string | null>('set_mode', { mode }),
+  /** Plan ends a running show; like `endShow`, it says what isn't kept.
+   * Asked for in Plan it leaves nothing, so what is being typed keeps the focus. */
+  setMode: (mode: Mode) => inOrder<string | null>('set_mode', { mode }, mode !== 'plan'),
 
   /** The clicker's next: the cover off, the next slide, or what comes up. */
   next: () => invoke<void>('next'),
@@ -71,9 +121,9 @@ export const ipc = {
   listPlans: () => invoke<PlanListItem[]>('list_plans'),
   /** Refused while a show runs a plan. A show without one ends, and it says
    * what of it isn't kept, as `endShow` does. */
-  openPlan: (id: string) => invoke<string | null>('open_plan', { id }),
+  openPlan: (id: string) => leaveForPlan('open_plan', { id }),
   /** As `openPlan`. */
-  newPlan: (name: string) => invoke<string | null>('new_plan', { name }),
+  newPlan: (name: string) => leaveForPlan('new_plan', { name }),
   planAddStep: (resourceId: string, at: number) =>
     invoke<void>('plan_add_step', { resourceId, at }),
   planRemoveStep: (stepId: number) => invoke<void>('plan_remove_step', { stepId }),

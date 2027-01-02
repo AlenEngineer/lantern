@@ -13,9 +13,10 @@ function say(text: string, ms: number): void {
   toastTimer = setTimeout(() => (toast.text = null), ms);
 }
 
-/** Runs a backend call; a failure shows as a toast instead of vanishing. */
-export function call(p: Promise<unknown>): void {
-  p.catch((e) => say(String(e), 4000));
+/** Runs a backend call; a failure shows as a toast instead of vanishing.
+ * Done once it is answered, either way. */
+export function call(p: Promise<unknown>): Promise<void> {
+  return p.then(() => {}, (e) => say(String(e), 4000));
 }
 
 /** Ends the show, and says where its changes are when no plan has them. */

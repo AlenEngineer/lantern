@@ -1980,7 +1980,7 @@ impl AppState {
     /// Saves the plan as prepared to its file, or, where that changed
     /// outside Lantern, to a copy that is then the one open
     /// ([`PlanFile::save`]). A service's copy is its log's, never the
-    /// file's.
+    /// file's. The operator is told of a file that can't be written.
     fn save_plan(&self) {
         let saving = lock(&self.saving);
         // The file and its plan are taken together, so that a plan opened
@@ -2004,7 +2004,13 @@ impl AppState {
                 drop(op);
                 self.notify(notice.as_deref());
             }
-            Err(err) => log(format!("plan: {}: {err}", file.path().display())),
+            Err(err) => {
+                log(format!("plan: {}: {err}", file.path().display()));
+                let name = file.path().file_name().unwrap_or_default().display();
+                self.notify(Some(&format!(
+                    "Your plan couldn't be saved in {name}: {err}"
+                )));
+            }
         }
     }
 
