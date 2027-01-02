@@ -160,6 +160,7 @@ pub fn scene(
                     .map(|n| ipc::Frame {
                         label: n.to_string(),
                         text: None,
+                        titled: false,
                     })
                     .collect(),
             ),
@@ -349,9 +350,11 @@ fn text_frames(scene: &Scene) -> Vec<ipc::Frame> {
         .iter()
         .flatten()
         .zip(labels)
-        .map(|(text, label)| ipc::Frame {
+        .zip(scene.titled())
+        .map(|((text, label), titled)| ipc::Frame {
             label,
             text: Some(text.clone()),
+            titled,
         })
         .collect()
 }

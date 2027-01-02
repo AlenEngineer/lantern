@@ -343,6 +343,19 @@ impl Scene {
         Some(slide)
     }
 
+    /// For each of its [`slides`](Self::slides), whether a layout with a title
+    /// takes its first line for one: the first slide of each stanza. Not
+    /// where the stanza's first line is itself cut, or fills that slide:
+    /// then it is the text, and so are the slides after it.
+    pub fn titled(&self) -> impl Iterator<Item = bool> {
+        self.slides.iter().flat_map(|stanza| {
+            let titled = move |(n, slide): (usize, &String)| {
+                n == 0 && (stanza.len() == 1 || slide.contains('\n'))
+            };
+            stanza.iter().enumerate().map(titled)
+        })
+    }
+
     /// The timeline, for timed scenes.
     pub fn timed(&self) -> Option<&Timed> {
         match &self.media {
@@ -502,23 +515,29 @@ impl Timed {
 /// lines (stanzas, verses), then a stanza that doesn't fit at its lines,
 /// a line that doesn't at its sentences, and a sentence that doesn't at
 /// its words. Each slide takes as many pieces as fit, in order. A single
-/// word that doesn't fit goes on on the next slide.
+/// word that doesn't fit goes on on the next slide. Short lines beside a
+/// long one, such as a heading over a paragraph, share a slide with part of
+/// it.
 ///
 /// `fits` must say yes to every piece of something it says yes to.
 pub fn fit_frames(body: &str, fits: impl Fn(&str) -> bool) -> Vec<String> {
-    fit_stanzas(body, fits).into_iter().flatten().collect()
+    fit_stanzas(body, |slide, _| fits(slide))
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// [`fit_frames`], kept per stanza: each stanza's slides, so a slide can
-/// be named after the verse or stanza it came from.
-pub fn fit_stanzas(body: &str, fits: impl Fn(&str) -> bool) -> Vec<Vec<String>> {
+/// be named after the verse or stanza it came from. `fits` is also told
+/// whether the slide starts its stanza, and so may start with a title.
+pub fn fit_stanzas(body: &str, fits: impl Fn(&str, bool) -> bool) -> Vec<Vec<String>> {
     text_frames(body)
         .into_iter()
         .map(|stanza| {
-            if fits(&stanza) {
+            if fits(&stanza, true) {
                 vec![stanza]
             } else {
-                pack(&stanza, Cut::Lines, &fits)
+                pack(&stanza, &fits)
             }
         })
         .collect()
@@ -556,7 +575,7 @@ fn letter(part: usize) -> String {
 }
 
 /// How a text that doesn't fit is cut, coarsest first.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Cut {
     Lines,
     Sentences,
@@ -592,65 +611,157 @@ impl Cut {
     }
 }
 
-/// `text`, which doesn't fit, as slides that do, cutting at `cut` or
-/// finer. Measuring is the cost, so each slide's run of pieces is found
-/// by doubling it until it doesn't fit and then halving back: about
-/// 2·log(n) measures a slide rather than one a piece.
-fn pack(text: &str, cut: Cut, fits: &impl Fn(&str) -> bool) -> Vec<String> {
-    let (pieces, join) = cut.pieces(text);
-    if pieces.len() < 2 {
-        return match cut.finer() {
-            Some(finer) => pack(text, finer, fits),
-            None => vec![text.to_string()],
-        };
+/// A piece of a stanza that is kept whole on one slide.
+#[derive(Clone, Copy)]
+struct Piece<'a> {
+    text: &'a str,
+    cut: Cut,
+    /// What goes between it and the piece before it on a slide.
+    join: &'static str,
+}
+
+impl<'a> Piece<'a> {
+    fn all(text: &'a str, cut: Cut, before: &'static str) -> Vec<Piece<'a>> {
+        let (texts, between) = cut.pieces(text);
+        let joins = std::iter::once(before).chain(std::iter::repeat(between));
+        let piece = |(text, join)| Piece { text, cut, join };
+        texts.into_iter().zip(joins).map(piece).collect()
     }
-    let run = |from: usize, to: usize| pieces[from..to].join(join);
-    let mut slides = Vec::new();
-    let mut cut_finer = false;
-    let mut from = 0;
-    while from < pieces.len() {
-        if !fits(pieces[from]) {
-            cut_finer = true;
-            match cut.finer() {
-                Some(finer) => slides.extend(pack(pieces[from], finer, fits)),
-                None => slides.push(pieces[from].to_string()),
-            }
-            from += 1;
-            continue;
+
+    fn starts_line(&self) -> bool {
+        self.join == "\n"
+    }
+
+    fn length(&self) -> usize {
+        self.text.chars().count()
+    }
+}
+
+/// Cuts the piece at `at` in place, no finer than makes several of it.
+/// Whether it could be.
+fn cut_finer(pieces: &mut Vec<Piece<'_>>, at: usize) -> bool {
+    let Piece { text, cut, join } = pieces[at];
+    let finer = std::iter::successors(cut.finer(), |cut| cut.finer())
+        .map(|cut| Piece::all(text, cut, join))
+        .find(|finer| finer.len() > 1);
+    let Some(finer) = finer else { return false };
+    pieces.splice(at..=at, finer);
+    true
+}
+
+/// `pieces` as the words of one slide.
+fn run(pieces: &[Piece<'_>]) -> String {
+    let mut slide = String::new();
+    for (n, piece) in pieces.iter().enumerate() {
+        if n > 0 {
+            slide.push_str(piece.join);
         }
+        slide.push_str(piece.text);
+    }
+    slide
+}
+
+/// `stanza`, which doesn't fit, as slides that do. Where short lines are
+/// left a slide to themselves beside a long piece, that piece is cut finer
+/// and the stanza filled again, so they share its slide.
+fn pack(stanza: &str, fits: &impl Fn(&str, bool) -> bool) -> Vec<String> {
+    let mut pieces = Piece::all(stanza, Cut::Lines, "\n");
+    loop {
+        let filled = fill(&mut pieces, fits);
+        let cuts = even(&pieces, filled, fits);
+        let long = beside_short_lines(&pieces, &cuts);
+        if !long.is_some_and(|at| cut_finer(&mut pieces, at)) {
+            let slide = |cut: &[usize]| run(&pieces[cut[0]..cut[1]]);
+            return cuts.windows(2).map(slide).collect();
+        }
+    }
+}
+
+/// Fills each slide in turn, cutting a piece that doesn't fit finer: the
+/// slides' boundaries in `pieces`, from 0 to its end. Measuring is the cost,
+/// so each slide's run of pieces is found by doubling it until it doesn't
+/// fit and then halving back: about 2·log(n) measures a slide rather than
+/// one a piece.
+fn fill(pieces: &mut Vec<Piece<'_>>, fits: &impl Fn(&str, bool) -> bool) -> Vec<usize> {
+    let fit =
+        |pieces: &[Piece<'_>], from: usize, to: usize| fits(&run(&pieces[from..to]), from == 0);
+    let mut cuts = vec![0];
+    let mut from = 0;
+    while !fit(pieces, 0, 1) && cut_finer(pieces, 0) {}
+    while from < pieces.len() {
         // `good` pieces fit; `bad` don't, or run past the end.
         let (mut good, mut bad) = (1, 2);
-        while from + bad <= pieces.len() && fits(&run(from, from + bad)) {
+        while from + bad <= pieces.len() && fit(pieces, from, from + bad) {
             good = bad;
             bad *= 2;
         }
         bad = bad.min(pieces.len() - from + 1);
         while bad - good > 1 {
             let middle = (good + bad) / 2;
-            if fits(&run(from, from + middle)) {
+            if fit(pieces, from, from + middle) {
                 good = middle;
             } else {
                 bad = middle;
             }
         }
-        slides.push(run(from, from + good));
-        from += good;
+        let next = from + good;
+        let mut cut = false;
+        while next < pieces.len() && !fit(pieces, next, next + 1) && cut_finer(pieces, next) {
+            cut = true;
+        }
+        // The start of a line just cut may go on under the lines before it.
+        if cut && pieces[next].starts_line() {
+            continue;
+        }
+        cuts.push(next);
+        from = next;
     }
-    // Filling each slide in turn leaves the last one short, so its text
-    // would be set much larger. The same number of slides cut at even
-    // lengths reads evenly, when that shortens the longest slide and they
-    // all still fit.
-    if !cut_finer && slides.len() > 1 {
-        let even: Vec<String> = even_cuts(&pieces, slides.len())
-            .windows(2)
-            .map(|cut| run(cut[0], cut[1]))
-            .collect();
-        let longest = |slides: &[String]| slides.iter().map(|s| s.chars().count()).max();
-        if longest(&even) < longest(&slides) && even.iter().all(|slide| fits(slide)) {
-            return even;
+    cuts
+}
+
+/// `cuts` moved so the slides read evenly. Filling each slide in turn
+/// leaves the last one short, so its text would be set much larger. The same
+/// number of slides cut at even lengths is taken when that shortens the
+/// longest slide and they all still fit; else the last two are, by the same
+/// rule.
+fn even(pieces: &[Piece<'_>], cuts: Vec<usize>, fits: &impl Fn(&str, bool) -> bool) -> Vec<usize> {
+    let count = cuts.len() - 1;
+    let texts: Vec<&str> = pieces.iter().map(|piece| piece.text).collect();
+    let slides = |cuts: &[usize]| -> Vec<String> {
+        let slide = |cut: &[usize]| run(&pieces[cut[0]..cut[1]]);
+        cuts.windows(2).map(slide).collect()
+    };
+    let longest = |slides: &[String]| slides.iter().map(|s| s.chars().count()).max();
+    for kept in [0, count.saturating_sub(2)] {
+        let from = cuts[kept];
+        let evened = even_cuts(&texts[from..], count - kept);
+        let evened: Vec<usize> = evened.iter().map(|cut| from + cut).collect();
+        let new = slides(&evened);
+        if longest(&new) < longest(&slides(&cuts[kept..]))
+            && new
+                .iter()
+                .enumerate()
+                .all(|(n, slide)| fits(slide, kept + n == 0))
+        {
+            return [&cuts[..kept], &evened[..]].concat();
         }
     }
-    slides
+    cuts
+}
+
+/// The piece that leaves short lines beside it a slide to themselves: the
+/// one after them, as under a heading, or else the one before. Lines are
+/// short beside one over four times as long; those nearer in length are a
+/// list, whose lines stay whole.
+fn beside_short_lines(pieces: &[Piece<'_>], cuts: &[usize]) -> Option<usize> {
+    cuts.windows(2).find_map(|cut| {
+        let lines = &pieces[cut[0]..cut[1]];
+        let length: usize = lines.iter().map(Piece::length).sum();
+        let whole = lines.iter().all(|piece| piece.cut == Cut::Lines);
+        let long = |at: &usize| pieces.get(*at).is_some_and(|p| p.length() > 4 * length);
+        let beside = [Some(cut[1]), cut[0].checked_sub(1)];
+        beside.into_iter().flatten().find(long).filter(|_| whole)
+    })
 }
 
 /// Where to cut `pieces` into `count` runs of about the same length in
@@ -800,7 +911,7 @@ mod tests {
     #[test]
     fn fit_stanzas_keeps_each_stanzas_slides_together() {
         let fits = |piece: &str| piece.len() <= 12;
-        let stanzas = fit_stanzas("short\n\na rather long line here", fits);
+        let stanzas = fit_stanzas("short\n\na rather long line here", |piece, _| fits(piece));
         assert_eq!(stanzas.len(), 2);
         assert_eq!(stanzas[0], ["short"]);
         assert!(stanzas[1].len() > 1);
@@ -871,6 +982,30 @@ mod tests {
             ["sí", "largu", "ísima"],
             "a word longer than a slide goes on, none of it lost"
         );
+    }
+
+    #[test]
+    fn a_heading_or_closing_line_is_never_alone_beside_a_long_line() {
+        let short = |text: &str| text.chars().count() <= 100;
+        let cut = "Palabra viva. ".repeat(20);
+        // Fits a slide by itself, with no room for another line.
+        let full = "palabra ".repeat(12);
+        for body in [
+            format!("Romanos 8\n{cut}"),
+            format!("{cut}\nAmén."),
+            format!("Romanos 8\n{full}"),
+            format!("{full}\nAmén."),
+        ] {
+            let slides = fit_frames(&body, short);
+            let alone = |slide: &String| slide == "Romanos 8" || slide == "Amén.";
+            assert!(!slides.iter().any(alone), "{slides:?}");
+            let words = |text: &str| {
+                text.split_whitespace()
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(words(&slides.join(" ")), words(&body), "none lost");
+        }
     }
 
     #[test]

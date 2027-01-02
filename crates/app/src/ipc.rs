@@ -334,6 +334,9 @@ pub enum LayoutDto {
 pub struct Frame {
     pub label: String,
     pub text: Option<String>,
+    /// Its first line is its title, in a layout that has one: not where the
+    /// text goes on from the slide before.
+    pub titled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

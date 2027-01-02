@@ -712,6 +712,7 @@ mod tests {
     use lantern_resource::{Kind, Location, ResourceId, SourceId};
 
     use super::*;
+    use crate::layout::TextLayout;
     use crate::scene::Frames;
 
     fn resource(kind: Kind, location: Location) -> Arc<Resource> {
@@ -825,6 +826,27 @@ mod tests {
         stage.set_look(look(60, None));
         stage.take();
         assert_eq!(stage.program().unwrap().timed_frames(), larger);
+    }
+
+    #[test]
+    fn only_a_slide_that_starts_with_a_title_is_titled() {
+        let long = "Tu palabra es lámpara. ".repeat(200);
+        // Two slides only if the second is measured in the face it is set in.
+        let list = "\nUna línea".repeat(60);
+        for (body, titled) in [
+            (format!("Salmo 119\n{long}"), [true, false]),
+            (format!("Salmo 119{list}"), [true, false]),
+            (long, [false, false]),
+            ("Salmo 119\n\nSalmo 120".into(), [true, true]),
+        ] {
+            let mut text = (*resource(Kind::Text, Location::Inline(body))).clone();
+            let layout = TextLayout::TitleSubtitle.name();
+            text.meta.insert(TextLayout::META.into(), layout.into());
+            let mut stage = Showman::new();
+            stage.show(Arc::new(text));
+            let on = stage.program().unwrap();
+            assert!(on.titled().eq(titled), "{:?}", on.slides);
+        }
     }
 
     #[test]

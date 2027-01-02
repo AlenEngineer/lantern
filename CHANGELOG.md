@@ -146,6 +146,9 @@ Gone with the old app:
   the first and last lines off hymns and lists. A long "Lower third" text is set
   smaller instead of losing its first lines. A word too long for the slide, such
   as a web address, is broken at its edge instead of running off it.
+- A heading above a long paragraph, or a closing line below it, no longer gets a
+  slide to itself. In the styles with a title, a slide that goes on from the one
+  before is no longer set in bold as if it were a title.
 - After a crash, Lantern no longer offers a show nothing was done in instead of
   the real one cut short before it: with no other to offer, it opens the plan
   that show was started with. A notice in the dashboard names the show files it
