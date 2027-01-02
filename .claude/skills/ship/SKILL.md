@@ -120,7 +120,7 @@ the model your own instructions name for reviews. Its brief: the PR number, the 
 commit, the round's reports as files, and the open roots. Post its report as the round's
 `R<n>-S`, open the round's rows in [the ledger](#the-ledger) from it, and use its labels and what
 it says blocks as they are. `CONTRIBUTING.md`'s Rounds has the rest: when a round needs no check,
-and which round a finding seen outside a review belongs to.
+when a finding seen outside a review needs none, and which round such a finding belongs to.
 A finding that comes after its round's check, such as that one (`R<n>-X1`), gets another
 `R<n>-S` from a new agent, with a row for it alone.
 

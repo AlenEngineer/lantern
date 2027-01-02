@@ -158,7 +158,7 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      can't make today (agent), and is one of these:
      - **The claim.** In ordinary use of what the PR changes (`reach:normal`), or in the fault
        its claim is about, the PR doesn't do what its title or description says; or, at any
-       reach (agent, coordinator), one of them says something untrue. At any severity.
+       reach, one of them says something untrue. At any severity.
      - **Data.** It can lose or miswrite a user's data or work, at any reach but `contrived`.
      - **A decision.** It goes against a recorded decision (AGENTS.md, "Where to look")
        without saying so.
@@ -176,7 +176,9 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      the claim) is filed, as every other finding is. Set by the user on 2026-12-31: "all four,
      draft the wording." / "yes to one decider, go ahead and make the edits"; that a failed
      claim about a fault blocks, on 2027-01-01: "yes to both"
-     ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8294324374)).
+     ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8294324374)); that an
+     untrue sentence blocks at any reach, on 2027-01-01: "both sentences are mine"
+     ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8296619976)).
 
      One exception: a `reach:unusual` regression first found after round 3 that can't lose or
      miswrite data may be filed, as every other finding is, instead of blocking the merge (set
@@ -244,22 +246,28 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      why there are none. A finding that can lose or miswrite data it never lowers: it writes
      its doubt, and the finding still blocks, unless it needs something on the list of what the
      app can't make today (agent). "Never lowers" means that, in doubt between two reaches, it
-     takes the one that blocks (agent, coordinator). A data-loss finding nobody can write steps
-     for is `contrived`, with the reason written in its row. It adds no finding of its own. Its
-     report is posted as the round's `R<n>-S` and opens the round's rows in the finding ledger.
-     Its labels are the ones the fix, the filing and a root's checklist use. A round with no
-     finding to check, an `X` one (below) included (agent, coordinator), needs no check.
-     Something seen outside a review, by whoever runs the flow or by the author, gets the same
-     check before it goes into a fix. Set by the user on 2026-12-31: "yes, update the draft with
-     the wider version." / "yes to one decider, go ahead and make the edits"; that a data-loss
-     finding without steps is `contrived`, on 2027-01-01: "yes to both"
-     ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8294324374)).
+     takes the one that blocks. A data-loss finding nobody can write steps for is `contrived`,
+     with the reason written in its row. It adds no finding of its own. Its report is posted as
+     the round's `R<n>-S` and opens the round's rows in the finding ledger. Its labels are the
+     ones the fix, the filing and a root's checklist use. A round with no finding to check, an
+     `X` one (below) included (agent, coordinator), needs no check. Something seen outside a
+     review, by whoever runs the flow or by the author, gets the same check before it goes into a
+     fix when it is in lines a round has read. In lines no round has read yet, before round 1 or
+     pushed after the last round, it is fixed without a separate check, since the next round
+     reads them. Set by the user on 2026-12-31: "yes, update the draft with the wider version." /
+     "yes to one decider, go ahead and make the edits"; that a data-loss finding without steps is
+     `contrived`, on 2027-01-01: "yes to both"
+     ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8294324374)); which
+     reach it takes in doubt, on 2027-01-01: "both sentences are mine", and lines no round has
+     read: "yes, fix it without a separate check"
+     ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8296619976)).
 
      From agents (#686): a void round needs no check, since its rerun covers its findings. A
-     finding seen outside a review gets the letter `X` in its ID and no report of its own. It
-     belongs to the last round whose reports are in: its check is one more `R<n>-S` of that
-     round, on that round's commit. One seen while a round runs waits for that round's check.
-     One seen before round 1 needs none, since round 1 reviews the whole PR. The behaviour
+     finding seen outside a review that needs the check gets the letter `X` in its ID and no
+     report of its own. It belongs to the last round that isn't void: its check is one more
+     `R<n>-S` of that round, on that round's commit, which holds every line a round has read and
+     nobody has changed since. A void round hasn't read its lines. While a round runs, the lines
+     of its commit count as read, and the finding waits for that round's check. The behaviour
      review re-checks it, as if it were its own.
 
      A round starts once CI's Linux jobs and the `lantern-linux` build

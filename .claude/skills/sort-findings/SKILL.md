@@ -1,6 +1,6 @@
 ---
 name: sort-findings
-description: Label a batch of findings you did not find - merge duplicates, set each one's severity and reach, write the steps that reach it, and say which block a merge. Run by a new agent after a review round's reports are in, after an audit's, at a five-whys pass's triage, and for anything seen outside a review before it goes into a fix. Lantern's copy; it holds where the global skill of this name differs.
+description: Label a batch of findings you did not find - merge duplicates, set each one's severity and reach, write the steps that reach it, and say which block a merge. Run by a new agent after a review round's reports are in, after an audit's, at a five-whys pass's triage, and for anything seen outside a review, in lines a round has read, before it goes into a fix. Lantern's copy; it holds where the global skill of this name differs.
 ---
 
 # Sort findings
