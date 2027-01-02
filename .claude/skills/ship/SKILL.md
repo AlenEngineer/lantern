@@ -136,9 +136,11 @@ lens's letter (below), and the count is of the findings that stand, an earlier r
 A finding's own line starts `- **R2-B1** |`, and an earlier one that no longer stands
 ``- **R1-B1** | `dealt with` |``. An earlier finding stands when its failure still shows, or
 the showing that it was wrong doesn't hold, unless the last check to read it said that it doesn't
-block. One that no check has read, such as a void round's, stands while its failure shows. One
-that was filed, or settled by the owner's answer, is `dealt with`. Each one that blocked gets its
-line: `scripts/merge-gate.sh` waits for it.
+block. Its failure also still shows when a path that reaches the rule of its `Fix for` isn't on
+that list, or a listed path has no test. It then keeps its ID, and no new finding is raised for
+it. One that no check has read, such as a void round's, stands while its failure shows. One that
+was filed, or settled by the owner's answer, is `dealt with`. Each one that blocked gets its line:
+`scripts/merge-gate.sh` waits for it.
 
 The check's verdict is the worst in it: `must-fix` when a finding blocks, `file` when one is only
 to file, `pass` for neither. Its rows are a table, one per finding that stands, with `yes` or `no`
@@ -150,8 +152,9 @@ under Blocks:
 
 The `sort-findings` skill says what goes in each cell.
 
-When only the description was wrong, the lens that raised it posts a second report for the same
-round and commit, and its `dealt with` ends the must-fix.
+When only the description was wrong, or the owner's answer settled the finding with no commit, the
+lens that re-checks it posts a second report for the same round and commit, and its `dealt with`
+ends the must-fix.
 
 ### The ledger
 
@@ -185,8 +188,7 @@ rounds:
   **Scope:** regressions your fix introduces are in scope. The fixer's brief is that comment.
 - **The next round checks the list.** Each lens re-checks its own earlier findings, and
   behaviour the `X` ones too (`CONTRIBUTING.md`, Rounds): its brief lists their IDs and quotes
-  the `Fix for` comment of each. A path that reaches the rule and isn't on the list, or a listed
-  path with no test, means the finding still stands.
+  the `Fix for` comment of each. "The report heading" says when such a finding still stands.
 - **A second must-fix on the same operation** is not patched: it gets the premise check and the
   reshape of `CONTRIBUTING.md`'s must-fix rule, which also says when a further one goes to the
   owner and when to keep moving. Before posting a `Fix for`, list the PR's earlier ones
@@ -197,8 +199,8 @@ rounds:
   ("Findings and root causes", step 1) says, with `gh issue edit R --body-file <file>`.
 - **Re-running reviews.** When a round has a must-fix, once all are dealt with, follow
   `CONTRIBUTING.md`'s Rounds rule: push, wait for the CI jobs it names, and run all reviews
-  again on the current head, each as a new agent; or, when only the description was wrong, only
-  the lens that raised it, as Rounds says.
+  again on the current head, each as a new agent; or only the lens that raised it, when Rounds
+  says so.
 - **Multi-lane / cross-file seam check:** when two or more parallel lanes merge into one branch
   or stack, run one boundary-free seam audit (a new agent) over the combined `base..HEAD` diff
   before landing, checking each new rule against files outside the lane that wrote it

@@ -30,13 +30,19 @@ developer's own app folders.
 
 ## Filling in the report
 
-From agents (#686), after a trial of this skill:
+From agents (#686), after two trials of this skill:
 
 - Read the `ship` skill's "The report heading" first too: it holds the form.
-- **A duplicate** says `no` under Blocks. Keep the ID with the sharpest proof: its row carries
-  the answer, and only its lens is asked to re-check.
+- **A duplicate** says `no` under Blocks and repeats the kept finding's labels. Keep an earlier
+  round's ID when there is one, so that a second must-fix on its operation shows in the ledger,
+  and otherwise the ID with the sharpest proof. The kept row carries the answer, and only its
+  lens is asked to re-check.
 - **Two causes in one finding** stay one row. It blocks if either does, and the last cell names
-  both.
+  both. With two reaches, it takes the one of the path that does the harm, and the last cell
+  says so.
+- **One that needs the owner's answer** (`CONTRIBUTING.md`, step 6, "The owner's call") says
+  `yes` until the answer is posted, must-fix or not, with "owner" as the reason in the last cell.
+  The `ship` skill's "The report heading" says how the answer ends it.
 - **The last cell** holds the steps when the finding blocks, and otherwise the reason it doesn't,
   after any steps asked for above. The must-fix clause that blocks, and any doubt, go there too.
   Write a `|` inside a cell as `\|`.

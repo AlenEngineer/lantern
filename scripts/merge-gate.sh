@@ -22,7 +22,7 @@
 #               in a later report that it is `dealt with`, or a later round's check says that it
 #               doesn't block. That reviewer is the lens its ID names, or behaviour for one seen
 #               outside a review (`X`), and the report is of a later round, or of the same one when
-#               only the description was wrong
+#               the finding needed no commit (CONTRIBUTING's Rounds)
 #   - ledger:   a finding of any report with no row; a row not in the `ship` skill's form, or whose
 #               state isn't an end the merge step names, with a link for `owner's call` and
 #               `decided`; more than one `Finding ledger` comment, or none when a report found
@@ -46,7 +46,7 @@
 #   - a finding not in the `ship` skill's form (with no ID, say), under `none` or beside one that is
 #   - whether the check's labels, and what it says blocks, are right
 #   - who wrote a report: any comment by someone with write access counts
-#   - whether a must-fix re-checked on the same commit was only in the description
+#   - whether a must-fix re-checked on the same commit is one that needed no commit
 #   - whether a row, a link, an estimate, an ending or a commit's reason is true
 #   - a deleted test of another kind: a case in `scripts/test-release.sh`, a script in `scripts/e2e/`,
 #     a doc example, a test a macro writes, or a row of a table one test goes through
