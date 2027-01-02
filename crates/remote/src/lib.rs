@@ -507,7 +507,7 @@ mod tests {
         let (_, json) = answer.split_once("\r\n\r\n").unwrap();
         let luis: Device = serde_json::from_str(json).unwrap();
         assert_eq!(luis.name, "Luis's phone");
-        assert_eq!(devices.list()[1..], [luis.clone()]);
+        assert_eq!(&devices.list()[1..], std::slice::from_ref(&luis));
         assert_eq!(status(pair(&code, "Eva")), "403", "a code pairs one phone");
         assert_eq!(go_next(&luis.token), "204");
 
