@@ -314,8 +314,9 @@ agreement with YouTube.
 Every edit is saved as you make it, to
 `~/.local/share/lantern/plans/<name>.json` (or under `$XDG_DATA_HOME`);
 there is no Save to press. If the file can't be written (a full disk, a
-folder you can't write to), Lantern says so only in its log, on standard
-error: start it from a terminal to read it.
+folder you can't write to), a notice in the dashboard says so and why. The
+edit is then only in the plan as it is open: opening another plan loses it. The
+next edit tries the file again, with all of them.
 
 **New plan** asks for a name, and never replaces another plan of the same
 name (`sunday-service-2.json`). Given the name of a template an older Lantern

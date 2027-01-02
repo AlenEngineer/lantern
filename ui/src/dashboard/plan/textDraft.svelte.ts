@@ -17,7 +17,7 @@ export class TextDraft {
   #dirty = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** Done once every save sent so far is answered. */
-  #settled: Promise<unknown> = Promise.resolve();
+  #settled: Promise<void> = Promise.resolve();
   #onsaved: (stepId: number) => void;
 
   /** `onsaved` hears of each save that the backend took. */
@@ -56,13 +56,13 @@ export class TextDraft {
 
   /** Saves what waits, and is done once that save and those before it are
    * answered; text with no words stays unsaved (the backend refuses it). */
-  flush(): Promise<unknown> {
+  flush(): Promise<void> {
     clearTimeout(this.#timer);
     if (!this.#dirty || this.stepId == null || !slidesOf(this.text).length) return this.#settled;
     this.#dirty = false;
     const id = this.stepId;
     const save = ipc.planEditText(id, this.text, this.layout).then(() => this.#onsaved(id));
-    this.#settled = Promise.all([this.#settled, call(save)]);
+    this.#settled = Promise.all([this.#settled, call(save)]).then(() => {});
     return this.#settled;
   }
 

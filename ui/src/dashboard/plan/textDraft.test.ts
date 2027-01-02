@@ -6,20 +6,27 @@ import { beforeLeavingPlan, ipc } from '../../lib/ipc';
 Object.assign(globalThis, { $state: (v: unknown) => v, window: { crypto } });
 const { TextDraft } = await import('./textDraft.svelte');
 
-const leaving = { set_mode: () => ipc.setMode('show'), open_plan: () => ipc.openPlan('b'), new_plan: () => ipc.newPlan('B') };
-test.each(Object.entries(leaving))('%s waits for the words on their way and those just typed', async (command, leave) => {
+const leaving: [string, () => Promise<unknown>][] = [
+  ['show,plan', () => Promise.all([ipc.setMode('show'), ipc.setMode('plan')])],
+  ['open_plan', () => ipc.openPlan('b')],
+  ['new_plan', () => ipc.newPlan('B')],
+];
+test.each(leaving)('%s waits for the words on their way, those just typed and those typed meanwhile', async (sent, leave) => {
   const log: string[] = [];
-  mockIPC(async (cmd, { text }: any) => {
-    log.push(text ?? cmd);
+  mockIPC(async (cmd, { text, mode }: any) => {
+    log.push(text ?? mode ?? cmd);
     await Bun.sleep(20 / log.length); // the first save is answered last
     if (text) log.push(`${text} saved`);
   });
   const draft = new TextDraft();
-  beforeLeavingPlan(() => draft.flush());
+  beforeLeavingPlan({ save: () => [draft.flush()] });
   draft.follow({ id: 1, textBody: '' } as any);
   draft.edit('one');
   draft.flush();
   draft.edit('two');
-  await leave();
-  expect(log).toEqual(['one', 'two', 'two saved', 'one saved', command]);
+  const left = leave();
+  await Bun.sleep(0);
+  draft.edit('three');
+  await left;
+  expect(log.join()).toBe(`one,two,two saved,one saved,three,three saved,${sent}`);
 });

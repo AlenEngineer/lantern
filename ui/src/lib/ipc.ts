@@ -35,31 +35,60 @@ export interface SectionExtras {
   plannedMs?: number | null;
 }
 
-/** Saves what is being typed in Plan, while Plan is open. */
-let saveTyped: (() => Promise<unknown>) | null = null;
+/** What Plan does as it is left, while it is open. */
+interface Leaving {
+  /** Saves what is being typed. Each promise is done once its saves so far
+   * are answered, and is the same one until another save is sent. */
+  save: () => Promise<unknown>[];
+  /** Another plan has opened. */
+  opened?: () => void;
+}
+let leaving: Leaving | null = null;
+/** Done once the last command that leaves Plan is sent. */
+let sent: Promise<unknown> = Promise.resolve();
 
 /**
- * Has `save` done before a show starts or another plan opens, until the
+ * Has Plan's edits saved before a show starts or another plan opens, until the
  * function returned is called: an edit that lands after that goes to the
  * show's copy, or to the other plan.
  */
-export function beforeLeavingPlan(save: () => Promise<unknown>): () => void {
-  saveTyped = save;
-  return () => (saveTyped = null);
+export function beforeLeavingPlan(plan: Leaving): () => void {
+  leaving = plan;
+  return () => (leaving = null);
 }
 
-/** `invoke`, for what starts a show or opens another plan. */
-async function leavePlan<T>(cmd: string, args: InvokeArgs): Promise<T> {
-  await saveTyped?.();
-  return invoke<T>(cmd, args);
+/** Saves until nothing more was typed while the last save was answered. */
+async function saveTyped(): Promise<void> {
+  let answered: Promise<unknown>[] = [];
+  for (;;) {
+    const saves = leaving?.save() ?? [];
+    if (saves.every((save, i) => save === answered[i])) return;
+    await Promise.all(saves);
+    answered = saves;
+  }
+}
+
+/** `invoke`, for what changes the mode or opens another plan: once what is
+ * typed is saved, and in the order asked for. */
+function leavePlan<T>(cmd: string, args: InvokeArgs): Promise<T> {
+  const saved = sent.then(saveTyped);
+  const answer = saved.then(() => invoke<T>(cmd, args));
+  sent = saved.catch(() => {});
+  return answer;
+}
+
+/** `leavePlan`, for what opens another plan; one refused leaves Plan as it is. */
+async function leaveForPlan(cmd: string, args: InvokeArgs): Promise<string | null> {
+  const left = await leavePlan<string | null>(cmd, args);
+  leaving?.opened?.();
+  return left;
 }
 
 export const ipc = {
   getSnapshot: () => invoke<Push<AppSnapshot>>('get_snapshot'),
   getStage: () => invoke<Push<StagePayload>>('get_stage'),
   /** Plan ends a running show; like `endShow`, it says what isn't kept. */
-  setMode: (mode: Mode) =>
-    mode === 'show' ? leavePlan<string | null>('set_mode', { mode }) : invoke<string | null>('set_mode', { mode }),
+  setMode: (mode: Mode) => leavePlan<string | null>('set_mode', { mode }),
 
   /** The clicker's next: the cover off, the next slide, or what comes up. */
   next: () => invoke<void>('next'),
@@ -91,9 +120,9 @@ export const ipc = {
   listPlans: () => invoke<PlanListItem[]>('list_plans'),
   /** Refused while a show runs a plan. A show without one ends, and it says
    * what of it isn't kept, as `endShow` does. */
-  openPlan: (id: string) => leavePlan<string | null>('open_plan', { id }),
+  openPlan: (id: string) => leaveForPlan('open_plan', { id }),
   /** As `openPlan`. */
-  newPlan: (name: string) => leavePlan<string | null>('new_plan', { name }),
+  newPlan: (name: string) => leaveForPlan('new_plan', { name }),
   planAddStep: (resourceId: string, at: number) =>
     invoke<void>('plan_add_step', { resourceId, at }),
   planRemoveStep: (stepId: number) => invoke<void>('plan_remove_step', { stepId }),

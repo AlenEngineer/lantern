@@ -42,18 +42,24 @@
     fx.saved('slide', id);
   });
   $effect(() => draft.follow(selStep));
-  // Plan closes once a show runs: what it sent now would be the show's.
-  onDestroy(() => draft.drop());
+  // Plan closes once a show runs. Words typed since it was asked for go to the
+  // show, which says at its end that the plan doesn't have them.
+  onDestroy(() => draft.flush());
 
   // A field here saves as it is left, so leaving Plan leaves it first. An emptied text box
-  // isn't saved, and is let go: a step of the next plan can have the same id.
+  // isn't saved, and is let go once another plan opens: a step there can have the same id.
   let root = $state<HTMLElement>();
   $effect(() =>
-    beforeLeavingPlan(async () => {
-      const field = document.activeElement;
-      if (field instanceof HTMLElement && root?.contains(field)) field.blur();
-      await Promise.all([draft.flush(), fx.settled]);
-      draft.drop();
+    beforeLeavingPlan({
+      save() {
+        const field = document.activeElement;
+        if (field instanceof HTMLElement && root?.contains(field)) field.blur();
+        return [draft.flush(), fx.settled];
+      },
+      opened() {
+        draft.drop();
+        draft.follow(selStep);
+      },
     }),
   );
 
