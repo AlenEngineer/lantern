@@ -18,10 +18,11 @@
 #               Rounds the Rounds line calls void ("3 (R2 void)") are left out
 #   - commit:   reports of one round on different commits, or on one that isn't the PR's; or a
 #               commit after the last round that the Not reviewed line doesn't list with its reason
-#   - must-fix: a finding that a row of the check says blocks, in the last round whose check has a
-#               row for it, until a later report of the reviewer who re-checks it says it is `dealt
-#               with`: the lens its ID names, or behaviour for one seen outside a review (`X`). That
-#               report is of a later round, or of the same one when only the description was wrong
+#   - must-fix: a finding that a round's check says blocks, until the reviewer who re-checks it says
+#               in a later report that it is `dealt with`, or a later round's check says that it
+#               doesn't block. That reviewer is the lens its ID names, or behaviour for one seen
+#               outside a review (`X`), and the report is of a later round, or of the same one when
+#               only the description was wrong
 #   - ledger:   a finding of any report with no row; a row not in the `ship` skill's form, or whose
 #               state isn't an end the merge step names, with a link for `owner's call` and
 #               `decided`; more than one `Finding ledger` comment, or none when a report found
