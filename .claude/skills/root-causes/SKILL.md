@@ -110,3 +110,5 @@ say so.
   CONTRIBUTING.md, "Findings and root causes", step 3 says, in a docs PR, and are labelled
   `scheduled` once it merges. `scripts/five-whys-check.sh --rank` prints the list; its header
   says what it can't rank.
+- **In a cooldown:** a comment on the open `Cooldown` issue that the pass is done (CONTRIBUTING.md,
+  "What comes next").

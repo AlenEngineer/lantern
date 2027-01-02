@@ -6,12 +6,12 @@ description: Map what it takes to ship one planned Lantern feature - what was al
 # Map a feature, for Lantern
 
 One feature in, one ordered list of slices out. `CONTRIBUTING.md` ("What comes next") says when
-a feature needs a map and what a root cause has to do to go ahead of it. Read that section,
-step 1 of "How a change gets merged", and `AGENTS.md` ("Where to look") first.
+a feature needs a map, which root causes block it, and how its slices' PRs name it. Read that
+section, step 1 of "How a change gets merged", and `AGENTS.md` ("Where to look") first.
 
 This skill only reads. It changes nothing on GitHub or in the repo.
 
-**In:** a `type:feature` issue, or an item in one of `docs/ROADMAP.md`'s feature sections. With
+**In:** a planned feature, as that section says: a `type:feature` issue or a roadmap item. With
 neither, the idea isn't planned yet: use the `propose-idea` skill.
 
 ## 1. Say what ships
@@ -34,8 +34,8 @@ and in the show's log, and list each file it must change. Then name the areas:
 
     printf '%s\n' <each file> | scripts/areas.sh
 
-A file that doesn't exist yet is in no area, so take its area from what `scripts/labels.sh`
-says each one covers.
+It matches the paths as text, so a new file counts too. For a path it prints nothing for, take
+the area from what `scripts/labels.sh` says each one covers.
 
 ## 4. Sort the open root causes
 
@@ -45,14 +45,12 @@ List the open roots in those areas, with their bodies:
         --jq '.[] | select(any(.labels[].name; IN("area:<one>", "area:<two>")))'
 
 Put each in one of three groups, by reading its chain and the code it names, never by its title
-or its place in the roadmap:
+or its place in the roadmap. "What comes next" says what blocks and what is friction:
 
-- **Blocks.** The feature can't be built cleanly until this is fixed. Name the function, type or
-  contract field the feature has to go through (`file:line`), and what goes wrong if it is
-  built on that as it is. If you can't name one, the root doesn't block.
-- **Friction.** The feature can be built without it, at a cost. Say the cost in one line, for
-  both ways: building now (a case left wrong, code written twice) and fixing it first (its
-  size). The owner chooses. Until they do, it isn't in the slices.
+- **Blocks.** Name the function, type or contract field, and what goes wrong. If you can't name
+  one, the root doesn't block.
+- **Friction.** Say the cost in one line, for both ways: building now (a case left wrong, code
+  written twice) and fixing it first (its size). Until the owner chooses, it isn't in the slices.
 - **Unrelated.** Everything else, however high it ranks. Sharing an area or a file isn't enough.
 
 If step 3 led to code that a root in another area explains, sort that root too. If an open PR
@@ -91,7 +89,7 @@ Under 400 words, in this shape:
 
     **Not checked:** <what the map rests on that wasn't read or run>
 
-Then stop: the owner agrees to the first slice's size before anyone starts it. Offer to keep the
-map as a comment on the feature's issue, its heading unchanged, since `whats-next` finds it by
-that heading. A roadmap item with no issue needs one first (the `propose-idea` skill). Post only
-when the owner says so.
+Then stop: the owner agrees to the first slice's size before anyone starts it. Offer to post the
+map on the feature's issue, which is what makes the feature mapped, its heading unchanged. A
+roadmap item with no issue needs one first (the `propose-idea` skill). Post only when the owner
+says so.

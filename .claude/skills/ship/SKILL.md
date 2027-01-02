@@ -19,8 +19,9 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   `due` or `overdue` with the signals that say so (2 means it couldn't tell: fix that first).
   `CONTRIBUTING.md` ("Findings and root causes", step 2) says whether a pass that is due can
   wait. If it can, say in one line that it is due, and go on. If it can't, stop and tell the
-  operator so `/root-causes` runs first. Go on only when this PR is that pass's own roadmap PR,
-  or the owner has waived the pass for it, quoted in Decided as that step says.
+  operator so `/root-causes` runs first. Go on only when this PR is one that step puts before the
+  pass, or is that pass's own roadmap PR, or the owner has waived the pass for it, quoted in
+  Decided as that step says.
 - Before opening a PR (or declaring a remediation wave done), check open `candidate-root`
   findings (`gh issue list --label candidate-root --state open -L 500`). If any worst-severity
   `candidate-root` findings remain open, list them in one line and ask the operator whether
@@ -39,8 +40,9 @@ copy of the skill. You are the PR's author, so you never review it yourself: oth
   one line a user would understand, and the body is written for a human reviewer, not an agent:
   strip internal finding/root IDs (`F1`, `R1`), wave numbers, and internal struct names unless
   a reviewer needs them to grep, and speak in user and operator outcomes. A user-visible change
-  updates the README in this PR. Link the PR in the issue the work is for. If the host has PR
-  tools (`pull_request_create`, `watch_pull_request`), use them instead of `gh`.
+  updates the README in this PR. Link the PR in the issue the work is for, and for a
+  feature's slice write the line `CONTRIBUTING.md` ("What comes next") asks for. If the host has
+  PR tools (`pull_request_create`, `watch_pull_request`), use them instead of `gh`.
 - Before the reviews, wait for the CI jobs `CONTRIBUTING.md`'s Rounds names; before the merge,
   for every required check. Use the host's PR watch, or wait for
   `gh run list --branch <branch>` to show the pushed SHA and run `gh run watch <id> --exit-status`.

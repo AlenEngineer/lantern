@@ -22,11 +22,16 @@ from a list without it):
   and `gh pr view N --comments` for each, to see whether CI is green, which review rounds have
   run, whether a must-fix is open (the `must-fix` entry in the header of `scripts/merge-gate.sh`
   says when one is), and whether its last comments ask the owner something.
-- **Features:** the items in `docs/ROADMAP.md`'s feature sections, and
-  `gh issue list --label type:feature --state open -L 500 --json number,title,labels,comments`.
-  A feature is mapped when a comment on its issue starts with `## Feature map`. Its next slice is
-  the first in the map with no merged PR, by the PRs that link the issue. If a root the map says
-  blocks it has closed since, or the slice's code has changed, say that the map needs another look.
+- **The mode:** cooldown if this prints an issue, and ship mode if it prints nothing. Its text says
+  whether it is for a release, and its comments whether the pass is done:
+  `gh issue list --state open --author AlenEngineer -L 500 --json number,title,body,comments --jq '.[] | select(.title == "Cooldown")'`
+- **Features:** the roadmap items CONTRIBUTING ("What comes next") counts, and
+  `gh issue list --label type:feature --state open -L 500 --json number,title,labels,comments`,
+  each with its map, if it has one. The PRs of feature N's slices, to see whether it is started and
+  which slice is next:
+  `gh pr list --state all --search '"#N" in:body' -L 100 --json number,title,state,body --jq '.[] | select(.state != "CLOSED" and (.body | test("(Part of|Closes) #N,\\s+slice"; "i"))) | "#\(.number) \(.state) \(.title)"'`.
+  If a root the map says blocks it has closed since, or the slice's code has changed, say that the
+  map needs another look.
 - **Findings:** `scripts/five-whys-check.sh` (it only reads) prints `ok`, `due` or `overdue` with
   the score, the fullest area, the oldest severe finding's age and the count; and
   `gh issue list --label needs-5whys --state open -L 500 --json number,labels`,
@@ -49,8 +54,9 @@ from a list without it):
   none. Commits since the last release's tag (`gh release view --json tagName -q .tagName`, after
   `git fetch --tags`): `git log --oneline <tag>..origin/main | wc -l`.
 - **Direct work:** open findings that CONTRIBUTING ("Findings and root causes", working a finding
-  on its own) lets be worked directly, found with the labels it names; and open `type:bug`
-  issues, with which of them can lose data or are a security hole.
+  on its own) lets be worked directly, by their labels and, for data and security, by reading them
+  (`gh issue list --label type:finding --state open -L 500 --json number,title,labels,body`); and
+  open `type:bug` issues, with which of them the safety floor takes.
 - **Waiting on the owner:** from the PR comments read above, and
   every comment on every open issue, any question to the owner with no answer after it. Never
   only the most recently updated issues: one bulk relabel pushes a question out of those.
@@ -60,15 +66,16 @@ Fetch with `git fetch -q` first so `origin/main` is current.
 
 ## 2. Decide
 
-Say which mode holds: ship mode, unless the owner asked for a cooldown or a release is being
-prepared. Then go down CONTRIBUTING's "What comes next", the safety floor first and then that
-mode. The first thing that applies is the recommendation, and the rest still go in the list.
+Say which mode holds. If the owner asks here for a cooldown, its end or a release, the first
+recommendation is to open or close the `Cooldown` issue. Then go down CONTRIBUTING's "What comes
+next", the safety floor first and then that mode. The first thing that applies is the
+recommendation, and the rest still go in the list.
 
 - **Ship mode:** for a feature with no map, recommend running `map-feature` on it. For a mapped
   one, recommend its next slice, with the map's estimate. When the owner has to pick the feature,
   name two or three, each with what a user gets from it, and say which you would take and why.
-- **Cooldown mode:** the root to fix is picked after the five-whys pass, since new roots can
-  change the ranking. One scored `(0, dev N)` is fixed when the owner picks it, so ask.
+- **Cooldown mode:** the root to fix is picked after the pass, since new roots can change the
+  ranking. One scored `(0, dev N)` is fixed when the owner picks it, so ask.
 
 In ship mode, still report a pass that is due and the top roots under "Where things stand", so
 the owner can call a cooldown. Don't offer them as what to do next.

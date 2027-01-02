@@ -53,14 +53,14 @@ the talk about them, live in `type:feature` issues.
   duplicate, or a checklist item on an open root), `sort-findings` (the one check that labels a
   round's findings and says what blocks, run by an agent that found none of them),
   `propose-idea` (is it planned, decided or turned down; then a feature issue),
-  `map-feature` (what a planned feature needs: the root causes that block it, and its slices),
   `root-causes` (five whys, CONTRIBUTING's "Findings and root causes", filing `type:root`
   issues), `ship` (CONTRIBUTING's merge steps, from a finished branch to merged) and
   `whats-next` (where the tracked work stands, and what to do next) are the ones to follow
   here. Claude Code runs a
   personal skill before a project skill of the same name, so the global skills of these names
   read the repo's copy first; an older global copy that doesn't, read the repo's by hand.
-  `run-lantern` (run the app off the desktop, and prove it) is Lantern's alone.
+  `run-lantern` (run the app off the desktop, and prove it) and `map-feature` (what a planned
+  feature needs: the root causes that block it, and its slices) are Lantern's alone.
 - Agents (`.claude/agents/`): `design-reviewer`, the design review of CONTRIBUTING's step 6.
 - Antigravity reads the same skills through `.agents/skills.json`, and the agents through
   `.agents/agents/`, a copy that `scripts/antigravity-agents.sh` writes and CI checks: edit
