@@ -247,8 +247,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      takes the one that blocks; a data-loss finding nobody can write steps for is `contrived`,
      with the reason written in its row. It adds no finding of its own. Its report is posted as
      the round's `R<n>-S` and opens the round's rows in the finding ledger. Its labels are the
-     ones the fix, the filing and a root's checklist use. A round whose reports hold no finding
-     needs no check. Something seen outside a review, by whoever runs the flow or by the author,
+     ones the fix, the filing and a root's checklist use. A round with no finding to check, an
+     `X` one (below) included (agent, coordinator), needs no check. Something seen outside a review, by whoever runs the flow or by the author,
      gets the same check before it goes into a fix. Set by the user on 2026-12-31: "yes, update
      the draft with the wider version." / "yes to one decider, go ahead and make the edits"; what
      "never lowers" means on 2027-01-01: "yes to both"

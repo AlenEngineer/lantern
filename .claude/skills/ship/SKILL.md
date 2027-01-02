@@ -134,10 +134,11 @@ A report's first line:
 `R2-B at 5327bb4: 2 findings` is round 2's behaviour review of that commit. The code is the
 lens's letter (below), and the count is of the findings that stand, an earlier round's included.
 A finding's own line starts `- **R2-B1** |`, and an earlier one that no longer stands
-``- **R1-B1** | `dealt with` |``. An earlier finding stands only when it blocked and its failure
-still shows, or the showing that it was wrong doesn't hold. One that was filed, or settled by the
-owner's answer, is `dealt with`. Each one that blocked gets its line: `scripts/merge-gate.sh`
-waits for it.
+``- **R1-B1** | `dealt with` |``. An earlier finding stands when its failure still shows, or
+the showing that it was wrong doesn't hold, unless the last check to read it said that it doesn't
+block. One that no check has read, such as a void round's, stands while its failure shows. One
+that was filed, or settled by the owner's answer, is `dealt with`. Each one that blocked gets its
+line: `scripts/merge-gate.sh` waits for it.
 
 The check's verdict is the worst in it: `must-fix` when a finding blocks, `file` when one is only
 to file, `pass` for neither. Its rows are a table, one per finding that stands, with `yes` or `no`
