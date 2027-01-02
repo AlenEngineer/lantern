@@ -158,7 +158,7 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      can't make today (agent), and is one of these:
      - **The claim.** In ordinary use of what the PR changes (`reach:normal`), or in the fault
        its claim is about, the PR doesn't do what its title or description says; or, at any
-       reach, one of them says something untrue. At any severity.
+       reach (agent, coordinator), one of them says something untrue. At any severity.
      - **Data.** It can lose or miswrite a user's data or work, at any reach but `contrived`.
      - **A decision.** It goes against a recorded decision (AGENTS.md, "Where to look")
        without saying so.
@@ -174,8 +174,8 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
 
      Every other regression (`sev:operator` at `reach:unusual`, and any `sev:dev` one outside
      the claim) is filed, as every other finding is. Set by the user on 2026-12-31: "all four,
-     draft the wording." / "yes to one decider, go ahead and make the edits"; the claim's words
-     on 2027-01-01: "yes to both"
+     draft the wording." / "yes to one decider, go ahead and make the edits"; that a failed
+     claim about a fault blocks, on 2027-01-01: "yes to both"
      ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8294324374)).
 
      One exception: a `reach:unusual` regression first found after round 3 that can't lose or
@@ -244,14 +244,15 @@ with the `check` job of `.github/workflows/ci.yml` (it waits for every CI job) a
      why there are none. A finding that can lose or miswrite data it never lowers: it writes
      its doubt, and the finding still blocks, unless it needs something on the list of what the
      app can't make today (agent). "Never lowers" means that, in doubt between two reaches, it
-     takes the one that blocks; a data-loss finding nobody can write steps for is `contrived`,
-     with the reason written in its row. It adds no finding of its own. Its report is posted as
-     the round's `R<n>-S` and opens the round's rows in the finding ledger. Its labels are the
-     ones the fix, the filing and a root's checklist use. A round with no finding to check, an
-     `X` one (below) included (agent, coordinator), needs no check. Something seen outside a review, by whoever runs the flow or by the author,
-     gets the same check before it goes into a fix. Set by the user on 2026-12-31: "yes, update
-     the draft with the wider version." / "yes to one decider, go ahead and make the edits"; what
-     "never lowers" means on 2027-01-01: "yes to both"
+     takes the one that blocks (agent, coordinator). A data-loss finding nobody can write steps
+     for is `contrived`, with the reason written in its row. It adds no finding of its own. Its
+     report is posted as the round's `R<n>-S` and opens the round's rows in the finding ledger.
+     Its labels are the ones the fix, the filing and a root's checklist use. A round with no
+     finding to check, an `X` one (below) included (agent, coordinator), needs no check.
+     Something seen outside a review, by whoever runs the flow or by the author, gets the same
+     check before it goes into a fix. Set by the user on 2026-12-31: "yes, update the draft with
+     the wider version." / "yes to one decider, go ahead and make the edits"; that a data-loss
+     finding without steps is `contrived`, on 2027-01-01: "yes to both"
      ([#686](https://github.com/AlenEngineer/lantern/pull/686#issuecomment-8294324374)).
 
      From agents (#686): a void round needs no check, since its rerun covers its findings. A
