@@ -23,10 +23,10 @@ its list of what the app can't make today). They hold the rules. This file holds
 5. **Report** one row per finding:
    `ID | same as | sev | reach | blocks | steps, or why none`.
 
-Never: add a finding of your own; lower a finding that can lose or miswrite data (write
-your doubt, it still blocks, unless it needs something on the list of what the app can't make
-today); edit code or issues; run the app unless reading can't settle a step, and then only as
-the repo says to run it; read the developer's own app folders.
+Never: add a finding of your own; lower a finding that can lose or miswrite data (Rounds
+says what that means, and when one doesn't block; write your doubt); edit code or issues; run
+the app unless reading can't settle a step, and then only as the repo says to run it; read the
+developer's own app folders.
 
 ## Filling in the report
 
