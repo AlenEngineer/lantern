@@ -595,6 +595,7 @@ it holds the policy the engine leaves out.
 | `plans.rs` | the plans' files: opened, saved and kept, never over what something else wrote there |
 | `media.rs` | the loopback server for local media and YouTube's player page, PDF and deck pages, thumbnails (ADRs 14 and 15) |
 | `sources.rs`, `config.rs` | which sources to register, and the config file |
+| `guarded.rs` | the config's and the paired devices' files: never written over one that couldn't be read or was changed outside Lantern |
 | `desktop.rs`, `remote.rs` | screens kept on, notifications held, Hyprland; the phone remote's life, its address and its devices' file |
 
 - The **dashboard** (`ui/src/App.svelte`, `ui/src/dashboard/`) is the
@@ -679,11 +680,12 @@ starts. Replacing it unpairs nobody.
 as it runs, so turning the remote off and on changes neither, and writes the
 devices to `remote-devices.json` in the data folder before a phone is told it
 is paired. `Server::remove` takes a device off: its token is refused from then
-on (a 403), and the stream it was being sent ends. A file that couldn't be
-read at start is never written over, and a write that failed is tried again at
-the next pairing, removal, new code or settings save, and as Lantern closes. A
-token is not a login: whoever has a phone's address, once paired, is that
-phone.
+on (a 403), and the stream it was being sent ends. A write that failed, as on
+a full disk, is tried again every 5 s until it goes through, and as Lantern
+closes. A file that couldn't be read at start, or was changed outside Lantern
+since, is never written over (`GuardedFile`), and that isn't tried again every
+5 s: it takes the operator to put it right. A token is not a login: whoever has
+a phone's address, once paired, is that phone.
 
 ## Threading model
 
@@ -727,7 +729,8 @@ phone.
   | `AppState::apply_sources` | at start, once per settings save and once per plan opened with other folders, one at a time | registers the sources, reindexes, watches their folders |
   | `AppState::watch` | while its folders are watched | `notify`'s own: `changed_on_disk` |
   | `AppState::changed_on_disk` | once per burst of changes | scans the changed sources, 1 s later |
-  | `AppState::restart_remote` | at start, and once per settings save, one at a time | writes the paired devices again if their last write failed, then stops the phone remote and starts it again |
+  | `AppState::restart_remote` | at start, and once per settings save, one at a time | stops the phone remote and starts it again |
+  | `AppState::keep_devices` | from a failed write of the paired devices until one goes through or is refused, one at a time | `lantern-devices-retry`: tries that write again every 5 s |
   | `AppState::run_search` | one search, the dashboard's or the phone's | gathers its results as they come |
   | `AppState::render_pages` | one document | makes its pages; LibreOffice runs one at a time |
   | `media::start` | as long as the app | takes the loopback server's connections, each answered on a thread of its own (`MOST_ANSWERING` at most), where thumbnails are made too |

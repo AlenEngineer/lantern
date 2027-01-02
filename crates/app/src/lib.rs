@@ -6,6 +6,7 @@
 mod commands;
 mod config;
 mod desktop;
+mod guarded;
 mod ipc;
 mod media;
 mod plans;

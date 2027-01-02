@@ -23,6 +23,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::config::{Config, Dirs, Loaded, REMOTE_PORT, parse_matugen, resolve};
 use crate::desktop::{self, Desktop};
+use crate::guarded::WriteError;
 use crate::ipc::{
     AppSnapshot, BannerOverlay, ClockDto, ClockMode, ConfigSummary, CoverScope, LookPatch,
     LookTarget, MatugenColors, MediaControl, Mode, OverlaysDto, ParsedScope, PlanListItem, Push,
@@ -884,7 +885,7 @@ impl Setup {
     /// sources, and, whatever that is, with picking up a show.
     fn problems(&self) -> (Option<String>, Vec<String>) {
         let sources = &self.source_problems;
-        let config = self.loaded.error.clone();
+        let config = self.loaded.file.unreadable.clone();
         let config = config.or_else(|| (!sources.is_empty()).then(|| sources.join("\n")));
         (config, self.recovery_notices.clone())
     }
@@ -938,6 +939,9 @@ impl LastSent {
         changed
     }
 }
+
+/// How long after a failed write of the paired devices it is tried again.
+const DEVICES_RETRY: Duration = Duration::from_secs(5);
 
 /// The most resources kept in [`AppState::known`]: enough for every open
 /// search, folder listing and queue without growing without bound over a
@@ -1018,7 +1022,8 @@ pub struct AppState {
     pub engine: Engine,
     /// The phones paired with the remote, whether or not it is on.
     devices: Arc<lantern_remote::Devices>,
-    devices_file: DevicesFile,
+    /// Taken after `saving`.
+    devices_file: Mutex<DevicesFile>,
     app: AppHandle,
     dirs: Dirs,
     operator: Mutex<Operator>,
@@ -1051,8 +1056,8 @@ impl AppState {
     pub fn new(app: AppHandle) -> AppState {
         let dirs = Dirs::from_env(|key| std::env::var(key).ok());
         let loaded = Config::load(&dirs);
-        if let Some(error) = &loaded.error {
-            log(format!("config: {}: {error}", loaded.path.display()));
+        if let Some(error) = &loaded.file.unreadable {
+            log(format!("config: {}: {error}", loaded.file.path.display()));
         }
         let engine = Engine::new();
         engine.keep_shows(ShowStore::new(dirs.shows()));
@@ -1063,7 +1068,7 @@ impl AppState {
         let (devices_file, devices) = DevicesFile::read(dirs.remote_devices());
         AppState {
             devices: Arc::new(lantern_remote::Devices::new(devices)),
-            devices_file,
+            devices_file: Mutex::new(devices_file),
             companion_fades: Mutex::new(CompanionFades::new(engine.subscribe())),
             engine,
             app,
@@ -1198,7 +1203,7 @@ impl AppState {
             let (status, qr_svg) = setup.remote_status(&self.devices);
             (
                 setup.loaded.config.clone(),
-                setup.loaded.path.display().to_string(),
+                setup.loaded.file.path.display().to_string(),
                 setup.problems(),
                 setup.colors.clone(),
                 status,
@@ -2309,7 +2314,7 @@ impl AppState {
             let saving = lock(&self.saving);
             // A copy, so that the stage never waits for the disk.
             let mut loaded = lock(&self.setup).loaded.clone();
-            let dir = loaded.path.parent().unwrap_or(Path::new("."));
+            let dir = loaded.file.path.parent().unwrap_or(Path::new("."));
             let config = loaded.config.with_dto(dto, dir, home)?;
             loaded.save(&saving, config, home)?;
             let colors = read_colors(&loaded.config);
@@ -2443,7 +2448,6 @@ impl AppState {
         let app = self.app.clone();
         std::thread::spawn(move || {
             let state = state(&app);
-            state.retry_devices();
             let _one_at_a_time = lock(&state.restarting);
             let (last, on, port) = {
                 let mut setup = lock(&state.setup);
@@ -2466,7 +2470,7 @@ impl AppState {
                 let (joined, pressed) = (app.clone(), app.clone());
                 let paired = move || {
                     let state = joined.state::<AppState>();
-                    // It is paired all the same, until Lantern closes.
+                    // It is paired all the same, for as long as Lantern runs.
                     if let Err(err) = state.keep_devices() {
                         log(format!("remote: {err}"));
                     }
@@ -2501,31 +2505,47 @@ impl AppState {
         });
     }
 
-    /// Writes the paired devices to their file, as they are by then.
+    /// Writes the paired devices to their file, as they are by then. A write
+    /// that failed is tried again on a worker until it goes through, or is
+    /// refused.
     fn keep_devices(&self) -> Reply {
         let saving = lock(&self.saving);
-        self.devices_file.save(&saving, &self.devices.list())
+        let mut file = lock(&self.devices_file);
+        let saved = file.save(&saving, &self.devices.list());
+        if matches!(saved, Err(WriteError::Io(_))) && !file.retrying {
+            let app = self.app.clone();
+            let worker = std::thread::Builder::new().name("lantern-devices-retry".into());
+            let started = worker.spawn(move || {
+                loop {
+                    std::thread::sleep(DEVICES_RETRY);
+                    if !state(&app).retry_devices() {
+                        break;
+                    }
+                }
+            });
+            file.retrying = started.is_ok();
+        }
+        Ok(saved?)
     }
 
-    /// Writes the paired devices again if their file is behind them.
-    fn catch_up_devices(&self) -> Reply {
-        match self.devices_file.is_behind() {
-            true => self.keep_devices(),
-            false => Ok(()),
+    /// Writes the paired devices again if their file is behind them. Returns
+    /// whether that failed and may yet go through: the worker then goes on, and
+    /// otherwise ends. That is settled under the lock, so no failed write is
+    /// missed.
+    pub fn retry_devices(&self) -> bool {
+        let saving = lock(&self.saving);
+        let mut file = lock(&self.devices_file);
+        let saved = file.catch_up(&saving, &self.devices.list());
+        file.retrying = matches!(saved, Err(WriteError::Io(_)));
+        if let Err(err) = saved {
+            log(format!("remote: {}", String::from(err)));
         }
-    }
-
-    /// The same, where nobody waits to be told that it failed again.
-    pub fn retry_devices(&self) {
-        if let Err(err) = self.catch_up_devices() {
-            log(format!("remote: {err}"));
-        }
+        file.retrying
     }
 
     /// Replaces the pairing code. The phones already paired stay so.
     pub fn renew_remote_code(&self) {
         self.devices.renew_code();
-        self.retry_devices();
     }
 
     /// Removes a paired phone: it is let go at once, and refused from then on.
@@ -2536,11 +2556,11 @@ impl AppState {
             remote.server.remove(id)
         };
         let Some(device) = removed else {
-            return self.catch_up_devices();
+            return Ok(());
         };
         self.keep_devices().map_err(|err| {
             let name = device.name;
-            format!("{name} is removed only until Lantern closes: {err}")
+            format!("{name} is removed, but may be back when Lantern restarts: {err}")
         })
     }
 
@@ -3529,7 +3549,7 @@ mod tests {
         let mut setup = Setup::new(loaded, None, Vec::new(), problems.clone());
         setup.source_problems = vec!["a folder is gone".to_string()];
         assert_eq!(setup.problems().1, problems);
-        setup.loaded.error = Some("not a config".to_string());
+        setup.loaded.file.unreadable = Some("not a config".to_string());
         assert_eq!(setup.problems().1, problems);
     }
 

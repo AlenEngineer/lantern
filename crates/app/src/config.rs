@@ -26,10 +26,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lantern_engine::{FileStamp, Look, write_whole};
+use lantern_engine::Look;
 use serde::{Deserialize, Serialize};
 
 use crate::Saving;
+use crate::guarded::GuardedFile;
 use crate::ipc::{self, BibleLang, ConfigDto, MatugenColors, YoutubeMode};
 
 /// The port the phone remote listens on unless the config says another.
@@ -118,39 +119,21 @@ fn is_false(b: &bool) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Loaded {
     pub config: Config,
-    pub path: PathBuf,
-    /// Why the file couldn't be read; the app then runs with defaults.
-    pub error: Option<String>,
-    /// The file as it was last read or written.
-    stamp: FileStamp,
+    /// The app runs with defaults while it is unreadable.
+    pub file: GuardedFile,
 }
 
 impl Loaded {
-    /// Writes `config` to the file, and has it as the one loaded. Refused
-    /// over a file that couldn't be read or that changed outside Lantern
-    /// since: what it holds would be lost. One that is gone is written again.
-    pub fn save(&mut self, _: &Saving, config: Config, home: Option<&Path>) -> Result<(), String> {
-        let path = self.path.display();
-        let fail = |err: std::io::Error| format!("{path}: {err}");
-        let now = FileStamp::read(&self.path);
-        if !matches!(now, Ok(FileStamp::MISSING)) {
-            if let Some(error) = &self.error {
-                return Err(format!(
-                    "not saved, because {path} couldn't be read: fix it, then restart Lantern: {error}"
-                ));
-            }
-            if now.map_err(fail)? != self.stamp {
-                return Err(format!(
-                    "not saved, because {path} was changed outside Lantern: restart Lantern to read it"
-                ));
-            }
-        }
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir).map_err(fail)?;
-        }
+    /// Writes `config` to the file, and has it as the one loaded, unless the
+    /// file is refused ([`GuardedFile::write`]).
+    pub fn save(
+        &mut self,
+        saving: &Saving,
+        config: Config,
+        home: Option<&Path>,
+    ) -> Result<(), String> {
         let text = config.to_toml(home)?;
-        self.stamp = write_whole(&self.path, text.as_bytes()).map_err(fail)?;
-        self.error = None;
+        self.file.write(saving, text.as_bytes())?;
         self.config = config;
         Ok(())
     }
@@ -215,27 +198,11 @@ impl Config {
     /// Reads the config file. Never fails: a missing file is the default
     /// config, and a broken one the default with its error.
     pub fn load(dirs: &Dirs) -> Loaded {
-        let path = dirs.config_file.clone();
-        let mut stamp = FileStamp::MISSING;
-        let read = match std::fs::read_to_string(&path) {
-            Ok(source) => {
-                stamp = FileStamp::of(source.as_bytes());
-                let dir = path.parent().unwrap_or(Path::new("."));
-                Config::parse(&source, dir, dirs.home.as_deref())
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
-            Err(err) => Err(err.to_string()),
-        };
-        let (config, error) = match read {
-            Ok(config) => (config, None),
-            Err(error) => (Config::default(), Some(error)),
-        };
-        Loaded {
-            config,
-            path,
-            error,
-            stamp,
-        }
+        let dir = dirs.config_file.parent().unwrap_or(Path::new("."));
+        let (file, config) = GuardedFile::read(dirs.config_file.clone(), |source| {
+            Config::parse(source, dir, dirs.home.as_deref())
+        });
+        Loaded { config, file }
     }
 
     fn paths_mut(&mut self) -> impl Iterator<Item = &mut PathBuf> {
